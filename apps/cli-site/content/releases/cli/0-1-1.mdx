@@ -1,0 +1,89 @@
+---
+title: turno 0.1.1
+description: The first public release, with one MCP gateway for every agent session, profiles for four coding agents and the Claude Code status line.
+product: cli
+version: 0.1.1
+date: 2026-11-16
+with: ["turno-browser@0.1.1", "turno-fonts@0.1.1"]
+---
+
+The first public release of turno: **[one MCP gateway](/docs/concepts/gateway)** for every agent session, **[profiles](/docs/concepts/profiles)** for Claude Code, Codex CLI, GitHub Copilot CLI and Cursor CLI, **[folder rules](/docs/concepts/folder-rules)** that pick the account, **[the Claude Code status line](/docs/concepts/profiles#the-status-line)** with usage per account, and **[the accounts bridge](/docs/concepts/profiles#service-accounts-and-the-accounts-bridge)**. 0.1.0 came out on November 16, 2026, and 0.1.1 the same day. The browser that came with it has its own page: [turno-browser 0.1.1](/releases/browser/0-1-1).
+
+## Upgrade
+
+0.1 is the first release. To move a 0.1 install to the newest version:
+
+<Upgrade>
+
+**With Homebrew on 0.1.0, use the Homebrew tab.** `turno upgrade` learned to recognize a Homebrew install in 0.1.1; before that it runs `npm install --global`.
+
+</Upgrade>
+
+## Highlights
+
+<Highlight area="Gateway" title="One MCP gateway for every agent session" href="/docs/concepts/gateway" more="The gateway">
+
+mcpd serves tool lists from a cache, starts a server on its first call, shares it between sessions where that is safe and stops it when idle. Secrets stay in the macOS Keychain. `turno mcp import`, `install`, `sync`, `config` and `doctor` move the servers you already have behind it.
+
+</Highlight>
+
+<Highlight area="Accounts" title="Profiles for four coding agents" href="/docs/concepts/folder-rules" more="Folder rules">
+
+Claude Code, Codex CLI, GitHub Copilot CLI and Cursor CLI, each profile with its own sign-in folder and launcher. Folder rules pick the account, and Claude Code profiles share conversations, skills and settings.
+
+```sh
+turno profile assign ~/code/acme work
+# the work account
+cd ~/code/acme && turno auto
+```
+
+</Highlight>
+
+<Highlight area="CLI" title="The Claude Code status line" href="/docs/concepts/profiles#the-status-line" more="The status line">
+
+Usage per account under the Claude Code prompt, with its font and the terminal setup in one command.
+
+```sh
+# status line, font, terminal
+turno ui install
+```
+
+</Highlight>
+
+<Highlight area="Accounts" title="The accounts bridge" href="/docs/concepts/profiles#service-accounts-and-the-accounts-bridge" more="Service accounts">
+
+A builtin MCP server that hands a task to a service account another profile is signed into, with confirmation for writes and an audit log.
+
+</Highlight>
+
+## Gateway
+
+- **mcpd**: tool lists from a cache, servers started on first use, shared between sessions where it is safe and stopped when idle.
+- **Secrets**: in the macOS Keychain.
+- **Your existing servers**: `turno mcp import`, `install`, `sync`, `config` and `doctor` move them behind the gateway.
+- **More agents**: gateway entries for opencode, Gemini CLI, Goose, Crush, Droid and Kiro, with `turno mcp config --agent <name>`.
+
+## Accounts
+
+- **Profiles**: Claude Code, Codex CLI, GitHub Copilot CLI and Cursor CLI, each with its own sign-in folder and launcher. Claude Code profiles share conversations, skills and settings.
+- **Folder rules**: `turno profile assign` and `turno auto [--agent]` open each folder with its account.
+- **Accounts bridge**: a builtin MCP server that delegates a task to a service account another profile is signed into, with confirmation for writes and an audit log.
+
+## CLI
+
+- **Status line**: usage per account, with its font and terminal setup (`turno ui install`). The font comes from turno-fonts: MesloLGS Nerd Font 3.4.0 with checksums.
+- **`turno status` and `turno doctor --fix`**: where you stand, and the fixes turno can make itself.
+- **Scripts**: `--json` on reads, `--dry-run` and `turno undo` on writes, and shell completion.
+- **Updates**: `turno upgrade`, and a daily update check that honors `DO_NOT_TRACK`.
+
+## Fixes
+
+0.1.1, the same day:
+
+- **`turno upgrade`**: recognizes a Homebrew install and runs `brew update` and `brew upgrade turno` instead of `npm install --global`.
+- **Repository**: moved to `github.com/wimo-dev/turno`.
+
+## Links
+
+- Full changelogs: [turno-cli](https://github.com/wimo-dev/turno/blob/turno-cli%400.1.1/packages/turno/CHANGELOG.md#011) and [turno-fonts](https://github.com/wimo-dev/turno/blob/turno-fonts%400.1.1/packages/fonts/CHANGELOG.md#011), from 0.1.1 down to 0.1.0.
+- Concepts: [The gateway](/docs/concepts/gateway), [Profiles](/docs/concepts/profiles) and [Folder rules](/docs/concepts/folder-rules).

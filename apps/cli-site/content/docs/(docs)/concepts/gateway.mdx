@@ -1,0 +1,138 @@
+---
+title: The gateway
+description: mcpd is one local process that every session of every agent reaches, and that starts each MCP server once.
+---
+
+This page explains what the gateway (`mcpd`) does between your agents and your MCP servers.
+
+<GatewayDiagram />
+
+## Every agent config points at one place
+
+`turno mcp sync` writes each server that goes through the gateway into the config of every profile it is enabled for, as an HTTP entry that points at mcpd:
+
+```json title="~/.claude-work/.claude.json"
+"calendar": {
+  "type": "http",
+  "url": "http://127.0.0.1:47821/mcp/calendar",
+  "headersHelper": "\"/Users/you/.local/bin/turno-mcp-headers\" work --port 47821"
+}
+```
+
+The entry holds no token. Before it connects, Claude Code runs `turno-mcp-headers`, a script in turno's bin folder that runs `turno mcp headers` (`turno upgrade --finish` keeps it pointing at the turno you have, so a Node version switch needs no config change). It checks that the process on the port is your mcpd and only then prints the headers: the work profile's token, the profile, and the session's PID and folder. Codex entries use `http_headers_helper` the same way; Copilot CLI and Cursor CLI read the token from their launcher's environment, and the launcher runs the same check before it exports it. When the check fails the agent gets no token; Codex then does not connect, and the others may connect without it ([Security and privacy](/docs/security#the-gateway)).
+
+The servers themselves live in one file, `~/.config/turno/mcp.toml` ([reference](/docs/reference/mcp-toml)):
+
+```toml title="~/.config/turno/mcp.toml"
+[server.calendar]
+command = "cal-mcp"
+package = "@calcom/cal-mcp@1.4.0"   # installed by `turno mcp install`
+env = { CAL_API_KEY = "keychain:turno/calendar/api-key" }
+scope = "shared"                     # one process for every session
+```
+
+## What it does
+
+- **Answers from a cache.** `initialize`, `tools/list`, `prompts/list` and `resources/templates/list` come from a cache, so a session that never calls a tool never starts the server.
+- **Starts a server on its first real call**, and relays requests, notifications, progress and cancellation.
+- **Shares the process** between sessions where it is safe, according to the server's [scope](/docs/concepts/scopes).
+- **Stops it when idle**: after `idle` without calls (30 minutes by default for a shared server, 20 for the others), sooner when memory is low.
+- **Cancels a call upstream** when the client cancels it or goes away, so an interrupted tool does not keep the server alive.
+- **Backs off a server that fails to start**: after 3 failed starts in a row it answers at once with the last lines of the server's log, and retries with a growing delay.
+- **Reloads `mcp.toml` when it changes**, and tells open sessions when what they see changed.
+- **Sends every tool call through one pipeline**: the profile's tool filter, then the call log, then a session id. Each relayed call carries `_meta["io.turno/session"]`, an opaque id that is the same for every call of one agent session and different for every other, so a shared server can tell sessions apart.
+
+It speaks MCP 2025-11-25 and 2026-07-28 on the same endpoint.
+
+## What you see
+
+```sh
+# servers in mcp.toml and where they run
+turno mcp list
+# running servers, clients, memory; or why mcpd is down
+turno mcp daemon status
+```
+
+```text
+MCP servers ────────────────────────────────────────────────────────────────────
+  server  kind   scope   idle  profiles  state      auth  details
+  docs    stdio  shared  30m   all       ○ stopped  -     /private/tmp/turno-vhs/bin/node
+  issues  stdio  shared  30m   all       ○ stopped  -     /private/tmp/turno-vhs/bin/node; variants: work
+
+mcpd pid 92050 · port 52151 · 68 MB · 0 client sessions
+  no servers running (they start on first use)
+```
+
+## One token per profile
+
+Each profile gets its own gateway token, derived from a master token that never goes into an agent config. mcpd reads the profile from the token, so a session with the `work` token cannot open a server whose `profiles` leave `work` out. `turno mcp token rotate` replaces the master token, which invalidates every profile token; Claude Code and Codex pick up the new ones at their next connection, and `turno mcp sync` writes the token files of the other launchers.
+
+mcpd listens on `127.0.0.1` only, refuses requests from web pages (any `Origin` header, or a `Host` other than the loopback names) and connections from other users' processes. More in [Security and privacy](/docs/security#the-gateway).
+
+## One server, two accounts
+
+A variant holds what changes for one profile, usually the account. Each variant runs as its own process, so two profiles can reach two accounts of the same service:
+
+```toml title="~/.config/turno/mcp.toml"
+[server.issues]
+command = "issues-mcp"
+[server.issues.variant.work]         # the work profile reaches a different account
+env = { ISSUES_TOKEN = "keychain:turno/issues/work" }
+```
+
+## Which tools a session sees
+
+```toml
+[server.issues]
+command = "issues-mcp"
+tools = { allow = ["get_*", "list_*"], deny = ["*_delete"] }
+```
+
+Patterns match whole tool names. With `allow`, only matching tools stay; `deny` then removes matching ones. A filtered tool is absent from `tools/list`, and a call to it gets an error.
+
+## Secrets
+
+Values that start with `keychain:` are read from the macOS Keychain or the Linux Secret Service when the server starts; `env:` reads mcpd's own environment. Store a secret with `turno secret set <service>`: the input is hidden and never printed.
+
+## Remote servers
+
+```toml title="~/.config/turno/mcp.toml"
+[server.linear]
+url = "https://mcp.linear.app/mcp"
+auth = "oauth"                       # mcpd logs in once per account: turno mcp login linear
+
+[server.docs]
+url = "https://docs.example.com/mcp" # remote, no OAuth and no secret reference: written straight into the Claude Code config
+```
+
+A remote server with `auth = "oauth"` or secret headers goes through mcpd, so no agent logs in to it on its own. You log in once per account:
+
+```sh
+# the login every profile without a variant uses
+turno mcp login linear
+# the personal variant
+turno mcp login linear --profile personal
+```
+
+On a machine without a browser, `turno mcp login linear --no-browser` prints the link. Open it on any machine; when that browser ends on a page that cannot load, paste the page's address into the waiting turno. Or fix the callback port with `--port <n>` and forward it beforehand (`ssh -L <n>:127.0.0.1:<n>`).
+
+The tokens go to the secret store, never to a file or a log. A remote server that needs no OAuth and no secret reference is written straight into the Claude Code config of each profile it is enabled for; other agents skip it, and it never goes through mcpd.
+
+## The daemon as a service
+
+`turno mcp daemon start` keeps mcpd alive with a LaunchAgent on macOS or a `systemd --user` unit on Linux; `turno mcp daemon stop` stops it and removes the file, so it does not come back at login.
+
+mcpd listens only on `mcpd.port` (47821 by default). If something else holds that port, mcpd does not move: started by hand it stops and names the owner; as a service it waits and tries again every 30 seconds, sending that process nothing. Meanwhile `turno doctor` names the owner, the status line shows `mcpd port taken`, and agents get no gateway token. If `mcp.toml` stops validating, mcpd keeps serving the last copy that did and reports the error in `turno mcp daemon status` and `turno doctor`.
+
+## Watching it
+
+```sh
+# follow new tool calls, filtered
+turno mcp log -f --server github --profile work
+# memory, sessions and calls per running server
+turno mcp top
+# memory now against the same sessions without the gateway
+turno mcp savings
+```
+
+The call log holds tool names, profiles, agents, durations, sizes and redacted errors, never a call's arguments or its result. Turn it off with `call_log = false` under `[mcpd]` in config.toml.

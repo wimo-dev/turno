@@ -1,0 +1,397 @@
+---
+title: Benchmarks
+description: How much memory MCP servers take with and without the gateway, how turno-browser does on a fixed set of browser tasks, and what a page can observe about it.
+---
+
+This page gives the memory numbers behind turno's claim, how they were measured, and the command that reproduces them on your machine. The [turno-browser](#turno-browser) section covers the browser server: an evaluation suite of browser tasks with paired A/B runs, a fingerprint and event bench, and a reputation bench that compares turno's Chrome with a plain one.
+
+turno started from an informal reading on 2026-11-11, before this benchmark existed: 18 Claude Code sessions open on a 16 GB Mac, with about 11.7 GB of physical footprint in MCP server processes, most of them copies of the same few servers. How that was read is not in the repository, so it is not a result. The benchmark reproduces the effect with public servers so anyone can check it.
+
+<GatewayDiagram />
+
+## Results
+
+Apple M3, 16 GB, macOS, Node 26.13, 2026-11-16:
+
+| Sessions | Each session starts its own servers | turno, all six servers running | turno, idle (tool lists cached) |
+|---|---|---|---|
+| 4 | 1,410 MiB, 28 processes | 692 MiB, 8 processes | 101 MiB, 1 process |
+| 8 | 3,163 MiB, 56 processes | 847 MiB, 8 processes | 103 MiB, 1 process |
+| 4, servers through `npx -y` | 3,123 MiB, 52 processes | | |
+
+With 8 sessions the gateway uses 73% less memory while every server runs and 97% less while they are idle. Direct memory grows with every session. The gateway's total is noisy: in this table it rose from 692 to 847 MiB, and two four-session runs of the same setup differed by 52 MiB. A rerun on 2026-11-30, on a machine shared with other sessions (1-minute load average 51 to 91), split memory by process: `mcpd` itself took 59 to 96 MiB and the six servers 346 to 594 MiB. Its four gateway runs, two with four sessions and two with eight, came out at 405 and 409 MiB (one with four sessions, one with eight) and 659 and 665 MiB (likewise), with every server process larger in the last two. At this noise level these runs do not show growth from four to eight sessions; `mcpd` stayed between 59 and 96 MiB and most of the spread was in the servers. Raw output for both dates is in [bench/results](https://github.com/wimo-dev/turno/tree/main/bench/results).
+
+## Run it yourself
+
+```sh
+git clone https://github.com/wimo-dev/turno && cd turno
+pnpm install && pnpm build
+node bench/mcp-ram.mjs --sessions 8 --out bench/results/mine.json
+node bench/mcp-ram.mjs --sessions 4 --npx
+```
+
+The script uses a throwaway `HOME` and never reads or changes your own configuration. It writes a result like this one (the 8-session run above):
+
+```json title="bench/results/2026-11-16-m3-16gb-8-sessions.json"
+{
+  "machine": "Apple M3, 16 GB",
+  "node": "v26.13.0",
+  "sessions": 8,
+  "direct": { "mode": "installed binaries", "mib": 3163, "processes": 56 },
+  "gatewayColdCache": { "mib": 847, "processes": 8 },
+  "gatewayWarmCache": { "mib": 103, "processes": 1 }
+}
+```
+
+## Method
+
+`bench/mcp-ram.mjs` installs six popular local MCP servers into a temporary folder (no API keys needed, versions pinned in the script):
+
+- `@playwright/mcp`
+- `chrome-devtools-mcp`
+- `@modelcontextprotocol/server-filesystem`
+- `@modelcontextprotocol/server-memory`
+- `@modelcontextprotocol/server-sequential-thinking`
+- `@upstash/context7-mcp`
+
+It then measures three setups with N simulated sessions. Each session does what an agent does when it starts: `initialize` and `tools/list` on every server. Through the gateway, each session sends its own profile token, as a config written by `turno mcp sync` does.
+
+| Setup | What runs |
+|---|---|
+| **Direct** | every session starts every server over stdio, as with a plain `mcpServers` entry (`--npx` starts them through `npx -y`, as most server READMEs suggest) |
+| **turno, all servers running** | one `mcpd` (shared scope) with an empty tool cache: each server starts once to learn its tools and stays up for every session |
+| **turno, idle** | `mcpd` restarted with the cache the first round wrote: the tool lists come from the cache and no server starts until a tool is called |
+
+Memory is the sum of the resident set size (RSS) of every process involved, read from `ps` three seconds after the last session connected. Since 2026-11-30 the result also splits it by process: `mcpd` itself and each server with its child processes.
+
+## Caveats
+
+- RSS counts shared pages once per process, so sums overstate real pressure somewhat for both setups. Activity Monitor's "Memory" column (physical footprint) gives lower absolute numbers but the same ratio.
+- Servers that keep state per session (a browser driven by one agent at a time) should run with `scope = "session"` or `exclusive = true`, which gives back some of the saving. Stateless servers (docs, search, memory, issue trackers) share safely. See [Scopes](/docs/concepts/scopes).
+- Servers that open a browser or index files use much more memory once a tool runs; this benchmark only starts them and lists their tools, which is what every session pays even if it never calls them.
+- Run it on your own machine with your own servers before quoting a number: `turno mcp list` shows what you run, and the script's `SERVERS` list is easy to edit.
+
+## On your real setup
+
+Once the gateway runs, `turno mcp savings` compares its memory now with an estimate of the same live sessions without it, and `turno mcp top` shows memory per running server.
+
+## turno-browser
+
+The scripts in `bench/browser` measure the browser server itself. All of them start the built `turno-browser-mcp` the way an agent does, over stdio, on a throwaway identity in a throwaway `HOME`, so they test the real server and never read or change your own profiles.
+
+```sh
+git clone https://github.com/wimo-dev/turno && cd turno
+pnpm install && pnpm build
+# tasks and configurations
+pnpm bench:browser --list
+# every task, the default configuration
+pnpm bench:browser
+# A/B: default against settle-100
+pnpm bench:browser --b settle-100 --rounds 5
+# what a page can observe, against plain Chrome
+pnpm bench:fingerprint
+# leak and consistency detectors, against plain Chrome
+pnpm bench:reputation
+# per-call storage work with thousands of cookies
+pnpm bench:storage
+# what one step costs: tool list, snapshot, click, type, screenshot, navigation
+pnpm bench:steps --public
+```
+
+### Evaluation suite
+
+`pnpm bench:browser` runs a fixed set of short browser tasks on local fixture pages:
+
+| Task | What the agent does |
+|---|---|
+| `form` | fills a sign-up form (text, email, select, radio, checkbox) and submits it |
+| `popup` | approves an authorization popup and comes back to the page that opened it |
+| `overlay` | clicks a button a cookie banner covers, reads the error, dismisses the banner, retries |
+| `slow` | waits for a slow page and its late data, then confirms the order |
+| `tabs` | opens 10 reports in new tabs, reads a value from each, submits the sum |
+| `shadow` | types into a field two shadow roots deep and applies it |
+| `frames` | fills a form in a same-origin iframe and presses a button in a cross-origin iframe |
+| `dialog` | deletes a draft behind a `confirm()` dialog |
+| `find` | reads one price from a 400-row catalog without reading the whole page |
+| `count` | counts the Pending rows of a 120-row table below other sections of the page |
+| `clicks` | presses 8 buttons that only change the page and 4 that also send a request |
+
+Each task is a fixed script of tool calls, the way an agent works: take a snapshot, act on the refs it shows, read an error and recover. It is not a model, so every configuration gets exactly the same calls; the suite answers "does this change break a task, add calls, or cost time, tokens or memory", not "how good is an agent". Every run gets its own server, Chrome and fixture site, and Chrome starts before the clock does. For each run it records:
+
+| Metric | How |
+|---|---|
+| Success | from what the fixture site received (each page posts what the user did), never from what the script believes |
+| Steps, errors | tool calls the model would send, and how many returned an error |
+| Wall time | of the task, after Chrome has started, and of each call, by tool |
+| Tokens | bytes of tool results divided by four, an estimate |
+| Observation tokens | the same for the page snapshots the results carry inline, what the model reads of the page |
+| Wrong-element actions | per 1,000 actions: a click, typed text, form field or selection whose input events landed on another element than the one the call named |
+| Click time | from the page's own clock: before the press (finding the element, waiting until it can be clicked, scrolling, moving the pointer), the press, and after the click event (Playwright's settle wait, the wait for requests the click started, the result) |
+| Peak memory | the highest sum of resident memory of the server and its Chrome processes, sampled every 200 ms |
+
+Every fixture page records which element each input event landed on, by the name an accessibility snapshot shows for it, and the site logs when each request arrives; the suite matches both with the time of each call. Pages report their input events over a WebSocket rather than a request, because Playwright waits for the requests an action starts and would count the report in the click's time. An action that returned an error (Playwright refused it, as for the covered button in `overlay`) is not a wrong-element action.
+
+With `--b <config>` every task runs in both configurations, in pairs, and the configuration that runs first alternates from one round to the next, so a warm cache or a machine that heats up weighs on both sides. The second table gives, per task and for all tasks together, the median of the paired differences (B minus A) relative to A, in how many pairs B was lower and higher, and from five rounds on a 95% bootstrap interval. `--smoke` runs four tasks once; CI runs it on every pull request. `--json` and `--out <file>` give the full report, every tool call included.
+
+Configurations are data in `bench/browser/lib/configs.mjs`: server flags, `identity.json` keys, environment, another build of the server, headed or headless. The built-in ones:
+
+| Configuration | What changes |
+|---|---|
+| `default` | nothing: the server as installed |
+| `headed` | a visible Chrome window |
+| `settle-100` | `"settle": "100ms"` |
+| `settle-0` | `"settle": "0"`: no wait after an action, which isolates what the wait costs a click |
+| `block-heavy` | blocks images, media and fonts |
+| `tabs-4` | at most 4 open pages |
+| `humanize-light`, `humanize-full` | human-like input levels (needs a turno-browser that has them) |
+| `lightpanda` | read mode on Lightpanda (needs `lightpanda` on PATH or `TURNO_LIGHTPANDA_PATH`; tools read mode refuses count as failed tasks) |
+| `camoufox` | Camoufox as the engine (needs Camoufox and a matching `playwright-core`, see [Camoufox](/docs/browser/engines#camoufox)) |
+| `user-agent-coherent`, `user-agent-coherent-tz` | `"userAgent": "coherent"`, the second with a time zone other than the computer's; both expect the headless token gone and the consistency checks to pass |
+| `timezone-other`, `locale-other` | a time zone (`Pacific/Auckland`) or a locale (`fr-FR`) other than the computer's; both expect a worker to read what its page reads, and the headers to match |
+
+A configuration the server does not accept (an unknown `identity.json` key, engine or flag, or a Lightpanda or Camoufox that is not installed) is reported as unsupported instead of failing. More go in a JSON file passed with `--config-file`, for example a before and after of an update, or Chrome Beta:
+
+```json title="configs.json"
+[
+  { "name": "main", "description": "the build on main", "bin": "../turno-main/packages/browser/dist/bin/mcp.js" },
+  { "name": "beta", "description": "Chrome Beta", "args": ["--browser", "chrome-beta"] }
+]
+```
+
+```sh
+pnpm bench:browser --config-file configs.json --a main --b default --rounds 5
+```
+
+The tasks are scripted so the suite needs no model. `--driver` runs them with a real model deciding instead: `claude-code` drives each task with one `claude -p`, `codex` with one `codex exec`, both on your own login, and `--model` picks the model (`claude-haiku-5-5` and `gpt-5.6-luna` by default, low reasoning effort for Codex; `--model claude-sonnet-5-5` for a quality run). The CLI gets each task's request in words and the page to start on, and talks to the run's own server through a small stdio MCP server that forwards every call to the suite, so each call is recorded like a scripted step and the checks stay the same: success, steps, time, tokens and wrong-element actions compare directly with the scripted runs.
+
+```sh
+pnpm bench:browser --driver claude-code --tasks form,overlay,shadow,dialog,find --rounds 1
+pnpm bench:browser --driver codex --tasks form,overlay,shadow,dialog,find --rounds 1
+```
+
+The CLI gets only the tools that act on or read the page and its tabs. The bridge lists nothing else and refuses any other call, a `browser_batch` step included, and it takes `filename` out of the tools that save results to a file. That leaves out `browser_run_code_unsafe` (code in the server process), file uploads and drops, the storage state, PDF, video, tracing and recording tools, `browser_login`, and the tools that need the client's own model (`browser_act`, `browser_extract`, `browser_observe`). The run's identity also gets a policy that turns `run_code` and `login` off in the server itself. The CLI gets the browser for that one invocation only, and nothing is added to or changed in your configuration:
+
+| | Claude Code | Codex |
+|---|---|---|
+| MCP server | `--mcp-config` (a throwaway file) with `--strict-mcp-config` | `-c mcp_servers.turno-browser...` overrides, with `--ignore-user-config`; the bridge's token goes through the environment, not the command line |
+| Other tools | built-in tools off (`--tools ""`), only `mcp__turno-browser` allowed, everything else refused (`--permission-mode dontAsk`) | shell, apps, plugins, hooks, subagents, image tools and web search off; read-only sandbox on a throwaway folder; nothing approved; a run that used any tool outside the browser fails. Code mode stays on, because without it Codex does not see MCP tools |
+| Settings | no settings files, no slash commands (`--setting-sources ""`, `--disable-slash-commands`) | no `config.toml`, no rules (`--ignore-rules`) |
+| Session | not saved (`--no-session-persistence`) | not saved (`--ephemeral`); its databases and logs go to a throwaway folder. It reads its login from its own home (`CODEX_HOME` or `~/.codex`) and may refresh its model list there |
+| Reported | turns, tokens in and out (cache included), cost at list prices | tokens in and out; no cost |
+
+The run also reports the model's usage per task and a line per task with success, seconds, dollars and steps, and which tools it called. A run spends your subscription or API credit, so pick a few tasks and one round. The drivers never run in CI (when `CI` is set they say so and exit 0), and when a CLI is not installed or not logged in the suite says which and runs nothing. Wall time includes starting the CLI. Actions inside a `browser_batch` are not checked for the wrong element (the count covers the calls that name one).
+
+First baseline: Apple M3, 16 GB, macOS, Node 26.13, Chrome 158 headless, turno-browser 0.12.1, Claude Code 2.1.332 and Codex 0.153.2, 2026-11-29, one round each (raw output in [bench/results](https://github.com/wimo-dev/turno/tree/main/bench/results)). Success, seconds, dollars, steps:
+
+| Task | Claude Code, `claude-haiku-5-5` | Codex, `gpt-5.6-luna` |
+|---|---|---|
+| `form` | 1/1, 8.3 s, $0.0038, 6 steps | 1/1, 24.1 s, 4 steps |
+| `overlay` | 1/1, 13.9 s, $0.0024, 9 steps (1 error) | 1/1, 20.5 s, 4 steps |
+| `shadow` | 1/1, 9.8 s, $0.0015, 5 steps | 1/1, 19.4 s, 3 steps |
+| `dialog` | 1/1, 9.8 s, $0.0017, 6 steps (1 error) | 1/1, 22.3 s, 5 steps |
+| `find` | 1/1, 7.3 s, $0.0011, 2 steps | 1/1, 11.2 s, 2 steps |
+
+No wrong-element actions in either. Claude Code read 27,000 to 87,000 input tokens per task, 73 to 93% of them from its cache, and wrote 220 to 890; Codex read 77,000 to 116,000 (59 to 91% cached) and wrote 160 to 430. Codex grouped actions in `browser_batch` twice. One round is a smoke test of the harness, not a comparison: use more rounds before reading a difference.
+
+Apple M3, 16 GB, macOS, Node 26.13, Chrome 157 headless, turno-browser 0.3.0, 2026-11-19, `default` against `settle-100`, five rounds (raw output in [2026-11-18-m3-16gb-browser-eval-settle.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-18-m3-16gb-browser-eval-settle.json), whose name carries an earlier local date; its `startedAt` is in UTC). Medians, then the median of the paired differences with its 95% interval:
+
+| Task | Calls | Tokens | Wall time, default | Wall time, `settle-100` | Difference |
+|---|---|---|---|---|---|
+| `form` | 5 | 529 | 1,354 ms | 542 ms | -59% [-1,012, -699 ms] |
+| `popup` | 9 | 576 | 876 ms | 411 ms | -46% [-588, -247 ms] |
+| `overlay` | 6 (1 error) | 495 | 6,837 ms | 5,545 ms | -18% [-1,479, -1,132 ms] |
+| `slow` | 5 | 335 | 3,789 ms | 3,106 ms | -13% [-940, +3,013 ms] |
+| `tabs` | 66 | 6,727 | 9,549 ms | 6,518 ms | -31% [-5,847, -1,938 ms] |
+| `shadow` | 5 | 338 | 1,205 ms | 329 ms | -73% [-1,046, -728 ms] |
+| `frames` | 5 | 392 | 2,357 ms | 680 ms | -67% [-2,357, -1,329 ms] |
+| `dialog` | 5 | 308 | 1,223 ms | 450 ms | -67% [-897, -599 ms] |
+| `find` | 2 | 165 | 182 ms | 208 ms | +17% [-135, +135 ms] |
+| all nine | 108 | 9,865 | | | -36% [-11.8, -4.4 s] |
+
+Every run of both configurations succeeded, with the same calls and tokens: a shorter settle changes only the wait. It saves the most where a task is mostly actions (`shadow`, `frames`, `dialog`), little where the time goes to the page (`slow`, whose interval crosses zero) or to one call (`find`). Peak memory was about 1,000 MiB per run (1,630 MiB with ten tabs open) in both. The `overlay` task spends about 5 s in its first click: the click waits out the action timeout before turno says which element covers the button. The machine was busy with other work during the run, which is what the pairs are for.
+
+### Evaluation suite, build against build
+
+The suite ran on two builds in one run: the build before the changes that make a call return sooner (commit `96874153`, "before") and the build with them ("after"). Each ran in two configurations: `default`, the server as installed, and `lean`, the `identity.json` keys `"cursor": "off"`, `"live": {"enabled": false}` and `"record": {"screenshots": false, "flows": false}`, which turn off what a call does besides its action. Every task, three rounds, the four configurations in turn with the order rotating from one round to the next. Chrome 159 headless on a devbox, a Linux server with 8 cores (AMD EPYC 7R13) and 31 GB, at normal priority. Each part of the run started only while the 1-minute load average was under 2. The task times are medians of three runs, and the last row is the median of the three round totals.
+
+| Task | `default` before | `default` after | `lean` before | `lean` after |
+|---|---|---|---|---|
+| `form` | 800 ms | 539 ms | 417 ms | 440 ms |
+| `popup` | 816 ms | 569 ms | 457 ms | 501 ms |
+| `overlay` | 998 ms | 889 ms | 754 ms | 788 ms |
+| `slow` | 3,015 ms | 2,942 ms | 2,900 ms | 2,917 ms |
+| `tabs` | 5,775 ms | 4,073 ms | 3,257 ms | 3,281 ms |
+| `shadow` | 486 ms | 427 ms | 318 ms | 332 ms |
+| `frames` | 918 ms | 755 ms | 642 ms | 656 ms |
+| `dialog` | 432 ms | 320 ms | 269 ms | 289 ms |
+| `find` | 335 ms | 332 ms | 298 ms | 300 ms |
+| `count` | 179 ms | 164 ms | 156 ms | 155 ms |
+| `clicks` | 3,098 ms | 2,471 ms | 1,925 ms | 2,126 ms |
+| All eleven | 16,818 ms | 13,502 ms | 11,364 ms | 11,817 ms |
+
+Every task passed in every run, and no action landed on another element than the one the call named, in 111 actions per configuration. The total of `default` was lower after the changes in each of the three rounds (16,676 to 16,861 ms before, 13,447 to 13,504 ms after). `lean` has no screenshot, flows or cursor for the changes to move; its total was 4.0% higher after them (11,271 to 11,450 ms before, 11,763 to 11,875 ms after).
+
+By tool, the median call in the same run, in ms:
+
+| Tool | Calls, `default` after | `default` before | `default` after | `lean` before | `lean` after |
+|---|---|---|---|---|---|
+| `browser_click` | 102 | 258 | 231 | 186 | 201 |
+| `browser_type` | 9 | 120 | 85 | 52 | 54 |
+| `browser_fill_form` | 3 | 369 | 193 | 143 | 153 |
+| `browser_navigate` | 33 | 82 | 70 | 56 | 55 |
+| `browser_tabs` | 129 | 63 | 18 | 14 | 13 |
+| `browser_handle_dialog` | 3 | 187 | 126 | 127 | 126 |
+| `browser_snapshot` | 33 | 14 | 15 | 13 | 13 |
+| `browser_find` | 33 | 16 | 16 | 15 | 15 |
+| `browser_wait_for` | 24 | 18 | 22 | 14 | 14 |
+| `browser_read` | 3 | 53 | 55 | 57 | 55 |
+
+The calls that act return sooner, and a call that only reads takes about as long as before. After an action, the recording takes its screenshot once the result has been sent. The next call that acts waits for that screenshot before its checks read the page (the per-call timing, `do --metrics` or `_meta.timing`, shows the wait as `observe`); a call that only reads (`browser_snapshot`, `browser_find`, `browser_read`, `browser_wait_for`, `browser_tabs` list, the console and network reads) goes on meanwhile, unless turno brings another tab to front, opens a tab or loads a parked one around it. The suite has no model between its calls, so it sends the next call at once. With a pause of 1 s before each call, as a model takes to answer, one more round of every task summed the time spent in calls, pauses left out: 15,384 ms before and 11,237 ms after with `default`, 10,269 ms before and 11,017 ms after with `lean`. Every run passed there too.
+
+### turno-browser 0.20.0 against 0.19.0
+
+The suite again, one release against the next: 0.19.0 installed from npm, and a build of commit `3bc9bf3c`, whose package code is the same as in 0.20.0. Both in the default configuration, three rounds, the two builds in turn with the order changing from one round to the next. Node 26.13.0, Chrome 159 headless, the same devbox, 2026-12-19. The 1-minute load average was 1.15 at the start and at most 6.2 as a task ended; the result file has it for every task run. The task times are medians of three runs, and the last row is the median of the three round totals (raw output in [2026-12-19-devbox-browser-0-20-0-vs-0-19-0.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-12-19-devbox-browser-0-20-0-vs-0-19-0.json)).
+
+| Task | 0.19.0 | 0.20.0 |
+|---|---|---|
+| `form` | 743 ms | 542 ms |
+| `popup` | 827 ms | 571 ms |
+| `overlay` | 1,012 ms | 904 ms |
+| `slow` | 3,032 ms | 2,965 ms |
+| `tabs` | 5,815 ms | 4,146 ms |
+| `shadow` | 552 ms | 431 ms |
+| `frames` | 918 ms | 773 ms |
+| `dialog` | 432 ms | 318 ms |
+| `find` | 332 ms | 323 ms |
+| `count` | 208 ms | 181 ms |
+| `clicks` | 3,149 ms | 2,504 ms |
+| All eleven | 16,969 ms | 13,676 ms |
+
+The total is 19.4% lower (16,914 to 17,191 ms with 0.19.0, 13,569 to 13,694 ms with 0.20.0). All 33 task runs passed with each build, and no action landed on another element than the one the call named, in 111 actions per build.
+
+By tool, the median call in the same run:
+
+| Tool | Calls per build | 0.19.0 | 0.20.0 |
+|---|---|---|---|
+| `browser_click` | 102 | 266.5 ms | 233 ms |
+| `browser_type` | 9 | 143 ms | 79 ms |
+| `browser_fill_form` | 3 | 336 ms | 192 ms |
+| `browser_navigate` | 33 | 98 ms | 72 ms |
+| `browser_tabs` | 129 | 63 ms | 20 ms |
+| `browser_handle_dialog` | 3 | 187 ms | 126 ms |
+| `browser_snapshot` | 33 | 15 ms | 14 ms |
+| `browser_find` | 33 | 17 ms | 16 ms |
+| `browser_wait_for` | 24 | 17 ms | 24.5 ms |
+| `browser_read` | 3 | 60 ms | 61 ms |
+
+The calls that act return sooner. The reads take about as long as before, and `browser_wait_for` took 7.5 ms longer at the median.
+
+One click on a page whose text changes in every frame, with `bench/browser/wait-ceiling.mjs` on the same two builds, nine clicks per case (median, then the lowest and the highest):
+
+| Click | 0.19.0 | 0.20.0 |
+|---|---|---|
+| A link to a page that changes every frame | 11,166 ms (11,149 to 11,168) | 705 ms (687 to 727) |
+| One quick request, the page changes every frame | 6,135 ms (6,134 to 6,153) | 236 ms (233 to 254) |
+| No request, the page changes every frame | 635 ms (634 to 682) | 220 ms (208 to 256) |
+| One quick request, a calm page | 252 ms (251 to 268) | 236 ms (234 to 236) |
+| A link to a calm page | 266 ms (249 to 267) | 256 ms (236 to 275) |
+
+### Per-call storage work
+
+After every browser call the server reads the context's cookies and the page's web storage so that cookie and storage values never reach the model, and a call that ends on a page that just loaded waits, up to 2 s, for that page's challenge check. `pnpm bench:storage` measures both on a throwaway identity seeded with 0, 1,000 and 5,000 cookies (`--cookies` for other counts): the wall time of `browser_tabs list`, a call with no browser work of its own; `context.cookies()` alone; the masking step on the same cookies, first and then warm; and the challenge check on the blank page and the 400-row catalog.
+
+Apple M3, 16 GB, macOS, Chrome 158 headless, turno-browser 0.12.1, 2026-11-29, medians of 15 calls, in ms:
+
+| Cookies | Call | Read | Mask, first | Mask, warm | Check, blank | Check, catalog |
+|---|---|---|---|---|---|---|
+| 0 | 42.1 | 0.4 | 0.2 | 0.0 | 0.4 | 1.0 |
+| 1,000 | 43.8 | 6.4 | 15.2 | 0.3 | 0.4 | 1.3 |
+| 5,000 | 52.9 | 17.2 | 26.9 | 1.3 | 0.3 | 1.0 |
+| 10,000 | 52.3 | 14.6 | 39.7 | 16.9 | 0.2 | 1.8 |
+
+Five thousand cookies add about 10 ms to every call, most of it the read; the challenge check takes 1 to 2 ms on these pages, far below its 2 s limit. Past 8,192 values the masking cache starts forgetting values it needs again, so with 10,000 cookies the warm step goes from 1.3 to 16.9 ms.
+
+### Step costs
+
+`pnpm bench:steps` measures what each step of an agent costs on the server side, apart from the time a model takes to decide: the tool list a client sends the model every turn (how many tools, the bytes and estimated tokens of their definitions), and per page the time of `browser_navigate`, of `browser_snapshot` (median of 3) and of `browser_take_screenshot` (median of 2), with the tokens of the snapshot the model gets against the snapshot as upstream Playwright writes it (`browser_read` with `full: true`). Then, for each humanize level (`--levels`, all four by default), the time of `browser_click` on a button that only changes the page (two buttons in turn, about 490 px apart), of `browser_click` on a button at least 1,500 px below the view of a freshly loaded page (after an untimed click at its top), and of `browser_type` with 14 and 60 characters into a text field, medians of `--rounds` calls (5 by default). These run on the local fixture pages; explicit levels apply there too, while `auto` resolves to no human-like input on `127.0.0.1`. `--public` adds example.com, a Wikipedia article, a GitHub repository, BBC News and Hacker News, and typing "browser automation" into Wikipedia's search box under the default level (never submitted). Public pages are third-party sites that see the visit, and their content changes, so their numbers hold for the day they were taken. Every part runs headless on a throwaway identity in a throwaway `HOME`; tokens are bytes / 4. With `--out`, the result file starts with the command, the commit, the machine, its load average and the start time in UTC.
+
+Apple M3, 16 GB, macOS, Node 26.13, Chrome 158 headless, turno-browser 0.13.0, 2026-11-29 (raw output in [bench/results](https://github.com/wimo-dev/turno/tree/main/bench/results)). The default tool list: 76 tools, 58,065 bytes, about 14,500 tokens of definitions. Per page, in ms and tokens:
+
+| Page | Navigate | Snapshot | Snapshot tokens | Upstream tokens | Screenshot |
+|---|---|---|---|---|---|
+| example.com | 439 | 13 | 381 | 418 | 77 |
+| Wikipedia article | 1,508 | 98 | 462 (table of contents) | 34,425 | 83 |
+| GitHub repository | 2,224 | 323 | 9,982 | 21,600 | 271 |
+| BBC News | 2,101 | 970 | 6,624 | 12,318 | 416 |
+| Hacker News | 1,735 | 53 | 3,639 | 11,348 | 102 |
+| 400-row catalog (local) | 172 | 68 | 10,294 | 18,301 | 75 |
+
+Screenshots were 1200x765 PNGs. That run's result file predates the command, commit and load fields. Input on the local pages, medians of 5 calls, in ms:
+
+| Humanize | Click | Type 14 characters | Type 60 characters |
+|---|---|---|---|
+| `off` | 284 | 116 | 86 |
+| `light` | 719 | 1,944 | 7,663 |
+| `full` | 1,567 | 3,098 | 10,082 |
+| `auto` (on `127.0.0.1`) | 275 | 100 | 77 |
+
+Input again on 2026-11-30, with the click below the view: `node bench/browser/steps.mjs --levels off,light,full --rounds 8`, Apple M3, 16 GB, macOS 27.2.1, Chrome 158 headless, a build of main after turno-browser 0.13.0 with unreleased fixes including [#216](https://github.com/wimo-dev/turno/pull/216), load average 2.6 at the start, medians of 8 calls, in ms ([2026-11-30-m3-16gb-browser-steps-humanize.json](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/bench/results/2026-11-30-m3-16gb-browser-steps-humanize.json)):
+
+| Humanize | Click, about 490 px | Click 1,500 px below the view | Type 14 characters | Type 60 characters |
+|---|---|---|---|---|
+| `off` | 184 | 300 | 41 | 35 |
+| `light` | 545 | 559 | 1,817 | 7,062 |
+| `full` | 1,367 | 3,596 | 2,716 | 10,156 |
+
+Typing "browser automation" into Wikipedia's search box under `auto` took 265 ms (median of 3), with the [typing budget](/docs/browser/actions#typing-budget). Most calls take tens or hundreds of milliseconds; navigation and human-like typing take seconds. Other benchmark runs shared the machine, so treat single numbers as rough.
+
+### Fingerprint and event bench
+
+`pnpm bench:fingerprint` opens a local probe page through the server and runs fixed steps with the stock tools: a click, a hover, a typed text, a text typed with `slowly`, and a click on a button below the fold. The page records what any site can observe and posts it to the bench, so reading the result never touches the page:
+
+- **navigator**: user agent, client hints and their agreement with it, languages, plugins, WebGL renderer, window size and its fit in the screen, color scheme and other media preferences, permissions;
+- **automation markers**: `navigator.webdriver` and how it is defined, globals that Playwright, Puppeteer or Selenium leave, and any global plain Chrome does not have;
+- **consistency**: the headers of the page's own request against what the page reads (User-Agent, Accept-Language, the client hints brands and platform), a dedicated worker against its page (user agent, platform, languages, time zone, date format), and the language dates are formatted in against the first language;
+- **protocol side effects**: DOM calls that come from outside the page's own scripts, whether `navigator.credentials` methods print as Chrome's own at load and during input, whether the page's Content Security Policy holds, and the old `Runtime.enable` console leak;
+- **input events**: `isTrusted`, timing, coordinates and coalesced events of every pointer, key and wheel event, and the pointer path before the click.
+
+The reference is the same installed Chrome started directly on the probe page, with no automation at all and a throwaway profile; `matches-plain-chrome` lists the fields that differ. Each check is `pass`, `info` (a fact, not a problem), `warn` (something a detector can see) or `fail` (a contradiction or a plain automation marker).
+
+In the run made for [#93](https://github.com/wimo-dev/turno/pull/93) (merged 2026-11-19, no result file in the repository), with the default configuration of that day, headed, every navigator, automation and protocol check passes and the fields match plain Chrome. The input checks warn, as expected for the stock tools: the cursor makes one move to the exact center of the target, the button is pressed and released within 2 ms, `slowly` types a key every 1 to 5 ms, plain typing arrives as one input event, and a click below the fold scrolls in one jump. Those are what human-like input changes; the `humanize-light` and `humanize-full` configurations state in `expect` which input checks they must turn into a pass, and the bench fails when they do not.
+
+To catch a regression after a Patchright or Chrome update, keep a report and compare the next run with it; the exit code is 1 when a check got worse:
+
+```sh
+pnpm bench:fingerprint --headed --out before.json
+# update patchright-core or Chrome, rebuild
+pnpm bench:fingerprint --headed --baseline before.json
+```
+
+The public detector pages run only when you set `TURNO_BENCH_PUBLIC_DETECTORS=1`: rebrowser bot-detector, Sannysoft, CreepJS, and the TLS fingerprint at browserleaks, whose JA4 and HTTP/2 hashes must match plain Chrome's exactly. These are third-party sites: they see the visit, your IP address and your browser. The bench always uses the throwaway identity, never a profile you signed into. Measured once on the machine above, headed: Sannysoft 0 of 31 tests failed, CreepJS 0% headless, JA4 and HTTP/2 identical to plain Chrome, and rebrowser 16 of 16 passed (Chrome 157). Playwright turns off Chrome's third-party storage partitioning, which a normal Chrome has, and rebrowser flagged it as `storagePartitioning`; turno passes Playwright's list of disabled features without that one, so it stays on.
+
+`turno browser bench`, in the CLI, is a different tool: it launches engines directly through Playwright, without the MCP server, against the public pages and your own URLs. This bench drives the server you run, adds the local probe and the input events, and lives in the repository.
+
+### Reputation bench
+
+`pnpm bench:reputation` runs the detectors anti-bot vendors build on against turno's Chrome and against the same installed Chrome started directly, with no automation, a throwaway profile and the mock keychain, in the same mode (headed or headless) on the same machine. Every detector page is served by the bench itself on `127.0.0.1` from a copy pinned to a commit or a release and to its SHA-256 (`bench/browser/lib/sources.mjs`, downloaded once into `bench/browser/.cache`); a copy whose hash changed is refused. The browsers never visit a third-party site.
+
+| Suite | What it reads |
+|---|---|
+| [rebrowser-bot-detector](https://github.com/rebrowser/rebrowser-bot-detector) | every test, including the ones that need the automation to act: the bench runs the calls the page asks for, the way an agent's `browser_evaluate` would |
+| [CreepJS](https://github.com/abrahamjuliot/creepjs) | the headless section (its percentages and the signals behind them) and the lies |
+| [BotD](https://github.com/fingerprintjs/BotD) | the verdict and which of its detectors fired, with BotD's own usage reporting off |
+| probe | the fingerprint bench's page: navigator, automation markers, protocol side effects, consistency, and the input events: mousemove rate, clicks with no movement before them, coalesced and `pointerrawupdate` events, `isTrusted`, and whether the page had focus and was visible when input arrived |
+
+Each detector posts its own result to the bench through a small reporter script, so reading a result never needs the automation and a plain Chrome reports the same way. Two upstream lines are changed when served, to keep the browser on the machine: rebrowser's Content Security Policy test loads its script from the bench's second origin instead of w3schools.com, and its Chrome version test reads the latest stable release from the bench, which asks chromiumdash once (`--offline` skips that, and that one test then says it cannot tell).
+
+A difference from plain Chrome is a `fail` when a detector gives turno a verdict it does not give plain Chrome (a red rebrowser test, a higher CreepJS headless percentage, more lies, a BotD bot verdict), a `warn` for the softer signals of the same kind, and `info` otherwise. The bench exits 1 on a `fail`. The JSON report (`--out`) carries the Chrome and patchright-core versions it ran with, and `--history <file>` adds the run to a file keyed by those two versions, which is how a patchright-core or Chrome update is compared with the last one that passed.
+
+Plain Chrome gets no input, so its event numbers show only what the page sees on its own. `--human` opens it headed on the probe page and lists the steps for you to do by hand; your input then becomes the reference the event numbers are compared with.
+
+### Caveats
+
+- Passing a detector page says little about how a real site scores a visit; the value is the trend between runs and configurations.
+- The tasks are scripted. They measure the server's part (calls, waits, result size, memory), not a model's choices.
+- Tokens are estimated from bytes; a real tokenizer gives somewhat different numbers, the same way for both sides of an A/B.
+- Memory is RSS summed over the processes, which overstates real pressure as in the gateway benchmark above.
+- Other work on the machine adds noise to wall time. Pairs and alternation spread it over both sides, and the interval shows how much is left; run five rounds or more before trusting a difference.

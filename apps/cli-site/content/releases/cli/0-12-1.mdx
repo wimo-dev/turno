@@ -1,0 +1,47 @@
+---
+title: turno 0.12.1
+description: "The gateway sends nothing upstream for a client that goes away while it starts the server, and a request a shared server sends while it handles a call goes only to the session whose call it belongs to."
+product: cli
+version: 0.12.1
+date: 2026-12-13
+with: ["turno-browser@0.18.0"]
+---
+
+The gateway sends nothing upstream for **[a client that goes away while it starts the server](/docs/concepts/gateway#what-it-does)**, and **[a request that a shared server sends while it handles a call](/docs/concepts/scopes#servers-that-ask-the-user)** goes only to the session whose call it belongs to. It goes with [turno-browser 0.18.0](/releases/browser/0-18-0).
+
+## Upgrade
+
+<Upgrade>
+
+**Update `turno-cli` and `turno-browser` together**, as with every release.
+
+</Upgrade>
+
+## Highlights
+
+<Highlight area="Gateway" title="What the gateway sends, and to which session" href="/docs/concepts/scopes#servers-that-ask-the-user" more="Servers that ask the user">
+
+A client that goes away while the gateway starts its server:
+
+- **Nothing sent**: the gateway does not send a tool call, a `subscriptions/listen` stream's resource subscriptions or a `resources/subscribe` whose client goes away during that start.
+- **A closed request or a cancelled subscribe**: a 2026-07-28 client that closes the request during that start, or a 2025-11-25 session that cancels a subscribe, has nothing sent upstream.
+
+A request that a shared server sends while it handles a call (sampling, elicitation, roots) goes only to the session whose call it belongs to:
+
+- **The call it belongs to**: the call whose response stream carried it (a remote server over Streamable HTTP), else the call named by `relatedRequestId` in the request's `_meta`, which must be in flight, else the one call in flight on that server.
+- **An error**: a server request with several calls in flight or none, or that names a call that has ended, is answered with an error. For a stdio server the error suggests `scope = "session"` or `exclusive = true`.
+- **Log lines**: a server log line that the gateway cannot tie to a call goes to the server's one session, and to none when several use it.
+- **Elicitations**: an elicitation's `notifications/elicitation/complete` goes only to the session that answered that elicitation, and one with an id no session answered is dropped. An elicitation id that another session's elicitation holds is refused.
+- **Exclusive servers and leases**: a session that an `exclusive` server turns away does not join its instance, and a session whose lease passes to another leaves it, which releases its subscriptions and tells a server that tracks sessions that it ended.
+
+</Highlight>
+
+## More
+
+- **`turno doctor`**: fails on a `TURNO_SECRET_STORE` that names no store turno can use, with the same line and advice as `turno doctor --security`. See [TURNO_SECRET_STORE names no usable store](/docs/troubleshooting/secret-store-invalid).
+
+## Links
+
+- Full changelog: [turno-cli](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.1/packages/turno/CHANGELOG.md).
+- [What the gateway does](/docs/concepts/gateway#what-it-does), [servers that ask the user](/docs/concepts/scopes#servers-that-ask-the-user) and what `turno doctor` says: [TURNO_SECRET_STORE names no usable store](/docs/troubleshooting/secret-store-invalid).
+- [turno-browser 0.18.0](/releases/browser/0-18-0).

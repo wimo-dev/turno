@@ -1,0 +1,263 @@
+---
+title: My sessions stall at the usage limit
+description: Let turno move a live Claude Code session to another of your accounts when its account nears a limit, and continue the same conversation in its terminal.
+---
+
+This guide turns on `turno rotate`, so a long session that runs while you are away moves to another of your accounts before its own account is used up, instead of waiting until you paste a `--resume` command into a new terminal.
+
+turno already knows how much each account has used and which sessions are live. rotate adds the trigger and the typing: a watcher reads both, asks the session to pause, ends it, and starts the same conversation again under another profile, in its terminal and in the folder the conversation began in. It works for Claude Code profiles, on the machine where the watcher runs.
+
+<Callout title="Check your plan first" type="warn">
+Each account you add is yours and stays bound by its vendor's terms; turno does not change them. Check that your plan allows several accounts, and use each one for what its terms allow (for example, a work account for work): `exclude` keeps an account out of rotate. Vendors' usage policies forbid using accounts to get around usage limits or safeguards, so read your plan's terms before you turn rotate on, and do not use it for that. See [Vendor terms](/docs/security#vendor-terms).
+</Callout>
+
+## What you need
+
+- Two or more Claude Code profiles, each signed in on this machine ([I have work and personal accounts](/docs/guides/work-and-personal) sets them up). A profile that turno finds signed out here is never a target; when it cannot tell, it counts as signed in.
+- Sessions that run in an Orca terminal or in a tmux pane. rotate types into the terminal; it does not read the screen or drive the mouse.
+
+## When it acts
+
+Every 60 seconds the watcher looks at each live session. A session moves when all of this holds:
+
+- **Its account is near the limit.** The 5-hour or the weekly window is at `threshold` percent used or more (95 by default), and that window resets later than the account would run out. The pace comes from how fast the window rose over the last hour; until there are two readings five minutes apart, the reset has to be more than 20 minutes away. A window that already reset counts as empty. When the window resets before the account would run out, nothing moves: the session waits for the reset.
+- **The usage is recent.** It comes from the snapshot the status line last wrote for the profile, the numbers [`turno limit show`](/docs/reference/cli/limit) prints. A snapshot older than 10 minutes counts as unknown, and rotate does nothing on it. The status line writes the snapshot when a percentage changes, so a session moves within 10 minutes of a change in its account's usage. After a skip (no target, or a reset that comes first) it moves only after the next change, which for the weekly window can be an hour or more away.
+- **Another profile has room.** A target is a profile of the pool (every Claude Code profile that is not excluded, unless `pool` lists some) that is not signed out here, is not marked exhausted, can see the conversation's transcript (its `projects` folder holds it, or links to the one that does), and has used less than 70% of its 5-hour window and less than 90% of its weekly one. The room counts what rotate already sent that way in the last hour, 10 points of it per move, so a profile that took a move lately has less. The one with the most room wins, and a tie goes to the profile rotate moved a session into longest ago. When none qualifies, rotate records "no target" and the session keeps working until its own limit.
+- **The session did not move lately.** A session is not moved twice within 30 minutes, and at most three times in 24 hours.
+
+When several sessions of one account qualify in the same tick, all of them get their pause prompt at once, so they pause while quota remains. Each session's target is chosen when it is asked to pause, and every choice uses up 10 points of that target's room, so the sessions spread over the targets. Their relaunches then run one at a time.
+
+## Which sessions it can move
+
+rotate moves interactive Claude Code sessions (started with `claude`) that run in:
+
+- an Orca terminal, or
+- a tmux pane.
+
+Sessions started with `claude -p`, through the SDK or from the desktop app are left alone, since whatever started them owns their lifecycle, and they do not show in `turno rotate status`. A session in a plain terminal has nothing to type into: `turno rotate status` lists it as `no terminal`, and the watcher skips it. For a session in tmux inside Orca, rotate types through tmux, since it names the exact pane.
+
+A session started without turno's launcher has no run record, and turno gives it the `system` profile. rotate moves it only when its `CLAUDE_CONFIG_DIR` is unset or names that profile; otherwise its account is not sure, and the watcher skips it as `profile unknown`.
+
+`terminal = "orca"` or `terminal = "tmux"` limits rotate to one of them; the default, `auto`, follows where each session runs. rotate runs `orca` (`orca-ide` on Linux) and `tmux` from `PATH`; [`TURNO_ORCA`, `ORCA_CLI_COMMAND` and `TURNO_TMUX`](/docs/reference/environment) name other programs.
+
+## What happens to one session
+
+<Steps>
+<Step>
+
+### Claim
+
+turno writes a small claim file for the session. While a fresh claim exists, no second rotation of that session starts, from the watcher or from `turno rotate now`.
+
+</Step>
+<Step>
+
+### Wait until the session is idle
+
+rotate types only into a session that reports itself idle. While it works, or waits at a dialog, a picker or a permission prompt, rotate waits too, and the wait counts against `ready_timeout`. A session still not idle when `ready_timeout` passes is let go: nothing was typed, and a later tick moves it once its turn is over (a session that reaches its limit stops its turn). If the account runs out first, no pause prompt is typed, and rotate goes on to end the session.
+
+</Step>
+<Step>
+
+### Type the pause prompt
+
+The `pause_prompt` arrives as the session's next turn. The default asks the session to write a resume note, release its locks and run `turno rotate ready`. When the terminal does not confirm that the prompt arrived, rotate does not type it again: the log says so, and rotate waits for ready as usual.
+
+</Step>
+<Step>
+
+### Wait for ready
+
+The session says it has paused by running `turno rotate ready`. rotate waits for that up to `ready_timeout` from the prompt. If the account runs out first, or the time passes, rotate goes on and the log says the pause was not confirmed: the transcript is on disk, so the new session still reads the whole conversation.
+
+</Step>
+<Step>
+
+### End the old session
+
+First rotate checks that the terminal answers and that the conversation still runs in the process it found; if not, it ends nothing and records a failure. Once the pause turn is over, rotate types `/exit`. A process that is still alive 20 seconds later gets SIGTERM, and SIGKILL 10 seconds after that. A session that is not idle by then is ended with the signals, since `/exit` typed into a dialog would answer it. The new session never starts while the old process lives.
+
+</Step>
+<Step>
+
+### Relaunch in the same terminal
+
+rotate types `cd <folder> && <launcher> <target> --resume <session> '<resume prompt>'`, where the folder is the one the conversation began in. If the terminal closed with the session, rotate opens a new one in that folder and the `launched` entry of the log names it: an Orca terminal, or in tmux a window in the old pane's session, or a session of its own called `turno-rotate-` and the first 8 characters of the session id when that session is gone too.
+
+</Step>
+<Step>
+
+### Check that it runs
+
+For up to 120 seconds turno looks for a process with that session id under the target profile. If there is none, the claim is marked failed and left for you, with the line that continues the conversation by hand. There is no retry.
+
+</Step>
+</Steps>
+
+Every state change is written to the claim and appended to the log.
+
+## What it never does
+
+- **It never moves a session onto an excluded profile, or off one.** `turno rotate now` refuses an excluded profile on either side too. The watcher never moves a session onto or off a profile outside a non-empty `pool`; `turno rotate now` applies `pool` to the target only.
+- **It never touches a non-interactive session.** A session started with `claude -p`, through the SDK or from the desktop app is left to whatever started it.
+- **It never types into a session that is not idle.** Not the pause prompt, and not `/exit`.
+- **It never runs two copies of a conversation.** The new session starts only when the old process is gone and no other process runs that conversation. A step that may or may not have happened is recorded and never repeated.
+- **It never signs in.** A profile that is signed out on this machine is not a target, and the new session uses the target's own login: turno does not read, copy or forward tokens.
+- **It never moves a session to another machine.** Each machine has its own watcher, and nothing runs over SSH.
+- **It never touches Codex, Copilot or Cursor profiles.** The usage windows come from Claude Code only.
+- **It never sends a message elsewhere.** The record is the log and `turno rotate status`.
+
+## Turn it on
+
+<Steps>
+<Step>
+
+### Add the table
+
+```toml title="~/.config/turno/config.toml"
+[rotate]
+exclude = ["work"]
+```
+
+The table is the switch: without `[rotate]` rotate is off, and with it rotate is on unless the table says `enabled = false`. `exclude` names profiles that take no part: never a target, and their sessions are never moved. The watcher reads config.toml at every tick, so an edit applies at the next one.
+
+</Step>
+<Step>
+
+### See what rotate sees
+
+```sh
+turno rotate status
+```
+
+```text
+rotate: on
+
+Sessions
+  api-refactor  personal  idle  96%  orca term_4f2a  3f2a91c4-7b1e-4c55-9d02-5e8a1c7b6a10
+  docs-pass  side  busy  41%  tmux %3  b81c0e77-2d4a-4f9b-a6d3-0c5e9f1a2b34
+
+Usage
+  personal  5-hour 96%  weekly 31%  (updated 0 min ago)
+  side  5-hour 41%  weekly 12%  (updated 1 min ago)
+  work  5-hour 41%  weekly 12%  (updated 3 min ago)
+```
+
+Each session shows its name, profile, status, the percent used of its account's fuller window, where it runs and its id. A profile missing from Usage has no snapshot yet, so it is never a target and its sessions are skipped as `usage unknown`. `--json` prints the same as data.
+
+</Step>
+<Step>
+
+### Move one session by hand
+
+```sh
+turno rotate now 3f2a
+```
+
+`now` takes a session id, or its first characters, and runs the sequence above once, whatever the session's usage. It picks the profile with the most room, or the one you name with `--to personal`, and prints `<session> now runs under <profile>` when the new session runs. It refuses an excluded profile on either side, and a target outside `pool`.
+
+</Step>
+<Step>
+
+### Run the watcher as a service
+
+```sh
+# the service file and the commands, nothing written
+turno rotate install --dry-run
+turno rotate install
+```
+
+On macOS it writes `~/Library/LaunchAgents/dev.turno.rotate.plist`, on Linux the systemd user unit `~/.config/systemd/user/turno-rotate.service`, and loads it: the watcher starts now, at every login, and again after a crash. It copies `PATH` from the shell you ran it in, since the terminals' programs and the launcher have to be found there. A file it replaces is first copied to `rotate/backups/` in turno's state folder, never next to it where the service manager could load the copy, and the path is printed.
+
+Run it on each machine that should rotate. `turno rotate watch` in a terminal runs the same watcher until that terminal closes. While the `[rotate]` table is off, the service keeps waiting and starts working once it is on. A `config.toml` that cannot be read does not stop the service either: it reports the error each minute until the file is fixed.
+
+Stopping the watcher (`turno rotate uninstall`, the restart `turno rotate install` does, a logout) ends no session. A move that has not ended the old session lets go of it, and that session runs on; a move that has launches the new session first, within the service's 180-second stop timeout. A tmux server the watcher started for a relaunched session keeps running. Ctrl-C on `turno rotate now` does the same.
+
+</Step>
+</Steps>
+
+## The prompts
+
+Two texts steer a move, and both are yours to change. `pause_prompt` is typed into the old session. The default is:
+
+```text
+Your account is at {percent}% with its reset in {reset_in}. turno will move this session to the {target} profile. Write a resume note with the exact next step, release any locks, then run: turno rotate ready
+```
+
+`resume_prompt` is the first prompt of the new session. The default is:
+
+```text
+Continue from your resume note. This session moved from {source} to {target} because {source} was near its limit.
+```
+
+| Placeholder | Filled with |
+|---|---|
+| `{source}` | the profile the session runs under now |
+| `{target}` | the profile it moves to |
+| `{percent}` | percent used of the window that triggered, as a whole number |
+| `{reset_in}` | time until that window resets, like `33m`, `2h06m` or `5d 18h` |
+| `{session}` | the session id |
+
+Other text in braces stays as written. A prompt is typed as one line: line breaks become spaces. An empty prompt means the default.
+
+The prompts can name commands or skills of your own, so a move does the same wrap-up you would do by hand:
+
+```toml title="~/.config/turno/config.toml"
+[rotate]
+exclude = ["work"]
+pause_prompt = "The {source} account is at {percent}% and resets in {reset_in}. This session moves to {target}. Run /wrap-up to write the resume note, then run: turno rotate ready"
+resume_prompt = "Continue from the resume note. This session moved from {source} to {target}. Run /pick-up first."
+```
+
+Whatever the pause prompt says, it has to end with the session running `turno rotate ready`, because that is how the session says it paused. The command works only from inside the session being moved, and only while a rotation waits for it; anywhere else it exits with an error: `CLAUDE_CODE_SESSION_ID is empty; run this from inside the Claude Code session being moved` outside a session, `no rotation is waiting for session <id>` when none is under way, and `the rotation of session <id> is claimed, not waiting for ready` before the pause prompt went out (another state shows in place of `claimed`). If it never comes, rotate waits `ready_timeout` and goes on without it.
+
+## Every key
+
+```toml title="~/.config/turno/config.toml"
+[rotate]
+enabled = true          # true whenever the table exists
+threshold = 95          # percent used of the 5-hour or weekly window, 50 to 99
+exclude = []            # never a target, and their sessions are never moved
+pool = []               # empty: every Claude Code profile that is not excluded or signed out
+launcher = "turno"      # one word; called as: <launcher> <target> --resume <session> <prompt>
+terminal = "auto"       # auto, orca or tmux
+ready_timeout = "10m"   # how long a session has to say it paused, like "90s"
+# pause_prompt and resume_prompt: see above for their defaults
+```
+
+`pool` lists the profiles that may take part; a profile in both `pool` and `exclude` is an error. With a pool, the watcher moves sessions between the profiles it lists and leaves the others alone; `turno rotate now` applies the pool to the target only. `launcher` is for a machine where a command of your own opens a profile by name; it has to take the profile first, then `--resume <session>` and the prompt. The keys are also in the [config.toml reference](/docs/reference/config-toml).
+
+## Watch it, pause it, put it right
+
+```sh
+turno rotate status          # sessions, usage, claims and the last log entries
+turno rotate pause           # no new move starts; the watcher keeps running
+turno rotate resume          # moves start again
+turno rotate clear 3f2a      # remove a failed or stale claim
+```
+
+`pause` stops the watcher from starting moves; one already under way carries on. `turno rotate watch --once` runs one tick the way the service does and prints what it decided for each session. It acts: a session that qualifies moves.
+
+A move that ended nothing and cannot go on lets go of its session: for example when the session was not idle within `ready_timeout`, when its target was excluded while it waited, or when the watcher stopped. Its claim shows as stale with the reason, and the session may move again from the start, with a new pause prompt, once 30 minutes have passed since the last move.
+
+A move that fails once the old session is ended is not retried. It stays in `turno rotate status` under Claims with the reason, for example that no session showed up under the target in 120 seconds, and the exact line that continues the conversation by hand (`to continue it by hand: cd <folder> && <launcher> <target> --resume <session> '<prompt>'`). A failure before the end that needs a look, such as a terminal that did not answer, says that the session runs on. A failed move holds its session: it does not move again until you run `turno rotate clear <session>` (that also removes the leftover markers a takeover leaves). `clear` refuses a claim that a rotation is still moving. A move whose claim sees no progress for 30 minutes (or `ready_timeout` plus 5 minutes, when that is longer) is marked stale and reported, and never resumed; its session may then move again from the start, with a new pause prompt.
+
+`turno doctor` reports the rotate service, the terminal driver and the pool while rotate is on. A finding has its own page: [not installed as a service](/docs/troubleshooting/rotate-service-not-installed), [installed but not running](/docs/troubleshooting/rotate-service-not-running), [no terminal driver](/docs/troubleshooting/rotate-no-terminal-driver) and [no profile to rotate to](/docs/troubleshooting/rotate-no-profile-to-rotate-to).
+
+To stop the service, `turno rotate uninstall` stops it and removes its file; `turno uninstall` removes it too.
+
+## Where the state and the log live
+
+Everything is under `~/.local/state/turno/rotate/` (`TURNO_STATE_DIR` moves it), in files only you can read (mode 600):
+
+| File | What it holds |
+|---|---|
+| `<session>.json` | the claim on a session: its state, source, target and terminal |
+| `log.jsonl` | one JSON object per line, with `at` (epoch seconds) and `event`: `decision`, `claimed`, `instructed`, `note`, `ready`, `not-confirmed`, `ended`, `launched`, `done`, `failed`, `stale`, `stopped`, `stale-replaced`, `cleared` or `error`, and the session and what it did. A log past 2 MiB becomes `log.1.jsonl` |
+| `samples.json` | the last hour of usage readings, for the pace |
+| `assignments.json` | the moves of the last 24 hours: the per-session limits and the room already handed out |
+| `paused` | present while `turno rotate pause` is in effect |
+| `watch.log` | the service's output on macOS; on Linux it is in `journalctl --user -u turno-rotate` |
+| `backups/` | the service files `turno rotate install` replaced |
+
+The log is the record of every decision and move; no message is sent anywhere else. The flags of every `turno rotate` command are in the [turno rotate reference](/docs/reference/cli/rotate). To open profiles on another machine, see [Several machines](/docs/guides/several-machines).

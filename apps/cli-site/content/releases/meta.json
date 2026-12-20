@@ -1,0 +1,8 @@
+{
+  "title": "Releases",
+  "description": "What is new in each version of turno",
+  "root": true,
+  "pages": [
+    "cli"
+  ]
+}

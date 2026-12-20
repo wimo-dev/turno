@@ -1,0 +1,215 @@
+---
+title: A cancelled tool call that ran anyway
+description: A flaky cancellation test of turno's MCP gateway lost the cancellation inside its own test server, and tracing it found a real race in the gateway, where a call cancelled while its server was still starting was sent once the server came up. turno-cli 0.2.0 drops such a call, 0.12.1 does the same for three cases that first fix did not cover, and since 0.12.2 it also drops a request whose session ends while its server starts.
+date: 2026-12-17
+tags: [debugging]
+product: cli
+releases: ["turno-cli@0.2.0", "turno-cli@0.12.1", "turno-cli@0.12.2"]
+---
+
+turno is a command line tool for people who use a work account and a personal account with their coding agents. An agent reaches its tools through MCP (Model Context Protocol) servers: it calls a tool with a `tools/call` request, and it can cancel a request it has stopped wanting, for example when the user interrupts it, by sending a `notifications/cancelled` message with that request's id. turno's [gateway](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.2/apps/docs/content/docs/%28docs%29/concepts/gateway.mdx), `mcpd`, is one local process that every session of every agent reaches, and that starts each MCP server once. A running server is an instance, and mcpd relays each call upstream to it. mcpd answers `initialize` and most list requests from a cache, so once that cache holds the server's description, a session that never calls a tool never starts the server; the server starts on the first real call, such as a `tools/call`.
+
+In turno-cli 0.1.1, an agent that cancelled a call while its server was still starting (a call to a server that was not running yet, for example the first after it had idled out) did not stop it. In the words of [pull request 48](https://github.com/wimo-dev/turno/pull/48), the cancellation "found no upstream call and was dropped; the call was then sent once the server came up and ran to completion." The fix shipped in [turno-cli 0.2.0](/releases/cli/0-2-0), as a check in the function that relays a request upstream. Three requests had a server start that their cancellation did not reach, and [turno-cli 0.12.1](/releases/cli/0-12-1) covers them. Since [turno-cli 0.12.2](/releases/cli/0-12-2), a request is not sent either when its session ends while the server starts. The first race was found while chasing a flaky test that was failing for another reason.
+
+## The test that failed now and then
+
+The test "settles a cancelled call, so the instance can idle out" came with [commit c877e8a](https://github.com/wimo-dev/turno/commit/c877e8a) (pull request 22), earlier in the 0.2.0 cycle. It checks a behavior that commit added: when mcpd passes a cancellation on to a server, it stops waiting for the answer and settles the call itself. A comment in `upstream.ts` gives the reason: "The server will never answer a cancelled request (the spec says it must not), so settle it here: otherwise it stays in flight forever and the instance never idles out."
+
+<Aside label="SHOULD, not MUST">
+The cancellation page of the 2025-11-25 specification words it as "Receivers of cancellation notifications **SHOULD**: [...] Not send a response for the cancelled request", and the 2026-07-28 page keeps SHOULD. mcpd itself, receiving the agent's cancellation, does answer it with a "cancelled by the client" error; the SHOULD allows that, and the 2025-11-25 page asks the sender to "ignore any response to the request that arrives afterward".
+</Aside>
+
+The test calls the `hang` tool of a fixture server, cancels the call with an `AbortController` once mcpd has it in flight, and waits for the fixture to log `cancelled`. Sometimes that line never came. [Commit 7da71a8](https://github.com/wimo-dev/turno/commit/7da71a8) gives the reason: "when a call and its cancellation arrive in the same stdin read, the SDK aborts the signal before the hang handler attaches its listener, so 'abort' never fires and the call hangs for 10 s." The pull request adds that the case was reproduced deterministically by writing both messages to the fixture in one chunk.
+
+## Why the signal was already aborted
+
+The fixture runs the MCP TypeScript SDK 1.32.2, the version `packages/turno/package.json` pins. Its source shows the order:
+
+- The stdio server transport [passes every complete message of one read to the protocol in a single synchronous loop](https://github.com/modelcontextprotocol/typescript-sdk/blob/1.32.2/src/server/stdio.ts#L65-L78).
+- For a request, `Protocol._onrequest` [registers an `AbortController`](https://github.com/modelcontextprotocol/typescript-sdk/blob/1.32.2/src/shared/protocol.ts#L756-L757) and [calls the handler two promise steps later](https://github.com/modelcontextprotocol/typescript-sdk/blob/1.32.2/src/shared/protocol.ts#L805-L818).
+- For a notification, `_onnotification` [calls its handler one promise step later](https://github.com/modelcontextprotocol/typescript-sdk/blob/1.32.2/src/shared/protocol.ts#L681-L693), and the handler for `notifications/cancelled` [aborts that controller](https://github.com/modelcontextprotocol/typescript-sdk/blob/1.32.2/src/shared/protocol.ts#L555-L562).
+
+With both messages in one read, the abort runs first, and the tool handler starts with a signal that is already aborted, too late for a listener. The fixture checks the signal first. These lines are the same at turno-cli 0.2.0 and 0.12.2:
+
+```js title="packages/turno/test/fixtures/fixture-server.mjs (turno-cli@0.12.2)"
+    case "hang": {
+      event(`hang ${extra.requestId}`);
+      const ms = Number(req.params.arguments?.ms ?? 1000);
+      await new Promise((resolve) => {
+        const cancelled = () => {
+          clearTimeout(t);
+          event(`cancelled ${extra.requestId}`);
+          resolve();
+        };
+        const t = setTimeout(resolve, ms);
+        // The SDK aborts the signal before this handler runs when the cancellation arrived in
+        // the same read as the request (a loaded machine): "abort" then never fires.
+        if (extra.signal.aborted) cancelled(); // [!code highlight]
+        else extra.signal.addEventListener("abort", cancelled, { once: true });
+      });
+      return text("woke");
+    }
+```
+
+## The race that was real
+
+The commit message says "A related race was real in mcpd". In turno-cli 0.1.1 the gateway handled a client's notification by looking up the server's running instance, and returned when there was none:
+
+```ts title="packages/turno/src/mcpd/gateway.ts (turno-cli@0.1.1)"
+  private handleNotification(m: Message): void {
+    const method = m.method as string;
+    if (method === "notifications/initialized") return;
+    const inst = this.gw.manager.existing(this);
+    if (!inst) return; // [!code highlight]
+    if (method === "notifications/roots/list_changed" && scopeOf(this.ctx.server) === "shared") return;
+    inst.upstream.notify(method, m.params, this);
+  }
+```
+
+`existing()` reads only the map of running instances, and an instance enters that map at the end of its start, after the `initialize` handshake with the server. A cancellation during that time stopped at `if (!inst) return;`. The request was waiting on the same start in `handleRequest`.
+
+The MCP specification of 2025-11-25, the revision of mcpd's sessions with agents and of its link to its servers, says on its [cancellation page](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/cancellation) that receivers "**MAY** ignore cancellation notifications if: The referenced request is unknown". mcpd knew this request: it was handling it, and had nothing upstream yet to pass the cancellation to.
+
+## Marking the request
+
+Since 0.2.0 each client session keeps a map of the requests it is handling, each with a `cancelled` flag, and a cancellation sets the flag before anything else happens to it. These lines are the same at turno-cli 0.2.0 and 0.12.2:
+
+```ts title="packages/turno/src/mcpd/gateway.ts (turno-cli@0.12.2)"
+  private handleNotification(m: Message): void {
+    const method = m.method as string;
+    if (method === "notifications/initialized") return;
+    if (method === "notifications/cancelled") {
+      // Remembered for a request still waiting for its instance to start (forward drops it).
+      const state = this.handling.get(m.params?.requestId as Id);
+      if (state) state.cancelled = true;
+    // ...
+```
+
+`InstanceManager.forward` reads the flag after the instance is acquired and before the request goes upstream:
+
+```ts title="packages/turno/src/mcpd/instances.ts (turno-cli@0.2.0)"
+      const inst = await this.acquire(client);
+      if ("error" in inst || "result" in inst) return done(inst as Outcome);
+      variant = inst.variant;
+      // Nothing awaits between this check and the call below, so a later cancellation finds it upstream.
+      if (cancelled?.()) return done(rpcError(ErrorCode.RequestCancelled, "cancelled by the client")); // [!code highlight]
+      const timeout = inst.server.callTimeout ? inst.server.callTimeout * 1000 : undefined;
+      const out = await inst.upstream.call(method, params, client, originId, timeout);
+```
+
+The comment holds because `Upstream.call` records the request as pending and starts sending it inside the promise's executor, with no `await` before that. Once the check has passed, a cancellation finds the request upstream and is passed on under the id mcpd gave it. A cancellation that lands between the end of the start and the check sets the flag, and the check reads it.
+
+## Three requests around the check
+
+mcpd also speaks the 2026-07-28 revision to agents, whose [cancellation page](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/cancellation) says: "Closing the SSE response stream is the cancellation signal." mcpd's front for that revision passes `() => closed` to the same `forward` (a `tools/call` through the call middleware), where `closed` turns true when the response closes before the call settles. From turno-cli 0.2.0 to 0.12.0, three requests could start the server before any check was watching:
+
+- A 2026-07-28 `tools/call` first gets the tool's definition, to check its `Mcp-Param` headers, from `describe`, which returns the cached description or, when none is cached for the server's current definition (as on its first use), starts the server to list it. The `close` listener came only after that, so a request closed during that start went unseen and the call was sent.
+- A `subscriptions/listen` stream also called `describe` before it watched for the close: closed during that start, it still had the resource subscriptions it asked for made upstream, and never released them.
+- A 2025-11-25 session's `resources/subscribe` goes to `InstanceManager.subscribe`, not `forward`, and that method had no check: a subscribe cancelled while its server started was sent once the server was up.
+
+[Pull request 344](https://github.com/wimo-dev/turno/pull/344), released in 0.12.1, covers all three. The stateless front now listens for the close before it asks for the description, and stops after `describe` when the request is already closed:
+
+```ts title="packages/turno/src/mcpd/modern.ts (turno-cli@0.12.2)"
+    // Listen before the first await: a describe on a cold cache starts the server, and the
+    // client may close the request meanwhile.
+    res.on("close", () => {
+      if (settled) return;
+      closed = true;
+    // ...
+      const d = await manager.describe(client);
+      if (closed) return; // [!code highlight]
+```
+
+`listen` does the same with its `open` flag and passes `() => !open` to `subscribe`, which now reads a check like `forward`'s right after the instance is acquired. A 2025-11-25 session passes `() => state.cancelled`:
+
+```ts title="packages/turno/src/mcpd/instances.ts (turno-cli@0.12.2)"
+  async subscribe(client: ClientHandle, uri: string, originId: Id, cancelled?: () => boolean): Promise<Outcome> {
+    const inst = await this.acquire(client);
+    if ("error" in inst || "result" in inst) return inst as Outcome;
+    // Nothing awaits between this check and the call below, so a later cancellation finds it upstream.
+    if (cancelled?.()) return rpcError(ErrorCode.RequestCancelled, "cancelled by the client"); // [!code highlight]
+```
+
+## A session or a request that ends during the start
+
+Since [turno-cli 0.12.2](/releases/cli/0-12-2), a session that ends while mcpd starts its server sends none of its requests to that server and takes no exclusive lease. When a session ends, the manager's `detach` records it as ended, and `acquire` reads that record as soon as the instance is up, before the lease check and before the session joins the instance:
+
+```ts title="packages/turno/src/mcpd/instances.ts (turno-cli@0.12.2)"
+  async acquire(client: ClientHandle): Promise<Instance | Outcome> {
+    // ...
+    // A session that ended while the instance started joins nothing: no lease, no calls.
+    if (this.ended.has(client)) return rpcError(ErrorCode.RequestCancelled, "the session ended"); // [!code highlight]
+    const s = inst.server;
+    if (s.kind === "stdio" && s.exclusive) {
+```
+
+`forward` and `subscribe` return that error as it is, so nothing goes upstream. At 0.12.2, a 2026-07-28 request closed before mcpd has identified its client is not sent either: in `forward` and in `listen`, the stateless front returns right after it attaches its close listener when the response is already destroyed. So at 0.12.2 a request that mcpd relays is not sent when, before the server is up, the client cancels it, closes its 2026-07-28 request, or mcpd ends its session.
+
+## The tests that hold it
+
+Commit 7da71a8 added a test that cancels a call during a slow start. It is the same at turno-cli 0.2.0 and 0.12.2:
+
+```ts title="packages/turno/test/mcpd.test.ts (turno-cli@0.12.2)"
+  it("drops a call cancelled while its server is still starting", async () => {
+    await boot(fixtureToml("fx"));
+    await connect("fx"); // learns the tools
+    await manager.stopAll();
+    writeFileSync(startDelayFile, "1500");
+    const b = await connect("fx"); // warm cache: nothing starts yet
+    const ac = new AbortController();
+    const call = b.callTool({ name: "hang", arguments: { ms: 10_000 } }, undefined, { signal: ac.signal });
+    await waitFor(() => spawns() === 2, "the server process");
+    ac.abort();
+    await expect(call).rejects.toThrow();
+    // Stdio keeps order: had the hang been sent upstream, the server would log it before this echo.
+    expect(await callText(b, "echo", { text: "up" })).toBe("up");
+    expect(events().filter((e) => e.startsWith("hang"))).toEqual([]);
+    // The fresh start relists in the background; no session has a call in flight.
+    expect(manager.list().map((i) => i.upstream.inflightByClient())).toEqual([{}]);
+  });
+```
+
+A start delay read from a file slows the second start. The second session is answered from the cache, so its `hang` call starts the server, and the test cancels once the process exists. The fixture logs `hang` as its handler begins, and the test asks for no such line; as its comment says, stdio keeps order, so a `hang` sent upstream would have been logged before the echo. The pull request reports that the test "fails on main, passes here".
+
+Pull request 344 adds one test per path, built the same way with a 3000 ms start delay: "drops a call whose client closes the response while a cold description starts the server" and "does not subscribe for a listen stream closed while a cold description starts the server" in `mcpd-protocol.test.ts`, and "drops a resource subscribe cancelled while its server is still starting" in `mcpd.test.ts`. The two stateless tests start with an empty description cache, so the start happens inside `describe`, and the two subscribe tests ask the fixture's log for no `subscribe` line.
+
+[Pull request 374](https://github.com/wimo-dev/turno/pull/374), released in 0.12.2, adds "drops the request of a session that ends while its server is still starting" to `mcpd.test.ts`. It boots an exclusive server with the same 1500 ms start delay, ends the session whose `hang` call waits on the start, and then checks that a second session's `echo` answers and that the fixture logged no `hang`.
+
+## A pid read too soon
+
+[Commit 097988a](https://github.com/wimo-dev/turno/commit/097988a) (pull request 49), two commits later on main and also in 0.2.0, fixed another cancellation test. In `accounts-delegate.test.ts`, a fake launcher starts a `sleep` in the background and writes its pid to a file with `echo $! > file`; the test cancels the run and checks that the `sleep` is gone. It used to wait for the file to exist and then read it. The commit makes it wait for a positive pid and, in the words of pull request 49, "gives the kill up to 3 s to land instead of 1 s". The new comment explains the first change, and is the same at turno-cli 0.2.0 and 0.12.2:
+
+```ts title="packages/turno/test/accounts-delegate.test.ts (turno-cli@0.12.2)"
+    // The shell creates the marker before it writes the pid, so wait for the pid itself: an empty
+    // read gives 0, and process.kill(0, 0) signals our own group, which always looks alive.
+    const readPid = () => (existsSync(marker) ? Number(readFileSync(marker, "utf8").trim()) || 0 : 0);
+    for (let i = 0; i < 250 && readPid() === 0; i++) await new Promise((r) => setTimeout(r, 20));
+    const grandchild = readPid();
+    expect(grandchild).toBeGreaterThan(0);
+```
+
+Node's [`process.kill`](https://nodejs.org/api/process.html#processkillpid-signal) says "a signal of 0 can be used to test for the existence of a process", and [kill(2)](https://man7.org/linux/man-pages/man2/kill.2.html) says "If pid equals 0, then sig is sent to every process in the process group of the calling process." The test's own process is in that group, so when the read landed on the empty file, `process.kill(0, 0)` succeeded every time, the `sleep` looked alive, and the test failed.
+
+## Limits
+
+Once a request has gone upstream, stopping it is up to the server, and the specification notes that "cancellation notifications may arrive after request processing has completed". mcpd cannot undo work the server already did.
+
+Dropping a call or a subscribe does not stop the start: the server still comes up and is kept as after any other call, a shared or project server until it idles out and a session server while the agent process that started it lives (one with no known process until it idles out).
+
+A server built on SDK 1.32.2 whose handler, like the old fixture, only listens for the abort event can miss a cancellation that arrives in the same read as its request. mcpd has already settled the call and cannot tell.
+
+The repository keeps no count of how often the first test failed before the fix.
+
+## Sources
+
+- [Pull request 48](https://github.com/wimo-dev/turno/pull/48), commit [7da71a8](https://github.com/wimo-dev/turno/commit/7da71a8): the fixture check, the mark and the first start test.
+- [Pull request 22](https://github.com/wimo-dev/turno/pull/22), commit [c877e8a](https://github.com/wimo-dev/turno/commit/c877e8a): settling cancelled calls in mcpd and the first cancellation test.
+- [Pull request 49](https://github.com/wimo-dev/turno/pull/49), commit [097988a](https://github.com/wimo-dev/turno/commit/097988a): the pid file in the delegate cancel test.
+- [Pull request 344](https://github.com/wimo-dev/turno/pull/344), commit [41fbbf9](https://github.com/wimo-dev/turno/commit/41fbbf95): the three requests and their tests.
+- [Pull request 374](https://github.com/wimo-dev/turno/pull/374), commit [4e87aeb](https://github.com/wimo-dev/turno/commit/4e87aeb5): a session that ends during the start, a 2026-07-28 request closed early, and the new test.
+- At [turno-cli@0.12.2](https://github.com/wimo-dev/turno/tree/turno-cli%400.12.2): `packages/turno/src/mcpd/gateway.ts`, `instances.ts`, `upstream.ts`, `modern.ts`, `middleware.ts`; `packages/turno/test/fixtures/fixture-server.mjs`, `mcpd.test.ts`, `mcpd-protocol.test.ts`, `accounts-delegate.test.ts`; `docs/mcp.md` for the two revisions. The same mcpd files at [turno-cli@0.12.1](https://github.com/wimo-dev/turno/tree/turno-cli%400.12.1) for pull request 344, at [turno-cli@0.12.0](https://github.com/wimo-dev/turno/tree/turno-cli%400.12.0) and at [turno-cli@0.2.0](https://github.com/wimo-dev/turno/tree/turno-cli%400.2.0) (which has no `middleware.ts`) for the three requests before the fix, and at [turno-cli@0.1.1](https://github.com/wimo-dev/turno/tree/turno-cli%400.1.1) (no `modern.ts` or `middleware.ts`) for the first race.
+- Commit 7da71a8 is in turno-cli@0.2.0 and every release after it, and not in turno-cli@0.1.1; commit 41fbbf9 is first in turno-cli@0.12.1; commit 4e87aeb is first in turno-cli@0.12.2.
+- The release pages of [turno-cli 0.2.0](/releases/cli/0-2-0), [turno-cli 0.12.1](/releases/cli/0-12-1) and [turno-cli 0.12.2](/releases/cli/0-12-2).
+- MCP TypeScript SDK 1.32.2: [`src/shared/protocol.ts`](https://github.com/modelcontextprotocol/typescript-sdk/blob/1.32.2/src/shared/protocol.ts) and [`src/server/stdio.ts`](https://github.com/modelcontextprotocol/typescript-sdk/blob/1.32.2/src/server/stdio.ts).
+- MCP specification, cancellation: [2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/cancellation) and [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/cancellation).
+- Node.js [`process.kill`](https://nodejs.org/api/process.html#processkillpid-signal) and the Linux man page [kill(2)](https://man7.org/linux/man-pages/man2/kill.2.html).

@@ -1,0 +1,52 @@
+---
+title: turno 0.13.0
+description: "turno rotate moves a live Claude Code session to another of your accounts before its own account is used up."
+product: cli
+version: 0.13.0
+date: 2026-12-17
+with: ["turno-browser@0.19.0"]
+---
+
+**[`turno rotate`](/docs/guides/rotate)** moves a live Claude Code session to another of your accounts before its own account is used up, and continues the same conversation in its terminal. It goes with [turno-browser 0.19.0](/releases/browser/0-19-0).
+
+## Upgrade
+
+<Upgrade>
+
+**Update `turno-cli` and `turno-browser` together**, as with every release. turno 0.13.0 needs turno-browser's API 1.19 or a later 1.x, which turno-browser 0.19.0 brings.
+
+</Upgrade>
+
+## Highlights
+
+<Highlight area="Accounts" title="turno rotate moves a live session to another of your accounts" href="/docs/guides/rotate" more="turno rotate">
+
+```sh
+turno rotate install
+turno rotate status
+```
+
+`turno rotate` moves a live Claude Code session to another of your accounts before its own account is used up.
+
+- **The watcher**: `turno rotate install` runs it as a LaunchAgent or a systemd user unit.
+- **When a session moves**: the watcher asks a session whose account reached `rotate.threshold` to pause, ends it, and continues the same conversation under the profile with the most room.
+- **Where it continues**: in its Orca terminal or tmux pane, and in the folder it began in.
+- **`rotate.exclude`**: it never moves a session onto or off a profile listed there.
+- **What it never does**: it never types into a session that is not idle, and never runs two copies of a conversation.
+- **Steering it**: `turno rotate status`, `now`, `pause`, `resume` and `clear`.
+
+</Highlight>
+
+## More
+
+- **`turno browser tabs <id>` and `turno browser sessions <id>`**: they list the tabs and the sessions of the identity's background server, from turno-browser's `backgroundTabs`. See [The background server](/docs/browser/actions#the-background-server).
+
+## Fixes
+
+- **A saved session's lock**: `turno-browser do` and `turno browser do` remove the `.lock` file of a saved session together with the session when its owner has exited.
+
+## Links
+
+- Full changelog: [turno-cli](https://github.com/wimo-dev/turno/blob/turno-cli%400.13.0/packages/turno/CHANGELOG.md).
+- [The `turno rotate` guide](/docs/guides/rotate) and the [`turno rotate` reference](/docs/reference/cli/rotate).
+- [turno-browser 0.19.0](/releases/browser/0-19-0).

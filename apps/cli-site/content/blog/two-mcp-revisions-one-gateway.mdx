@@ -1,0 +1,151 @@
+---
+title: "Two MCP revisions, one gateway: stateless 2026-07-28 requests next to 2025-11-25 sessions"
+description: MCP 2026-07-28 drops the initialize handshake and the session id, so each request carries its own protocol version and client capabilities. turno's gateway serves those requests next to 2025-11-25 sessions on the same endpoint, checks the mirrored headers against the body, keeps one client per agent process, server and folder, and speaks to the servers behind it as a 2025-11-25 client.
+date: 2026-12-13
+tags: [research]
+product: cli
+releases: ["turno-cli@0.2.0", "turno-cli@0.3.0", "turno-cli@0.4.0", "turno-cli@0.5.3"]
+---
+
+A gateway sits between agents and MCP servers, and the two sides do not move to a new protocol revision on the same day. MCP revision 2026-07-28 removes the `initialize` handshake and protocol-level sessions: every request carries its protocol version and client capabilities in `_meta`, and clients should name themselves there too ([changelog of 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/changelog)). Revision 2025-11-25 starts with `initialize`, and over HTTP the server may assign an `MCP-Session-Id` that the client then sends on every request ([lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), [session management](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#session-management)).
+
+turno is a command-line tool that sets up coding agents with one profile per account, so that work and personal accounts stay apart. Its gateway, `mcpd`, is one local process that every session of every agent reaches and that starts each MCP server once per scope: once in all for a `shared` server ([The gateway](/docs/concepts/gateway), [Scopes](/docs/concepts/scopes)); what that saves in memory is measured in [Eight agent sessions, six MCP servers](/blog/eight-sessions-six-servers). Since turno-cli 0.2.0, mcpd answers both revisions on the same endpoint. A 2025-11-25 client opens a session as before. A 2026-07-28 client gets stateless answers: no handshake, no session id, and list results that say how long they stay fresh. In both cases mcpd speaks to the servers behind it as a 2025-11-25 client.
+
+This post describes turno-cli 0.12.0; the mcpd code it cites has not changed since 0.8.1. The file that serves the newer revision, `modern.ts`, is unchanged since 0.3.0.
+
+## Side by side
+
+The specification calls an implementation that supports both kinds of version "dual-era", and lets a dual-era server serve both eras on the same endpoint ([versioning](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning#backward-compatibility-with-initialization-based-versions)). In mcpd the two look like this:
+
+| | 2025-11-25 session | 2026-07-28 request |
+| --- | --- | --- |
+| Opening | `initialize`, then `notifications/initialized` | none; mcpd answers `server/discover` when asked |
+| Session id | `Mcp-Session-Id`, assigned by mcpd at `initialize` | none; an `Mcp-Session-Id` on the request neither opens nor joins a session |
+| Protocol version | negotiated once, in `initialize` | `MCP-Protocol-Version` header and `_meta`, on each request; the two must agree |
+| Where the client is named | `clientInfo` in `initialize` | `_meta["io.modelcontextprotocol/clientInfo"]`, optional |
+| Where capabilities are stated | `capabilities` in `initialize` | `_meta["io.modelcontextprotocol/clientCapabilities"]`, required |
+| Tool list | from mcpd's cache; mcpd sends `notifications/tools/list_changed` when a config change alters what the session sees | from mcpd's cache with `ttlMs` and `cacheScope: "private"`; a server's list change arrives on `subscriptions/listen`; other changes show when the result expires |
+| The agent, as mcpd sees it | one handle per session | one handle per profile, server, client process and folder |
+| Server requests (elicitation, sampling) | relayed to the session whose call is in flight (refused when calls of several sessions are in flight on a shared server) | refused |
+
+`ttlMs` is 300,000 (five minutes) when a running server has confirmed the list since mcpd started, and 0 when mcpd answered from the copy it keeps on disk without starting the server. The test that checks it restarts mcpd with only the copy on disk, lists tools, sees `ttlMs: 0` and no server running, calls a tool, and then sees 300,000.
+
+## Telling the two apart
+
+mcpd decides by the `MCP-Protocol-Version` header, before it reads the body:
+
+```ts title="packages/turno/src/mcpd/modern.ts"
+/**
+ * Whether a POST goes the stateless way: its MCP-Protocol-Version is not a 2025-era one. A
+ * 2026-07-28 request is stateless even with an `Mcp-Session-Id`, which that revision says to
+ * ignore; an unknown version with a session id stays with the session (the SDK refuses it).
+ */
+export function wantsModern(req: IncomingMessage): boolean {
+  if (req.method !== "POST") return false;
+  const v = header(req, "mcp-protocol-version")?.trim();
+  if (v === undefined || v === "" || SUPPORTED_PROTOCOL_VERSIONS.includes(v)) return false;
+  return header(req, "mcp-session-id") === undefined || MODERN_PROTOCOL_VERSIONS.includes(v); // [!code highlight]
+}
+```
+
+`SUPPORTED_PROTOCOL_VERSIONS` is the list of the MCP TypeScript SDK that mcpd uses for its sessions. A POST without the header, or with one of those versions, goes to the SDK's session transport, and so does every GET. On the stateless path, the gateway reads the body first. If it is an `initialize` request, the client speaks both eras and is asking for a 2025-11-25 session: mcpd hands it to the SDK, which answers with a session id. An `initialize` that already carries an `Mcp-Session-Id` is refused with 400 and `initialize cannot carry an Mcp-Session-Id`. Any other body goes to `StatelessFront`, the class in `modern.ts` that serves 2026-07-28.
+
+The specification's backward-compatibility section tells a server that supports only 2026-07-28 to ignore an `Mcp-Session-Id` it receives ([Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#backward-compatibility)). mcpd supports both, and on a request whose version header says 2026-07-28 that header neither opens nor joins a session: a test sends one with a made-up session id, gets the tool list, and finds no session open.
+
+## Headers that must agree with the body
+
+In 2026-07-28, an HTTP request mirrors parts of its body in headers so that intermediaries can route it without parsing the body, and a server that processes the body must reject a request whose headers and body disagree, with HTTP 400 and the JSON-RPC error `-32020`, `HeaderMismatch` ([server validation](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#server-validation)). `StatelessFront` checks, in this order:
+
+| What is checked | Refused with |
+| --- | --- |
+| `MCP-Protocol-Version` is 2026-07-28 | `-32022`, `Unsupported protocol version`, with `data.supported` and `data.requested` |
+| `Mcp-Method` is present and equals `method` | `-32020`, `Header mismatch: Mcp-Method header value '<header>' does not match body value '<method>'`, or `Header mismatch: missing Mcp-Method header` |
+| for `tools/call`, `prompts/get` and `resources/read`: `Mcp-Name` is present and, after Base64 decoding, equals `params.name` or `params.uri` | `-32020`, `Header mismatch: Mcp-Name header value does not match body value of params.<field>`, or `Header mismatch: missing Mcp-Name header for <method>` |
+| `_meta` has the protocol version as a string and the client capabilities as an object | `-32602`, `Invalid params: _meta["<key>"] is required` |
+| the version header equals the version in `_meta` | `-32020`, `Header mismatch: MCP-Protocol-Version header value '<header>' does not match _meta value '<meta>'` |
+| for `tools/call`: each `Mcp-Param-<Name>` header against the argument marked with `x-mcp-header` in the tool definition mcpd holds | `-32020`, for example `Header mismatch: missing Mcp-Param-<Name> for <path>` |
+
+Each of these answers has HTTP status 400. A method that 2026-07-28 removed (`ping`, `logging/setLevel`, `resources/subscribe`, `resources/unsubscribe`) gets 404 with `-32601`, as the specification asks for a method a server does not implement. None of these requests is relayed to a server; the test that sends a `_meta` version of 2025-11-25 under a 2026-07-28 header also checks that no server was started.
+
+The `Mcp-Param-*` check comes before the call middleware. A comment gives the reason: those headers are this revision's transport check, and the middleware's first stage is the tool filter. A client notification is answered with 202 and no body, since the revision defines no client notification over HTTP: closing the response is how a client cancels.
+
+## One client per agent process, without a session
+
+A session gives a gateway something a stateless request does not: one handle for all of an agent's requests. mcpd's features lean on that handle. An `exclusive = true` server is held by one client session at a time, a `session`-scoped server runs one process per agent session ([Scopes](/docs/concepts/scopes)), and the call log records which client made each call. `StatelessClient` keeps that handle for 2026-07-28. Its comment says it is "one per profile, server, client PID and folder, so an exclusive lease, a session-scoped instance and the call log see the same client across its requests, as they would see a 2025-11-25 session." The key is built here:
+
+```ts title="packages/turno/src/mcpd/modern.ts"
+  private async client(req: IncomingMessage, name: string, profile: string): Promise<StatelessClient> {
+    const pid = await this.pidOf(req);
+    const folder = header(req, "x-turno-cwd-b64") ?? header(req, "x-turno-cwd") ?? "";
+    const key = JSON.stringify([profile, name, pid ?? null, folder]); // [!code highlight]
+    const known = this.clients.get(key);
+    if (known) return known;
+    // ...
+```
+
+The profile comes from the request's authentication ([The gateway](/docs/concepts/gateway)); `name` is the server, from the path `/mcp/<name>`. The client's process id comes from a request header or, without one, from the connection. Two requests with the same four values share one client. The capabilities, and the client name when one is given, are read from each request's `_meta`.
+
+A test shows what this keeps working. With an exclusive server, two calls from the test's own process count 1 and 2 on the same server; a call from another process is refused as "in use by another session"; once mcpd treats the first process as gone, the next call from the other one goes through and counts 3.
+
+A stateless client has no end of its own, so mcpd decides when it ends. The daemon checks every 15 seconds. A client is forgotten when mcpd knows its process id and that process has exited, or when it has nothing in flight, no `subscriptions/listen` stream open, and no request for 30 minutes (`STATELESS_IDLE_MS`). Forgetting it ends its listen streams and detaches it like a closed session: its calls are cancelled, its leases and resource subscriptions are released, and, since 0.4.0, a server that declared the `io.turno/sessions` capability and served a call of that client hears that the session ended. A later request from the same process starts a new client.
+
+## One call path for both
+
+Since turno-cli 0.3.0, every `tools/call` that mcpd relays, from either path, goes through one call middleware: the profile's tool filter, then the call log, then the session id. The stages are named in `middleware.ts`:
+
+- `filter` refuses a tool that the profile's `tools.allow` or `tools.deny` hides, with `-32602`. A refused call reaches no other stage and is not logged.
+- `calllog` times the call and records one event when the call log is on.
+- `session` puts a random UUID per client handle in `_meta["io.turno/session"]`: one per 2025-11-25 session, or one per stateless client. It is not the `Mcp-Session-Id`. Since 0.5.3 the client's name goes with it as `_meta["io.turno/client"]`; for a stateless client that name comes from `io.modelcontextprotocol/clientInfo`.
+
+Extra stages can sit between `filter` and `calllog`; mcpd's daemon registers none. A test registers a test stage, checks the order `filter`, test stage, `calllog`, `session`, and sends calls from a 2025-11-25 session and from stateless requests: the allowed calls of both paths reach the test stage and the call log, a denied tool is refused on both, and `tools/list` does not go through the middleware. Lists apply the tool filter on their own. Another test checks that two stateless requests from one process carry the same `io.turno/session` value and a request from another process carries a different one.
+
+## What the servers behind mcpd hear
+
+The header comment of `modern.ts` says it plainly: "the upstream servers are still spoken to as 2025-11-25 clients." mcpd opens each server instance with an `initialize` whose `protocolVersion` is the SDK's latest and whose `clientInfo` names `turno-mcpd`. A stateless request is translated before it is relayed:
+
+```text
+ 2025-11-25 agent                        2026-07-28 agent
+ initialize, then Mcp-Session-Id         version, client and capabilities
+ on each request                         in _meta and headers, on each request
+         |                                          |
+         v                                          v
+ +------------------------------------------------------------------+
+ | mcpd: one endpoint per server, /mcp/<name>                       |
+ |   SDK session transport              StatelessFront (modern.ts)  |
+ |   one handle per session             one handle per profile,     |
+ |                                      server, process and folder  |
+ |                  \                      /                        |
+ |        call middleware: filter -> calllog -> session             |
+ +------------------------------------------------------------------+
+         |
+         |  2025-11-25: initialize once per server instance
+         v
+ MCP servers, started once and shared according to their scope
+```
+
+The `io.modelcontextprotocol/*` keys stay in mcpd; other `_meta` keys, such as `progressToken`, pass through. A test reads the `_meta` a server received from a stateless call and finds only turno's own keys. Each relayed stateless call gets an id of mcpd's own, so two requests of one client cannot collide upstream. When the client closes the response stream, which 2026-07-28 says a server must treat as cancellation, mcpd sends `notifications/cancelled` to the server, and a test waits for the server to see it.
+
+On the way back, a result gets `resultType: "complete"` when the server gave none, and, when mcpd knows it, the server's `serverInfo` in `_meta`. Error codes that 2026-07-28 forbids are mapped: `-32002` becomes `-32602` for `resources/read`, where a 2025-11-25 server uses it for a resource that was not found (mcpd's own "server unavailable" on that method becomes `-32602` as well), and Internal error on other methods, where it is mcpd's own "server unavailable"; `-32042` becomes Internal error ([error codes](https://modelcontextprotocol.io/specification/2026-07-28/basic#error-codes)).
+
+## Elicitation and sampling need a session
+
+In 2025-11-25 a server may send its own requests, such as `elicitation/create` or `sampling/createMessage`, on the response stream of a client's request ([transports](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)). In 2026-07-28 it must use [Multi Round-Trip Requests](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr): the server returns a result that asks for input, and the client retries the original request with the answers.
+
+mcpd relays a server's request to the 2025-11-25 session whose call is in flight, and refuses it when calls of several sessions are in flight on a shared server ([Scopes](/docs/concepts/scopes#servers-that-ask-the-user)). For a stateless client it does not: the comment on `SERVER_REQUESTS` says a 2026-07-28 client only answers them through MRTR, which mcpd does not bridge. So mcpd removes `elicitation`, `sampling` and `roots` from the capabilities it records for a stateless client, does not offer elicitation or sampling to a server that such a client's request starts, and answers a server's request with "method not found" instead of waiting. A test calls a tool that asks for sampling, with a client that declares sampling, and gets an error result in under four seconds. For `roots/list`, mcpd answers itself for a `project` or `session` server whose folder it knows. The [0.2.0 release page](/releases/cli/0-2-0) says it in one sentence: "Elicitation and sampling still need a 2025-11-25 session."
+
+## Limits
+
+- No server-to-client requests reach a 2026-07-28 client, as above. An agent that needs elicitation or sampling through mcpd has to open a 2025-11-25 session.
+- When a change to `mcp.toml` or `config.toml` alters what a client sees, mcpd tells open 2025-11-25 sessions with `list_changed`. A 2026-07-28 client sees the change when its list results expire; their `ttlMs` is at most five minutes.
+- `server/discover` does not offer tasks, which 2026-07-28 moved into an extension, per the comment in `modern.ts`.
+- `resources/list` and `resources/read` are relayed, not cached, with `ttlMs: 0` and `cacheScope: "private"`.
+- A client that stays quiet for 30 minutes is forgotten. Its next request starts a new client, with a new `io.turno/session` id.
+- When mcpd learns no process id for a request, the key holds `null` in its place, so stateless requests with the same profile, server and folder share one client.
+
+## Sources
+
+- Code at turno-cli 0.12.0: [`modern.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.0/packages/turno/src/mcpd/modern.ts), [`gateway.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.0/packages/turno/src/mcpd/gateway.ts), [`middleware.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.0/packages/turno/src/mcpd/middleware.ts), [`upstream.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.0/packages/turno/src/mcpd/upstream.ts), [`instances.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.0/packages/turno/src/mcpd/instances.ts), [`daemon.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.0/packages/turno/src/mcpd/daemon.ts). The two excerpts are from `modern.ts`.
+- Tests at turno-cli 0.12.0: [`mcpd-protocol.test.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.0/packages/turno/test/mcpd-protocol.test.ts).
+- [`docs/mcp.md`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.0/docs/mcp.md) at turno-cli 0.12.0; release pages [0.2.0](/releases/cli/0-2-0), [0.3.0](/releases/cli/0-3-0), [0.4.0](/releases/cli/0-4-0), [0.5.3](/releases/cli/0-5-3) and [0.12.0](/releases/cli/0-12-0).
+- Docs: [The gateway](/docs/concepts/gateway), [Scopes](/docs/concepts/scopes).
+- MCP specification, read on 2026-12-03: 2026-07-28 [changelog](https://modelcontextprotocol.io/specification/2026-07-28/changelog), [overview](https://modelcontextprotocol.io/specification/2026-07-28/basic), [versioning](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning), [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http), [Multi Round-Trip Requests](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr) and [caching](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching); 2025-11-25 [lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), [transports](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and [changelog](https://modelcontextprotocol.io/specification/2025-11-25/changelog).

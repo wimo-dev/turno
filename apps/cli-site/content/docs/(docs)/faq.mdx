@@ -1,0 +1,66 @@
+---
+title: FAQ
+description: Short answers about accounts, credentials, privacy, platforms, scripts and undo.
+---
+
+This page answers the questions people ask before they install turno.
+
+## Is using several accounts allowed?
+
+That depends on your plan, not on turno. turno runs each vendor's own, unmodified CLI, and each account signs in with the vendor's own login in its own folder. The intended use is separate work and personal accounts. Do not use it to get around usage limits or safeguards; see [Vendor terms](/docs/security#vendor-terms).
+
+## Where are my credentials?
+
+Where each agent keeps them, inside that profile's folder (or the Keychain where the agent uses it). turno never reads, copies or forwards login tokens. MCP secrets you move with `--move-secrets`, and the OAuth tokens of remote MCP servers, go to the macOS Keychain or the Linux Secret Service. What turno stores where: [Security and privacy](/docs/security#what-turno-stores).
+
+## Does turno see my prompts or model traffic?
+
+No. It launches the agent and gets out of the way. Only MCP tool calls go through `mcpd`, on `127.0.0.1`, with a bearer token per profile. mcpd refuses requests from web pages (any `Origin` header, or a `Host` other than the loopback names) and connections from other users' processes, and agents get their token only after turno checks that the process on the port is your mcpd.
+
+## Linux? Windows?
+
+Linux works too: secrets go to the Secret Service (`secret-tool`), mcpd runs as a `systemd --user` unit, and links open with `xdg-open` (without a display, turno prints them). turno itself does not run on Windows, but turno-browser does, on its own: see [Get started](/docs/browser/get-started#on-windows).
+
+## Can scripts and agents run turno?
+
+Yes. turno asks only when a person is at a terminal: with `--no-input` (or `TURNO_NO_INPUT=1`), when stdin is not a terminal, and inside a Claude Code, Codex, Copilot CLI, Cursor or Gemini CLI agent session it never asks. A command that would ask exits with code 2 and names the flag that answers it:
+
+```text
+turno: init needs an answer; pass --yes (or run it in a terminal)
+```
+
+`TURNO_NO_INPUT=0` lets you answer in an editor terminal that sets an agent's variable. On a terminal where only such a variable (inherited by a terminal an agent opened) keeps turno from asking, the message names the variable and that way out:
+
+```text
+turno: init needs an answer: CLAUDECODE is set (an agent session), so turno will not ask; a person at this terminal can run it with TURNO_NO_INPUT=0, or pass --yes
+```
+
+A command that needs a profile and gets none (`turno profile assign`, `turno run`, `turno session handoff`, `turno limit set`) shows a list to choose from on a terminal (arrows or j/k, type to filter, Enter, Esc to cancel). Elsewhere it exits with 2 and lists the profiles:
+
+```text
+pass a profile: personal, work
+```
+
+For scripts, read commands take `--json` and the [exit codes](/docs/reference/exit-codes) are stable.
+
+## A command run from a session uses another account. Why?
+
+Every process a session starts inherits its account (`CLAUDE_CONFIG_DIR` for Claude Code), and Claude Code's subagents run inside the same process, so they share it. Two cases lose it: `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, which makes Claude Code remove the variable from the commands it runs, and commands that rebuild their environment (`env -i`, `sudo`, containers). Then a `claude -p` falls back to the plain agent's account. Leave the scrub off, or name the profile in the command (`turno work -p ...`). `turno config set system ""` tells turno the plain agent has no account of yours, so `turno auto` stops instead of falling back to it. Details: [Accounts](https://github.com/wimo-dev/turno/blob/main/docs/accounts.md).
+
+## How do I tell whether a problem comes from turno?
+
+Open the same account without turno's gateway: `turno run work --no-gateway` (or `TURNO_SAFE=1 turno work`). The agent gets the profile's account and settings, but no mcpd entries, no gateway token and, in Claude Code, no status line or hooks. If the problem goes away, it comes from turno's gateway or status line; `turno doctor --report` prints a block to paste in an issue, without tokens or secret values.
+
+## How do I undo it?
+
+Every command that writes keeps a copy of each file it changes: `turno undo --list` shows them and `turno undo <stamp>` puts them back (backups older than 30 days are pruned, keeping the newest 10).
+
+To remove turno, `turno uninstall --dry-run` lists what turno set up (service, launchers, MCP entries, status line, config) and `turno uninstall` removes it; then `npm uninstall --global turno-cli`. Profile folders, which hold your logins, stay until you delete them. `turno uninstall --purge` also removes turno's state and caches (backups, logs, usage, installed MCP servers), after which `turno undo` has nothing to restore.
+
+## Is turno affiliated with the agents' vendors?
+
+No. turno is an independent open-source project, not affiliated with, endorsed by or sponsored by any of them. It runs the vendors' own, unmodified command-line tools.
+
+## Where do I ask something else?
+
+In [Discussions](https://github.com/wimo-dev/turno/discussions) on GitHub (there is an Español category). Security issues go through [private reporting](/docs/security#report-a-vulnerability).

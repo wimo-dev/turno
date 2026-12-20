@@ -1,0 +1,42 @@
+---
+title: turno 0.13.4
+description: "turno upgrade brings a newer turno-browser even when turno itself is already the newest, and turno upgrade --check names that release."
+product: cli
+version: 0.13.4
+date: 2026-12-20
+with: ["turno-browser@0.21.1"]
+---
+
+**[`turno upgrade`](/docs/get-started/install#update)** now brings a turno-browser release even when turno itself is already the newest, and `turno upgrade --check` names that release. It goes with [turno-browser 0.21.1](/releases/browser/0-21-1).
+
+## Upgrade
+
+<Upgrade>
+
+**Update `turno-cli` and `turno-browser` together**, as with every release: run `turno upgrade` once. It brings turno-browser too, and from this version on even when turno is already the newest. For a turno-browser installed on its own:
+
+```sh
+npm install --global turno-browser
+```
+
+</Upgrade>
+
+## Changes
+
+- **`turno upgrade` brings turno-browser**: it now brings a turno-browser release even when turno itself is already the newest. It compares the installed turno-browser with the newest on the same channel and updates it with the tool that installed turno, else it prints the command. `--dry-run` only prints.
+- **`turno upgrade --check`** names that turno-browser release.
+  - `--check --json` has a new field, `browser` (`current`, `latest`, `updateAvailable`, or null). It is null when turno has a newer release, turno-browser is not installed, or the registry does not answer for it.
+  - When the registry does not answer for turno-browser, both commands say so in one line.
+  - Existing fields and exit codes are unchanged.
+  - With `--channel next`, the command `--check` suggests keeps the channel.
+- **Prereleases** now compare by semver precedence, so `1.0.0-rc-1` is older than `1.0.0-rc-2`. Build metadata does not count.
+
+## Changed behavior
+
+- **`turno upgrade` when turno is already the newest**: with turno-browser installed and a newer one on the same channel, it now updates turno-browser with the tool that installed turno, or prints the command, where it used to only say that turno is the newest. If the update fails, it exits 1 and prints the command to run by hand.
+
+## Links
+
+- Full changelog: [turno-cli](https://github.com/wimo-dev/turno/blob/turno-cli%400.13.4/packages/turno/CHANGELOG.md).
+- [Update](/docs/get-started/install#update) on the install page.
+- [turno-browser 0.21.1](/releases/browser/0-21-1).

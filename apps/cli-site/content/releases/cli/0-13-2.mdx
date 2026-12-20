@@ -1,0 +1,67 @@
+---
+title: turno 0.13.2
+description: "turno upgrade also updates turno-browser, turno finds a turno-browser installed with pnpm 11 or later, and mcpd ends within a bound on SIGTERM."
+product: cli
+version: 0.13.2
+date: 2026-12-19
+with: ["turno-browser@0.20.1"]
+---
+
+**[`turno upgrade`](/docs/get-started/install#update)** also updates turno-browser when the same tool installed both. `turno browser` and `turno identity` find a turno-browser installed with pnpm 11 or later when pnpm installed turno too, and a usage error from turno-browser reaches them as one line. **[mcpd](/docs/concepts/gateway#the-daemon-as-a-service)** ends within a bound on SIGTERM. It goes with [turno-browser 0.20.1](/releases/browser/0-20-1).
+
+## Upgrade
+
+<Upgrade>
+
+**Update `turno-cli` and `turno-browser` together**, as with every release. `turno upgrade` may now run a second install command, for turno-browser: the upgrade to this release already does it, when turno-browser is older and the same tool (npm, pnpm 10 or yarn) installed both. Otherwise it says what to update.
+
+</Upgrade>
+
+## Highlights
+
+<Highlight area="CLI" title="turno upgrade also updates turno-browser" href="/docs/get-started/install#update" more="Update">
+
+```sh
+turno upgrade
+```
+
+`turno upgrade` now updates turno-browser too, when its version is lower than the turno-browser the new turno was published with.
+
+- **When it installs**: turno-browser sits in the global folder that the tool that installed turno reports (npm, pnpm 10 or yarn), and both versions are plain releases (x.y.z).
+- **Otherwise it installs nothing**: for a copy in another of these tools' global folders, one bun installed or one in a pnpm 11 group, it prints the command. pnpm does not say which group that command installs into. For any other copy, such as one in a project's `node_modules`, it says to update it to that version with the tool that installed it.
+- **A prerelease on either side** is not compared, so nothing is installed: turno prints the command or names the version, as above. So it does when the tool cannot say where it installs.
+- **What it leaves alone**: a newer turno-browser stays as it is, and nothing happens when turno-browser is not installed. One installed with Volta it does not find: update that one yourself. When `npm root --global` fails and no copy is found elsewhere, it says so in one line.
+- **From the first upgrade**: the step runs in `turno upgrade --finish`, which the new version runs at the end of an upgrade, so the upgrade to 0.13.2 already does it.
+- **When the update fails**: `--finish` prints the command to run by hand, does the rest and exits 1, and so `turno upgrade` exits 1 too.
+- **`--dry-run`**: `turno upgrade --dry-run` ends with what `--finish` will do with turno-browser. The version being replaced runs the dry run, so that line shows from the upgrade after this one. With `--to <version>` the dry run has no such line.
+
+</Highlight>
+
+<Highlight area="Gateway" title="mcpd ends within a bound on SIGTERM" href="/docs/reference/cli/mcp#turno-mcp-daemon" more="turno mcp daemon">
+
+On SIGTERM, `turno mcp daemon run` exits at most 15 s later with the default `stop_grace` of 2 s, 18 s when a turno-browser-mcp is running (its default is 5 s), and 73 s with the 60 s maximum, well before systemd's 90 s.
+
+- **New calls**: mcpd stops taking calls and starting servers at once. The port closes, a request on an open connection gets 503, and calls in flight get 3 s.
+- **Each stdio server** then stops as before: stdin closed, its `stop_grace`, SIGTERM, 2 s, SIGKILL. A stop already under way, of an idle server or for a reload, is included.
+- **How long mcpd waits**: for the longest `stop_grace` among them plus those steps. A server process still there then gets SIGTERM, and SIGKILL 2 s later.
+- **A server that was still starting** when the stop began is stopped too. Before, it was left running, and mcpd waited on it until systemd killed the unit.
+- **On macOS**: launchd waits 20 s before it ends mcpd by force, so a `stop_grace` over 7 s can be cut short there, as before.
+- **While mcpd or its systemd unit is still stopping**: `turno mcp daemon status` says "mcpd is stopping" and `turno doctor` "still stopping", with no start hint.
+- **A restart that outlasts its wait**: `turno upgrade --finish` and `turno mcp daemon restart` say that systemd starts mcpd again when it exits, and on macOS that `turno mcp daemon status` says whether to start it once it has exited.
+
+</Highlight>
+
+## Fixes
+
+- **A turno-browser installed with pnpm 11 or later**: `turno browser`, `turno identity` and `turno upgrade --finish` find it. Before, the first two said it was not installed.
+  - pnpm 11 keeps each global package in its own group and links it from a shared store, so turno's own folder no longer leads to the others.
+  - When turno was installed with pnpm and no nearer folder has turno-browser, turno asks `pnpm root --global` once and looks in its groups. A turno-browser installed beside turno costs nothing extra.
+  - When `pnpm root --global` fails and turno-browser is found nowhere, these commands say so, next to "not installed".
+- **A usage error from turno-browser**: an identity that does not exist or a wrong flag reaches `turno browser` and `turno identity` as one line with exit code 2, as it does from turno-browser on its own. Before, with both installed with npm, it was a stack trace and exit 1.
+
+## Links
+
+- Full changelog: [turno-cli](https://github.com/wimo-dev/turno/blob/turno-cli%400.13.2/packages/turno/CHANGELOG.md).
+- [Update](/docs/get-started/install#update) and the [`turno upgrade` reference](/docs/reference/cli/upgrade).
+- [The daemon as a service](/docs/concepts/gateway#the-daemon-as-a-service) and [`stop_grace` in mcp.toml](/docs/reference/mcp-toml).
+- [turno-browser 0.20.1](/releases/browser/0-20-1).

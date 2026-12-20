@@ -1,0 +1,27 @@
+---
+title: turno 0.10.1
+description: "A command run by Gemini CLI (GEMINI_CLI) counts as an agent session, so turno asks it no question."
+product: cli
+version: 0.10.1
+date: 2026-12-09
+with: ["turno-browser@0.16.1","turno-core@0.5.3"]
+---
+
+turno 0.10.1 is a fix release: a command run by **Gemini CLI** counts as an **[agent session](/docs/faq#can-scripts-and-agents-run-turno)**. It goes with [turno-browser 0.16.1](/releases/browser/0-16-1).
+
+## Upgrade
+
+<Upgrade>
+
+**Update `turno-cli` and `turno-browser` together**, as with every release.
+
+</Upgrade>
+
+## Fixes
+
+- **Gemini CLI as an agent session**: a command run by Gemini CLI (`GEMINI_CLI`) counts as an agent session, like one run by Claude Code, Codex, Copilot CLI or Cursor. turno asks it no question, and [`turno browser vault passkey export`](/docs/reference/cli/browser#turno-browser-vault) and [`turno browser export --with-vault`](/docs/reference/cli/browser#turno-browser-export) refuse to run there.
+
+## Links
+
+- Full changelog: [turno-cli](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.1/packages/turno/CHANGELOG.md).
+- [Can scripts and agents run turno?](/docs/faq#can-scripts-and-agents-run-turno)
