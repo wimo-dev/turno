@@ -1,5 +1,6 @@
-import { fill, type HeroCopy } from "./copy";
+import type { HeroCopy } from "./copy";
 import type { Identity, MomentId } from "./data";
+import { fill } from "./fill";
 import s from "./scenes.module.css";
 
 /*

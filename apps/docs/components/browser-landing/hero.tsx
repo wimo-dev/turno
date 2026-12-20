@@ -4,8 +4,9 @@ import { type CSSProperties, type FocusEvent, useCallback, useEffect, useRef, us
 import { prefersReducedMotion } from "@/components/brand/ease";
 import { Orb } from "@/components/brand/orb";
 import { AnimatedWordmark } from "@/components/brand/wordmark-motion";
-import { fill, type HeroCopy } from "./copy";
+import type { HeroCopy } from "./copy";
 import { AGENT_OF, CURSOR_AT, IDENTITIES, MOMENTS, type MomentId, STEP_KINDS } from "./data";
+import { fill } from "./fill";
 import s from "./hero.module.css";
 import { changeMoment, type HeroParts } from "./hero-motion";
 import { Scene } from "./hero-scenes";

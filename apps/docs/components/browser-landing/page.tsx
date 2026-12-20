@@ -1,6 +1,7 @@
 import { BROWSER_AGENTS, joinList } from "@/lib/browser-agents";
 import { localePath } from "@/lib/layout.shared";
-import { fill, landingCopy } from "./copy";
+import { landingCopy } from "./copy";
+import { fill } from "./fill";
 import { Hero } from "./hero";
 import { Pitch } from "./pitch";
 import { Problems } from "./problems";

@@ -4,8 +4,9 @@ import type { ChapterId, MomentId } from "./data";
 /*
  * Every word of the turno browser landing, in the order of the page, by language. Components
  * take their part as a prop. Placeholders in braces ({identity}, {agent}, {url}, {say},
- * {agents}) are filled with fill(). Plain data only: the hero and the problems are client
- * components, so nothing here may be a function.
+ * {agents}) are filled with fill() (fill.ts). Plain data only: the hero and the problems are
+ * client components, so nothing here may be a function, and client components import only the
+ * types of this file.
  */
 
 /** A heading or line with one part set apart (italic in the accent, or muted). */
@@ -454,9 +455,4 @@ const COPY: Record<Lang, LandingCopy> = { en, es };
 
 export function landingCopy(lang: string): LandingCopy {
   return COPY[asLang(lang)];
-}
-
-/** Fills the {name} placeholders of a string. */
-export function fill(text: string, values: Partial<Record<string, string>>): string {
-  return text.replace(/\{(\w+)\}/g, (whole, name: string) => values[name] ?? whole);
 }
