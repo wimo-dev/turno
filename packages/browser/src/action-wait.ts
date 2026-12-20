@@ -16,7 +16,8 @@ import type { UpstreamTab } from "./upstream.js";
  * - after a navigation of the top document, it has committed and reached `DOMContentLoaded`;
  * - no element, attribute or text of the page changed for two animation frames (a frame or 50 ms,
  *   whichever comes first: a page behind its popup draws few frames; a hidden one draws none, so
- *   Node counts 16 ms ticks for it), leaving out what the page changes on its own: a part of a
+ *   Node counts 16 ms ticks for it; a 50 ms tick with no frame since the last one counts only
+ *   once the page has drawn none for 300 ms), leaving out what the page changes on its own: a part of a
  *   node it kept changing before the action's first input (a clock, a ticker, a carousel) and the
  *   previous action's checks did not count as that action's, or, in a document the action
  *   navigated to or opened, one that has changed in every frame (or every other one) for 500 ms.
@@ -1003,7 +1004,11 @@ function sampleStart(id: number): boolean {
  * Runs in the utility world of a frame: resolves `true` once no node of the document (or of an
  * open shadow root in it) changed for `frames` animation frames, `false` at `maxMs`. A frame is
  * the next animation frame or a 50 ms timer, whichever comes first, then a message the check
- * posts to itself (`next`): a page behind its own popup may get one frame a second. A hidden page
+ * posts to itself (`next`): a page behind its own popup may get one frame a second. A tick the
+ * timer brought, with no animation frame since the tick before, counts toward `frames` only once
+ * the page has drawn no frame for `FRAMELESS_MS` (300 ms): a page that changes in its animation
+ * frames changes nothing while they are held back, so a stall of the compositor would otherwise
+ * look still. A hidden page
  * draws no frames and Chrome runs its timers once a second, so when the page is hidden, or goes
  * hidden, it resolves `"hidden"` and leaves its count of changes in the utility world
  * (`__turnoStill`, under `id`) for Node to read every 16 ms (`stillHidden`). Self-contained, as
@@ -1044,6 +1049,7 @@ function stillFor({
   sample?: { id: number; trusted: boolean };
 }): Promise<boolean | "hidden"> {
   const FRAME_FALLBACK_MS = 50;
+  const FRAMELESS_MS = 300;
   const SAMPLE_FRAMES = 2;
   const STREAK_MS = 500;
   const RUN_GAP_MS = 150;
@@ -1209,6 +1215,9 @@ function stillFor({
     timer = setTimeout(() => finish(false), maxMs);
     let calm = 0;
     let seen = 0;
+    // Whether an animation frame ran since the last tick, and when the last one ran.
+    let framed = false;
+    let lastFrame = performance.now();
     const tick = () => {
       if (done) return;
       if (mode !== "all") {
@@ -1243,10 +1252,15 @@ function stillFor({
         if (real) record.changes++;
         real = false;
       }
+      // A tick with no frame since the last one is still only once the page has drawn nothing for
+      // `FRAMELESS_MS`: a page that changes in its frames changes nothing while the compositor
+      // holds them back, so the timer alone would find it still. A hidden page draws no frame.
+      const counts = framed || document.visibilityState === "hidden" || performance.now() - lastFrame >= FRAMELESS_MS;
+      framed = false;
       if (record.changes !== seen) {
         seen = record.changes;
         calm = 0;
-      } else calm++;
+      } else if (counts) calm++;
       if (calm >= frames) finish(true);
       else next();
     };
@@ -1270,7 +1284,11 @@ function stillFor({
         tick();
       };
       fallback = setTimeout(once, FRAME_FALLBACK_MS);
-      requestAnimationFrame(once);
+      requestAnimationFrame(() => {
+        framed = true;
+        lastFrame = performance.now();
+        once();
+      });
     };
     if (document.visibilityState === "hidden") hide();
     else next();

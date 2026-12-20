@@ -265,7 +265,16 @@ agent has not selected, the result says only `The page closed its own tab after 
 After an action, turno waits only until the page is done with it: the requests the action
 started have finished (or none started within 100 ms), a navigation of the page has reached
 `DOMContentLoaded`, and nothing on the page changed for two animation frames (each the next frame
-or 50 ms, whichever comes first, as a page behind its popup draws few). A popup the action
+or 50 ms, whichever comes first, as a page behind its popup draws few). A 50 ms tick with no frame
+since the tick before counts only once the page has drawn no frame for 300 ms: a page that changes in
+its animation frames changes nothing while they are held back (a busy machine can hold them a few
+hundred milliseconds), and without this the wait would end before the change. Past 300 ms with no
+frame, the wait ends as it did before, so the protection ends a little past 300 ms: frames held
+back longer than that (between 320 and 360 ms, measured) can still end the wait early. A page that
+draws about a frame a second, as one behind its popup can, waits about 350 ms after the action
+where it would otherwise wait 100 ms. One that draws a frame now and then, under 300 ms apart,
+waits through each of those stretches, and an iframe of the page that changes on each of them keeps
+the wait going up to its limit. A popup the action
 opens is part of it: the wait goes on, through the popup's redirects, until the popup has reached
 `DOMContentLoaded` and its page is still, up to the limit below, so the result lists the new tab.
 A dialog the popup shows ends the wait, as one on the page does. It holds the tab's scripts too, so

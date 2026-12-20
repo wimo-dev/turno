@@ -75,8 +75,8 @@ that keeps the base on its own; it returns `undefined` when nothing changed.
 `settleAfter(page, action, options)` runs `action` and returns its result once the page
 is done with it: the requests the action started have finished, a navigation has reached
 `DOMContentLoaded`, and the DOM was still for two animation frames (each the next frame or 50 ms,
-whichever comes first; on a hidden page, whose timers Chrome runs once a second, a 16 ms tick
-that Node counts), leaving out what the page changes on its own, as the server's wait does
+whichever comes first, a 50 ms tick counting only once the page has drawn no frame for 300 ms;
+on a hidden page, whose timers Chrome runs once a second, a 16 ms tick that Node counts), leaving out what the page changes on its own, as the server's wait does
 ([Actions](/docs/browser/actions#actions)); a page of stock Playwright gets no sample, so there
 every change counts. A popup the action opens
 (`window.open`, a link with `target="_blank"`) is waited for too, through its redirects, until its

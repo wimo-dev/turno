@@ -1,3 +1,4 @@
+import { readFileSync, readdirSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import { type Browser, type Dialog, type Page, chromium } from "patchright-core";
 import {
@@ -398,6 +399,141 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     expect(reports[0]).toMatchObject({ outcome: "settled" });
     await page.close();
   });
+
+  /** A process by its pid and start time (`/proc/<pid>/stat`), so a pid used again is not taken for it. */
+  interface Proc {
+    pid: number;
+    parent: number;
+    started: string;
+  }
+  const procOf = (pid: number): Proc | undefined => {
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+      return { pid, parent: Number(fields[1]), started: fields[19]! };
+    } catch {
+      return undefined;
+    }
+  };
+  const children = (parent: number): Proc[] =>
+    readdirSync("/proc")
+      .filter((d) => /^\d+$/.test(d))
+      .flatMap((d) => procOf(Number(d)) ?? [])
+      .filter((p) => p.parent === parent);
+  /** A process's arguments; one Chrome started from its zygote lists them in one string, apart by spaces. */
+  const argv = (pid: number): string[] => {
+    try {
+      return readFileSync(`/proc/${pid}/cmdline`, "utf8").split(/[\0 ]/);
+    } catch {
+      return [];
+    }
+  };
+  /**
+   * Sends `signal` to `gpu` only if it is still that process, checked right before. Node has no
+   * pidfd: this keeps the window in which the pid could name another process to the time between
+   * the check and the signal, in one synchronous step.
+   */
+  const signalGpu = (gpu: Proc, signal: "SIGSTOP" | "SIGCONT"): void => {
+    const now = procOf(gpu.pid);
+    if (!now || now.started !== gpu.started || now.parent !== gpu.parent) throw new Error("the GPU process went away");
+    process.kill(gpu.pid, signal);
+  };
+
+  it.skipIf(process.platform !== "linux")(
+    "waits for an action's frames when the page draws none for a while, and ends past 300 ms of none",
+    async () => {
+      // A Chrome of this test's own, so the GPU process paused is its: the one child of this
+      // process that appeared as it started, and the process launched as `--type=gpu-process` under
+      // it (Chrome starts it from its zygote, a child of the browser process).
+      const before = new Set(children(process.pid).map((p) => p.pid));
+      const own = await chromium.launch({ channel: "chrome", headless: true, env: chromeEnv(home.env) });
+      let gpu: Proc | undefined;
+      let stopped = false;
+      let resumeTimer: NodeJS.Timeout | undefined;
+      try {
+        const started = children(process.pid).filter((p) => !before.has(p.pid));
+        expect(started, "the Chrome this test started").toHaveLength(1);
+        const page = await own.newPage();
+        const go = forFrames("t.dataset.step = ++i", "t.dataset.state = 'done'", 600);
+        await busySite(page, {
+          "/": `<button id="go" onclick="const t = document.getElementById('t'); ${go}">Go</button><p id="t"></p><button id="idle">Idle</button>
+            <script>window.frames_ = 0; (function f() { frames_++; requestAnimationFrame(f); })();</script>`,
+        });
+        await page.goto("https://app.test/");
+        const gpuOf = () =>
+          children(started[0]!.pid)
+            .flatMap((p) => [p, ...children(p.pid)])
+            .filter((p) => argv(p.pid).includes("--type=gpu-process"));
+        await expect
+          .poll(() => {
+            const found = gpuOf();
+            if (found.length === 1) gpu = found[0];
+            return found.length;
+          })
+          .toBe(1);
+        const stop = () => {
+          signalGpu(gpu!, "SIGSTOP");
+          stopped = true;
+        };
+        const resume = () => {
+          signalGpu(gpu!, "SIGCONT");
+          stopped = false;
+        };
+        const state = () => page.getAttribute("#t", "data-state");
+        // The action draws for 600 ms. Once it is under way, 150 ms with no frame: two 50 ms ticks
+        // pass without one. The pause starts after the click and ends before the action does.
+        const reports: SettleReport[] = [];
+        let resumed: Promise<string | null> | undefined;
+        let atStop: string | null = "unread";
+        await settleAfter(
+          page,
+          async () => {
+            await page.click("#go");
+            atStop = await state();
+            stop();
+            resumed = new Promise((r) => {
+              resumeTimer = setTimeout(r, 150);
+            }).then(() => (resume(), state()));
+            // Read where it is awaited; this only keeps a failure after an early end from going unhandled.
+            resumed.catch(() => {});
+          },
+          { settle: 3_000, onReport: (r) => reports.push(r) },
+        );
+        const atReturn = await state();
+        expect([atStop, await resumed]).toEqual([null, null]);
+        expect([reports[0]?.outcome, atReturn]).toEqual(["settled", "done"]);
+        // A page that draws nothing for long: the wait ends past 300 ms of no frame, not before
+        // and not at its ceiling.
+        const idle: SettleReport[] = [];
+        let framesAtStop = 0;
+        let stoppedAt = 0;
+        await settleAfter(
+          page,
+          async () => {
+            await page.click("#idle");
+            framesAtStop = await page.evaluate(() => (window as unknown as { frames_: number }).frames_);
+            stop();
+            stoppedAt = performance.now();
+          },
+          { settle: 3_000, onReport: (r) => idle.push(r) },
+        );
+        const waited = performance.now() - stoppedAt;
+        // No frame was drawn while the wait ran.
+        expect(await page.evaluate(() => (window as unknown as { frames_: number }).frames_)).toBe(framesAtStop);
+        resume();
+        expect(idle[0]).toMatchObject({ outcome: "settled" });
+        expect(waited).toBeGreaterThanOrEqual(280);
+        expect(waited).toBeLessThan(1_000);
+      } finally {
+        clearTimeout(resumeTimer);
+        try {
+          if (gpu && stopped) signalGpu(gpu, "SIGCONT");
+        } finally {
+          await own.close();
+        }
+      }
+    },
+  );
 
   it("waits for a page the action navigates to that changes its text for a while, then stops", async () => {
     const page = await browser.newPage();
