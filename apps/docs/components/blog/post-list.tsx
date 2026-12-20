@@ -69,7 +69,7 @@ export function PostList({ lang = "en" }: { lang?: string }) {
             <h3 id={`month-${month}`} className="b-month-label">
               {monthName(month)}
             </h3>
-            <ol className="b-rows tb-stg">
+            <ol className="tb-stg">
               {posts.map((page) => (
                 <PostRow key={page.url} page={page} />
               ))}

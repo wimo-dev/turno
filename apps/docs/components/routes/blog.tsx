@@ -51,9 +51,9 @@ export function BlogPageView({ lang, slugs }: { lang: string; slugs: string[] })
     const [notes, build] = t.title;
     const count = postPages(lang).length;
     return (
-      <div className="b-index b-wrap">
+      <div className="b-wrap">
         {fallback ? <p className="b-fallback">{fallback}</p> : null}
-        <header className="b-index-head">
+        <header>
           <div className="b-kick tb-kick tb-in" style={step(0)}>
             <i aria-hidden />
             <span>{t.kick}</span>

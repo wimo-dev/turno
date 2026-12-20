@@ -53,7 +53,7 @@ export function PostHeader({ page, lang, contentLang }: { page: PostPage; lang: 
   const releases = postReleases(page, lang);
 
   return (
-    <header className="b-head">
+    <header>
       <nav className="b-crumb tb-in" aria-label="Breadcrumb" style={step(0)}>
         <Link href={localePath(lang, "/blog")}>Blog</Link>
         <span aria-hidden>/</span>
