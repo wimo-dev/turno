@@ -2,6 +2,7 @@ import { BROWSER_AGENTS, joinList } from "@/lib/browser-agents";
 import { localePath } from "@/lib/layout.shared";
 import { fill, landingCopy } from "./copy";
 import { Hero } from "./hero";
+import { Pitch } from "./pitch";
 import { LandingShell } from "./shell";
 
 /**
@@ -17,6 +18,7 @@ export function BrowserLanding({ lang }: { lang: string }) {
         docsHref={localePath(lang, "/docs/browser")}
         platforms={fill(t.hero.platforms, { agents: joinList(BROWSER_AGENTS, t.hero.and) })}
       />
+      <Pitch copy={t.pitch} />
     </LandingShell>
   );
 }

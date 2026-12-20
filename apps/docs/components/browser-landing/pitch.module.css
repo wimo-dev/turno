@@ -1,0 +1,176 @@
+/* The statements after the hero (pitch.tsx), with the values of the Main board. */
+
+.pitch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 120px;
+  padding: 120px 0 140px;
+  text-align: center;
+}
+/* The heading holds the three statements, spaced as the section spaces its children. (The canvas
+   used display: contents, which some browsers drop from the accessibility tree.) */
+.statements {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 120px;
+  margin: 0;
+  font: 400 clamp(38px, 6.2cqw, 84px) / 1.04 var(--serif);
+  letter-spacing: -0.025em;
+}
+.beat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 36px;
+}
+.pitch > .beat {
+  gap: 22px;
+}
+.line {
+  max-width: 15em;
+  text-wrap: balance;
+}
+em.line {
+  color: var(--at);
+}
+.muted {
+  color: var(--muted);
+}
+
+/* A browser that asks you to sign in. */
+.signedOut {
+  display: flex;
+  flex-direction: column;
+  width: 220px;
+  height: 150px;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1.5px var(--line);
+  overflow: hidden;
+}
+.signedOutBar {
+  height: 26px;
+  background: var(--chip);
+}
+.signedOutText {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font: 500 13px/1 var(--sans);
+  letter-spacing: 0;
+}
+
+/* A browser in someone else's cloud. */
+.cloud {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 300px;
+  height: 170px;
+  border-radius: 90px 110px 80px 100px / 90px 80px 100px 90px;
+  background: var(--chip);
+}
+.cloudWin {
+  display: flex;
+  flex-direction: column;
+  width: 170px;
+  height: 104px;
+  border-radius: 12px;
+  background: var(--win);
+  box-shadow: inset 0 0 0 1.5px var(--line);
+  overflow: hidden;
+}
+.cloudBar {
+  height: 20px;
+  background: var(--chip);
+}
+.bill {
+  position: absolute;
+  right: 18px;
+  bottom: 14px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--page);
+  font: 500 12px/1 var(--mono);
+  letter-spacing: 0;
+}
+
+/* Your browser, signed in, in the identity's light. */
+.yours {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 300px;
+  height: 190px;
+  border-radius: 16px;
+  background: var(--win);
+  box-shadow:
+    0 30px 70px -26px color-mix(in srgb, var(--a) 70%, transparent),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--a) 45%, var(--line));
+  overflow: hidden;
+}
+.yoursBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 10px;
+  background: var(--bar);
+}
+.yoursDot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--a2), var(--a));
+}
+.yoursUrl {
+  flex: 1;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--win);
+}
+.yoursBody {
+  flex: 1;
+  display: grid;
+  place-items: center;
+}
+.yoursPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 14px 6px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ok) 12%, var(--win));
+  color: var(--ok);
+  font: 500 14px/1 var(--sans);
+  letter-spacing: 0;
+}
+.yoursPill i {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--a2), var(--a) 60%, var(--a3));
+}
+
+/* What turno browser is, and four facts. */
+.paragraph {
+  max-width: 40em;
+  margin: 0;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1.6;
+}
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px 28px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink);
+  font-size: 14.5px;
+}
