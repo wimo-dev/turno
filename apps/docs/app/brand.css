@@ -616,6 +616,15 @@ a.tb-card:hover {
   }
 }
 
+/* On paper, and in a capture of the whole page, every block is whole: nothing waits for a scroll. */
+@media print {
+  .tb-stg[data-tb-held] > *,
+  .tb-bars[data-tb-held] .tb-grow {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tb-dial,
   .tb-veil,

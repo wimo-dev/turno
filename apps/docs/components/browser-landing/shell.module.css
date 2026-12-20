@@ -87,6 +87,21 @@
   padding: 12px 24px 0;
 }
 
+/* On paper every part the scroll reveals is whole: landing-motion.ts hides these with inline
+   opacity, translate and scale until they scroll into view. */
+@media print {
+  .page [data-reveal="hd"],
+  .page [data-reveal="hd"] em,
+  .page [data-reveal="rv"],
+  .page [data-reveal="rvg"] > *,
+  .page [data-reveal="lay"] [data-slab],
+  .page [data-reveal="lay"] [data-hop] {
+    opacity: 1 !important;
+    translate: none !important;
+    scale: none !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .page *,
   .page *::before,
