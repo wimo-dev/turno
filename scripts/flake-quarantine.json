@@ -75,5 +75,12 @@
     "tracking": "https://github.com/wimo-dev/turno/issues/702",
     "pr": null,
     "added": "2026-12-20"
+  },
+  {
+    "file": "packages/browser/test/eval-smoke.test.ts",
+    "name": "evaluation smoke > finds no automation markers on the probe page",
+    "tracking": "https://github.com/wimo-dev/turno/issues/715",
+    "pr": null,
+    "added": "2026-12-20"
   }
 ]
