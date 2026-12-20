@@ -12,7 +12,7 @@ export interface BenchRow {
   note?: string;
   /** The measured value. Left out, with both `min` and `max`, the row is a range and draws no single point. */
   value?: number;
-  /** "best" draws the bar in turno's blue; "base" is the row the others are compared with. */
+  /** "best" draws the bar in the accent; "base" is the row the others are compared with, in the neutral tone. */
   tone?: "best" | "base";
   /** The spread of the runs, drawn as a thin whisker over the bar. */
   min?: number;
@@ -44,8 +44,8 @@ const REPLAY_LIMIT_SECONDS = 10;
  *     reproduce="https://github.com/wimo-dev/turno/blob/main/BENCHMARKS.md"
  *   />
  *
- * `better` is "lower" or "higher": the best row (or the one marked `tone: "best"`) is blue, the
- * baseline (`tone: "base"`) is ink. `better="none"` is for rows that are parts of one thing and
+ * `better` is "lower" or "higher": the best row (or the one marked `tone: "best"`) is in the
+ * accent, the baseline (`tone: "base"`) in the neutral tone. `better="none"` is for rows that are parts of one thing and
  * not rivals (what each step of a task costs): no row is the best, unless one is marked. With a baseline, or with exactly two rows, each other value
  * shows how many times it is of the baseline. `scale="log"` is for values that span decades.
  * A row's `min` and `max` draw its spread. A row with `min` and `max` and no `value` is a range
@@ -118,147 +118,150 @@ export function Bench({
   const seconds = unit === "s" ? Math.max(...values) : unit === "ms" ? Math.max(...values) / 1000 : Number.POSITIVE_INFINITY;
   const replay = seconds <= REPLAY_LIMIT_SECONDS;
   const tableUnit = unitName.charAt(0).toUpperCase() + unitName.slice(1);
+  // The legend names the two tones when the chart has both: the baseline and the best result.
+  const best = isBest.indexOf(true);
+  const legend = base !== -1 && best !== -1 ? { base: rows[base]!.label, best: rows[best]!.label } : undefined;
 
   return (
     <figure
-      className="b-bench not-prose"
+      className="b-bench b-fig not-prose"
       data-width={layout}
       data-ratio={base === -1 ? undefined : ""}
       style={{ "--b-value-width": `${valueWidth}ch` } as CSSProperties}
     >
-      <div className="b-bench-card">
-        <div className="b-bench-head">
-          <p className="b-bench-title">{title}</p>
-          <p className="b-bench-sub">
-            {unitName}
-            {scale.kind === "log" ? " · log scale" : ""}
-            {better === "none" ? "" : ` · ${better} is better`}
-          </p>
-        </div>
-
-        {/* The chart is the drawing of the table below, which is what assistive technology reads. */}
-        <div className="b-bench-chart" aria-hidden>
-          <ol className="b-bench-rows">
-            {rows.map((row, i) => {
-              const tone = isBest[i] ? "best" : i === base ? "base" : undefined;
-              const style = {
-                "--b-i": i,
-                "--b-v": position(scale, values[i]!),
-                "--b-lo": position(scale, row.min ?? values[i]!),
-                "--b-hi": position(scale, row.max ?? values[i]!),
-              } as CSSProperties;
-              return (
-                <li key={`${row.label}-${i}`} className="b-bench-row" data-tone={tone} data-range={isRange[i] ? "" : undefined} style={style}>
-                  <span className="b-bench-label">
-                    <span className="b-bench-name">{row.label}</span>
-                    {row.note ? <span className="b-bench-note">{row.note}</span> : null}
-                  </span>
-                  <span className="b-bench-track">
-                    <span className="b-bench-bar" />
-                    {!isRange[i] && (row.min !== undefined || row.max !== undefined) ? <span className="b-bench-spread" /> : null}
-                  </span>
-                  <span className="b-bench-value">{text[i]}</span>
-                  {base === -1 ? null : <span className="b-bench-ratio">{i === base ? "baseline" : ratios[i]}</span>}
-                </li>
-              );
-            })}
-          </ol>
-          <div className="b-bench-axis">
-            <span className="b-bench-ticks">
-              {ticks.map((tick) => (
-                <span
-                  key={tick.value}
-                  className="b-bench-tick"
-                  data-minor={tick.label === undefined ? "" : undefined}
-                  data-edge={tick.at < 1e-9 ? "start" : tick.at > 1 - 1e-9 ? "end" : undefined}
-                  style={{ "--b-at": tick.at } as CSSProperties}
-                >
-                  {tick.label === undefined ? null : <span>{tick.label}</span>}
-                </span>
-              ))}
+      <div className="b-fh">
+        <b>{title}</b>
+        {legend ? (
+          <>
+            <span className="b-lg">
+              <i className="b-c0" />
+              {legend.base}
             </span>
-          </div>
-        </div>
+            <span className="b-lg">
+              <i className="b-c1" />
+              {legend.best}
+            </span>
+          </>
+        ) : null}
+        <span className="b-fh-gap" />
+        <span>
+          {unitName} · {scale.kind === "log" ? "log scale" : "one scale"}
+          {better === "none" ? "" : ` · ${better} is better`}
+        </span>
+      </div>
 
-        <div className="b-bench-data">
-          <table className="b-bench-table">
-            <caption>
-              {title}, in {unitName}
-              {better === "none" ? "" : `, ${better} is better`}
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Result</th>
-                <th scope="col" data-num="">
-                  {tableUnit}
+      {/* The chart is the drawing of the table below, which is what assistive technology reads. */}
+      <div className="b-bench-chart" aria-hidden>
+        <ol className="b-bench-rows">
+          {rows.map((row, i) => {
+            const tone = isBest[i] ? "best" : i === base ? "base" : undefined;
+            const style = {
+              "--b-i": i,
+              "--b-v": position(scale, values[i]!),
+              "--b-lo": position(scale, row.min ?? values[i]!),
+              "--b-hi": position(scale, row.max ?? values[i]!),
+            } as CSSProperties;
+            return (
+              <li key={`${row.label}-${i}`} className="b-bench-row" data-tone={tone} data-range={isRange[i] ? "" : undefined} style={style}>
+                <span className="b-bench-label">
+                  <span className="b-bench-name">{row.label}</span>
+                  {row.note ? <span className="b-bench-note">{row.note}</span> : null}
+                </span>
+                <span className="b-bench-track">
+                  <span className="b-bench-bar" />
+                  {!isRange[i] && (row.min !== undefined || row.max !== undefined) ? <span className="b-bench-spread" /> : null}
+                  <span className="b-bench-x">
+                    <b className="b-bench-value">{text[i]}</b>
+                    {base === -1 ? null : <span className="b-bench-ratio">{i === base ? "baseline" : ratios[i]}</span>}
+                  </span>
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+        <div className="b-bench-axis">
+          <span className="b-bench-ticks">
+            {ticks.map((tick) => (
+              <span
+                key={tick.value}
+                className="b-bench-tick"
+                data-minor={tick.label === undefined ? "" : undefined}
+                data-edge={tick.at < 1e-9 ? "start" : tick.at > 1 - 1e-9 ? "end" : undefined}
+                style={{ "--b-at": tick.at } as CSSProperties}
+              >
+                {tick.label === undefined ? null : <span>{tick.label}</span>}
+              </span>
+            ))}
+          </span>
+        </div>
+      </div>
+
+      <div className="b-bench-data">
+        <table className="b-bench-table">
+          <caption>
+            {title}, in {unitName}
+            {better === "none" ? "" : `, ${better} is better`}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Result</th>
+              <th scope="col" data-num="">
+                {tableUnit}
+              </th>
+              {base === -1 ? null : <th scope="col">Vs. baseline</th>}
+              {spread ? (
+                <>
+                  <th scope="col" data-num="">
+                    Min
+                  </th>
+                  <th scope="col" data-num="">
+                    Max
+                  </th>
+                </>
+              ) : null}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, i) => (
+              <tr key={`${row.label}-${i}`} data-tone={isBest[i] ? "best" : undefined}>
+                <th scope="row">
+                  {row.label}
+                  {row.note ? <span className="b-bench-note">{row.note}</span> : null}
                 </th>
-                {base === -1 ? null : <th scope="col">Vs. baseline</th>}
+                <td data-num="">
+                  {isRange[i] ? `${plain(row.min as number, decimals[i]!)} to ${plain(row.max as number, decimals[i]!)}` : plain(values[i]!, decimals[i]!)}
+                </td>
+                {base === -1 ? null : <td>{i === base ? "baseline" : ratios[i]}</td>}
                 {spread ? (
                   <>
-                    <th scope="col" data-num="">
-                      Min
-                    </th>
-                    <th scope="col" data-num="">
-                      Max
-                    </th>
+                    <td data-num="">{isRange[i] || row.min === undefined ? "" : plain(row.min, decimalsOf(row.min))}</td>
+                    <td data-num="">{isRange[i] || row.max === undefined ? "" : plain(row.max, decimalsOf(row.max))}</td>
                   </>
                 ) : null}
               </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, i) => (
-                <tr key={`${row.label}-${i}`} data-tone={isBest[i] ? "best" : undefined}>
-                  <th scope="row">
-                    {row.label}
-                    {row.note ? <span className="b-bench-note">{row.note}</span> : null}
-                  </th>
-                  <td data-num="">
-                    {isRange[i] ? `${plain(row.min as number, decimals[i]!)} to ${plain(row.max as number, decimals[i]!)}` : plain(values[i]!, decimals[i]!)}
-                  </td>
-                  {base === -1 ? null : <td>{i === base ? "baseline" : ratios[i]}</td>}
-                  {spread ? (
-                    <>
-                      <td data-num="">{isRange[i] || row.min === undefined ? "" : plain(row.min, decimalsOf(row.min))}</td>
-                      <td data-num="">{isRange[i] || row.max === undefined ? "" : plain(row.max, decimalsOf(row.max))}</td>
-                    </>
-                  ) : null}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </table>
+      </div>
 
-        <div className="b-bench-foot">
-          <p className="b-bench-method">{method}</p>
-          <dl className="b-bench-facts">
-            {env ? (
-              <div>
-                <dt>Env</dt>
-                <dd>{env}</dd>
-              </div>
-            ) : null}
-            {runs ? (
-              <div>
-                <dt>Runs</dt>
-                <dd>{runs}</dd>
-              </div>
-            ) : null}
-            <div>
-              <dt>Measured</dt>
-              <dd>
-                <time dateTime={measured}>{measured}</time>
-              </dd>
-            </div>
-          </dl>
-          <div className="b-bench-actions">
-            <BenchControls replay={replay} values={values} texts={text} decimals={decimals} unit={unit} scale={scale} />
-            {reproduce ? (
-              <a className="b-bench-action" href={reproduce} target="_blank" rel="noreferrer noopener">
-                Reproduce
-                <span aria-hidden>↗</span>
-              </a>
-            ) : null}
-          </div>
+      {/* How and when, under the chart as the canvas captions a figure: the method, then the facts. */}
+      <div className="b-bench-foot">
+        <p className="b-bench-method">{method}</p>
+        <div className="b-bench-facts">
+          <span className="b-bench-fact">
+            measured <time dateTime={measured}>{measured}</time>
+          </span>
+          {runs ? <span className="b-bench-fact">{runs}</span> : null}
+          {env ? <span className="b-bench-fact">{env}</span> : null}
+        </div>
+        <div className="b-bench-actions">
+          <BenchControls replay={replay} values={values} texts={text} decimals={decimals} unit={unit} scale={scale} />
+          {reproduce ? (
+            <a className="tb-fb b-fig-btn" href={reproduce} target={reproduce.startsWith("/") ? undefined : "_blank"} rel="noreferrer noopener">
+              Reproduce
+              <span aria-hidden>↗</span>
+            </a>
+          ) : null}
         </div>
       </div>
       <Caption>{caption}</Caption>

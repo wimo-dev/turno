@@ -1,249 +1,261 @@
 import Link from "next/link";
-import { PackageChip } from "@/components/releases/package-chip";
-import { releaseDate, releasedPackage } from "@/components/releases/data";
-import { type PostPage, postNeighbors, readingMinutes } from "@/lib/blog";
-import { AUTHOR, lastChange, TAGS } from "@/lib/blog-frontmatter";
+import type { ReactNode } from "react";
+import { accentLast, step } from "@/components/docs/head-parts";
+import { packageLabel, releaseDate, releasedPackage } from "@/components/releases/data";
+import { type PostPage, relatedPosts } from "@/lib/blog";
+import { AUTHOR, lastChange } from "@/lib/blog-frontmatter";
 import { localePath } from "@/lib/layout.shared";
-import { PRODUCTS } from "@/lib/release-frontmatter";
 import { releasePageOf } from "@/lib/releases";
+import { Cover } from "./cover";
+import { PostCard } from "./post-list";
 import { PostActions } from "./post-actions";
+import { TAG_PALETTE, TagChip } from "./tags";
+import { blogText } from "./text";
 
 /*
- * The apparatus around a post's text, all from its frontmatter: the header over it (where it
- * sits, title, deck, when, how long, the facts strip and the actions) and the end under it (the
- * evidence, the posts on either side, the author). Styles: app/blog.css.
+ * The parts around a post's text, all from its frontmatter, as the canvas Post board: the head
+ * (trail, title, description, the line of facts), the cover with the headline number, the box of
+ * the number in the rail, and the end (sources, changes, tags and actions, related posts).
+ * Styles: app/blog.css.
  */
 
-/** The id of the evidence block at the end of a post: the thread's last knot links it. */
-export const EVIDENCE_ID = "post-evidence";
+/** The id of the sources at the end of a post: the rail's last entry links it. */
+export const SOURCES_ID = "post-sources";
+/** The id of the list of changes, linked from "updated" in the head. */
+const CHANGES_ID = "post-changes";
 
-const FEED = "/blog/feed.xml";
-
-/** The releases a post is about, each with its page on this site, or its GitHub release when the package has none. */
-function postReleases(page: PostPage, lang: string) {
-  return (page.data.releases ?? []).map((tag) => {
-    const pkg = releasedPackage(tag);
-    return { pkg, page: releasePageOf(tag, lang) };
-  });
-}
-
-function ReleaseChips({ page, lang }: { page: PostPage; lang: string }) {
-  return (
-    <ul className="b-chips">
-      {postReleases(page, lang).map(({ pkg, page: release }) => (
-        <li key={pkg.name + pkg.version}>
-          {release ? (
-            <Link href={release.url} className="b-chip-link" title="Release notes">
-              <PackageChip name={pkg.name} version={pkg.version} />
-            </Link>
-          ) : (
-            <a href={pkg.release} className="b-chip-link" rel="noreferrer noopener" title="GitHub release">
-              <PackageChip name={pkg.name} version={pkg.version} />
-              <span aria-hidden className="b-chip-out">
-                ↗
-              </span>
-            </a>
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function MethodLink({ method }: { method: string }) {
-  return method.startsWith("/") ? (
-    <Link href={method} className="b-link">
-      Method
+/** A link to a site path or to another site, which says so. */
+function Out({ href, className, children }: { href: string; className?: string; children: ReactNode }) {
+  return href.startsWith("/") ? (
+    <Link href={href} className={className}>
+      {children}
     </Link>
   ) : (
-    <a href={method} className="b-link" rel="noreferrer noopener">
-      Method<span aria-hidden> ↗</span>
+    <a href={href} className={className} rel="noreferrer noopener">
+      {children}
+      <span aria-hidden> ↗</span>
     </a>
   );
 }
 
-export async function PostHeader({ page, lang, contentLang, sourceUrl }: { page: PostPage; lang: string; contentLang?: string; sourceUrl: string }) {
-  const { title, description, date, tags, product, measured, method, environment } = page.data;
+/** The releases a post is about, each with its page on this site, or its GitHub release when the package has none. */
+function postReleases(page: PostPage, lang: string) {
+  return (page.data.releases ?? []).map((tag) => {
+    const release = releasePageOf(tag, lang);
+    return { tag, label: packageLabel(tag), href: release ? release.url : releasedPackage(tag).release, onSite: release !== undefined };
+  });
+}
+
+export function PostHeader({ page, lang, contentLang }: { page: PostPage; lang: string; contentLang?: string }) {
+  const t = blogText(lang);
+  const { title, description, date, tags, measured, environment } = page.data;
   const updated = lastChange(page.data);
-  const minutes = await readingMinutes(page);
-  const releases = page.data.releases ?? [];
+  const releases = postReleases(page, lang);
 
   return (
     <header className="b-head">
-      <p className="b-eyebrow">
+      <nav className="b-crumb tb-in" aria-label="Breadcrumb" style={step(0)}>
         <Link href={localePath(lang, "/blog")}>Blog</Link>
+        <span aria-hidden>/</span>
         {tags.map((tag) => (
-          <span key={tag}>{TAGS[tag]}</span>
+          <TagChip key={tag} tag={tag} />
         ))}
-        {product ? <span className="b-eyebrow-product">{PRODUCTS[product].name}</span> : null}
-      </p>
-      <h1 className="b-title" lang={contentLang}>
-        {title}
+      </nav>
+      <h1 className="b-title tb-in" style={step(1)} lang={contentLang}>
+        {accentLast(title)}
       </h1>
       {description ? (
-        <p className="b-deck" lang={contentLang}>
+        <p className="b-dek tb-in" style={step(2)} lang={contentLang}>
           {description}
         </p>
       ) : null}
-      <div className="b-meta">
-        <p className="b-meta-line">
-          <time dateTime={date}>{releaseDate(date)}</time>
-          <span>{minutes} min read</span>
-          {updated ? (
-            <a href={`#${EVIDENCE_ID}`}>
-              Updated <time dateTime={updated}>{releaseDate(updated)}</time>
-            </a>
-          ) : null}
-        </p>
-        <PostActions url={page.url} source={sourceUrl} feed={FEED} />
-      </div>
-      <dl className="b-facts">
-        {releases.length > 0 ? (
-          <div className="b-fact">
-            <dt>Shipped in</dt>
-            <dd>
-              <ReleaseChips page={page} lang={lang} />
-            </dd>
-          </div>
-        ) : null}
-        {measured && method ? (
-          <div className="b-fact b-fact-grow">
-            <dt>Measured</dt>
-            <dd>
-              <span className="b-fact-line">
-                <time dateTime={measured}>{releaseDate(measured)}</time>
-                <MethodLink method={method} />
-              </span>
-              {environment ? <span className="b-fact-note b-env">{environment}</span> : null}
-            </dd>
-          </div>
-        ) : null}
-        <div className="b-fact">
-          <dt>Author</dt>
+      <dl className="b-meta tb-in" style={step(3)}>
+        <div>
+          <dt>{t.published}</dt>
           <dd>
-            <a href={AUTHOR.url} rel="author noopener" className="b-link">
-              {AUTHOR.name}
-            </a>
+            <time dateTime={date}>{releaseDate(date)}</time>
           </dd>
         </div>
+        {updated ? (
+          <div>
+            <dt>{t.updated}</dt>
+            <dd>
+              <a href={`#${CHANGES_ID}`}>
+                <time dateTime={updated}>{releaseDate(updated)}</time>
+              </a>
+            </dd>
+          </div>
+        ) : null}
+        {measured ? (
+          <div>
+            <dt>{t.measured}</dt>
+            <dd>
+              <time dateTime={measured}>{measured}</time>
+            </dd>
+          </div>
+        ) : null}
+        {releases.length > 0 ? (
+          <div>
+            <dt>{releases.length === 1 ? t.release : t.releases}</dt>
+            <dd className="b-meta-links">
+              {releases.map((release) => (
+                <Out key={release.tag} href={release.href}>
+                  {release.label}
+                </Out>
+              ))}
+            </dd>
+          </div>
+        ) : null}
+        {environment ? (
+          <div className="b-meta-env">
+            <dt>{t.environment}</dt>
+            <dd>{environment}</dd>
+          </div>
+        ) : null}
       </dl>
     </header>
   );
 }
 
+/** The cover at the head of a post: the number with the day it was measured and the way to the method. */
+export function PostCover({ page, lang }: { page: PostPage; lang: string }) {
+  const t = blogText(lang);
+  const { measured, method, stat } = page.data;
+  return (
+    <div className="b-post-cover tb-in" style={step(4)}>
+      <Cover page={page} kind="post">
+        {stat && measured && method ? (
+          <div className="b-cov-pills">
+            <span className="tb-pill tb-pill-m">
+              {t.measured} {measured}
+            </span>
+            <Out href={method} className="tb-pill tb-pill-m">
+              {t.howMeasured}
+            </Out>
+          </div>
+        ) : null}
+      </Cover>
+    </div>
+  );
+}
+
+/** The box of the rail with the headline number, as the canvas's "the number". */
+export function NumberBox({ page, lang }: { page: PostPage; lang: string }) {
+  const { stat, measured } = page.data;
+  if (!stat) return null;
+  const t = blogText(lang);
+  return (
+    <div className="b-pk">
+      <span className="b-pk-k">{t.theNumber}</span>
+      <span className="b-pk-v">{stat.value}</span>
+      <span className="b-pk-l">
+        {stat.label}
+        {measured ? `, ${t.measured} ${measured}` : ""}
+      </span>
+    </div>
+  );
+}
+
 export function PostEnd({ page, lang, sourceUrl }: { page: PostPage; lang: string; sourceUrl: string }) {
-  const { measured, method, environment, changes = [] } = page.data;
-  const { older, newer } = postNeighbors(page, lang);
-  const releases = page.data.releases ?? [];
+  const t = blogText(lang);
+  const { measured, method, changes = [], tags } = page.data;
+  const releases = postReleases(page, lang);
+  const related = relatedPosts(page, lang);
+  const file = sourceUrl.split("/blob/main/")[1] ?? sourceUrl;
+  const [by, name, rest] = t.author(AUTHOR.name);
+  const [keep, reading] = t.keepReading;
 
   return (
     <footer className="b-end">
-      <section id={EVIDENCE_ID} className="b-evidence" aria-labelledby={`${EVIDENCE_ID}-title`}>
-        <h2 id={`${EVIDENCE_ID}-title`} className="b-end-title">
-          Evidence
+      <section id={SOURCES_ID} className="b-sources" aria-labelledby={`${SOURCES_ID}-h`}>
+        <h2 id={`${SOURCES_ID}-h`} className="b-end-h">
+          {t.sources}
         </h2>
-        <dl className="b-cells">
-          <div className="b-cell">
-            <dt>Method</dt>
-            <dd>
-              {measured && method ? (
-                <span className="b-fact-line">
-                  <span>
-                    Measured <time dateTime={measured}>{releaseDate(measured)}</time>
-                  </span>
-                  <MethodLink method={method} />
+        <ul className="b-src">
+          {measured && method ? (
+            <li>
+              <Out href={method}>
+                <small>{t.method}</small>
+                <span>
+                  {t.howMeasured}, {measured}
                 </span>
-              ) : (
-                <span className="b-dim">No measurements in this post.</span>
-              )}
-            </dd>
-          </div>
-          {environment ? (
-            <div className="b-cell">
-              <dt>Environment</dt>
-              <dd className="b-env">{environment}</dd>
-            </div>
+              </Out>
+            </li>
           ) : null}
-          {releases.length > 0 ? (
-            <div className="b-cell">
-              <dt>Releases</dt>
-              <dd>
-                <ReleaseChips page={page} lang={lang} />
-              </dd>
-            </div>
-          ) : null}
-          <div className="b-cell">
-            <dt>Copies</dt>
-            <dd>
-              <span className="b-fact-line">
-                <a href={`${page.url}.md`} className="b-link" type="text/markdown">
-                  Markdown
-                </a>
-                <a href={sourceUrl} className="b-link" rel="noreferrer noopener">
-                  Source file<span aria-hidden> ↗</span>
-                </a>
-              </span>
-            </dd>
-          </div>
-          <div className="b-cell b-cell-wide">
-            <dt>Changes</dt>
-            <dd>
-              {changes.length > 0 ? (
-                <ol className="b-changes">
-                  {changes.map((change) => (
-                    <li key={change.date + change.note}>
-                      <time dateTime={change.date}>{releaseDate(change.date)}</time>
-                      <span>{change.note}</span>
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <span className="b-dim">No changes since it was published.</span>
-              )}
-            </dd>
-          </div>
-        </dl>
+          {releases.map((release) => (
+            <li key={release.tag}>
+              <Out href={release.href}>
+                <small>{release.onSite ? t.releasePage : t.githubRelease}</small>
+                <span>{release.label}</span>
+              </Out>
+            </li>
+          ))}
+          <li>
+            <a href={`${page.url}.md`} type="text/markdown">
+              <small>{t.markdown}</small>
+              <span>{page.url}.md</span>
+            </a>
+          </li>
+          <li>
+            <Out href={sourceUrl}>
+              <small>{t.sourceFile}</small>
+              <span>{file}</span>
+            </Out>
+          </li>
+        </ul>
+        {changes.length > 0 ? (
+          <>
+            <h3 id={CHANGES_ID} className="b-end-h3">
+              {t.changes}
+            </h3>
+            <ol className="b-src">
+              {changes.map((change) => (
+                <li key={change.date + change.note}>
+                  <span className="b-src-row">
+                    <small>
+                      <time dateTime={change.date}>{change.date}</time>
+                    </small>
+                    <span>{change.note}</span>
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </>
+        ) : null}
       </section>
 
-      <nav aria-label="Other posts" className="b-pager">
-        {older ? (
-          <Link href={older.url} className="b-pager-cell" rel="prev">
-            <span className="b-pager-dir">
-              <span aria-hidden>←</span> Older
-            </span>
-            <span className="b-pager-name">{older.data.title}</span>
-          </Link>
-        ) : (
-          <span className="b-pager-cell b-pager-none">
-            <span className="b-pager-dir">The first post</span>
+      <div className="b-end-row">
+        {tags.map((tag) => (
+          <span key={tag} className={`tb-pill tb-pill-a tb-pill-m ${TAG_PALETTE[tag]}`}>
+            {tag}
           </span>
-        )}
-        {newer ? (
-          <Link href={newer.url} className="b-pager-cell b-pager-next" rel="next">
-            <span className="b-pager-dir">
-              Newer <span aria-hidden>→</span>
-            </span>
-            <span className="b-pager-name">{newer.data.title}</span>
-          </Link>
-        ) : (
-          <span className="b-pager-cell b-pager-next b-pager-none">
-            <span className="b-pager-dir">The newest post</span>
-          </span>
-        )}
-      </nav>
-      <p className="b-end-links">
-        <Link href={localePath(lang, "/blog")}>All posts</Link>
-        <a href={FEED} type="application/atom+xml">
-          Feed
-        </a>
-      </p>
+        ))}
+        <span className="b-end-gap" />
+        <PostActions url={page.url} source={sourceUrl} lang={lang} items={["link", "markdown", "source"]} />
+      </div>
       <p className="b-author">
-        Written by{" "}
-        <a href={AUTHOR.url} rel="author noopener" className="b-link">
-          {AUTHOR.name}
+        {by}
+        <a href={AUTHOR.url} rel="author noopener">
+          {name}
         </a>
-        , who builds turno and turno-browser.
+        {rest}
       </p>
+
+      {related.length > 0 ? (
+        <section className="b-more" aria-labelledby="post-more-h">
+          <h2 id="post-more-h" className="b-sh">
+            {keep}
+            <em>{reading}</em>
+          </h2>
+          <ul className="b-more-cards tb-stg">
+            {related.map((post) => (
+              <li key={post.url}>
+                <PostCard page={post} side />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </footer>
   );
 }

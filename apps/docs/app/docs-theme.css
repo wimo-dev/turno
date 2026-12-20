@@ -1383,27 +1383,6 @@ a.d-card:focus-visible {
 /* Release pages (components/releases/), as the canvas Release and Releases boards            */
 /* ------------------------------------------------------------------------------------------ */
 
-/* A package and its version as one chip: the name in ink, the version after a hairline (the blog). */
-.d-chip {
-  display: inline-flex;
-  align-items: stretch;
-  border: 1px solid var(--d-line);
-  background: var(--d-card);
-  font-family: var(--d-mono);
-  font-size: 12px;
-  line-height: 1;
-  color: var(--d-ink);
-  white-space: nowrap;
-}
-.d-chip > span {
-  padding: 5px 7px;
-}
-.d-chip-version {
-  border-left: 1px solid var(--d-line);
-  color: var(--d-keep);
-  font-variant-numeric: tabular-nums;
-}
-
 /* Shared bits: a flexible gap, the overlapping avatars, the lit orb and the patch dot. */
 .d-gap {
   flex: 1;

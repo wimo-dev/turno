@@ -4,8 +4,8 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useScrollEdges } from "./scroll-edges";
 
 /**
- * A code block of a post, around the <pre> that Shiki rendered: the file name and the language
- * over the code, a copy button, and a wrap toggle for a block wider than the column. Code
+ * A code block of a post, around the <pre> that Shiki rendered, as the canvas's dark block: the
+ * three dots, the file name and the language in its bar, a copy button, and a wrap toggle for a block wider than the column. Code
  * scrolls sideways by default, so a line never breaks inside an identifier; wrapping is the
  * reader's choice. The copy leaves out the lines a diff removes and, in a shell block, the `$`
  * of a prompt. Styles: app/blog.css.
@@ -29,16 +29,21 @@ export function CodeFrame({ title, language, shell, className, children }: { tit
   };
 
   return (
-    <figure className="b-code not-fumadocs-codeblock" data-edges="" data-wrap={wrap ? "" : undefined}>
-      <div className="b-code-head">
+    <figure className="b-code tb-cb not-fumadocs-codeblock" data-edges="" data-wrap={wrap ? "" : undefined}>
+      <div className="b-code-head tb-cbh">
+        <span className="tb-cbd" aria-hidden>
+          <i />
+          <i />
+          <i />
+        </span>
         <span className="b-code-title">
           {title ? <FilePath path={title} /> : null}
           {language ? <span className="b-code-lang">{language}</span> : null}
         </span>
-        <button type="button" className="b-code-btn b-code-wrap" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
+        <button type="button" className="tb-cpy b-code-btn b-code-wrap" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
           Wrap
         </button>
-        <button type="button" className="b-code-btn" onClick={copy} aria-live="polite" data-copied={copied ? "" : undefined}>
+        <button type="button" className="tb-cpy b-code-btn" onClick={copy} aria-live="polite" data-copied={copied ? "" : undefined}>
           {copied ? "Copied" : "Copy"}
         </button>
       </div>
@@ -67,7 +72,7 @@ function FilePath({ path }: { path: string }) {
   const parts = [...folders.map((folder) => `${folder}/`), file];
   return (
     <>
-      <span className="b-sr">{path}</span>
+      <span className="tb-sr">{path}</span>
       <span className="b-code-path" aria-hidden="true" title={path}>
         {parts
           .map((part, i) => {

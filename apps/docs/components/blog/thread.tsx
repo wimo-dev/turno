@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 /** The keys that scroll the page: only these hand a pick back to the reading position. */
@@ -20,10 +19,10 @@ export interface ThreadItem {
 }
 
 /**
- * The blue thread of a post: its table of contents and its reading progress at once. Each
- * section hangs on the line as a knot, each part of one as a tick; as the reader goes down, the
- * line fills with blue to the reading position, the knots it passed fill, and every section on
- * screen reads in ink. Exactly one item is current, in bold: the last heading at or above the
+ * The contents of a post in the rail, as the canvas's "in this post" box, and its reading
+ * progress. Each section has a square that fills with the accent once the reader passes it, each
+ * part of one sits indented, and every section on screen reads in ink; --b-progress carries how
+ * far the reader is. Exactly one item is current, tinted: the last heading at or above the
  * reading position, or none before the first heading reaches it. After a click on an item, that
  * item stays current once the scroll settles, until the reader scrolls on. When the page opens or
  * moves to a `#heading`, that item is picked the same way, but it stays only if the heading
@@ -36,9 +35,9 @@ export interface ThreadItem {
  * on the bar keeps the pick.
  *
  * The reading position is a line 30% down the window; near the end of the page it slides to
- * the bottom, so the thread is full when the reader reaches the end. Styles: app/blog.css.
+ * the bottom, so the progress is full when the reader reaches the end. Styles: app/blog.css.
  */
-export function Thread({ items, back }: { items: ThreadItem[]; back: { href: string; label: string } }) {
+export function Thread({ items, heading, contents }: { items: ThreadItem[]; heading: string; contents: string }) {
   const railRef = useRef<HTMLOListElement>(null);
   const barRef = useRef<HTMLDetailsElement>(null);
   const [current, setCurrent] = useState(-1);
@@ -67,7 +66,8 @@ export function Thread({ items, back }: { items: ThreadItem[]; back: { href: str
     const update = () => {
       frame = 0;
       const view = window.innerHeight;
-      const navBottom = document.getElementById("nd-nav")?.getBoundingClientRect().bottom ?? 56;
+      // The site header (components/site/site-header.tsx) is sticky and as tall as --tb-header-h.
+      const navBottom = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--tb-header-h")) || 64;
       const remaining = Math.max(0, document.documentElement.scrollHeight - view - window.scrollY);
       const reach = view * 0.7;
       const reading = view * 0.3 + reach * (1 - Math.min(1, remaining / reach));
@@ -267,10 +267,11 @@ export function Thread({ items, back }: { items: ThreadItem[]; back: { href: str
 
   return (
     <>
-      <nav aria-label="Contents" className="b-thread">
-        <Link href={back.href} className="b-back">
-          <span aria-hidden>←</span> {back.label}
-        </Link>
+      <nav aria-label={contents} className="b-thread">
+        <p className="b-thread-head" aria-hidden>
+          <span>{heading}</span>
+          <span>{items.length}</span>
+        </p>
         <ol ref={railRef} className="b-thread-list">
           {entries()}
         </ol>
@@ -289,13 +290,13 @@ export function Thread({ items, back }: { items: ThreadItem[]; back: { href: str
             {currentItem ? `${current + 1}/${items.length}` : `${items.length}`}
           </span>
           <span className="b-bar-name">
-            <span className="b-sr">Contents: </span>
-            {currentItem ? currentItem.title : "Contents"}
+            <span className="tb-sr">{contents}: </span>
+            {currentItem ? currentItem.title : contents}
           </span>
           <span aria-hidden className="b-bar-chevron" />
           <span aria-hidden className="b-bar-progress" />
         </summary>
-        <nav aria-label="Contents" className="b-bar-panel">
+        <nav aria-label={contents} className="b-bar-panel">
           <ol className="b-thread-list">{entries(close)}</ol>
         </nav>
       </details>

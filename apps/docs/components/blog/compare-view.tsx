@@ -174,7 +174,7 @@ export function CompareView({
             </label>
           ))}
         </div>
-        <button ref={enlarge} type="button" className="b-compare-zoom" aria-haspopup="dialog" onClick={() => setZoom(sideShown)}>
+        <button ref={enlarge} type="button" className="tb-fb b-fig-btn b-compare-zoom" aria-haspopup="dialog" onClick={() => setZoom(sideShown)}>
           <ZoomHint />
           Full size
         </button>

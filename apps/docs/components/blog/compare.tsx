@@ -59,7 +59,7 @@ export function Compare({
   }
 
   return (
-    <figure className="b-compare not-prose" data-width={layout}>
+    <figure className="b-compare b-fig not-prose" data-width={layout}>
       <CompareView
         before={before}
         after={after}

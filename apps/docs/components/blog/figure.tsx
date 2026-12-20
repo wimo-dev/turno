@@ -51,7 +51,7 @@ export function pixels(component: string, field: string, value: unknown): number
  *   </Figure>
  *
  * `caption` is text or JSX. `size` is "text" (the default), "wide" or "full"; the blog layout
- * draws each. `frame={false}` drops the hairline around it.
+ * draws each. `frame={false}` drops the frame around it.
  */
 export function Figure({
   src,
@@ -94,7 +94,7 @@ export function Figure({
   }
 
   return (
-    <figure className="b-figure not-prose" data-width={layout} data-frame={frame ? "" : undefined} data-kind={src ? "image" : "drawing"}>
+    <figure className={frame ? "b-figure b-fig not-prose" : "b-figure not-prose"} data-width={layout} data-kind={src ? "image" : "drawing"}>
       <div className="b-figure-body">{body}</div>
       <Caption>{caption}</Caption>
     </figure>

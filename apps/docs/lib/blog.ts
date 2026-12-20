@@ -52,19 +52,15 @@ export function postJsonLd(page: PostPage) {
   };
 }
 
-/** The posts on either side of one, by the day they were published: older is below it on the list. */
-export function postNeighbors(page: PostPage, lang: string): { older?: PostPage; newer?: PostPage } {
-  const pages = postPages(lang);
-  const at = pages.findIndex((post) => post.url === page.url);
-  return { newer: at > 0 ? pages[at - 1] : undefined, older: at === -1 ? undefined : pages[at + 1] };
-}
-
-/** Words read per minute for the reading time: a careful pace for technical prose. */
-const WORDS_PER_MINUTE = 220;
-
-/** Minutes to read a post, from its processed Markdown (the text of llms.txt), at least one. */
-export async function readingMinutes(page: PostPage): Promise<number> {
-  const text = await page.data.getText("processed");
-  const words = text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
-  return Math.max(1, Math.round(words / WORDS_PER_MINUTE));
+/**
+ * Up to two other posts to read next: those that share the post's first tag, nearest in date
+ * first, then the newest of the rest.
+ */
+export function relatedPosts(page: PostPage, lang: string): PostPage[] {
+  const others = postPages(lang).filter((post) => post.url !== page.url);
+  const day = (post: PostPage) => Date.parse(post.data.date);
+  const near = (a: PostPage, b: PostPage) => Math.abs(day(a) - day(page)) - Math.abs(day(b) - day(page));
+  const tag = page.data.tags[0];
+  const same = others.filter((post) => post.data.tags[0] === tag).sort(near);
+  return [...same, ...others.filter((post) => !same.includes(post))].slice(0, 2);
 }

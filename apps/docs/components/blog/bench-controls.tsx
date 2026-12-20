@@ -160,7 +160,7 @@ export function BenchControls({
   return (
     <span ref={self} className="b-bench-controls">
       {replay ? (
-        <button type="button" className="b-bench-action" data-running={running || undefined} disabled={data} onClick={running ? stop : start}>
+        <button type="button" className="tb-fb b-fig-btn" data-running={running || undefined} disabled={data} onClick={running ? stop : start}>
           <Swap
             on={running ? 1 : 0}
             labels={[
@@ -177,7 +177,7 @@ export function BenchControls({
           />
         </button>
       ) : null}
-      <button type="button" className="b-bench-action" onClick={toggleData}>
+      <button type="button" className="tb-fb b-fig-btn" onClick={toggleData}>
         <Swap on={data ? 1 : 0} labels={["View data", "View chart"]} />
       </button>
     </span>
