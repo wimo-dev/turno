@@ -1,5 +1,6 @@
 import { uiTranslations } from "fumadocs-ui/i18n";
 import type { BaseLayoutProps } from "fumadocs-ui/layouts/shared";
+import Link from "next/link";
 import { NavTitle } from "@/components/nav-title";
 import { i18n } from "@/lib/i18n";
 import { OTHER_ORIGIN } from "@/lib/other-site";
@@ -49,9 +50,13 @@ export function baseOptions(lang: string): BaseLayoutProps {
     nav: {
       title: NavTitle,
       url: localePath(lang, "/"),
-      // turno browser has its own site; one link to it, next to the logo.
+      // The two tools, next to the logo: turno is this site; turno browser has its own, so it is a
+      // plain link to it (no prefetch: it is another origin).
       children: (
         <nav aria-label={LABEL[lang] ?? LABEL.en} className="d-products">
+          <Link href={localePath(lang, "/")} prefetch={false} className="d-product" aria-current="true">
+            turno
+          </Link>
           <a href={`${OTHER_ORIGIN}${localePath(lang, "/")}`} className="d-product">
             turno browser
           </a>
