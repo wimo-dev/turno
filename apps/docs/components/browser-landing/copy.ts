@@ -316,6 +316,41 @@ export interface WatchCopy {
   texts: WatchText[];
 }
 
+export interface InstallStep {
+  cmd: string;
+  text: string;
+}
+
+export interface InstallCopy {
+  title: Marked;
+  /** The name of the tab list, and its two tabs. */
+  ways: string;
+  alone: string;
+  turno: string;
+  aloneSteps: InstallStep[];
+  turnoSteps: InstallStep[];
+  noNode: string;
+  noNodePath: string;
+  setsUp: string;
+  anyClient: string;
+  agent: {
+    title: string;
+    /** The prompt as the page shows it, and as the button copies it. */
+    shown: string;
+    prompt: string;
+    copy: string;
+    copied: string;
+  };
+}
+
+export interface ClosingCopy {
+  title: Marked;
+  turno: string;
+  legal: Linked;
+  legalPath: string;
+  parked: { drawing: string; text: Linked };
+}
+
 export interface LandingCopy {
   meta: { title: string; description: string };
   hero: HeroCopy;
@@ -325,6 +360,8 @@ export interface LandingCopy {
   compare: CompareCopy;
   box: BoxCopy;
   watch: WatchCopy;
+  install: InstallCopy;
+  closing: ClosingCopy;
 }
 
 const en: LandingCopy = {
@@ -962,6 +999,58 @@ const en: LandingCopy = {
         path: "/docs/browser/teach-mode",
       },
     ],
+  },
+  install: {
+    title: { before: "On your machine ", em: "in two commands." },
+    ways: "Two ways in",
+    alone: "On its own",
+    turno: "With turno",
+    aloneSteps: [
+      {
+        cmd: "npm install --global turno-browser",
+        text: "The package and its command. On Windows it installs the same way, with no admin rights.",
+      },
+      {
+        cmd: "turno-browser init",
+        text: "Asks a name for the identity, opens Chrome so you sign in by hand, and registers it with your agent, or prints the block to paste.",
+      },
+    ],
+    turnoSteps: [
+      { cmd: "npm install --global turno-cli turno-browser", text: "Both packages." },
+      { cmd: "turno identity add browser:school", text: "The identity. It prints its mcp.toml block." },
+      {
+        cmd: "turno browser serve school",
+        text: "Writes the block into mcp.toml and syncs, so every session reaches it. turno's gateway runs one browser server for every session of every agent, and stops it when nobody uses it.",
+      },
+    ],
+    noNode: "No Node on the machine? A standalone executable",
+    noNodePath: "/docs/browser/get-started#install-without-node",
+    setsUp: "sets itself up for",
+    anyClient: "any MCP client",
+    agent: {
+      title: "Or let your agent do it.",
+      shown:
+        "Set up turno-browser for me. Run `npm install --global turno-browser`. Ask me what to call the identity, then run `turno-browser init --identity <name> --agent <agent> --yes` with your own agent name: it creates the identity and registers it with you. In your session it skips the sign-in, so tell me to run `turno-browser login <name>` myself: I sign in by hand.",
+      prompt:
+        "Set up turno-browser for me. Run `npm install --global turno-browser`. Ask me what to call the identity, then run `turno-browser init --identity <name> --agent <agent> --yes` with your own agent name (for example claude-code): it creates the identity and registers it with you. In your session it skips the sign-in, so tell me to run `turno-browser login <name>` myself: I sign in by hand. The docs are at https://turno.wimo.dev/llms.txt.",
+      copy: "Copy a prompt for your agent",
+      copied: "Copied. Paste it into your agent.",
+    },
+  },
+  closing: {
+    title: { before: "Two commands, and ", em: "your agent is signed in." },
+    turno: "See turno",
+    legal: {
+      before:
+        "Use it with your own accounts, on sites whose terms allow automated access by you, and at a human pace. Do not use it to get around access controls, paywalls or rate limits, to scrape at scale, or to access accounts that are not yours. ",
+      link: "Read the full note",
+      after: ".",
+    },
+    legalPath: "/docs/browser/natural-language-and-captchas#acceptable-use",
+    parked: {
+      drawing: "parked",
+      text: { before: "turno browser is part of ", link: "turno", after: ". Nobody is calling this one, so it is parked." },
+    },
   },
 };
 
