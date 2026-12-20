@@ -12,7 +12,7 @@ import { packageLabel, releaseDate, releasedPackage } from "./data";
 import { releaseText } from "./text";
 
 /**
- * The head of a version's page, as the canvas Release board draws it in the docs' page head: the
+ * The head of a version's page, in the docs' page head: the
  * trail (Releases, the product, the version, a way back to the version before), the product with
  * the orb and "Latest" on the newest, the version as the big number, the title of the first
  * highlight under it (the description on a page with none), then the facts as chips: the day,
@@ -129,7 +129,7 @@ export function ReleaseHead({
   );
 }
 
-/** How many items each section of changes holds, as the canvas's tiles that jump to the section. */
+/** How many items each section of changes holds, as tiles that jump to the section. */
 function Glance({ notes, lang }: { notes: ReleaseNotes; lang: string }) {
   const t = releaseText(lang);
   if (notes.sections.length === 0) return null;

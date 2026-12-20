@@ -13,7 +13,7 @@ import { TAG_PALETTE, TagChip } from "./tags";
 import { blogText } from "./text";
 
 /*
- * The parts around a post's text, all from its frontmatter, as the canvas Post board: the head
+ * The parts around a post's text, all from its frontmatter: the head
  * (trail, title, description, the line of facts), the cover with the headline number, the box of
  * the number in the rail, and the end (the evidence, changes, tags and actions, related posts).
  * Styles: app/blog.css.
@@ -139,7 +139,7 @@ export function PostCover({ page, lang }: { page: PostPage; lang: string }) {
   );
 }
 
-/** The box of the rail with the headline number, as the canvas's "the number". */
+/** The box of the rail with the headline number ("the number"). */
 export function NumberBox({ page, lang }: { page: PostPage; lang: string }) {
   const { stat, measured } = page.data;
   if (!stat) return null;

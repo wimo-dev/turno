@@ -11,7 +11,7 @@ const TEXT: Record<string, { title: string; label: string }> = {
 };
 
 /**
- * The rail of a docs page, in DocsPage's `toc.main` slot: the canvas's "on this page" card, with
+ * The rail of a docs page, in DocsPage's `toc.main` slot: an "on this page" card, with
  * the count of headings, a square before each one, the current one on the accent's tint and the
  * ones already read with a half filled square. Fumadocs' anchor observer says which headings are
  * on screen; the first of them is the current one. Below 1280 px the rail is hidden and

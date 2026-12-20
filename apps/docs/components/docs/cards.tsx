@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 /**
- * Cards and callouts in the canvas look (the .card and .note of the docs boards), with the props
+ * Cards and callouts in the site's look (a card on a ring, a tinted note), with the props
  * of Fumadocs' own (`<Card title href description>`, `<Callout title type>`), so the MDX pages do
  * not change. Styles: app/docs-theme.css and the tb-card primitive of app/brand.css.
  */

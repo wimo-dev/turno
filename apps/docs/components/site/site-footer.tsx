@@ -10,7 +10,7 @@ const TEXT: Record<string, { browserDocs: string; license: string }> = {
 };
 
 /**
- * The footer of every page, from the .foot of the docs, releases and blog boards: the orb and the
+ * The footer of every page: the orb and the
  * wordmark, then the two tools, the sections with the turno browser docs after the docs, GitHub
  * and the repository's license (its LICENSE file, Apache License 2.0).
  */

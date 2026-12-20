@@ -1,10 +1,10 @@
 /*
- * The frame of the landing (shell.tsx), from the .tbw and .tb wrappers of the Main board. The
- * shell is the container every @container rule and cqw unit of the landing measures.
+ * The frame of the landing (shell.tsx). The shell is the container every @container rule and
+ * cqw unit of the landing measures.
  */
 
-/* Where the Main board differs from the docs boards: a light code block, a lighter glass in
-   light and a deeper one in dark. */
+/* Where the landing differs from the docs: a light code block, a lighter glass in light and a
+   deeper one in dark. */
 .shell {
   container-type: inline-size;
   --glass: rgba(255, 255, 255, 0.7);
@@ -79,8 +79,7 @@
     radial-gradient(44% 40% at 62% 78%, color-mix(in srgb, var(--a) 26%, transparent), transparent 70%);
 }
 
-/* The canvas left 58 px above the hero for its own floating bar (46 px); the site header is in
-   the flow, so only the 12 px under that bar stay. */
+/* The site header is in the flow above, so the hero starts 12 px under it. */
 .main {
   position: relative;
   max-width: 1160px;

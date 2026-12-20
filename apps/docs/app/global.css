@@ -3,7 +3,7 @@
 @import "fumadocs-ui/css/preset.css";
 
 /*
- * The tokens of the redesign, with the names its canvas uses so its CSS ports as written. Light
+ * The tokens of the site's look (page, ink, muted, line, chip, code, accents and fonts). Light
  * on :root, dark on .dark (the class next-themes sets on html). The identity palette (--a, --a2,
  * --a3) is school unless an ancestor sets data-id="work" or data-id="personal".
  */

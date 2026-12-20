@@ -31,7 +31,7 @@ const TEXT: Record<string, { source: string; feed: string; edit: string }> = {
   es: { source: "Ver el código fuente", feed: "Feed", edit: "Editar esta página en GitHub" },
 };
 
-/** The rail of the canvas in place of Fumadocs' table of contents; its popover and provider stay. */
+/** The site's rail in place of Fumadocs' table of contents; its popover and provider stay. */
 const TOC_SLOTS = { provider: TOCProvider, main: DocsToc, popover: TOCPopover };
 
 const FALLBACK: Record<string, string> = {
@@ -72,7 +72,7 @@ function sourceFile(page: SourcePage): string {
  * A page of the content folder, by its full slugs: the docs route passes ["docs", ...] and the
  * releases route ["releases", ...]. A version's page takes the release head (components/releases/
  * release-head.tsx) and ends with the people who made it; the three lists of releases run across
- * the rail's column, as the canvas Releases board. The blog has views of its own (components/routes/blog.tsx).
+ * the rail's column. The blog has views of its own (components/routes/blog.tsx).
  */
 export async function DocsPageView({ lang, slugs }: { lang: string; slugs: string[] }) {
   const page = source.getPage(slugs, lang);
@@ -86,12 +86,12 @@ export async function DocsPageView({ lang, slugs }: { lang: string; slugs: strin
   const MDX = page.data.body;
   const release = isReleasePage(page) ? page : undefined;
   // The three lists of releases (the pages under /releases that are not a version) offer their
-  // feed next to the other page actions, and take the whole width as the canvas list does.
+  // feed next to the other page actions, and take the whole width.
   const releaseList = !release && page.slugs[0] === "releases";
   const feed = release ? undefined : feedOf(page.url, lang);
   const version = release ? undefined : versionChip(lang, page.url);
-  // The home of a docs area takes the canvas's docs home: a bigger head with the orb, the page
-  // across the rail's column, no table of contents (DocsHome hides the rail).
+  // The home of a docs area: a bigger head with the orb, the page across the rail's column, no
+  // table of contents (isDocsHome in lib/areas.ts says which pages these are).
   const home = !release && isDocsHome(lang, page.url);
   const wide = home || releaseList;
   const notes = release ? await releaseNotes(release) : undefined;

@@ -1,9 +1,8 @@
 /*
- * The docs in the redesign's language (the DocsHome, Docs and DocsDark boards of the canvas):
- * three columns on the page color under a drifting light, a serif for titles, round shapes,
- * soft shadows, the accent of the identity for where the reader is, and a dark code block.
- * Values are the canvas values. Reading comes first: body text keeps its size, its line length
- * and its contrast, and every muted color reads at 4.5:1 or better on both themes.
+ * The docs pages and their home: three columns on the page color under a drifting light, a serif
+ * for titles, round shapes, soft shadows, the accent of the identity for where the reader is, and
+ * a dark code block. Reading comes first: body text keeps its size, its line length and its
+ * contrast, and every muted color reads at 4.5:1 or better on both themes.
  *
  * Fumadocs draws its chrome with Tailwind utilities, which live in cascade layers. These rules
  * are not in a layer, so they win over them without !important (inline styles still win).
@@ -13,9 +12,9 @@
  */
 
 :root {
-  /* The measure of running text: the canvas article column. */
+  /* The measure of running text: the article column. */
   --d-measure: 760px;
-  /* Shadows of the canvas: a hairline ring and a soft drop tinted with the ink. */
+  /* Shadows: a hairline ring and a soft drop tinted with the ink. */
   --d-ring: 0 0 0 1px var(--line);
   --d-drop: 0 24px 44px -32px rgba(18, 12, 40, 0.5);
 }
@@ -25,7 +24,7 @@
 /* ------------------------------------------------------------------------------------------ */
 
 /*
- * The canvas shell: 268 px of sidebar, the article, 236 px of rail, 56 px between them, 1384 px
+ * The shell: 268 px of sidebar, the article, 236 px of rail, 56 px between them, 1384 px
  * at most with 28 px at the sides. Fumadocs' grid centers a layout of --fd-layout-width; the
  * page and the rail carry the 56 px gaps as their own padding (see #nd-page and #nd-toc).
  */
@@ -46,7 +45,7 @@
 
 /*
  * The drifting light (tb-veil) sits behind the three columns. Below zero it paints over the page
- * color only (the body's, which is the canvas's) and under everything else; the layout makes no
+ * color only (the body's) and under everything else; the layout makes no
  * layer of its own, so the drawer of small screens still opens over the site header.
  */
 #nd-docs-layout > .d-veil {
@@ -55,7 +54,7 @@
   z-index: -1;
 }
 
-/* The sidebar and the rail come in once, the way the canvas fades them in on load. */
+/* The sidebar and the rail fade in once, on load. */
 #nd-sidebar,
 #nd-toc {
   animation: d-fade 0.6s var(--tb-ease-power2) backwards;
@@ -84,7 +83,7 @@
 /* Sidebar                                                                                     */
 /* ------------------------------------------------------------------------------------------ */
 
-/* On the page color, no edge: the canvas sidebar is a column of the page, not a panel. */
+/* On the page color, no edge: the sidebar is a column of the page, not a panel. */
 #nd-sidebar {
   background: transparent;
   border: 0;
@@ -126,7 +125,7 @@
   padding: 18px 16px 10px;
 }
 
-/* The list: no inner padding, so items reach the column's edges as in the canvas. */
+/* The list: no inner padding, so items reach the column's edges. */
 #nd-sidebar [data-radix-scroll-area-viewport] {
   padding: 4px 0 40px;
 }
@@ -134,7 +133,7 @@
   padding: 4px 16px 32px;
 }
 
-/* Group labels (the separators of meta.json): mono, muted, as the canvas .gl. */
+/* Group labels (the separators of meta.json): mono, muted. */
 :is(#nd-sidebar, #nd-sidebar-mobile) [data-radix-scroll-area-viewport] p {
   margin: 22px 0 0;
   padding: 0 12px 8px;
@@ -146,9 +145,9 @@
 }
 
 /*
- * Items, as the canvas .ni. Fumadocs indents each depth with an inline padding of
- * calc((2 + 3 * depth) * var(--spacing)); a --spacing of 6 px on the item makes depth 0 the
- * canvas's 12 px and keeps the deeper steps proportional.
+ * Items. Fumadocs indents each depth with an inline padding of
+ * calc((2 + 3 * depth) * var(--spacing)); a --spacing of 6 px on the item makes depth 0 start
+ * at 12 px and keeps the deeper steps proportional.
  */
 :is(#nd-sidebar, #nd-sidebar-mobile) [data-radix-scroll-area-viewport] :is(a, button) {
   --spacing: 6px;
@@ -304,7 +303,7 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
 /* The page column                                                                             */
 /* ------------------------------------------------------------------------------------------ */
 
-/* The canvas main: 44 px from the top, 56 px to the sidebar and to the rail, 90 px at the end. */
+/* The page: 44 px from the top, 56 px to the sidebar and to the rail, 90 px at the end. */
 #nd-page {
   max-width: none;
   gap: 0;
@@ -348,7 +347,7 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
   line-height: 1.45;
 }
 
-/* Where the page sits, as the canvas .crumb: the area, its groups, then the page in ink. */
+/* Where the page sits: the area, its groups, then the page in ink. */
 .d-crumb {
   display: flex;
   flex-wrap: wrap;
@@ -373,7 +372,7 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
   color: var(--ink);
 }
 
-/* The title in the serif, the last word in the accent (canvas .h1). */
+/* The title in the serif, the last word in the accent. */
 .d-title {
   margin: 18px 0 0;
   color: var(--ink);
@@ -439,7 +438,7 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
   line-height: 1.65;
 }
 
-/* Text keeps the canvas measure; code, tables and figures use the whole column. */
+/* Text keeps its measure; code, tables and figures use the whole column. */
 #nd-page .prose > :is(p, ul, ol, blockquote, h3, h4, dl) {
   max-width: var(--d-measure);
 }
@@ -447,7 +446,7 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
   margin: 18px 0 0;
 }
 
-/* h2 as the canvas .art h2: the serif over a hairline across the column. */
+/* h2: the serif over a hairline across the column. */
 #nd-page .prose h2 {
   margin: 64px 0 0;
   padding-top: 28px;
@@ -486,12 +485,12 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
 #nd-page .prose :is(h2, h3, h4) button {
   border-radius: 8px;
 }
-/* The anchors land under the site header, with room to breathe (canvas: 96 px). */
+/* The anchors land under the site header, with room to breathe. */
 #nd-page .prose :is(h2, h3, h4)[id] {
   scroll-margin-top: calc(var(--fd-docs-row-3, 64px) + 32px);
 }
 
-/* Links in the accent with a soft underline (canvas .art a). */
+/* Links in the accent with a soft underline. */
 #nd-page .prose a:not([data-card], .d-card, .tb-card) {
   color: var(--at);
   font-weight: inherit;
@@ -521,7 +520,7 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
   border-color: var(--line);
 }
 
-/* Inline code: a chip in mono (canvas .art p code). */
+/* Inline code: a chip in mono. */
 #nd-page .prose :not(pre) > code {
   padding: 2px 6px;
   border: 0;
@@ -546,7 +545,7 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
 /* ------------------------------------------------------------------------------------------ */
 
 /*
- * The canvas .cb: a dark block in both themes, a 40 px bar with three dots, the label and the
+ * Code blocks: a dark block in both themes, a 40 px bar with three dots, the label and the
  * Copy button, the code in mono at 13.5/1.7. Long lines scroll inside the block, never the page.
  */
 #nd-page .d-cb {
@@ -589,8 +588,7 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
 
 /*
  * Code in the code ink. Color on this site means an identity, so syntax colors would say
- * something false: comments step back to the muted code color and keywords to the canvas's flag
- * gray. The selectors match the colors of the github themes that render the code.
+ * something false: comments step back to the muted code color and keywords to a light gray. The selectors match the colors of the github themes that render the code.
  */
 #nd-page .d-cb code span {
   color: var(--codeink);
@@ -602,7 +600,7 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
   color: #c8cbe0;
 }
 
-/* What a command prints, as the canvas .out: the light block, muted mono, the label above it. */
+/* What a command prints: the light block, muted mono, the label above it. */
 #nd-page .d-out {
   --padding-left: 18px;
   --padding-right: 18px;
@@ -762,7 +760,7 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
 /* ------------------------------------------------------------------------------------------ */
 
 /*
- * The canvas .tbl: a rounded box on a hairline, the header on the chip color in mono. Fumadocs
+ * Tables: a rounded box on a hairline, the header on the chip color in mono. Fumadocs
  * wraps each table in a box that scrolls sideways; the frame goes on that box, so a wide table
  * (the reference) scrolls inside its own frame and never moves the page.
  */
@@ -823,7 +821,7 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
 /* Cards and callouts (components/docs/cards.tsx)                                              */
 /* ------------------------------------------------------------------------------------------ */
 
-/* The canvas grids of cards (.g3, .g4): 14 px apart; four cards go two by two in an article. */
+/* Grids of cards: 14 px apart; four cards go two by two in an article. */
 .d-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
@@ -853,7 +851,7 @@ a.d-card:focus-visible {
   outline-offset: 3px;
 }
 
-/* The canvas .note: a tinted box on a ring, its sign in a rounded square, the title in bold. */
+/* Callouts: a tinted box on a ring, its sign in a rounded square, the title in bold. */
 #nd-page .d-note {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -915,7 +913,7 @@ a.d-card:focus-visible {
 /* Steps                                                                                       */
 /* ------------------------------------------------------------------------------------------ */
 
-/* Fumadocs' steps: the line as a hairline, each counter in the canvas's rounded accent square. */
+/* Fumadocs' steps: the line as a hairline, each counter in a rounded accent square. */
 #nd-page .fd-steps {
   margin-top: 26px;
   border-color: var(--line);
@@ -941,7 +939,7 @@ a.d-card:focus-visible {
 /* The rail (components/docs/docs-toc.tsx)                                                     */
 /* ------------------------------------------------------------------------------------------ */
 
-/* The canvas .rail: 236 px, sticky under the header, from 1280 px up. */
+/* The rail: 236 px, sticky under the header, from 1280 px up. */
 @media (min-width: 1280px) {
   #nd-docs-layout:is(:has(> #nd-toc), :has(> #nd-toc-placeholder)) {
     --fd-toc-width: 236px;
@@ -968,7 +966,7 @@ a.d-card:focus-visible {
   }
 }
 
-/* "On this page" as the canvas .toc: a card with the count, squares before the headings. */
+/* "On this page": a card with the count, squares before the headings. */
 .d-toc {
   display: flex;
   flex-direction: column;
@@ -1074,7 +1072,7 @@ a.d-card:focus-visible {
   margin-top: 72px;
 }
 
-/* Previous and next as the canvas .pn: two cards with a mono label and the name in the serif. */
+/* Previous and next: two cards with a mono label and the name in the serif. */
 .d-pager {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1137,16 +1135,16 @@ a.d-card:focus-visible {
 }
 
 /* ------------------------------------------------------------------------------------------ */
-/* The home of an area (DocsHome): /docs, /docs/browser, /docs/reference, /docs/troubleshooting */
+/* The home of an area (isDocsHome in lib/areas.ts): /docs, /docs/browser, /docs/reference, /docs/troubleshooting */
 /* ------------------------------------------------------------------------------------------ */
 
-/* The page runs across the rail's column, as the canvas main[data-wide]. */
+/* The page runs across the rail's column. */
 @media (min-width: 1280px) {
   #nd-page[data-home] {
     padding-right: 0;
   }
 }
-/* The head: the text on the left, the orb in its halo on the right (canvas .hm). */
+/* The head: the text on the left, the orb in its halo on the right. */
 .d-head-top {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1203,7 +1201,7 @@ a.d-card:focus-visible {
   }
 }
 
-/* Its sections as the canvas .hm h2: bigger, with no rule, 76 px apart. */
+/* Its sections: bigger headings, with no rule, 76 px apart. */
 #nd-page[data-home] .prose h2 {
   margin-top: 76px;
   padding-top: 0;
@@ -1331,7 +1329,7 @@ a.d-card:focus-visible {
 }
 
 /* ------------------------------------------------------------------------------------------ */
-/* Release pages (components/releases/), as the canvas Release and Releases boards            */
+/* Release pages and their list (components/releases/)                                       */
 /* ------------------------------------------------------------------------------------------ */
 
 /* Shared bits: a flexible gap, the overlapping person orbs, the lit orb and the patch dot. */
@@ -1404,7 +1402,7 @@ a.d-card:focus-visible {
   color: var(--ink);
   font: 500 13px/1 var(--mono);
 }
-/* The version as the canvas .num: the serif at 264 px, fading out at its foot. */
+/* The version number: the serif at 264 px, fading out at its foot. */
 .d-title.d-num {
   margin: 6px 0 0 -0.03em;
   font-size: min(264px, 34cqi);
@@ -1429,7 +1427,7 @@ a.d-card:focus-visible {
 .d-head-release .d-lead {
   margin-top: 6px;
 }
-/* The facts as the canvas mono pills. */
+/* The facts as mono pills. */
 .d-head-release .d-chips {
   margin-top: 26px;
 }
@@ -1445,7 +1443,7 @@ a.d-card:focus-visible {
   text-overflow: ellipsis;
 }
 
-/* What the version changes, as the canvas .glance tiles: the count large, the kind under it. */
+/* What the version changes, as tiles: the count large, the kind under it. */
 .d-glance {
   margin-top: 34px;
 }
@@ -1486,7 +1484,7 @@ a.d-card:focus-visible {
 
 /* The notes ---------------------------------------------------------------------------------- */
 
-/* The opening paragraph reads larger, as the canvas lead of the article. */
+/* The opening paragraph reads larger, as the lead of the article. */
 #nd-page[data-release] .prose > p:first-child {
   margin-top: 26px;
   font-size: 18.5px;
@@ -1494,7 +1492,7 @@ a.d-card:focus-visible {
 }
 
 /*
- * The change lists as the canvas .li rows: each item opens with the thing that changed, in ink,
+ * The change lists as rows: each item opens with the thing that changed, in ink,
  * and the rest steps back, so a column of names can be scanned down the left edge. Items sit on
  * hairlines instead of bullets.
  */
@@ -1537,7 +1535,7 @@ a.d-card:focus-visible {
 #nd-page[data-release] .prose > ul > li ul > li {
   margin: 4px 0 0;
 }
-/* Changes and fixes are the canvas .fx boxes: a ring, the name over its text. */
+/* Changes and fixes are boxes: a ring, the name over its text. */
 #nd-page[data-release] .prose > h2:is(#changes, #fixes, #security) + ul > li,
 #nd-page[data-release] .prose > h2:is(#changes, #fixes, #security) + p + ul > li {
   margin-top: 14px;
@@ -1562,7 +1560,7 @@ a.d-card:focus-visible {
   }
 }
 
-/* Highlights: each the canvas .hl card, the tag, the serif title, the body, the way to the docs. */
+/* Highlights: each a card with the tag, the serif title, the body, the way to the docs. */
 #nd-page .d-hl {
   margin: 22px 0 0;
   padding: 24px 0 0;
@@ -1724,7 +1722,7 @@ a.d-card:focus-visible {
   margin-top: 26px;
 }
 
-/* Who made the version: the canvas .who card ------------------------------------------------- */
+/* Who made the version: one card ------------------------------------------------------------ */
 
 .d-who-wrap {
   margin-top: 84px;
@@ -1856,7 +1854,7 @@ a.d-card:focus-visible {
 
 /* The lists of releases (components/releases/release-list.tsx) ------------------------------ */
 
-/* The three lists run across the rail's column, as the canvas Releases board. */
+/* The three lists run across the rail's column. */
 @media (min-width: 1280px) {
   #nd-page[data-wide]:not([data-home]) {
     padding-right: 0;
@@ -1873,7 +1871,7 @@ a.d-card:focus-visible {
   border-radius: 50%;
 }
 
-/* The latest version as the canvas .latest card: the day and the number left, the rest right. */
+/* The latest version as a feature card: the day and the number left, the rest right. */
 .d-latest {
   position: relative;
   display: grid;
@@ -2001,7 +1999,7 @@ a.d-card:focus-visible {
   height: 26px;
 }
 
-/* The rhythm of releases, as the canvas .rhy strip. */
+/* The rhythm of releases, a strip of dots on a time line. */
 .d-rhy {
   position: relative;
   margin-top: 26px;
@@ -2128,7 +2126,7 @@ a.d-card:focus-visible {
   }
 }
 
-/* "Every version" and the filter, as the canvas .sh heading and .fb buttons. */
+/* "Every version" and the filter: a heading and tb-fb buttons. */
 .d-rl-list {
   margin-top: 60px;
 }
@@ -2165,7 +2163,7 @@ a.d-card:focus-visible {
   display: none;
 }
 
-/* Each version on the line, as the canvas .rel row: the day, the node on the line, the card. */
+/* Each version on the line: the day, the node on the line, the card. */
 .d-rows {
   position: relative;
   margin: 26px 0 0;

@@ -1,13 +1,13 @@
 /*
- * The shared pieces of the redesign, ported from its canvas with the values as they are there:
- * the identity orb, the wordmark, chips, pill links, buttons, the dark code block, cards, the
- * window frame, the motion helpers and the palette helpers. Every class starts with tb-. Rules
+ * The shared pieces of the site's look: the identity orb, the wordmark, chips, pill links,
+ * buttons, the dark code block, cards, the window frame, the motion helpers and the palette
+ * helpers. Every class starts with tb-. Rules
  * that belong to one page live in that page's CSS module. Tokens: app/global.css.
  */
 
 :root {
-  /* The canvas eased with gsap; these are the same curves for CSS and the Web Animations API
-     (components/brand/ease.ts holds the same values). */
+  /* The motion curves of the site, for CSS and the Web Animations API (components/brand/ease.ts
+     holds the same values): power3.out, power2.out and expo.out. */
   --tb-ease-power3: cubic-bezier(0.215, 0.61, 0.355, 1);
   --tb-ease-power2: cubic-bezier(0.25, 0.46, 0.45, 0.94);
   --tb-ease-power2-in: cubic-bezier(0.55, 0.085, 0.68, 0.53);
@@ -30,7 +30,7 @@
 /* The identity orb ------------------------------------------------------------------------ */
 
 /* A lit sphere in the colors of the identity. Its size is --tb-orb-size; the shadows scale with
-   it as on the Icon board. tb-orb-s and tb-orb-l are the two sizes of the docs boards. */
+   it. tb-orb-s (28 px) and tb-orb-l (188 px) are two fixed sizes with their own shadows. */
 .tb-orb {
   --tb-orb-size: 28px;
   position: relative;

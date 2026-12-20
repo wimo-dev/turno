@@ -9,8 +9,8 @@ import { productOf, withoutPrefix } from "@/lib/products";
  * The areas of the product the page is about, at the top of the sidebar: turno's on its pages,
  * turno-browser's on its docs and releases, and both products' releases on the combined list.
  * Each area is a folder with its own sidebar, so this is how a reader moves between them. Drawn
- * as the canvas draws its identity picker: a tinted box with a mono label, the current area
- * raised on the window color.
+ * like the landing's identity picker: a tinted box with a mono label, the current area raised on
+ * the window color.
  */
 export function AreaTabs({ lists, prefix, label }: { lists: AreaLists; prefix: string; label: string }) {
   const pathname = usePathname();

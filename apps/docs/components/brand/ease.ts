@@ -1,6 +1,6 @@
 /**
- * The curves of the canvas's motion as CSS timing functions, for the Web Animations API. The same
- * values are custom properties in app/brand.css (--tb-ease-*).
+ * The site's motion curves (power3.out, power2.out, expo.out) as CSS timing functions, for the
+ * Web Animations API. The same values are custom properties in app/brand.css (--tb-ease-*).
  */
 export const EASE = {
   power3: "cubic-bezier(0.215, 0.61, 0.355, 1)",

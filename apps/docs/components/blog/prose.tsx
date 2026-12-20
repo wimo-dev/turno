@@ -16,7 +16,7 @@ import { PostTable } from "./scroll-edges";
 const MdxImage = getMDXComponents().img as ComponentType<ComponentProps<"img">>;
 
 /**
- * A plain Markdown image in a post: a figure in the canvas frame, numbered by the CSS (FIG. 1,
+ * A plain Markdown image in a post: a figure in the figure frame, numbered by the CSS (FIG. 1,
  * FIG. 2, ...), with its alt text as the caption. The caption is for the eye; a screen reader
  * already has the alt text. The `b-caption` look is shared with the figure components.
  */

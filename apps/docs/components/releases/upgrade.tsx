@@ -32,8 +32,8 @@ const TEXT = {
  *   Run `turno mcp sync` once: ...
  *   </Upgrade>
  *
- * Without children it is only the commands, as on the list of releases. Drawn as the canvas
- * upgrade: the dark code block with its Copy button, the install tabs, then what to run after in
+ * Without children it is only the commands, as on the list of releases. Drawn as the dark code
+ * block with its Copy button, the install tabs, then what to run after in
  * the info note.
  */
 export function Upgrade({ after, children, lang = "en" }: { after?: string; children?: ReactNode; lang?: string }) {

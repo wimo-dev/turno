@@ -11,8 +11,7 @@ import { Rhythm } from "./rhythm";
 import { releaseText } from "./text";
 
 /**
- * Every release page, newest first, from the pages' frontmatter and text, as the canvas Releases
- * board: the latest version of each product as a feature card, the rhythm of releases, then
+ * Every release page, newest first, from the pages' frontmatter and text: the latest version of each product as a feature card, the rhythm of releases, then
  * "Every version" with the filter (All, Minor, Patch) and a row per version on a line. A new
  * release file shows up here with no edit to the list.
  *
@@ -119,7 +118,7 @@ function People({ people, lang, size }: { people: ReleaseContributors; lang: str
 }
 
 /**
- * The newest version of a product as the canvas feature card: the day and the version large on
+ * The newest version of a product as a feature card: the day and the version large on
  * the left; on the right the package, the title of its first highlight, its description, the
  * phrases its notes open with, who made it and the way in.
  */

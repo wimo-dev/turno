@@ -19,7 +19,7 @@ export interface ThreadItem {
 }
 
 /**
- * The contents of a post in the rail, as the canvas's "in this post" box, and its reading
+ * The contents of a post in the rail, the "in this post" box, and its reading
  * progress. Each section has a square that fills with the accent once the reader passes it, each
  * part of one sits indented, and every section on screen reads in ink; --b-progress carries how
  * far the reader is. Exactly one item is current, tinted: the last heading at or above the

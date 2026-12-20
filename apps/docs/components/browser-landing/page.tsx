@@ -14,7 +14,7 @@ import { LandingShell } from "./shell";
 import { Watch } from "./watch";
 
 /**
- * The turno browser landing, in the order of the Main board. Each section is its own component
+ * The turno browser landing, top to bottom. Each section is its own component
  * and takes its part of copy.ts; links are made here, with the locale of the page.
  */
 export function BrowserLanding({ lang }: { lang: string }) {

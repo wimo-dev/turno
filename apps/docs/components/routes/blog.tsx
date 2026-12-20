@@ -19,7 +19,7 @@ import { i18n } from "@/lib/i18n";
 import { type SourcePage, source } from "@/lib/source";
 
 /*
- * The blog's own pages, as the canvas Blog and Post boards: the site's header over the list of
+ * The blog's own pages: the site's header over the list of
  * posts, or over a post (its head and cover across the page, then the text beside a rail with
  * its contents and its number, then its end). The text reads in Geist, headings in Instrument
  * Serif. The content comes from content/blog through the same loader as the docs, so search,

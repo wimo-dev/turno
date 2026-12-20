@@ -1,7 +1,6 @@
 /*
- * The hero (hero.tsx), with the values of the Main board (hero-head.html, hero-tail.html,
- * extra.css). Container queries measure the landing's shell (shell.module.css). The opening is
- * CSS here, with the timings of the canvas timeline (logic.js, build()); hero-motion.ts plays the
+ * The hero (hero.tsx). Container queries measure the landing's shell (shell.module.css). The
+ * opening is CSS here, as one timeline of delays from the first paint; hero-motion.ts plays the
  * change of moment over the same elements, on the individual transform properties.
  */
 
@@ -820,7 +819,7 @@
   text-align: center;
 }
 
-/* The opening, as the canvas timeline plays it (seconds from the first paint). */
+/* The opening: each part rises at its delay (seconds from the first paint). */
 .hIn {
   animation: rise 0.9s var(--tb-ease-expo) calc(0.5s + var(--i, 0) * 0.09s) backwards;
 }

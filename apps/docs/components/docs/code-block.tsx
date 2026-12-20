@@ -5,9 +5,9 @@ import { useI18n } from "fumadocs-ui/contexts/i18n";
 import { type ComponentProps, type HTMLAttributes, isValidElement, type ReactNode, useEffect, useRef, useState } from "react";
 
 /*
- * The code blocks of the docs in the canvas look, on Fumadocs' CodeBlock: a command or a file is
- * the dark block (.cb) with three dots, a label and a Copy button in its bar; what a command
- * prints (a `text` fence) is the light block (.out), with its title as the label when it has one.
+ * The code blocks of the docs, on Fumadocs' CodeBlock: a command or a file is
+ * the dark block with three dots, a label and a Copy button in its bar; what a command
+ * prints (a `text` fence) is the light block, with its title as the label when it has one.
  * Styles: app/docs-theme.css. The blog has its own (components/blog/code-block.tsx).
  */
 
@@ -19,7 +19,7 @@ const COPY: Record<string, { copy: string; copied: string }> = {
 const SHELLS = new Set(["sh", "bash", "shell", "shellscript", "zsh", "console"]);
 const TEXT = new Set(["text", "plaintext", "txt"]);
 
-/** A Copy button in the canvas look; it copies the block it sits in, as Fumadocs' own button does. */
+/** A Copy button for a code block; it copies the block it sits in, as Fumadocs' own button does. */
 export function CopyCode({ text }: { text?: string }) {
   const t = COPY[useI18n().locale ?? "en"] ?? COPY.en!;
   const ref = useRef<HTMLButtonElement>(null);

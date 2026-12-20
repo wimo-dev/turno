@@ -1,8 +1,7 @@
 /*
- * The blog, as the canvas Blog, Post and PostDark boards (site.css of the canvas, with its values):
- * the list of posts with the latest one as a feature and covers made from each post's data, and
- * the post page with its head, its cover, the text in Geist beside a rail with the contents and
- * the number, and its end. Headings and numbers in Instrument Serif, labels and data in Geist
+ * The blog: the list of posts with the latest one as a feature and covers made from each
+ * post's data, and the post page with its head, its cover, the text in Geist beside a rail with
+ * the contents and the number, and its end. Headings and numbers in Instrument Serif, labels and data in Geist
  * Mono, the accent from the palette of the post's first tag (tb-pal-* in app/brand.css).
  *
  * Loaded by the blog's layout only (components/routes/blog.tsx). Every rule is scoped by a b-*
@@ -256,7 +255,7 @@
   letter-spacing: -0.04em;
   white-space: nowrap;
 }
-/* With a version over it, only the soft halo of the orb stays, as the canvas draws it. */
+/* With a version over it, only the soft halo of the orb stays. */
 .b-cov-art:has(.b-cov-v) > .b-mo:not(.b-mo-halo) {
   display: none;
 }
@@ -662,7 +661,7 @@
   gap: 18px;
 }
 
-/* The contents, as the canvas's "in this post" box (components/blog/thread.tsx). */
+/* The contents, the "in this post" box of the rail (components/blog/thread.tsx). */
 .b-thread {
   display: flex;
   flex-direction: column;
@@ -740,7 +739,7 @@
   background: var(--at);
 }
 
-/* The number of the post, as the canvas's box. */
+/* The number of the post, a box of the rail. */
 .b-pk {
   display: grid;
   gap: 10px;
@@ -899,7 +898,7 @@
   margin-top: 8px;
 }
 
-/* The list under a post's own "Sources": hairline rows, as the canvas draws its sources. */
+/* The list under a post's own "Sources": hairline rows. */
 .b-prose > h2[id="sources"] + ul {
   padding: 0;
   font-size: 14.5px;
@@ -936,7 +935,7 @@
   background: var(--line);
 }
 
-/* A callout (components/docs/cards.tsx), as the canvas .note. */
+/* A callout (components/docs/cards.tsx): a tinted box on a ring. */
 .b-prose .d-note {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -1017,7 +1016,7 @@
 }
 
 /* ------------------------------------------------------------------------------------------ */
-/* Code blocks (components/blog/code-frame.tsx), on the canvas's dark block                    */
+/* Code blocks (components/blog/code-frame.tsx), on the dark code block (tb-cb)              */
 /* ------------------------------------------------------------------------------------------ */
 
 .b-prose > .b-code {
@@ -1153,8 +1152,8 @@
 }
 /*
  * Code in the code ink, as in the docs: color on this site means an identity, so syntax colors
- * would say something false. Comments step back to the muted code color, keywords to the
- * canvas's flag gray. The selectors match the colors of the github themes that render the code.
+ * would say something false. Comments step back to the muted code color, keywords to a light
+ * gray. The selectors match the colors of the github themes that render the code.
  */
 .b-code code span {
   color: var(--codeink);
@@ -1246,7 +1245,7 @@
 }
 
 /* ------------------------------------------------------------------------------------------ */
-/* Tables (components/blog/scroll-edges.tsx), as the canvas .tt2                               */
+/* Tables (components/blog/scroll-edges.tsx): a rounded box, mono header                      */
 /* ------------------------------------------------------------------------------------------ */
 
 .b-prose > .b-table,

@@ -15,7 +15,7 @@ function dayOf(iso: string): number {
 }
 
 /**
- * The rhythm of releases, as the canvas strip: every version a dot on a time line from the first
+ * The rhythm of releases, as a strip: every version a dot on a time line from the first
  * release to the latest, a lit orb for a minor version and a small dot for a patch, the dots of
  * one day stacked, some versions named under the line and a tick each week. One line per product
  * on the list of both. All of it from the release pages' dates and versions; the strip is a

@@ -7,7 +7,7 @@ import { postPalette, TAG_ORDER, TAG_PALETTE, TagChip } from "./tags";
 import { blogText } from "./text";
 
 /**
- * Every post, newest first, from the posts' frontmatter, as the canvas Blog board: the latest
+ * Every post, newest first, from the posts' frontmatter: the latest
  * post as the feature with its cover, the next three as cards, then "Every post" with the tag
  * filter and a row per post, grouped by month. A new post file shows up here with no edit to the
  * list. Covers come from each post's tags and stat (components/blog/cover.tsx). `lang` is set by

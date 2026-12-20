@@ -247,7 +247,7 @@ export function Bench({
         </table>
       </div>
 
-      {/* How and when, under the chart as the canvas captions a figure: the method, then the facts. */}
+      {/* How and when, under the chart: the method, then the facts. */}
       <div className="b-bench-foot">
         <p className="b-bench-method">{method}</p>
         <div className="b-bench-facts">

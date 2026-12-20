@@ -5,7 +5,7 @@ import type { Tag } from "@/lib/blog-frontmatter";
 import { postPalette } from "./tags";
 
 /*
- * The cover of a post, made from its own frontmatter as the canvas makes it: no image file, no
+ * The cover of a post, made from its own frontmatter: no image file, no
  * network. A post with a `stat` gets its number large on the dark cover with its label, and two
  * bars when the number itself says how they compare (a change in percent or a multiple). A post
  * without one gets the drawing of its first tag, with the version it is about when it names a

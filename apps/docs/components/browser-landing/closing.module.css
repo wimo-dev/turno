@@ -1,4 +1,4 @@
-/* The closing call and the parked line (closing.tsx, copy-command.tsx), from the Main board. */
+/* The closing call and the parked line (closing.tsx, copy-command.tsx). */
 
 .section {
   display: flex;
@@ -69,7 +69,7 @@
   line-height: 1.6;
 }
 
-/* The canvas footer's first line; the site footer below carries the links. */
+/* The parked line over the site footer, which carries the links. */
 .parked {
   display: flex;
   flex-wrap: wrap;

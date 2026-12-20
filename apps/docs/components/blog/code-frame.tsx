@@ -5,7 +5,7 @@ import { useScrollEdges } from "./scroll-edges";
 import { useFigureText } from "./use-figure-text";
 
 /**
- * A code block of a post, around the <pre> that Shiki rendered, as the canvas's dark block: the
+ * A code block of a post, around the <pre> that Shiki rendered, on the dark code block: the
  * three dots, the file name and the language in its bar, a copy button, and a wrap toggle for a block wider than the column. Code
  * scrolls sideways by default, so a line never breaks inside an identifier; wrapping is the
  * reader's choice. The copy leaves out the lines a diff removes and, in a shell block, the `$`

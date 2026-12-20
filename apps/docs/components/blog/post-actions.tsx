@@ -6,7 +6,7 @@ import { blogText } from "./text";
 type Action = "link" | "markdown" | "source";
 
 /**
- * The actions of a post, as the canvas's filter buttons: copy its link, copy it as Markdown (the
+ * The actions of a post, as filter buttons (tb-fb): copy its link, copy it as Markdown (the
  * `.md` copy that llms.txt also serves) and its source file on GitHub. `items` picks which, in
  * order: the rail has Markdown and source, the end of the post has all three.
  */

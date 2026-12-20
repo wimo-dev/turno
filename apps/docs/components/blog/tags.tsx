@@ -21,7 +21,7 @@ export function postPalette(tags: Tag[]): string {
   return TAG_PALETTE[tags[0]!];
 }
 
-/** A tag as the canvas writes it: its name in mono, after a dot in the colors of its palette. */
+/** A tag: its name in mono, after a dot in the colors of its palette. */
 export function TagChip({ tag }: { tag: Tag }) {
   return (
     <span className={`b-tg ${TAG_PALETTE[tag]}`}>

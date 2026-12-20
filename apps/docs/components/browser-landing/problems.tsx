@@ -8,8 +8,7 @@ import s from "./problems.module.css";
 /*
  * "Start from your problem": five cards, each a problem in the reader's words over a small
  * drawing, and the panel of the one picked: what turno browser does about it, a note, a link to
- * its docs page and the commands and tool calls that show it. The section keeps the canvas id
- * #moments.
+ * its docs page and the commands and tool calls that show it. The section's id is #moments.
  */
 
 export function Problems({ copy: t, lang }: { copy: ProblemsCopy; lang: string }) {

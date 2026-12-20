@@ -1,4 +1,4 @@
-/* The statements after the hero (pitch.tsx), with the values of the Main board. */
+/* The statements after the hero (pitch.tsx). */
 
 .pitch {
   display: flex;
@@ -8,8 +8,8 @@
   padding: 120px 0 140px;
   text-align: center;
 }
-/* The heading holds the three statements, spaced as the section spaces its children. (The canvas
-   used display: contents, which some browsers drop from the accessibility tree.) */
+/* The heading holds the three statements, spaced as the section spaces its children. (Not
+   display: contents, which some browsers drop from the accessibility tree.) */
 .statements {
   display: flex;
   flex-direction: column;

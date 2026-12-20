@@ -12,7 +12,7 @@ import type { ReactNode } from "react";
  *   ```
  *   </Highlight>
  *
- * Drawn as the canvas highlight card: `area` is a mono tag (CLI, Gateway, Browser, Accounts, Docs)
+ * Drawn as a card: `area` is a mono tag (CLI, Gateway, Browser, Accounts, Docs)
  * after the orb's dot, the title in the serif, the body in the card, and the way to the docs
  * across its foot. On wide screens the first figure moves beside the text.
  */

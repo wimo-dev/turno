@@ -4,7 +4,7 @@ import { type RefObject, useEffect } from "react";
 import { EASE, prefersReducedMotion } from "@/components/brand/ease";
 
 /*
- * The landing's motion outside the hero, as the canvas logic runs it, for the elements of the
+ * The landing's motion outside the hero, for the elements of the
  * landing that carry these attributes:
  *
  * data-reveal="hd"   a section heading: rises 34 px in 1 s; its <em> follows 0.22 s later.
@@ -62,7 +62,7 @@ const HD_EM_FROM = { opacity: "0", translate: "-18px 0" };
 const RV_FROM = { opacity: "0", translate: "0 24px" };
 const RVG_FROM = { opacity: "0", translate: "0 40px", scale: "0.97" };
 
-/** power1.in of the canvas (quadratic in). */
+/** power1.in (quadratic in). */
 const POWER1_IN = "cubic-bezier(0.55, 0.085, 0.68, 0.53)";
 const SINE_IN_OUT = "cubic-bezier(0.37, 0, 0.63, 1)";
 
@@ -82,7 +82,7 @@ function shuffled<T>(items: T[]): T[] {
   return out;
 }
 
-/** The drawings of the four measurement cards (measured.tsx), with the canvas timings. */
+/** The drawings of the four measurement cards (measured.tsx). */
 const VIZ: Record<string, (card: HTMLElement) => void> = {
   // The blocks low-resource mode frees fade out one by one, from the last.
   memory: (card) => {
@@ -183,7 +183,7 @@ function layers(lay: HTMLElement, delay: number): () => void {
   };
 }
 
-/** power1.inOut, one step softer than power2.inOut as PORT.md maps the curves (sine in-out). */
+/** power1.inOut, one step softer than power2.inOut (sine in-out). */
 const POWER1_IN_OUT = "cubic-bezier(0.445, 0.05, 0.55, 0.95)";
 const BACK_STRONG = "cubic-bezier(0.34, 1.8, 0.64, 1)";
 

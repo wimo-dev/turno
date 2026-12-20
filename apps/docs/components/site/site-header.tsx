@@ -16,7 +16,7 @@ import { currentProduct, ProductSwitch } from "./product-switch";
 import s from "./site-header.module.css";
 
 /*
- * The header of every page, from the top bar of the docs boards: the orb and the wordmark at the
+ * The header of every page: the orb and the wordmark at the
  * left with the switch between the two tools, the search notch hanging from the top edge, and at
  * the right the version chip, the sections, GitHub, the theme and the language. As the window
  * narrows, Reference and Troubleshooting move into the menu first (below 1280 px), then
@@ -160,7 +160,7 @@ export function SiteHeader({ lang, home, links, latest, repo }: SiteHeaderProps)
   );
 }
 
-/** The search, as the black notch of the canvas: it opens Fumadocs' search dialog. */
+/** The search, as a black notch hanging from the top edge: it opens Fumadocs' search dialog. */
 function SearchNotch({ label }: { label: string }) {
   const { enabled, hotKey, setOpenSearch } = useSearchContext();
   if (!enabled) return <span className={s.notchSpace} />;

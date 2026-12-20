@@ -13,7 +13,7 @@ const TEXT: Record<string, { previous: string; next: string; label: string }> = 
 
 /**
  * The foot of a page: the previous and next pages inside the current area (useFooterItems reads
- * the sidebar of the area the page is in), as the canvas's two cards with a mono label and the
+ * the sidebar of the area the page is in), as two cards with a mono label and the
  * name in the serif, or the items the page passes instead; then what the page passes as children
  * (the edit link of components/routes/docs-page.tsx).
  */

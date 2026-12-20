@@ -1,8 +1,8 @@
 /*
- * The docs diagrams in the language of the Figures boards (ronda-4/parts/site.css and docs.css):
+ * The docs diagrams, in one figure language:
  * a rounded frame on the window color with a serif title, boxes on the page color joined by
  * connectors with a falling dot, arrows that turn downward when the columns stack, mono labels,
- * bars on one scale. Values are the canvas's; text never goes under 12 px. Each figure is a size
+ * bars on one scale. Text never goes under 12 px. Each figure is a size
  * container, so a drawing reflows by the width it gets, not by the width of the window.
  */
 

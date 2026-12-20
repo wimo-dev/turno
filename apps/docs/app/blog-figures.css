@@ -1,9 +1,8 @@
 /*
  * Figures and data of the blog (components/blog/): <Figure>, <Compare>, <Bench>, <Aside>, a
- * plain Markdown image, and the full-size dialog, drawn as the canvas draws figures (.fig, .fh,
- * .hb, .c0, .c1, .lg2 of its site.css): a frame on the window color, a header with the title,
- * the legend and the one scale of the chart, the baseline in the neutral tone and the result in
- * the accent, ranges as whiskers, a caption line with the method and the day. Measurements are
+ * plain Markdown image, and the full-size dialog: a frame on the window color, a header with the
+ * title, the legend and the one scale of the chart, the baseline in the neutral tone and the
+ * result in the accent, ranges as whiskers, a caption line with the method and the day. Measurements are
  * text and boxes, so they stay sharp, selectable and in the theme.
  *
  * The blog layout (app/blog.css) sizes each [data-width] and resets the figure counter on the
@@ -396,7 +395,7 @@
 .b-compare-stage[data-mode="after"] [data-side="before"] {
   visibility: hidden;
 }
-/* The labels as the canvas's mono pills, dark so they read on any screenshot. */
+/* The labels as mono pills, dark so they read on any screenshot. */
 .b-compare-label {
   position: absolute;
   top: 10px;
@@ -477,7 +476,7 @@
   margin-top: 14px;
 }
 
-/* The buttons of a figure: the canvas's filter button, a size smaller. */
+/* The buttons of a figure: the filter button (tb-fb), a size smaller. */
 .b-fig-btn {
   height: 32px;
   font-size: 12.5px;
@@ -513,7 +512,7 @@
 /* ------------------------------------------------------------------------------------------ */
 
 /*
- * A row as the canvas's .pb: the name on the left, the bar on one scale for the whole chart (the
+ * A row of a bar chart: the name on the left, the bar on one scale for the whole chart (the
  * track minus the room its value takes, --b-lab), the value just past the end of the bar or of
  * its whisker. --b-v, --b-lo and --b-hi are each row's places on the scale, from 0 to 1.
  */
@@ -734,7 +733,7 @@
   color: var(--at);
 }
 
-/* How and when, as the canvas captions a figure: the method, the facts as mono chips, the buttons. */
+/* How and when, under a figure: the method, the facts as mono chips, the buttons. */
 .b-bench-foot {
   display: grid;
   gap: 10px;

@@ -6,7 +6,7 @@ export function step(i: number): CSSProperties {
 }
 
 /**
- * A title with its last word in the accent, as the canvas sets its titles ("Get <em>started.</em>").
+ * A title with its last word in the accent, as every title of the site ("Get <em>started.</em>").
  * The text stays the same; a title of one word stays whole.
  */
 export function accentLast(title: string): ReactNode {

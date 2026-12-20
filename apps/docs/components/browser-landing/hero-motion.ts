@@ -2,12 +2,12 @@ import { EASE } from "@/components/brand/ease";
 import { type MomentId, SATELLITE_TILT } from "./data";
 
 /*
- * The hero's change of moment, as the canvas timeline runs it (logic.js, go()): the window flies
- * out to the small window of the moment it leaves, the orb comes up behind it, your request shows
- * in the pill, the content changes, and the window flies back in from the small window of the new
- * moment. Each element gets one Web Animation over the whole timeline, built from steps that start
- * at the same times as in the canvas. Only the individual transform properties (translate, scale,
- * rotate) move, so the tilt the small windows carry in CSS stays. The opening of the hero is CSS
+ * The hero's change of moment, as one timeline: the window flies out to the small window of the
+ * moment it leaves, the orb comes up behind it, your request shows in the pill, the content
+ * changes, and the window flies back in from the small window of the new moment. Each element
+ * gets one Web Animation over the whole timeline, built from steps that start at fixed times on
+ * it. Only the individual transform properties (translate, scale, rotate) move, so the tilt the
+ * small windows carry in CSS stays. The opening of the hero is CSS
  * (hero.module.css).
  */
 

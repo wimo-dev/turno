@@ -18,7 +18,7 @@ const BREW: Record<string, { install: string; upgrade: string }> = {
 /**
  * Install tabs for a package: npm, pnpm, bun, yarn, and Homebrew when there is a formula. With
  * `upgrade`, the commands `turno upgrade` itself runs (core/version.ts in turno-cli): the package
- * at `@latest`, and `brew upgrade` for the formula. Drawn as the canvas's install block: the tabs
+ * at `@latest`, and `brew upgrade` for the formula. Drawn as an install block: the tabs
  * in the bar of a dark code block, the Copy button at its end (app/docs-theme.css, .d-cmd). The
  * choice of manager is shared by every block of the page and kept for the next visit.
  */
