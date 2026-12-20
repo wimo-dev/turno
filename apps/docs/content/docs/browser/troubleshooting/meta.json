@@ -39,6 +39,7 @@
     "vault-item-missing",
     "vault-passkeys-engine",
     "agent-config-unreadable",
+    "agent-server-disabled",
     "agent-stale-server",
     "agent-command-missing",
     "agent-registration-lost",

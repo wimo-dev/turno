@@ -151,7 +151,7 @@ Saved. Sites you opened: mail.example.com. The agent starts with the same cookie
 
 Step 3 of 3  give it to your agent
 Agents found here: claude-code (Claude Code)
-Agents: claude-code, codex, cursor, copilot, gemini, json, or none.
+Agents: claude-code, codex, cursor, copilot, gemini, antigravity, json, or none.
 Agent [claude-code]:
 This adds the browser to Claude Code:
   claude mcp add --scope user browser-school -- turno-browser-mcp --identity school
@@ -183,7 +183,7 @@ Next:
   turno-browser login school
       sign in to your sites by hand once; the cookies stay in the profile
   turno-browser setup claude-code --identity school
-      prints how Claude Code gets this browser (also codex, cursor, copilot, gemini, json)
+      prints how Claude Code gets this browser (also codex, cursor, copilot, gemini, antigravity, json)
 Any other MCP client runs: turno-browser-mcp --identity school
 ```
 
@@ -226,9 +226,12 @@ Start a new agent session to load it. Sign in to your sites once with turno-brow
 | `cursor` | an `mcpServers` entry for `~/.cursor/mcp.json` |
 | `copilot` | an `mcpServers` entry for `~/.copilot/mcp-config.json`, and the `copilot mcp add` command |
 | `gemini` | an `mcpServers` entry for `~/.gemini/settings.json`, and the `gemini mcp add` command |
+| `antigravity` | an `mcpServers` entry for `~/.gemini/config/mcp_config.json`, and the `agy mcp add` command |
 | `json` | the generic `mcpServers` entry other MCP clients read |
 
 Without `--identity` it uses the only identity there is.
+
+For Antigravity CLI, `turno-browser setup antigravity` prints the entry and the `agy mcp add` line, and `turno-browser init --agent antigravity --yes` runs `agy mcp add`. With turno, `turno mcp config --agent antigravity` prints the gateway entry.
 
 `setup` and `init` are turno-browser's own: `turno browser` does not run them ([#706](https://github.com/wimo-dev/turno/issues/706) asks whether it should). With turno, `turno browser serve <id>` gives the identity to your agents; see [With turno](#with-turno).
 

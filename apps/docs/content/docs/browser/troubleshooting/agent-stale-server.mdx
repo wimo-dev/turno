@@ -22,7 +22,7 @@ The agent's config runs turno-browser-mcp for an identity that no longer exists 
 ## Fix
 
 
-Remove the entry with the agent's own command, which doctor prints (claude mcp remove --scope user browser-&lt;id&gt;, codex mcp remove browser-&lt;id&gt;, copilot mcp remove browser-&lt;id&gt;, gemini mcp remove -s user browser-&lt;id&gt;); for Cursor, delete the entry from ~/.cursor/mcp.json.
+Remove the entry with the agent's own command, which doctor prints (claude mcp remove --scope user browser-&lt;id&gt;, codex mcp remove browser-&lt;id&gt;, copilot mcp remove browser-&lt;id&gt;, gemini mcp remove -s user browser-&lt;id&gt;, agy mcp remove browser-&lt;id&gt;); for Cursor, delete the entry from ~/.cursor/mcp.json.
 
 Then run `turno browser doctor` again to see the row turn into `ok`.
 

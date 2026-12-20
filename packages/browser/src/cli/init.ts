@@ -64,7 +64,7 @@ const INIT_FLAGS: FlagSpec = {
 };
 
 export const INIT_SYNOPSIS =
-  "[--identity <id>] [--agent <claude-code|codex|cursor|copilot|gemini|json|none>] [--url <url>] [--policy-file <file>] [--no-login] [--yes] [--dry-run] [--json]";
+  "[--identity <id>] [--agent <claude-code|codex|cursor|copilot|gemini|antigravity|json|none>] [--url <url>] [--policy-file <file>] [--no-login] [--yes] [--dry-run] [--json]";
 
 export const INIT_DETAILS = `Sets up a browser identity and gives it to your agent, asking at each step:
   1. the identity's name (a new one is created; an existing one is used as it is)
@@ -98,6 +98,16 @@ const runCommand: RunCommand = (command, args, io) =>
     child.on("error", () => resolve(127));
     child.on("exit", (code) => resolve(code ?? 1));
   });
+
+/** Gemini CLI and Antigravity CLI read different files: the other one's program, when the first is missing. */
+function sibling(agent: SetupAgent, env: NodeJS.ProcessEnv): string {
+  const other = agent === "gemini" ? "antigravity" : agent === "antigravity" ? "gemini" : undefined;
+  if (!other) return "";
+  const program = AGENTS[other].program;
+  return agentReachable(other, env)
+    ? `${program} is on the PATH: --agent ${other} gives the browser to ${AGENTS[other].label}.`
+    : `${program} (${AGENTS[other].label}) is not on the PATH either.`;
+}
 
 /** The agents installed here, in the order the question lists them. */
 export function detectAgents(env: NodeJS.ProcessEnv): SetupAgent[] {
@@ -138,6 +148,8 @@ type McpStatus =
   | "already"
   /** The agent already has a server of that name with another command; it was left as it is. */
   | "differs"
+  /** The agent has the identity's server, disabled in its config; it was left as it is. */
+  | "disabled"
   /** The agent's command ran and failed. */
   | "failed"
   /** --yes, and the agent's program is not on the PATH. */
@@ -377,8 +389,15 @@ export async function init(c: Ctx, args: string[], io: Io, run: RunCommand = run
       // Registered without turno's names: it runs the same, but names turno-browser's commands.
       const before = same && Object.entries(namesEnv()).some(([k, v]) => there.env?.[k] !== v);
       const matches = same && !before;
-      mcp.status = matches ? "already" : "differs";
-      if (matches) say(`${label} already has the browser "${id}" (${cfg.server} in ${mcp.file}); nothing to add.`);
+      // Turning it on is offered only for this very server: a server of that name with another command is not ours.
+      const enable = matches ? there.enableWith : undefined;
+      mcp.status = !matches ? "differs" : enable ? "disabled" : "already";
+      if (enable) {
+        const note = `${label} has the browser "${id}" (${cfg.server} in ${mcp.file}), but it is disabled there; it was left as it is. To turn it on: ${shellLine(enable)}.`;
+        mcp.notes = [...mcp.notes, note];
+        say(note);
+      } else if (matches)
+        say(`${label} already has the browser "${id}" (${cfg.server} in ${mcp.file}); nothing to add.`);
       else {
         const note = before
           ? `${label} has the browser "${id}" (${cfg.server} in ${mcp.file}) registered without turno's names, so its messages name turno-browser's commands; it was left as it is.`
@@ -394,12 +413,15 @@ export async function init(c: Ctx, args: string[], io: Io, run: RunCommand = run
       if (reachable) say(`(dry run) would ${yes ? "run" : "ask to run"}: ${cfg.shell}`);
       else for (const l of setupLines(cfg)) say(l);
     } else if (!reachable) {
+      mcp.config = cfg.config;
       for (const l of setupLines(cfg)) say(l);
       if (yes) {
         mcp.status = "not_installed";
         exit = Exit.notInstalled;
+        const other = sibling(agent, io.env);
+        if (other) mcp.notes = [...mcp.notes, other];
         complain(
-          `${info?.program} is not on the PATH, so ${label} cannot be given the browser now; run the line above${pasteIn()} once it is.`,
+          `${info?.program} is not on the PATH, so ${label} cannot be given the browser now; run the line above${pasteIn()} once it is.${other ? ` ${other}` : ""}`,
         );
       } else mcp.status = "printed";
     } else if (interactive) {
@@ -454,7 +476,7 @@ export async function init(c: Ctx, args: string[], io: Io, run: RunCommand = run
     const session = agent === "json" ? `a new session of ${who}` : `a new ${who} session`;
     const connected = mcp.status === "added" || mcp.status === "already";
     next.push(
-      `${connected ? "Start" : "Once it is added, start"} ${session} and ask it to open ${firstSite ?? "a site you signed in to"}.`,
+      `${connected ? "Start" : `Once it is ${mcp.status === "disabled" ? "enabled" : "added"}, start`} ${session} and ask it to open ${firstSite ?? "a site you signed in to"}.`,
     );
   }
   if (login.status !== "done" && !dry) next.push(`Sign in by hand once on a terminal: ${b} login ${id}`);

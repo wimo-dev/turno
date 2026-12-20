@@ -10,7 +10,15 @@ import { detectAgents, init, shellWords } from "../../src/cli/init.js";
 import { loginSummary } from "../../src/cli/login-summary.js";
 import { errorHint } from "../../src/cli/do.js";
 import { formatIdle } from "../../src/cli/do-background.js";
-import { mcpCommand, setupConfig, setupLines, shellLine, unknownAgent } from "../../src/cli/setup.js";
+import {
+  addWords,
+  mcpCommand,
+  pasteIn,
+  setupConfig,
+  setupLines,
+  shellLine,
+  unknownAgent,
+} from "../../src/cli/setup.js";
 import { openUrlCommand } from "../../src/cli/context.js";
 import { siteOf, welcomePage } from "../../src/login.js";
 import { STANDALONE_NAMES, useNames } from "../../src/names.js";
@@ -168,8 +176,9 @@ describe("turno-browser init", () => {
     expect(detectAgents(sb.env)).toEqual([]);
     sb.agent("codex");
     sb.agent("gemini");
+    sb.agent("agy");
     mkdirSync(join(sb.env.HOME!, ".cursor"));
-    expect(detectAgents(sb.env)).toEqual(["codex", "cursor", "gemini"]);
+    expect(detectAgents(sb.env)).toEqual(["codex", "cursor", "gemini", "antigravity"]);
   });
 });
 
@@ -275,6 +284,113 @@ describe("turno-browser init without a terminal", () => {
     const io = fakeIo(sb.env);
     expect(await init(ctx(api, { exec: agent.exec }), flags, io)).toBe(127);
     expect(report(io).mcp).toMatchObject({ status: "not_installed", exitCode: null });
+    expect(agent.calls).toEqual([]);
+  });
+
+  const antigravity = ["--identity", "school", "--agent", "antigravity", "--yes"];
+  // On Windows setup starts the npm shim through cmd.exe.
+  const mcp = process.platform === "win32" ? ["cmd", "/c", "turno-browser-mcp"] : ["turno-browser-mcp"];
+  const ours = { command: mcp[0], args: [...mcp.slice(1), "--identity", "school"] };
+
+  it("gives Antigravity CLI the browser with agy mcp add, its words in order", async () => {
+    expect(
+      addWords("antigravity", "browser-x", "turno-browser-mcp", ["--identity", "x"], { A: "1", B: "a b" }),
+    ).toEqual([
+      "agy",
+      "mcp",
+      "add",
+      "-e",
+      "A=1",
+      "-e",
+      "B=a b",
+      "browser-x",
+      "--",
+      "turno-browser-mcp",
+      "--identity",
+      "x",
+    ]);
+    sb.agent("agy");
+    sb.agent("turno-browser-mcp");
+    const agent = fakeAgentCli(sb.env);
+    const io = fakeIo(sb.env);
+    expect(await init(ctx(api, { exec: agent.exec }), [...antigravity, "--json"], io)).toBe(0);
+    expect(report(io).mcp).toMatchObject({
+      status: "added",
+      file: join("~", ".gemini", "config", "mcp_config.json"),
+    });
+    expect(agent.calls).toEqual([["agy", "mcp", "add", "browser-school", "--", ...mcp, "--identity", "school"]]);
+  });
+
+  it("without agy, prints the entry to paste, reports it, and says whether gemini is there", async () => {
+    sb.agent("turno-browser-mcp");
+    const agent = fakeAgentCli(sb.env);
+    const missing = fakeIo(sb.env);
+    expect(await init(ctx(api, { exec: agent.exec }), [...antigravity, "--json"], missing)).toBe(127);
+    const r = report(missing);
+    expect(r.mcp.status).toBe("not_installed");
+    expect(r.mcp.notes.at(-1)).toBe("gemini (Gemini CLI) is not on the PATH either.");
+    const entry = { mcpServers: { "browser-school": ours } };
+    expect(JSON.parse(r.mcp.config)).toEqual(entry);
+    const text = fakeIo(sb.env);
+    expect(await init(ctx(api, { exec: agent.exec }), antigravity, text)).toBe(127);
+    const printed = text.lines.join("\n");
+    expect(printed).toContain(JSON.stringify(entry, null, 2));
+    expect(printed).toContain(`Or run${pasteIn()}: agy mcp add browser-school -- ${mcp.join(" ")} --identity school`);
+    expect(text.errors).toEqual([
+      `agy is not on the PATH, so Antigravity CLI cannot be given the browser now; run the line above${pasteIn()} once it is. gemini (Gemini CLI) is not on the PATH either.`,
+    ]);
+    sb.agent("gemini");
+    const other = fakeIo(sb.env);
+    expect(await init(ctx(api, { exec: agent.exec }), [...antigravity, "--json"], other)).toBe(127);
+    expect(report(other).mcp.notes.at(-1)).toBe(
+      "gemini is on the PATH: --agent gemini gives the browser to Gemini CLI.",
+    );
+    expect(agent.calls).toEqual([]);
+  });
+
+  it("says agy is there when --agent gemini finds no gemini", async () => {
+    sb.agent("agy");
+    const io = fakeIo(sb.env);
+    const gemini = ["--identity", "school", "--agent", "gemini", "--yes", "--json"];
+    expect(await init(ctx(api, { exec: fakeAgentCli(sb.env).exec }), gemini, io)).toBe(127);
+    expect(report(io).mcp.notes.at(-1)).toBe(
+      "agy is on the PATH: --agent antigravity gives the browser to Antigravity CLI.",
+    );
+  });
+
+  it("offers agy mcp enable only for its own disabled server, and Gemini's disabled key changes nothing", async () => {
+    sb.agent("agy");
+    sb.agent("gemini");
+    sb.agent("turno-browser-mcp");
+    const agent = fakeAgentCli(sb.env);
+    const write = (file: string, entry: object) => {
+      mkdirSync(join(file, ".."), { recursive: true });
+      writeFileSync(file, JSON.stringify({ mcpServers: { "browser-school": entry } }));
+    };
+    const run = async (flags: string[]) => {
+      const io = fakeIo(sb.env);
+      expect(await init(ctx(api, { exec: agent.exec }), flags, io)).toBe(0);
+      return { r: flags.includes("--json") ? report(io) : undefined, io };
+    };
+    const agy = join(sb.env.HOME!, ".gemini", "config", "mcp_config.json");
+    write(agy, { ...ours, disabled: true });
+    const off = await run([...antigravity, "--json"]).then((x) => ({ r: x.r! }));
+    expect(off.r.mcp.status).toBe("disabled");
+    expect(off.r.mcp.notes.at(-1)).toBe(
+      'Antigravity CLI has the browser "school" (browser-school in ~/.gemini/config/mcp_config.json), but it is disabled there; it was left as it is. To turn it on: agy mcp enable browser-school.',
+    );
+    expect(off.r.next[0]).toMatch(/^Once it is enabled, start a new Antigravity CLI session/);
+    const offText = await run(antigravity);
+    expect(offText.io.lines).toContain(off.r.next[0]);
+    write(agy, { command: "other-tool", args: ["--identity", "school"], disabled: true });
+    const other = await run([...antigravity, "--json"]).then((x) => ({ r: x.r! }));
+    expect(other.r.mcp.status).toBe("differs");
+    expect(other.r.mcp.notes.join("\n")).not.toContain("enable");
+    write(agy, { ...ours, disabled: false });
+    expect((await run([...antigravity, "--json"])).r?.mcp.status).toBe("already");
+    write(join(sb.env.HOME!, ".gemini", "settings.json"), { ...ours, disabled: true });
+    const gemini = await run(["--identity", "school", "--agent", "gemini", "--yes", "--json"]);
+    expect(gemini.r?.mcp.status).toBe("already");
     expect(agent.calls).toEqual([]);
   });
 

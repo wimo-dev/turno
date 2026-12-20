@@ -219,6 +219,7 @@ describe("turno-browser", () => {
       ["cursor", { type: "stdio", ...stdio }],
       ["copilot", { type: "local", ...stdio, tools: ["*"] }],
       ["gemini", stdio],
+      ["antigravity", stdio],
       ["json", stdio],
     ] as const) {
       const r = runWith(["setup", agent, "--json"], onPath());
@@ -252,7 +253,7 @@ describe("turno-browser", () => {
     run(["add", "work"]);
     expect(run(["setup", "codex"]).err).toBe("turno-browser: pick an identity with --identity: school, work\n");
     expect(run(["setup", "vim", "--identity", "school"]).err).toBe(
-      'turno-browser: unknown agent "vim" (agents: claude-code, codex, cursor, copilot, gemini, json)\n',
+      'turno-browser: unknown agent "vim" (agents: claude-code, codex, cursor, copilot, gemini, antigravity, json)\n',
     );
     expect(run(["setup", "codex", "--identity", "nobody"])).toMatchObject({ code: 2 });
   });
@@ -379,7 +380,15 @@ describe("shell completion", () => {
     expect(complete("se")).toEqual(["setup", "sessions", "secret", "set"]);
     expect(complete("show", "")).toEqual(["school", "work"]);
     expect(complete("tabs", "")).toEqual(["school", "work"]);
-    expect(complete("setup", "")).toEqual(["claude-code", "codex", "cursor", "copilot", "gemini", "json"]);
+    expect(complete("setup", "")).toEqual([
+      "claude-code",
+      "codex",
+      "cursor",
+      "copilot",
+      "gemini",
+      "antigravity",
+      "json",
+    ]);
     expect(complete("setup", "codex", "--identity", "w")).toEqual(["work"]);
     expect(complete("background", "")).toEqual(["status", "start", "stop"]);
     expect(complete("background", "stop", "s")).toEqual(["school"]);

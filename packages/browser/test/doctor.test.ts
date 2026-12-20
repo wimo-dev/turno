@@ -752,6 +752,58 @@ describe("browser doctor: the agents that have each identity", () => {
     expect(checks.some((c) => /browser-use/.test(c.text))).toBe(false);
   });
 
+  it("reads Antigravity CLI's file: missing, not valid JSON, and an entry disabled or on", async () => {
+    addIdentity("school", sb.env);
+    const bin = join(sb.home, "bin");
+    fakeProgram(bin, "turno-browser-mcp");
+    fakeProgram(bin, "agy");
+    const env = { ...sb.env, PATH: pathWith(sb.env.PATH, bin) };
+    const rows = async () => (await doctor({ env, agents: browserEntries(env) })).checks;
+    const antigravity = (checks: Awaited<ReturnType<typeof rows>>) =>
+      checks.filter((c) => /Antigravity CLI/.test(c.text)).map((c) => ({ ...c, text: slashes(c.text) }));
+    expect(antigravity(await rows())).toEqual([]);
+    sb.write(".gemini/config/mcp_config.json", "{ oops");
+    expect(antigravity(await rows())).toMatchObject([
+      {
+        area: "agents",
+        level: "warn",
+        text: expect.stringMatching(/^could not read Antigravity CLI's config ~\/\.gemini\/config\/mcp_config\.json: /),
+      },
+    ]);
+    for (const disabled of [true, false]) {
+      sb.write(
+        ".gemini/config/mcp_config.json",
+        JSON.stringify({
+          mcpServers: { "browser-school": { command: "turno-browser-mcp", args: ["--identity", "school"], disabled } },
+        }),
+      );
+      expect(antigravity(await rows())).toEqual([
+        disabled
+          ? {
+              area: "identity school",
+              level: "warn",
+              text: "Antigravity CLI has browser-school in ~/.gemini/config/mcp_config.json, but it is disabled there, so the agent does not start it",
+              fix: "agy mcp enable browser-school",
+            }
+          : {
+              area: "identity school",
+              level: "ok",
+              text: "Antigravity CLI has it (browser-school in ~/.gemini/config/mcp_config.json)",
+            },
+      ]);
+    }
+    // Gemini CLI is not known to read the key: its entry stays one it starts.
+    sb.write(
+      ".gemini/settings.json",
+      JSON.stringify({
+        mcpServers: {
+          "browser-school": { command: "turno-browser-mcp", args: ["--identity", "school"], disabled: true },
+        },
+      }),
+    );
+    expect(find(await rows(), "identity school", /^Gemini CLI has it/)?.level).toBe("ok");
+  });
+
   it("warns when an agent lost a server init registered", async () => {
     addIdentity("school", sb.env);
     recordRegistration("school", sb.env, {

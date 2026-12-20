@@ -115,8 +115,8 @@ turno-browser help <command> prints the same as turno-browser <command> --help.
 ```text
 Usage:
   turno-browser init [--identity <id>] [--agent
-      <claude-code|codex|cursor|copilot|gemini|json|none>] [--url <url>]
-      [--policy-file <file>] [--no-login] [--yes] [--dry-run] [--json]
+      <claude-code|codex|cursor|copilot|gemini|antigravity|json|none>] [--url
+      <url>] [--policy-file <file>] [--no-login] [--yes] [--dry-run] [--json]
     set up step by step: an identity, a sign-in by hand, and your agent (asks
     first)
 
@@ -484,8 +484,9 @@ Examples:
 
 ```text
 Usage:
-  turno-browser setup <claude-code|codex|cursor|copilot|gemini|json>
-      [--identity <id>] [--json]
+  turno-browser setup
+      <claude-code|codex|cursor|copilot|gemini|antigravity|json> [--identity
+      <id>] [--json]
     print the MCP config that gives an agent an identity (Claude Code, Codex,
     Cursor...)
 
@@ -498,6 +499,7 @@ Agents:
   cursor       an mcpServers entry for ~/.cursor/mcp.json
   copilot      an mcpServers entry for ~/.copilot/mcp-config.json, and the copilot mcp add command
   gemini       an mcpServers entry for ~/.gemini/settings.json, and the gemini mcp add command
+  antigravity  an mcpServers entry for ~/.gemini/config/mcp_config.json, and the agy mcp add command
   json         the generic mcpServers entry other MCP clients read
 
 Without --identity it uses the only identity there is. The agent then starts turno-browser-mcp

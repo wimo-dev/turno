@@ -16,7 +16,7 @@ import { identityStateDir } from "./ids.js";
  * agent's file has moved.
  */
 
-export const MCP_AGENTS = ["claude-code", "codex", "cursor", "copilot", "gemini"] as const;
+export const MCP_AGENTS = ["claude-code", "codex", "cursor", "copilot", "gemini", "antigravity"] as const;
 export type McpAgent = (typeof MCP_AGENTS)[number];
 
 interface AgentInfo {
@@ -32,6 +32,11 @@ interface AgentInfo {
   add?(server: string, command: string, args: readonly string[]): string[];
   /** The command that removes it, as words. */
   remove?(server: string): string[];
+  /**
+   * The command that turns a server marked `"disabled": true` back on, as words. Only for an agent
+   * known to read that key: in any other agent's file the key is ignored.
+   */
+  enable?(server: string): string[];
 }
 
 const home = (env: NodeJS.ProcessEnv) => browserPaths(env).home;
@@ -77,6 +82,16 @@ export const AGENTS: Readonly<Record<McpAgent, AgentInfo>> = {
     add: (server, command, args) => ["gemini", "mcp", "add", "-s", "user", server, command, "--", ...args],
     remove: (server) => ["gemini", "mcp", "remove", "-s", "user", server],
   },
+  antigravity: {
+    label: "Antigravity CLI",
+    program: "agy",
+    // agy's `mcp add` has no scope: it always writes this user-wide file.
+    file: (env) => join(home(env), ".gemini", "config", "mcp_config.json"),
+    format: "json",
+    add: (server, command, args) => ["agy", "mcp", "add", server, "--", command, ...args],
+    remove: (server) => ["agy", "mcp", "remove", server],
+    enable: (server) => ["agy", "mcp", "enable", server],
+  },
 };
 
 /** The name of an identity's server in every agent's config. */
@@ -115,6 +130,8 @@ export interface McpEntry {
   env?: Record<string, string>;
   /** A value that tells what it runs could not be read (a Codex array over several lines). */
   unread?: true;
+  /** The entry says `"disabled": true` to an agent that reads it (`enable`): the command that turns it on. */
+  enableWith?: string[];
 }
 
 /** The servers of one agent's config file; `error` when the file exists and cannot be read. */
@@ -320,6 +337,7 @@ export function agentServers(agent: McpAgent, env: NodeJS.ProcessEnv, file = AGE
       ...(typeof o.command === "string" ? { command: o.command } : {}),
       ...(args ? { args } : {}),
       ...(env.length ? { env: Object.fromEntries(env) } : {}),
+      ...(o.disabled === true && info.enable ? { enableWith: info.enable(server) } : {}),
     };
   };
   if (info.format === "toml") {

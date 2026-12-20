@@ -177,7 +177,7 @@ credentials in the secret store (turno-browser vault).`,
       io.out(`  turno-browser login ${id}`);
       io.out("      sign in to your sites by hand once; the cookies stay in the profile");
       io.out(`  ${setupLine(id)}`);
-      io.out("      prints how Claude Code gets this browser (also codex, cursor, copilot, gemini, json)");
+      io.out("      prints how Claude Code gets this browser (also codex, cursor, copilot, gemini, antigravity, json)");
       io.out(`Any other MCP client runs: turno-browser-mcp --identity ${id}`);
     },
     restart: "a new agent session",

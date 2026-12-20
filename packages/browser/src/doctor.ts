@@ -1146,7 +1146,14 @@ function agentRows(ids: readonly string[], env: NodeJS.ProcessEnv, agents: NonNu
     const mine = agents.entries.filter((e) => entryIdentity(e) === id);
     for (const e of mine) {
       const label = AGENTS[e.agent].label;
-      if (entryCommandFound(e, env))
+      if (e.enableWith)
+        out.push({
+          area,
+          level: "warn",
+          text: `${label} has ${e.server} in ${tildify(e.file, env)}, but it is disabled there, so the agent does not start it`,
+          fix: e.enableWith.join(" "),
+        });
+      else if (entryCommandFound(e, env))
         out.push({ area, level: "ok", text: `${label} has it (${e.server} in ${tildify(e.file, env)})` });
       else
         out.push({

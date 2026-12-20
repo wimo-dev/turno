@@ -263,7 +263,7 @@ describe("syncing MCP entries", () => {
 
 describe("gateway snippets for other agents", () => {
   it("prints a config snippet for every agent turno does not manage", () => {
-    expect(SNIPPET_AGENTS).toEqual(["opencode", "gemini", "goose", "crush", "droid", "kiro"]);
+    expect(SNIPPET_AGENTS).toEqual(["opencode", "gemini", "antigravity", "goose", "crush", "droid", "kiro"]);
     const servers = ["calendar", "issues"];
     for (const agent of SNIPPET_AGENTS) {
       const s = gatewaySnippet(agent, servers, 47821, "work");
@@ -278,6 +278,15 @@ describe("gateway snippets for other agents", () => {
     expect(opencode.mcp.calendar.headers.Authorization).toBe("Bearer {env:TURNO_MCPD_TOKEN}");
     const gemini = JSON.parse(gatewaySnippet("gemini", servers, 47821, "work").text);
     expect(gemini.mcpServers.calendar.httpUrl).toBe("http://127.0.0.1:47821/mcp/calendar");
+    const antigravity = gatewaySnippet("antigravity", servers, 47821, "work");
+    expect(antigravity.file).toContain("~/.gemini/config/mcp_config.json");
+    expect(JSON.parse(antigravity.text).mcpServers.calendar).toEqual({
+      serverUrl: "http://127.0.0.1:47821/mcp/calendar",
+      headers: {
+        Authorization: "Bearer <paste the token from ~/.local/state/turno/mcpd-tokens/work.token>",
+        "X-Turno-Profile": "work",
+      },
+    });
     expect(gatewaySnippet("goose", servers, 47821, "work").text).toContain("type: streamable_http");
   });
 });

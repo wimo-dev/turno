@@ -57,6 +57,7 @@ With turno installed, `turno browser doctor` runs the same checks. It exits with
 | [A vault credential is missing from the secret store](/docs/browser/troubleshooting/vault-item-missing) | `vault: <label> has no item for the credentials of <site>, so browser_login cannot sign in there` | failure |
 | [The identity's engine cannot use its passkeys](/docs/browser/troubleshooting/vault-passkeys-engine) | `vault: passkeys for <listed>, which <Camoufox\|read mode> cannot use (no virtual authenticator): browser_login signs in with the password there` | warning |
 | [An agent's MCP config cannot be read](/docs/browser/troubleshooting/agent-config-unreadable) | `could not read <label>'s config <file>: <error>` | warning |
+| [An agent has the identity's server turned off](/docs/browser/troubleshooting/agent-server-disabled) | `<label> has <server> in <file>, but it is disabled there, so the agent does not start it` | warning |
 | [An agent still has the server of a deleted identity](/docs/browser/troubleshooting/agent-stale-server) | `<label> still has the MCP server <server> (<file>), and there is no identity "<id>"` | warning |
 | [An agent runs turno-browser-mcp from a path that is gone](/docs/browser/troubleshooting/agent-command-missing) | `<label> runs <server> with <e>, which is not there` | warning |
 | [An agent lost the server init registered](/docs/browser/troubleshooting/agent-registration-lost) | `<label> no longer has <server>, which init registered in <file>` | warning |

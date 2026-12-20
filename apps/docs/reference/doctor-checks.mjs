@@ -756,7 +756,15 @@ export const DOCTOR_CHECKS = [
     source: BROWSER,
     match: "'s config <file>: <error>",
     title: "An agent's MCP config cannot be read",
-    why: "doctor reads each agent's own config file (~/.claude.json, ~/.codex/config.toml, ~/.cursor/mcp.json, ~/.copilot/mcp-config.json, ~/.gemini/settings.json) to see which identities it has. This one exists and is not valid JSON or cannot be opened, so the agent likely cannot read it either. doctor never writes it.",
+    why: "doctor reads each agent's own config file (~/.claude.json, ~/.codex/config.toml, ~/.cursor/mcp.json, ~/.copilot/mcp-config.json, ~/.gemini/settings.json, ~/.gemini/config/mcp_config.json) to see which identities it has. This one exists and is not valid JSON or cannot be opened, so the agent likely cannot read it either. doctor never writes it.",
+  },
+  {
+    id: "browser-agent-server-disabled",
+    source: BROWSER,
+    match: "but it is disabled there, so the agent does not start it",
+    title: "An agent has the identity's server turned off",
+    why: "The agent's config has the identity's server with `\"disabled\": true`, so the agent lists it but does not start it, and its sessions have no browser. init leaves such an entry as it is.",
+    fix: "Turn it back on with the command doctor prints: agy mcp enable browser-<id> for Antigravity CLI, the one agent doctor knows to read the key.",
   },
   {
     id: "browser-agent-stale-server",
@@ -764,7 +772,7 @@ export const DOCTOR_CHECKS = [
     match: "and there is no identity",
     title: "An agent still has the server of a deleted identity",
     why: "The agent's config runs turno-browser-mcp for an identity that no longer exists (it was removed before remove took agents' entries out, or by hand), so the agent shows a server that fails to start.",
-    fix: "Remove the entry with the agent's own command, which doctor prints (claude mcp remove --scope user browser-<id>, codex mcp remove browser-<id>, copilot mcp remove browser-<id>, gemini mcp remove -s user browser-<id>); for Cursor, delete the entry from ~/.cursor/mcp.json.",
+    fix: "Remove the entry with the agent's own command, which doctor prints (claude mcp remove --scope user browser-<id>, codex mcp remove browser-<id>, copilot mcp remove browser-<id>, gemini mcp remove -s user browser-<id>, agy mcp remove browser-<id>); for Cursor, delete the entry from ~/.cursor/mcp.json.",
   },
   {
     id: "browser-agent-command-missing",
