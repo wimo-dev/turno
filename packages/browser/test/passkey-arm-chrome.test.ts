@@ -91,6 +91,27 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
 
 const settle = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * Opens `/signin?<query>` in a browser already started. With a 3 s call limit the first call, which
+ * starts Chrome, can be answered while Chrome is still starting, and go on: a click after it then
+ * finds its passkey watch on the blank first tab, and waits for its target until the navigation
+ * shows it, on a document the watch never saw. So a plain page first, until it answers.
+ */
+async function openSignin(client: Client, url: string, query: string): Promise<void> {
+  await call(client, "browser_navigate", { url: `${url}/` });
+  await expect
+    .poll(
+      async () => {
+        const read = await call(client, "browser_evaluate", { function: "() => document.title" });
+        return !read.isError && read.text.includes('"home"');
+      },
+      { timeout: 60_000 },
+    )
+    .toBe(true);
+  const opened = await call(client, "browser_navigate", { url: `${url}/signin?${query}` });
+  expect(opened.isError, opened.text).toBe(false);
+}
+
 describe.skipIf(reason !== undefined)(
   reason ? `the passkey watch's bound (skipped: ${reason})` : "the passkey watch's bound",
   () => {
@@ -129,7 +150,7 @@ describe.skipIf(reason !== undefined)(
     it("names in a second call's answer the step of the watch it shares with an answered one", async () => {
       const url = await site();
       const client = await start({ TURNO_BROWSER_CALL_TIMEOUT: "3s" });
-      await call(client, "browser_navigate", { url: `${url}/signin?busy=4500&then=9000` });
+      await openSignin(client, url, "busy=4500&then=9000");
       // The first click is answered at 3 s while the watch wraps the page (busy until 4.5 s).
       const first = await call(client, "browser_click", { target: "#go", element: "Continue button" });
       expect(first.text).toContain(
@@ -146,7 +167,7 @@ describe.skipIf(reason !== undefined)(
     it("names the step of the watch in the call limit's answer", async () => {
       const url = await site();
       const client = await start({ TURNO_BROWSER_CALL_TIMEOUT: "3s" });
-      await call(client, "browser_navigate", { url: `${url}/signin?busy=14000` });
+      await openSignin(client, url, "busy=14000");
       const clicked = await call(client, "browser_click", { target: "#go", element: "Continue button" });
       expect(clicked.isError, clicked.text).toBe(true);
       expect(clicked.text).toContain("browser_click did not finish within 3 s");

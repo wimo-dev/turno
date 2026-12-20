@@ -426,14 +426,25 @@ and a click about 2.3 s, where before both waited past the test's 60-second limi
 a click that sent one request took about 1.1 s instead of its 6.1-second ceiling.
 
 The [passkey watch](/docs/browser/live-view#passkeys) does not wait for a silent frame either.
-Before an action on a sign-in page, turno prepares each frame to notice a passkey request. A frame
-that does not answer within a second, or is not prepared within two, is prepared once it answers
-again, and set back at once when the action is over by then. A silent frame runs none of its
-scripts, so it starts no passkey request meanwhile, but one it starts in the moment between
-answering again and being prepared goes unnoticed. The page's own frame is waited for up to 10
-seconds. Past that the action is not run, and the error names the step the page did not answer, as
-does the call limit's answer while the watch is under way. `browser_login` with a passkey and
-`browser_passkey_register` stop the same way, at the watch that ran past its bound.
+When the watch is on, turno prepares each frame to notice a passkey request before a call that can
+act on the page, on any page: every call but one that only reads, `browser_navigate`,
+`browser_navigate_back`, `browser_tabs`, `browser_close`, `browser_resize` and `browser_wait_for`.
+The person's own step goes without it, as do a call that waited while the person had the browser
+and runs with nothing changed, and a tab behind an open dialog. A frame that does not answer within
+a second, or is not prepared within two, is prepared once it answers again, and set back at once
+when the action is over by then. A silent frame runs none of its scripts, so it starts no passkey
+request meanwhile, but one it starts in the moment between answering again and being prepared goes
+unnoticed. The page's own frame is waited for up to 10 seconds. Past that the action is not run,
+and the error names the step the page did not answer, as does the call limit's answer while the
+watch is under way. The error can come later than 10 seconds while the page stays busy: after the
+call, turno's check for the person's input in the window reads the page once more, for up to 750
+ms, less on a dialog or an error. The call limit answers a call without stopping it, so a call it
+has already answered can still act if its watch is set within the 10 seconds. The watch is
+prepared on the document the call's tab shows once the browser has started: if a navigation
+replaces that document while the action waits for its target, and the action finds the target in
+the new one, the watch does not cover it. A change within the same document does not replace it.
+`browser_login` with a passkey and `browser_passkey_register` stop the same way, at the watch that
+ran past its bound.
 
 ### Scripts in the page's own context
 
