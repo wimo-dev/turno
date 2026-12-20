@@ -1,9 +1,11 @@
 import { DocsBody, DocsDescription, DocsPage, DocsTitle, MarkdownCopyButton } from "fumadocs-ui/layouts/docs/page";
+import { TOCPopover, TOCProvider } from "fumadocs-ui/layouts/docs/page/slots/toc";
 import { createRelativeLink } from "fumadocs-ui/mdx";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
+import { DocsToc } from "@/components/docs/docs-toc";
 import { PageFooter } from "@/components/docs/page-footer";
 import { getMDXComponents } from "@/components/mdx";
 import { ReleaseFacts } from "@/components/releases/release-facts";
@@ -18,10 +20,13 @@ import { PRODUCTS } from "@/lib/release-frontmatter";
 import { isReleasePage, latestReleases } from "@/lib/releases";
 import { type SourcePage, source } from "@/lib/source";
 
-const TEXT: Record<string, { source: string; feed: string }> = {
-  en: { source: "View source", feed: "Feed" },
-  es: { source: "Ver el código fuente", feed: "Feed" },
+const TEXT: Record<string, { source: string; feed: string; edit: string }> = {
+  en: { source: "View source", feed: "Feed", edit: "Edit this page on GitHub" },
+  es: { source: "Ver el código fuente", feed: "Feed", edit: "Editar esta página en GitHub" },
 };
+
+/** The rail of the canvas in place of Fumadocs' table of contents; its popover and provider stay. */
+const TOC_SLOTS = { provider: TOCProvider, main: DocsToc, popover: TOCPopover };
 
 const FALLBACK: Record<string, string> = {
   es: "Esta página todavía no está traducida, así que la ves en inglés.",
@@ -44,6 +49,11 @@ function isFallback(page: SourcePage, lang: string, slugs: string[]): boolean {
 /** The page's file on GitHub: `page.path` names the English file even for a translation. */
 export function sourceUrl(page: SourcePage): string {
   return `${REPO}/blob/main/apps/docs/content/${encodeURI(sourceFile(page))}`;
+}
+
+/** GitHub's editor for the page's file. */
+function editUrl(page: SourcePage): string {
+  return `${REPO}/edit/main/apps/docs/content/${encodeURI(sourceFile(page))}`;
 }
 
 function sourceFile(page: SourcePage): string {
@@ -73,7 +83,22 @@ export function DocsPageView({ lang, slugs }: { lang: string; slugs: string[] })
   const release = isReleasePage(page);
   const version = release ? undefined : versionChip(lang, page.url);
   return (
-    <DocsPage toc={page.data.toc} full={page.data.full} breadcrumb={{ enabled: false }} slots={{ footer: PageFooter }}>
+    <DocsPage
+      toc={page.data.toc}
+      full={page.data.full}
+      breadcrumb={{ enabled: false }}
+      slots={{ footer: PageFooter, toc: TOC_SLOTS }}
+      footer={{
+        // A release page is a record of what shipped: it is never edited, so it offers no editor.
+        children: release ? undefined : (
+          <a href={editUrl(page)} rel="noreferrer noopener" target="_blank" className="d-edit">
+            {t.edit}
+          </a>
+        ),
+      }}
+    >
+      {/* The reading progress (tb-prog, app/brand.css): decoration, so assistive tech skips it. */}
+      <div aria-hidden className="tb-prog" />
       <header className="d-head">
         {fallback ? <p className="d-fallback">{fallback}</p> : null}
         {place ? (
