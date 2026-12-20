@@ -1,18 +1,45 @@
 ---
 title: turno-browser 0.21.1
-description: "The passkey watch set before an action waits for the page's own frame for up to 10 seconds."
+description: "The passkey watch turno sets before an action waits for the page's own frame for up to 10 seconds, and past that the action is not run."
 product: browser
 version: 0.21.1
 date: 2026-12-20
 with: ["turno-cli@0.13.4"]
 ---
 
-The passkey watch set before an action waits for the page's own frame for up to 10 seconds.
+**[The passkey watch](/docs/browser/actions#a-frame-that-never-answers)** that turno sets before a call that can act on the page now waits for the page's own frame for up to 10 seconds. Past that the action is not run, and the error names the step the page did not answer. It came out with [turno 0.13.4](/releases/cli/0-13-4).
+
+## Upgrade
+
+<Upgrade>
+
+**Update `turno-cli` and `turno-browser` together**, as with every release: [turno 0.13.4](/releases/cli/0-13-4#upgrade) says how. A background server started before the upgrade picks up the new version with:
+
+```sh
+turno-browser background restart <id> --when-idle
+```
+
+Read [Changed behavior](#changed-behavior) if an agent acts on pages that do not answer for more than 10 seconds, or signs in or registers with a passkey on such pages.
+
+</Upgrade>
 
 ## Fixes
 
-- The passkey watch set before an action waits for the page's own frame for up to 10 seconds. Before, it waited with no bound, so a page that held its main thread held the action for the whole call limit, and the action ran once the watch was set. Now the action is not run past 10 seconds, and the error names the step of the watch the page did not answer, as does the call limit's answer while the watch is under way. A passkey sign-in with `browser_login` and a registration with `browser_passkey_register` stop the same way, at the watch that ran past its bound: a registration before its click, a sign-in before its click or, for a later watch, after the steps it already took. Teach mode, where the person acts, still waits as long as the page takes.
+- **The passkey watch before an action has 10 seconds**: before a call that can act on the page, turno sets a watch for passkey requests. It now waits for the page's own frame for up to 10 seconds. Before, the action ran once the watch was set, even when the call had already been answered. Now the watch has 10 seconds: past that the action never runs. A call that the call limit answers sooner can still act if its watch is set within those 10 seconds.
+  - **The error** names the step the page did not answer. The call limit's answer names it as well while the watch is under way.
+  - **When the error comes**: on a page that stays busy, later than 10 seconds, because after the call turno reads the page once more, for up to 750 ms.
+  - **Passkeys**: `browser_login` with a passkey and `browser_passkey_register` stop the same way.
+  - **Teach mode**, where the person acts, still waits as long as the page takes.
+  - **Which calls go without the watch**, and its two limits, are in [A frame that never answers](/docs/browser/actions#a-frame-that-never-answers).
+
+## Changed behavior
+
+- **An action on a page that does not answer within 10 seconds is refused**: a page that keeps its main thread busy that long, or whose navigation has not arrived, whatever the cause. The action is not run and nothing is done, and the error names the step. Before, the action ran once the watch was set. Call again once the page answers.
+- **A passkey sign-in or registration on such a page stops the same way**: `browser_login` with a passkey and `browser_passkey_register` fail where they used to sign in or register. A registration stops before its click. A sign-in stops before its click or, at a later watch, after the steps it already took.
 
 ## Links
 
 - Full changelog: [turno-browser](https://github.com/wimo-dev/turno/blob/turno-browser%400.21.1/packages/browser/CHANGELOG.md).
+- [A frame that never answers](/docs/browser/actions#a-frame-that-never-answers), with the passkey watch
+- [The background server](/docs/browser/actions#the-background-server)
+- [turno 0.13.4](/releases/cli/0-13-4)
