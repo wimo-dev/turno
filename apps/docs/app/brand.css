@@ -194,8 +194,9 @@
   font-family: var(--mono);
   font-size: 11.5px;
 }
+/* An 8% tint keeps --at text at 4.62:1 or more on white in every palette (work is the lowest). */
 .tb-pill.tb-pill-a {
-  background: color-mix(in srgb, var(--a) 11%, transparent);
+  background: color-mix(in srgb, var(--a) 8%, transparent);
   color: var(--at);
 }
 .tb-pill.tb-pill-o {
