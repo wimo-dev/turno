@@ -330,6 +330,22 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     await page.goto("https://app.test/");
     const reports: SettleReport[] = [];
     await settleAfter(page, () => page.click("button"), { onReport: (r) => reports.push(r) });
+    // What the test stands on: the sample before the click saw the click's input after two
+    // frames or more, so the page's own changes are left out. A sample that missed counts them,
+    // and the wait runs to its ceiling: that is a missed sample, not a slow wait.
+    const sample = await (page.mainFrame() as unknown as SettleFrame).evaluate(
+      () => {
+        const found = (globalThis as unknown as { __turnoSample?: { input?: boolean; frames?: number } }).__turnoSample;
+        return found ? { input: found.input ?? false, frames: found.frames ?? 0 } : null;
+      },
+      undefined,
+      undefined,
+      true,
+    );
+    expect(sample, `the sample before the click; the wait: ${JSON.stringify(reports[0])}`).toMatchObject({
+      input: true,
+    });
+    expect(sample!.frames, `the sample's frames; the wait: ${JSON.stringify(reports[0])}`).toBeGreaterThanOrEqual(2);
     expect(await page.textContent("#o")).toBe("done");
     expect(reports[0]).toMatchObject({ outcome: "settled", requests: 1 });
     expect(reports[0]!.ms).toBeLessThan(1_500);
