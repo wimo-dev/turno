@@ -1,0 +1,97 @@
+/*
+ * The frame of the landing (shell.tsx), from the .tbw and .tb wrappers of the Main board. The
+ * shell is the container every @container rule and cqw unit of the landing measures.
+ */
+
+/* Where the Main board differs from the docs boards: a light code block, a lighter glass in
+   light and a deeper one in dark. */
+.shell {
+  container-type: inline-size;
+  --glass: rgba(255, 255, 255, 0.7);
+  --code: #f5f4f9;
+  --codeink: var(--ink);
+  --codemut: var(--muted);
+}
+:global(.dark) .shell {
+  --glass: rgba(28, 26, 44, 0.62);
+  --code: #14131e;
+  --codeink: #e9eaf2;
+  --codemut: #8a8ea1;
+}
+
+.page {
+  position: relative;
+  overflow: clip;
+  background: var(--page);
+  color: var(--ink);
+  font: 400 16px/1.6 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  transition:
+    background-color 0.3s ease,
+    color 0.3s ease;
+}
+.page a {
+  color: inherit;
+}
+.page a:hover {
+  color: var(--at);
+}
+.page button {
+  font: inherit;
+  cursor: pointer;
+}
+.page :focus-visible {
+  outline: 2px solid var(--at);
+  outline-offset: 2px;
+}
+.page section[id] {
+  scroll-margin-top: calc(var(--tb-header-h) + 24px);
+}
+
+/* The light behind the page: three washes of the identity, the first one drifting (tb-veil). */
+.page .veil {
+  inset: -10% -10% auto -10%;
+  height: 1500px;
+  opacity: 1;
+  background:
+    radial-gradient(42% 36% at 70% 24%, color-mix(in srgb, var(--a) 34%, transparent), transparent 70%),
+    radial-gradient(38% 40% at 18% 58%, color-mix(in srgb, var(--a2) 30%, transparent), transparent 70%),
+    radial-gradient(30% 26% at 60% 92%, color-mix(in srgb, var(--a3) 30%, transparent), transparent 70%);
+}
+.veil2,
+.veil3 {
+  position: absolute;
+  height: 1500px;
+  pointer-events: none;
+  transition: background 0.6s ease;
+}
+.veil2 {
+  inset: 34% -10% auto -10%;
+  background:
+    radial-gradient(34% 34% at 84% 30%, color-mix(in srgb, var(--a2) 22%, transparent), transparent 70%),
+    radial-gradient(36% 38% at 10% 70%, color-mix(in srgb, var(--a) 20%, transparent), transparent 70%);
+}
+.veil3 {
+  inset: auto -10% 0 -10%;
+  background:
+    radial-gradient(40% 36% at 24% 34%, color-mix(in srgb, var(--a3) 24%, transparent), transparent 70%),
+    radial-gradient(44% 40% at 62% 78%, color-mix(in srgb, var(--a) 26%, transparent), transparent 70%);
+}
+
+/* The canvas left 58 px above the hero for its own floating bar (46 px); the site header is in
+   the flow, so only the 12 px under that bar stay. */
+.main {
+  position: relative;
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 12px 24px 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page *,
+  .page *::before,
+  .page *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

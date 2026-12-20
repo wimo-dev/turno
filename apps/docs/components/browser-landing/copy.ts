@@ -1,0 +1,459 @@
+import { asLang, type Lang } from "../landing/copy";
+import type { ChapterId, MomentId } from "./data";
+
+/*
+ * Every word of the turno browser landing, in the order of the page, by language. Components
+ * take their part as a prop. Placeholders in braces ({identity}, {agent}, {url}, {say},
+ * {agents}) are filled with fill(). Plain data only: the hero and the problems are client
+ * components, so nothing here may be a function.
+ */
+
+/** A heading or line with one part set apart (italic in the accent, or muted). */
+export interface Marked {
+  before: string;
+  em: string;
+  after?: string;
+}
+
+export interface MomentCopy {
+  /** The label of its tab under the window. */
+  label: string;
+  /** The title of the page in the window's tab, and its address. */
+  tab: string;
+  url: string;
+  /** What you asked, in the pill that shows while the window flies out and back. */
+  ask: string;
+  /** What the agent says when it is done, in the bubble at the window's corner. */
+  say: string;
+  /** The three steps of the side panel: the tool or action, and what it did. */
+  steps: [string, string][];
+}
+
+export interface TerminalRow {
+  /** A command, shown after a $ prompt. */
+  cmd?: string;
+  /** A tool call, shown after the word "tool". */
+  tool?: string;
+  /** Lines of output, in monospace. */
+  out?: string[];
+  /** A line of output that reports a stop, in the error color. */
+  err?: string;
+  /** What the row means, in plain text. */
+  note?: string;
+}
+
+export interface ProblemCopy {
+  /** The name on its card and the problem in the reader's words. */
+  name: string;
+  problem: string;
+  kicker: string;
+  title: Marked;
+  body: string;
+  note: string;
+  link: { text: string; path: string };
+  rows: TerminalRow[];
+}
+
+export interface HeroCopy {
+  /** The name of the hero section for screen readers. */
+  label: string;
+  tagline: Marked;
+  you: string;
+  satellites: {
+    signed: string;
+    vault: string;
+    vaultNote: string;
+    click: string;
+    clickNote: string;
+    tabs: string;
+    replay: string;
+  };
+  window: {
+    otherTabs: [string, string];
+    driving: string;
+    steps: string;
+    pause: string;
+    stepsNote: string;
+    /** The description of the window for screen readers. */
+    figure: string;
+  };
+  moments: Record<MomentId, MomentCopy>;
+  scenes: {
+    signed: {
+      owner: string;
+      repo: string;
+      visibility: string;
+      status: string;
+      nav: string[];
+      files: [string, string][];
+      note: string;
+    };
+    vault: {
+      title: string;
+      user: string;
+      fromVault: string;
+      oneTime: string;
+      submit: string;
+      modelLabel: string;
+      model: Marked;
+    };
+    click: {
+      warning: string;
+      title: string;
+      lines: [string, string][];
+      total: [string, string];
+      pay: string;
+      note: string;
+    };
+    tabs: {
+      pages: { host: string; state: string; kind: "agent" | "running" | "parked" }[];
+      note: string;
+    };
+    replay: {
+      name: string;
+      sub: string;
+      steps: { text: string; tag: string; param?: boolean }[];
+      note: string;
+    };
+  };
+  momentsLabel: string;
+  identitiesLabel: string;
+  install: { command: string; copy: string; copied: string; label: string };
+  docs: string;
+  platforms: string;
+  and: string;
+}
+
+export interface PitchCopy {
+  statements: { line: Marked; drawing: string; accent?: boolean }[];
+  paragraph: string;
+  facts: string[];
+}
+
+export interface ProblemsCopy {
+  title: Marked;
+  lead: string;
+  label: string;
+  tool: string;
+  items: Record<ChapterId, ProblemCopy>;
+}
+
+export interface LandingCopy {
+  meta: { title: string; description: string };
+  hero: HeroCopy;
+  pitch: PitchCopy;
+  problems: ProblemsCopy;
+}
+
+const en: LandingCopy = {
+  meta: {
+    title: "turno-browser: A browser your agents use with your accounts",
+    description:
+      "A browser your agents use with your accounts. It signs in with your passwords, codes and passkeys without showing them to the model, and leaves the clicks that matter to you.",
+  },
+  hero: {
+    label: "turno browser",
+    tagline: { before: "A browser your agents use ", em: "with your accounts." },
+    you: "you",
+    satellites: {
+      signed: "github.com",
+      vault: "sign in",
+      vaultNote: "from the vault",
+      click: "checkout",
+      clickNote: "yours",
+      tabs: "8 tabs",
+      replay: "replay",
+    },
+    window: {
+      otherTabs: ["campus.example.edu", "docs.example.com"],
+      driving: "{agent} is driving",
+      steps: "Steps",
+      pause: "Pause",
+      stepsNote: "What the agent types shows here as a count of characters.",
+      figure: "A Chrome window of the identity {identity} on {url}, driven by {agent}, with its steps listed in the side panel. {say}",
+    },
+    moments: {
+      signed: {
+        label: "signed in",
+        tab: "wimo-dev/turno",
+        url: "github.com/wimo-dev/turno",
+        ask: "Open the turno repo on GitHub",
+        say: "Already signed in. The cookies were in this profile.",
+        steps: [
+          ["browser_navigate", "github.com/wimo-dev/turno"],
+          ["browser_snapshot", "signed in, no login page"],
+          ["browser_read", "README.md"],
+        ],
+      },
+      vault: {
+        label: "vault",
+        tab: "Sign in to GitHub",
+        url: "github.com/login",
+        ask: "Sign in to GitHub for me",
+        say: "Signed in. I never saw the password.",
+        steps: [
+          ["browser_navigate", "github.com/login"],
+          ["browser_login", 'site "github", from the vault'],
+          ["filled 3 fields", "hidden as [vault: ...]"],
+        ],
+      },
+      click: {
+        label: "your click",
+        tab: "Fall term fees",
+        url: "campus.example.edu/fees",
+        ask: "Pay my fall term fees",
+        say: "This click pays, so it is yours.",
+        steps: [
+          ["browser_navigate", "campus.example.edu/fees"],
+          ["browser_snapshot", "a total of $95.50"],
+          ["browser_click", "not clicked: it is yours"],
+        ],
+      },
+      tabs: {
+        label: "tabs",
+        tab: "Hacker News",
+        url: "news.ycombinator.com",
+        ask: "Read these eight pages",
+        say: "Five pages parked. Chrome stays light.",
+        steps: [
+          ["browser_tabs", "8 pages open"],
+          ["parked 5 tabs", "unused for 5 minutes"],
+          ["browser_navigate", "news.ycombinator.com"],
+        ],
+      },
+      replay: {
+        label: "replay",
+        tab: "Timesheet",
+        url: "campus.example.edu/timesheet",
+        ask: "Submit this week's timesheet",
+        say: "Ran your flow again, step by step.",
+        steps: [
+          ["browser_replay", "submit-timesheet"],
+          ["checked each element", "same as recorded"],
+          ["4 of 4 steps", "done"],
+        ],
+      },
+    },
+    scenes: {
+      signed: {
+        owner: "wimo-dev",
+        repo: "turno",
+        visibility: "Public",
+        status: "signed in",
+        nav: ["Code", "Issues", "Pull requests", "Releases"],
+        files: [
+          ["apps", "docs site and landing"],
+          ["packages", "turno, browser, core"],
+          ["bench", "results, with the method"],
+          ["README.md", "Apache-2.0"],
+        ],
+        note: "The page opens signed in: the cookies were already in the profile.",
+      },
+      vault: {
+        title: "Sign in to GitHub",
+        user: "dev-{identity}",
+        fromVault: "from the vault",
+        oneTime: "one-time code",
+        submit: "Sign in",
+        modelLabel: "what the model sees",
+        model: {
+          before:
+            'Filled the username, password and one-time code of "github" from the vault of identity "{identity}" on https://github.com. The values are hidden as ',
+          em: "[vault: ...]",
+          after: " in every result.",
+        },
+      },
+      click: {
+        warning: "Not clicked. This click pays $95.50, so it is yours.",
+        title: "Fall term fees",
+        lines: [
+          ["Tuition, one course", "$80.00"],
+          ["Library", "$15.50"],
+        ],
+        total: ["Total", "$95.50"],
+        pay: "Pay $95.50",
+        note: "the last click is yours",
+      },
+      tabs: {
+        pages: [
+          { host: "news.ycombinator.com", state: "the agent's tab", kind: "agent" },
+          { host: "github.com", state: "running", kind: "running" },
+          { host: "en.wikipedia.org", state: "running", kind: "running" },
+          { host: "docs.example.com", state: "parked", kind: "parked" },
+          { host: "docs.example.com/api", state: "parked", kind: "parked" },
+          { host: "campus.example.edu", state: "parked", kind: "parked" },
+          { host: "library.example.org", state: "parked", kind: "parked" },
+          { host: "example.com", state: "parked", kind: "parked" },
+        ],
+        note: "At most 8 pages. One nobody uses is parked after 5 minutes, and Chrome closes after 15 minutes without a call. The next call opens it again, still signed in.",
+      },
+      replay: {
+        name: "submit-timesheet",
+        sub: "a flow you taught once",
+        steps: [
+          { text: 'browser_login { site: "campus" }', tag: "same element" },
+          { text: "Click Timesheet", tag: "same element" },
+          { text: "Type into Hours", tag: "parameter", param: true },
+          { text: "Click Submit", tag: "same element" },
+        ],
+        note: "4 of 4 steps, each on its recorded element. A step whose element changed is refused, never clicked.",
+      },
+    },
+    momentsLabel: "The moment shown in the window",
+    identitiesLabel: "The identity",
+    install: {
+      command: "npm install --global turno-browser",
+      copy: "Copy",
+      copied: "Copied",
+      label: "Copy the install command",
+    },
+    docs: "Read the docs",
+    platforms: "Open source · Apache-2.0 · macOS, Linux and Windows · for {agents}",
+    and: "and",
+  },
+  pitch: {
+    statements: [
+      { line: { before: "Every agent opens a browser ", em: "with nobody signed in." }, drawing: "Sign in to continue" },
+      { line: { before: "Or rents one ", em: "in someone else's cloud." }, drawing: "billed by the hour" },
+      { line: { before: "", em: "Give yours the one you already have." }, drawing: "signed in, on your machine", accent: true },
+    ],
+    paragraph:
+      "turno browser is an MCP server on your machine. It drives the Chrome, Brave or Edge you already have, with one signed-in profile per identity. It signs in with your passwords, codes and passkeys without showing them to the model, and leaves the clicks that matter to you.",
+    facts: ["Over 70 tools from the first run", "No cloud browser, no telemetry", "No account, no API key", "No bill per hour"],
+  },
+  problems: {
+    title: { before: "Start from ", em: "your problem." },
+    lead: "Five things go wrong when an agent gets a browser. Pick yours and see what turno browser does about it.",
+    label: "Problems",
+    tool: "tool",
+    items: {
+      identities: {
+        name: "identities",
+        problem: "My agent opens a browser that is not signed in",
+        kicker: "one profile per identity",
+        title: { before: "Signed in ", em: "before the agent arrives." },
+        body: "Each identity is a real Chrome profile on your machine. You sign in by hand once and the cookies stay there. The agent opens that same browser afterwards and starts where you left off.",
+        note: "The profile holds live cookies. Treat its folder as credentials.",
+        link: { text: "Identities and settings", path: "/docs/browser/identities" },
+        rows: [
+          { cmd: "turno-browser add school", out: ['identity "school" ready at ~/.local/share/turno/browser/identities/school'] },
+          {
+            cmd: "turno-browser login school",
+            out: [
+              'Opening Chrome for identity "school". Sign in to your sites, then close the window to save the session.',
+              "Saved. Sites you opened: campus.example.edu. The agent starts with the same cookies on them.",
+            ],
+          },
+          { tool: "browser_navigate", note: "The agent opens the site in that profile, already signed in." },
+        ],
+      },
+      vault: {
+        name: "vault",
+        problem: "I do not want a model to see my passwords",
+        kicker: "passwords, codes and passkeys stay out of the model",
+        title: { before: "The model ", em: "never sees", after: " your passwords." },
+        body: "An identity keeps a username, a password, a one-time code secret and passkeys per site, in your system keychain. The agent asks to sign in by the site's name. The tool fills the form or answers the passkey request, only on that site's own addresses, and hides every value from the results that follow.",
+        note: "A password or a one-time code you type yourself stays out too: a snapshot shows [sensitive field]. A page that asks for a passkey the vault does not hold hands you the browser, for Touch ID, your phone or a security key.",
+        link: { text: "Vault and passkeys", path: "/docs/browser/vault" },
+        rows: [
+          {
+            cmd: "turno-browser vault add school campus --url https://campus.example.edu/login --totp",
+            note: "The password and the one-time secret are asked with hidden prompts.",
+          },
+          {
+            tool: "browser_login",
+            out: [
+              'Filled the username, password and one-time code of "campus" from the vault of identity "school" on https://campus.example.edu. The values are hidden as [vault: ...] in every result.',
+            ],
+          },
+          { cmd: "turno-browser vault passkey add school campus", note: "Add a passkey on the site's security page and the vault keeps it." },
+          { tool: 'browser_login { method: "passkey" }', note: "The result names the passkey by its label and never carries a key." },
+        ],
+      },
+      control: {
+        name: "your click",
+        problem: "I want to make the clicks that pay or send myself",
+        kicker: "a person in the loop",
+        title: { before: "The steps that are yours ", em: "stay yours." },
+        body: "The agent works in a window you can watch, its steps listed next to the page. When it reaches a step only you can do, it hands you the browser. When a click would pay, send, publish or delete, it stops and the click is yours. And you can take the controls whenever you want.",
+        note: "Steps on the way, like Add to cart or Continue to payment, never count as the last click. With consent, which only you turn on from your own terminal, the agent makes the last click itself on your own accounts.",
+        link: { text: "Live view and take-over", path: "/docs/browser/live-view" },
+        rows: [
+          {
+            tool: "browser_request_human",
+            note: "A password, a captcha or a second factor: the tab comes to the front with the instruction and a Done button. The agent learns that you finished, never what you typed.",
+          },
+          {
+            tool: "browser_click",
+            note: "A click that would place an order, pay, send a message or money, publish or confirm a deletion is not made. The agent asks you, and the banner says what the click does, from the page.",
+          },
+          {
+            cmd: "turno-browser live school",
+            note: "Opens the live view next to the agent's window. Click or type there and the agent waits. The browser goes back to it 5 seconds after your last input, and it is told what changed.",
+          },
+        ],
+      },
+      tabs: {
+        name: "tabs",
+        problem: "A browser left open eats my machine",
+        kicker: "a browser that cleans up",
+        title: { before: "Left open for hours, it ", em: "stays light." },
+        body: "An agent that browses for an hour leaves dozens of pages behind. turno browser caps them, parks the ones nobody uses and closes Chrome when no agent is calling it. The next call opens it again with the same profile.",
+        note: "When the system reports memory pressure as Chrome starts, low-resource mode turns on by itself: 2 pages, parked after 2 minutes, Chrome closed after 5 idle minutes. A five-tab session went from about 875 MB to about 385 MB while the agent worked (2026-11-30).",
+        link: { text: "Tabs and lifecycle", path: "/docs/browser/tabs" },
+        rows: [
+          { tool: "browser_tabs", note: "The agent opens a ninth page. The least recently used one closes, never its current tab." },
+          { out: ["parked a tab unused for 5 minutes on about:blank (https://docs.example.com/api); using it again loads that page"] },
+          { cmd: "turno-browser set school --tabs-max 12 --tabs-park 10m", note: "Every limit is a setting of the identity." },
+        ],
+      },
+      replay: {
+        name: "replay",
+        problem: "My agent works the same page out every time",
+        kicker: "flows, teach mode and replay",
+        title: { before: "Show it once, ", em: "run it again." },
+        body: "Every session the agent runs is saved as a flow, and you can teach one by doing the task once in the identity's window. A replay runs the steps without working the page out, and each step checks that it acts on the same element it was recorded on.",
+        note: "A password or a one-time code is never saved. A sensitive parameter is never a value on the command line: it comes from the keychain or a hidden prompt.",
+        link: { text: "Flows and replay", path: "/docs/browser/flows" },
+        rows: [
+          {
+            cmd: "turno-browser teach school --name submit-timesheet --url https://campus.example.edu/timesheet",
+            note: "You do the task once and each step is written down. What you type becomes a parameter, and a vault sign-in becomes one browser_login step.",
+          },
+          {
+            cmd: "turno-browser replay school submit-timesheet",
+            note: "Runs the steps on the identity's Chrome without an agent. The agent runs the same flow with browser_replay.",
+          },
+          {
+            err: 'stopped before step 4: its name is "Delete timesheet", not "Submit"',
+            note: "When the element is another one, the replay stops instead of clicking, says what differs and returns a fresh snapshot.",
+          },
+        ],
+      },
+    },
+  },
+};
+
+/*
+ * Spanish: the metadata is today's Spanish title and description of /browser. Every other string
+ * falls back to English until Phase 2b writes the Spanish landing.
+ */
+const es: LandingCopy = {
+  ...en,
+  meta: {
+    title: "turno-browser: Un navegador que tus agentes usan con tus cuentas",
+    description:
+      "Un navegador que tus agentes usan con tus cuentas. Inicia sesión con tus contraseñas, códigos y passkeys sin mostrárselos al modelo, y te deja a ti los clics que importan.",
+  },
+};
+
+const COPY: Record<Lang, LandingCopy> = { en, es };
+
+export function landingCopy(lang: string): LandingCopy {
+  return COPY[asLang(lang)];
+}
+
+/** Fills the {name} placeholders of a string. */
+export function fill(text: string, values: Partial<Record<string, string>>): string {
+  return text.replace(/\{(\w+)\}/g, (whole, name: string) => values[name] ?? whole);
+}
