@@ -2,7 +2,7 @@
 
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { type Lang, landingCopy } from "../copy";
-import type { Tone } from "../kit";
+import { type Tone, toneProps } from "../kit";
 import { BEAT } from "../story";
 import { type ChapterCommand, DRAW_BEATS, type PictureProps } from "./section";
 import { TRAVEL, usePhase } from "./stage";
@@ -223,7 +223,7 @@ export default function StartPicture({ lang, chosen, run, drawn, armed, reduced,
 }
 
 /**
- * Something turno shows beside your HOME, or a change inside it: dashed and blue while it is only
+ * Something turno shows beside your HOME, or a change inside it: dashed while it is only
  * shown, solid once it is written into your HOME, quiet once it is undone.
  */
 function Box({
@@ -260,7 +260,7 @@ function Box({
  */
 function File({ name, sign, tone, note, strong = false }: { name: string; sign?: string; tone?: Tone; note?: string; strong?: boolean }) {
   return (
-    <li className={s.file} style={tone ? ({ "--tick": `var(--tone-${tone})` } as CSSProperties) : undefined}>
+    <li className={s.file} {...(tone ? toneProps(tone) : {})}>
       {sign === undefined ? null : (
         <span aria-hidden className={s.sign}>
           {sign}

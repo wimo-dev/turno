@@ -1,14 +1,13 @@
 "use client";
 
 import { type CSSProperties, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
-import { AccountPill, type Tone } from "../kit";
+import { AccountPill, type Tone, toneProps } from "../kit";
 import { BEAT } from "../story";
 import { useDrawBeats } from "./section";
 import s from "./stage.module.css";
 
 /*
- * The one picture every chapter draws on, shaped like the logo: sessions above, one blue bar
- * below. Two lanes, one per account (personal, work), each with its own login; under both, the
+ * The one picture every chapter draws on: sessions above, turno's bar below, in the neutral ink. Two lanes, one per account (personal, work), each with its own login; under both, the
  * bar is what every profile keeps (the shared hub, turno's cache, the gateway). Things that
  * change account travel between the lanes; the bar never moves.
  */
@@ -107,13 +106,11 @@ export function Stage({ active, sub, bar, cut, drawn, armed, reduced, stackEarly
     <div className={s.wrap} data-stack={stackEarly ? "early" : undefined}>
       <div className={s.stage} data-cut={cut || undefined} data-wait={(armed && !drawn) || undefined} data-drawing={drawing || undefined}>
         {LANES.map((tone, lane) => (
-          <div key={tone} className={s.head} data-lane={lane}>
+          <div key={tone} className={s.head} data-lane={lane} {...toneProps(tone)}>
             <AccountPill tone={tone} quiet={!active[lane]}>
               {tone}
             </AccountPill>
-            <span className={s.sub} style={{ color: `var(--tone-${tone})` }}>
-              {sub[lane]}
-            </span>
+            <span className={s.sub}>{sub[lane]}</span>
           </div>
         ))}
         <span aria-hidden className={s.divider} />
@@ -151,8 +148,8 @@ export interface Turn {
 }
 
 /**
- * The conversation: the same card in every chapter. Its outline and id are blue because every
- * profile keeps it; each turn carries the tone of the account that ran it.
+ * The conversation: the same card in every chapter. Its outline and id are in the neutral ink
+ * because every profile keeps it; each turn carries the palette of the account that ran it.
  */
 export function Session({
   id,
@@ -192,10 +189,11 @@ export function Session({
         {compact ? null : (
           <ol className={s.turns}>
             {turns.map((turn) => (
-              <li key={turn.text} className={s.turn} data-who={turn.who} style={{ "--turn": `var(--tone-${turn.tone})` } as CSSProperties}>
+              <li key={turn.text} className={s.turn} data-who={turn.who} {...toneProps(turn.tone)}>
                 <span aria-hidden className={s.turnMark}>
                   {turn.who === "user" ? "›" : "●"}
                 </span>
+                <span className="tb-sr">{turn.tone}: </span>
                 <span className={s.turnText}>{turn.text}</span>
               </li>
             ))}
@@ -209,7 +207,7 @@ export function Session({
 
 /**
  * A place, not a session: a dashed outline. Where a session will continue once its printed
- * command runs (blue), or where one was before it moved on (quiet).
+ * command runs (ink), or where one was before it moved on (quiet).
  */
 export function Place({ lane, label, quiet = false }: { lane: Lane; label: ReactNode; quiet?: boolean }) {
   return (
@@ -224,7 +222,7 @@ export function Place({ lane, label, quiet = false }: { lane: Lane; label: React
 /** A claude.ai artifact: its outline is the account that owns it. */
 export function Artifact({ lane, y, tone, name, tag, travel = false }: { lane: Lane; y: number | string; tone: Tone; name: string; tag?: string; travel?: boolean }) {
   return (
-    <div className={`${s.mover} ${s.artifact}`} style={{ ...place(lane, y), "--tone": `var(--tone-${tone})` } as CSSProperties} data-lane={lane} data-travel={travel || undefined}>
+    <div className={`${s.mover} ${s.artifact}`} style={place(lane, y)} {...toneProps(tone)} data-lane={lane} data-travel={travel || undefined}>
       <span aria-hidden className={s.page}>
         <i />
         <i />
@@ -236,7 +234,7 @@ export function Artifact({ lane, y, tone, name, tag, travel = false }: { lane: L
   );
 }
 
-/** The package between export and import: turno's cache, so blue. */
+/** The package between export and import: turno's cache, so the neutral ink. */
 export function Package({ lane, y, label }: { lane: Lane; y: number | string; label: string }) {
   return (
     <div className={`${s.mover} ${s.package}`} style={place(lane, y)} data-lane={lane}>
@@ -245,10 +243,10 @@ export function Package({ lane, y, label }: { lane: Lane; y: number | string; la
   );
 }
 
-/** A service account that one profile reaches, such as a Linear workspace. */
+/** A service account that one profile reaches, such as a Linear workspace: work's. */
 export function Service({ lane, y, name, serviceRef }: { lane: Lane; y: number | string; name: string; serviceRef?: Ref<HTMLDivElement> }) {
   return (
-    <div ref={serviceRef} className={`${s.mover} ${s.service}`} style={place(lane, y)} data-lane={lane} data-draw="object">
+    <div ref={serviceRef} className={`${s.mover} ${s.service}`} style={place(lane, y)} {...toneProps("work")} data-lane={lane} data-draw="object">
       <span aria-hidden className={s.serviceDot} />
       {name}
     </div>

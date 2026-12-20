@@ -1,8 +1,8 @@
 "use client";
 
-import { type CSSProperties, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { landingCopy, type Lang } from "../copy";
-import type { Tone } from "../kit";
+import { type Tone, toneProps } from "../kit";
 import { BEAT } from "../story";
 import { type ChapterCommand, DRAW_BEATS, type PictureProps } from "./section";
 import { type Lane, place, Stage, TRAVEL, usePhase } from "./stage";
@@ -203,10 +203,10 @@ function Agent({ lane, y, name, reached }: { lane: Lane; y: number; name: string
   );
 }
 
-/** A secret store entry: a key and the item's name, outlined in the tone of who uses it. */
+/** A secret store entry: a key and the item's name, outlined in the palette of who uses it. */
 function Key({ tone, name, state, labels }: { tone: Tone; name: string; state?: "missing" | "typing" | "stored" | "referenced"; labels?: { missing: string; stored: string } }) {
   return (
-    <span className={s.key} style={{ "--tone": `var(--tone-${tone})` } as CSSProperties} data-state={state}>
+    <span className={s.key} {...toneProps(tone)} data-state={state}>
       <span aria-hidden className={s.keyGlyph}>
         <i />
       </span>
@@ -225,7 +225,7 @@ function Key({ tone, name, state, labels }: { tone: Tone; name: string; state?: 
 /** The service, outside both lanes: one chip, or one per account once a variant splits it. */
 function Service({ name, note, tone, serviceRef }: { name: string; note?: string; tone?: Tone; serviceRef?: RefObject<HTMLDivElement | null> }) {
   return (
-    <div ref={serviceRef} className={s.service} style={tone ? ({ "--tone": `var(--tone-${tone})` } as CSSProperties) : undefined} data-tone={tone}>
+    <div ref={serviceRef} className={s.service} {...(tone ? toneProps(tone) : {})}>
       <span aria-hidden className={s.square} />
       <span className={s.serviceName}>{name}</span>
       {note ? <span className={s.serviceNote}>{note}</span> : null}

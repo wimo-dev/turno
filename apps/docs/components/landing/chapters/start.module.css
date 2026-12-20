@@ -1,6 +1,6 @@
 /*
  * The stage of the last chapter, built on stage.module.css's geometry and rules: two columns over
- * one blue bar, a hairline between them, things that travel eased by --lane, everything else on
+ * turno's bar (ink), a hairline between them, things that travel eased by --lane, everything else on
  * a hard cut. The columns are places here, not accounts: your HOME on the left, and on the right
  * what turno shows you before it touches it.
  */
@@ -54,32 +54,33 @@
 .head[data-lane="1"] {
   grid-area: h1;
 }
-/* Shaped like an account pill, but outlined: ink for your HOME, blue for turno's side. */
+/* Shaped like an account pill, but outlined in ink: a place, not an account. turno's side is
+   tinted as well, so the two read apart without color. */
 .place {
   flex: none;
-  padding: 0.5px 8px;
+  padding: 1px 10px;
   border: 1.5px solid var(--ink);
-  font-family: var(--font-mono);
+  border-radius: 999px;
+  font-family: var(--mono);
   font-size: 12px;
   font-weight: 600;
   line-height: 1.5;
   white-space: nowrap;
 }
 .place[data-turno] {
-  border-color: var(--tone-keep);
-  color: var(--tone-keep);
+  background: var(--chip);
 }
 .sub {
   min-width: 0;
   overflow: hidden;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-family: var(--mono);
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--ink);
 }
 .sub[data-turno] {
-  color: var(--dim);
+  color: var(--muted);
 }
 
 .divider {
@@ -174,15 +175,15 @@
   gap: 8px;
   min-width: 0;
   padding: 2px 0 2px 8px;
-  border-left: 3px solid var(--tick, transparent);
-  font-family: var(--font-mono);
+  border-left: 3px solid transparent;
+  font-family: var(--mono);
   font-size: 12px;
   line-height: 1.55;
 }
 .sign {
   flex: none;
   width: 1ch;
-  color: var(--dim);
+  color: var(--muted);
 }
 .name {
   flex: none;
@@ -194,7 +195,7 @@
   margin-left: auto;
   padding-left: 12px;
   overflow: hidden;
-  color: var(--dim);
+  color: var(--muted);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -204,8 +205,9 @@
 .box {
   position: relative;
   padding: 16px 12px 10px 10px;
-  border: 1.5px dashed color-mix(in oklab, var(--tone-keep) 70%, var(--paper));
-  background: var(--paper);
+  border: 1.5px dashed color-mix(in oklab, var(--ink) 55%, var(--page));
+  border-radius: 14px;
+  background: var(--win);
 }
 .box[data-state="written"] {
   border-style: solid;
@@ -215,7 +217,7 @@
   border-color: var(--line);
 }
 .box[data-state="undone"] :is(.name, .note, .sign) {
-  color: var(--dim);
+  color: var(--muted);
 }
 .box[data-state="undone"] .file {
   border-left-color: transparent;
@@ -228,31 +230,37 @@
   overflow: hidden;
   padding: 0 6px;
   translate: 0 -50%;
-  background: var(--paper);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
+  background: var(--win);
+  font-family: var(--mono);
+  font-size: 12px;
   line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--tone-keep);
+  color: var(--ink);
 }
 .box[data-state="written"] .boxLabel {
   color: var(--ink);
   font-weight: 600;
 }
 .box[data-state="undone"] .boxLabel {
-  color: var(--dim);
+  color: var(--muted);
+}
+.file[data-tone] {
+  border-left-color: var(--acct);
 }
 .note[data-strong] {
-  color: var(--tick, var(--ink));
+  color: var(--ink);
+}
+.file[data-tone] .note[data-strong] {
+  color: var(--acct);
 }
 .foot {
   margin: 8px 0 0;
   padding-left: 11px;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-family: var(--mono);
+  font-size: 12px;
   line-height: 1.5;
-  color: var(--dim);
+  color: var(--muted);
 }
 
 /* The bar --------------------------------------------------------------------------------------- */
@@ -263,7 +271,8 @@
 }
 .barLine {
   height: 6px;
-  background: var(--tone-keep);
+  border-radius: 999px;
+  background: var(--ink);
 }
 .barCaption {
   display: flex;
@@ -272,27 +281,24 @@
   column-gap: 12px;
   row-gap: 2px;
   margin: 10px 0 0;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-family: var(--mono);
+  font-size: 12px;
   line-height: 1.5;
 }
 .barName {
   font-weight: 600;
-  color: var(--tone-keep);
+  color: var(--ink);
 }
 .barText {
   min-width: 0;
-  color: var(--dim);
+  color: var(--muted);
 }
 
 /* Drawing itself, once, on the stage's beats ------------------------------------------------------ */
 
 @keyframes cut {
   from {
-    visibility: hidden;
-  }
-  to {
-    visibility: visible;
+    opacity: 0;
   }
 }
 @keyframes wipe {
@@ -316,30 +322,30 @@
   visibility: hidden;
 }
 .stage[data-drawing] .barLine {
-  animation: wipe calc(var(--b) * 3) steps(8, end) both;
+  animation: wipe calc(var(--b) * 3) var(--tb-ease-power3) both;
 }
 .stage[data-drawing] .barCaption {
-  animation: cut var(--b) steps(1, end) both;
+  animation: cut 0.45s var(--tb-ease-power3) both;
   animation-delay: calc(var(--b) * 3);
 }
 .stage[data-drawing] .divider {
-  animation: drop calc(var(--b) * 2) steps(6, end) both;
+  animation: drop calc(var(--b) * 2) var(--tb-ease-power3) both;
   animation-delay: calc(var(--b) * 2);
 }
 .stage[data-drawing] .head[data-lane="0"] {
-  animation: cut var(--b) steps(1, end) both;
+  animation: cut 0.45s var(--tb-ease-power3) both;
   animation-delay: calc(var(--b) * 3);
 }
 .stage[data-drawing] .head[data-lane="1"] {
-  animation: cut var(--b) steps(1, end) both;
+  animation: cut 0.45s var(--tb-ease-power3) both;
   animation-delay: calc(var(--b) * 4);
 }
 .stage[data-drawing] .layer {
-  animation: cut var(--b) steps(1, end) both;
+  animation: cut 0.45s var(--tb-ease-power3) both;
   animation-delay: calc(var(--b) * 5);
 }
 .stage[data-drawing] .home .file {
-  animation: cut var(--b) steps(1, end) both;
+  animation: cut 0.45s var(--tb-ease-power3) both;
   animation-delay: calc(var(--b) * 6);
 }
 .stage[data-drawing] .home .file + .file {

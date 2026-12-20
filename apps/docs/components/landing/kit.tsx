@@ -1,53 +1,40 @@
 "use client";
 
-import { type CSSProperties, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 
 /** The accounts the page talks about, and turno itself: the part that stays when they change. */
 export type Tone = "work" | "personal" | "third" | "keep";
 
-/** The CSS color of a tone, for inline styles and SVG. */
-export function toneColor(tone: Tone): string {
-  return `var(--tone-${tone})`;
+/**
+ * Each account takes an identity's palette (data-id, app/global.css): work and personal their
+ * own, the third account school's. What turno keeps has no identity: it is drawn in the neutral
+ * ink. landing.css turns data-tone into --acct (the color) and --acct-soft (its tint) for the
+ * element and its children.
+ */
+const IDENTITY: Record<Tone, "work" | "personal" | "school" | undefined> = {
+  work: "work",
+  personal: "personal",
+  third: "school",
+  keep: undefined,
+};
+
+/** The attributes that give an element, and what it holds, the colors of a tone. */
+export function toneProps(tone: Tone): { "data-tone": Tone; "data-id"?: "work" | "personal" | "school" } {
+  const id = IDENTITY[tone];
+  return id ? { "data-tone": tone, "data-id": id } : { "data-tone": tone };
 }
 
-/** Sets `--tone` on an element so its children can use `var(--tone)` and `var(--tone-soft)`. */
-export function toneStyle(tone: Tone): CSSProperties {
-  return { "--tone": `var(--tone-${tone})`, "--tone-soft": `var(--tone-${tone}-soft)` } as CSSProperties;
-}
-
-/** An account, as the status line draws it: a small filled pill. */
+/** An account, as the status line draws it: a small filled pill with its name in it. */
 export function AccountPill({ tone, children, quiet = false }: { tone: Tone; children: ReactNode; quiet?: boolean }) {
   return (
-    <span className={`t-pill ${quiet ? "t-pill-quiet" : ""}`} style={toneStyle(tone)}>
+    <span className={`t-pill ${quiet ? "t-pill-quiet" : ""}`} {...toneProps(tone)}>
       <span aria-hidden className="t-pill-dot" />
       {children}
     </span>
   );
 }
 
-/** A framed area with a mono label on its top edge. */
-export function Panel({ label, tone, className = "", children }: { label?: ReactNode; tone?: Tone; className?: string; children: ReactNode }) {
-  return (
-    <div className={`t-panel ${className}`} style={tone ? toneStyle(tone) : undefined}>
-      {label ? <div className="t-panel-label">{label}</div> : null}
-      {children}
-    </div>
-  );
-}
-
-/** One terminal line: a prompt and what was typed, or an output line when `out` is set. */
-export function TermLine({ children, out = false, tone }: { children: ReactNode; out?: boolean; tone?: Tone }) {
-  return (
-    <div className={`t-term-line ${out ? "t-term-out" : ""}`} style={tone ? toneStyle(tone) : undefined}>
-      <span aria-hidden className="t-term-prompt">
-        {out ? "→" : "$"}
-      </span>
-      <span>{children}</span>
-    </div>
-  );
-}
-
-/** A command the reader can copy with one click. The whole row is the button. */
+/** A command the reader can copy with one click: the ink pill of the install command. */
 export function CopyCommand({ run, copyLabel, copiedLabel, prompt = "$" }: { run: string; copyLabel: string; copiedLabel: string; prompt?: string }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);

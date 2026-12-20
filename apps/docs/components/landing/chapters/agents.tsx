@@ -2,7 +2,7 @@
 
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import { type Lang, landingCopy } from "../copy";
-import { AccountPill } from "../kit";
+import { AccountPill, toneProps } from "../kit";
 import a from "./agents.module.css";
 import { SESSION, WHERE } from "./context";
 import { Below, Frame, useTravel } from "./logins";
@@ -16,9 +16,9 @@ import { place, Session, Stage, TRAVEL, usePhase } from "./stage";
  * (concepts/profiles.mdx): personal runs the page's conversation through claude-personal, work
  * has claude-work. `turno profile add cx --agent codex` writes [profiles.cx] to config.toml and
  * sets up ~/.codex-cx with the codex-cx launcher (cli/commands/profile.ts, setup.ts): an account
- * of another agent, so it hangs under the bar in the third tone, the way the browser chapter
+ * of another agent, so it hangs under the bar in the third account's palette, as the browser chapter
  * brings in its third identity. An agent turno does not manage gets gateway entries that name a
- * profile (agents/snippets.ts, X-Turno-Profile), so it hangs there too, with no tone of its own.
+ * profile (agents/snippets.ts, X-Turno-Profile), so it hangs there too, with no palette of its own.
  * `turno ui install` sets the status line in the shared ~/.claude/settings.json
  * (cli/commands/ui.ts, ui/settings.ts), so every Claude Code profile shows it; its parts and
  * meanings are those of components/diagrams/status-line.tsx.
@@ -210,7 +210,7 @@ export default function AgentsPicture({ lang, chosen, run, drawn, armed, reduced
           <span className={a.launcher}>claude-personal</span>
         </Session>
         <div className={a.at} style={place(1)} data-lane={1}>
-          <div className={a.profile}>
+          <div className={a.profile} {...toneProps("work")}>
             <span className={a.head}>
               <span className={a.name}>work</span>
               <span className={a.where}>~/.claude-work</span>
@@ -231,7 +231,7 @@ export default function AgentsPicture({ lang, chosen, run, drawn, armed, reduced
         <div className={a.other} data-drop={dropping || undefined}>
           {other === "none" ? <span className={a.none}>{t.none}</span> : null}
           {other === "cx" ? (
-            <div className={a.card} style={{ "--tone": "var(--tone-third)" } as CSSProperties}>
+            <div className={a.card} {...toneProps("third")}>
               <span className={a.head}>
                 <span ref={pill} style={{ visibility: landed ? "visible" : "hidden" }}>
                   <AccountPill tone="third">cx</AccountPill>
@@ -285,6 +285,7 @@ function StatusLine({ parts, hint, label, fill }: { parts: [string, string][]; h
         aria-label={`${full ?? short}. ${name}. ${what}`}
         className={a.part}
         data-pill={index === 0 || undefined}
+        {...(index === 0 ? toneProps("personal") : {})}
         data-at={at === index || undefined}
         style={{ "--i": index } as CSSProperties}
         onMouseEnter={() => setAt(index)}

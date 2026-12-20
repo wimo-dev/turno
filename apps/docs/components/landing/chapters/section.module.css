@@ -1,6 +1,7 @@
 /*
- * The calmer section. One hairline at the top of the section and none around the picture:
- * space and alignment do the grouping. The only inverted thing is the chosen command.
+ * A chapter, in the language of the browser landing: a mono label, the serif headline with its
+ * phrase in the accent, the lead; then the commands beside the picture, which sits in a glass
+ * card with the line of what ran at its foot. The chosen command is a dark code block.
  *
  * Rhythm: the chapters alternate the side of their list (data-flip), and the two secondary ones
  * (data-quiet) are tighter and smaller. The space before a chapter is one deliberate measure,
@@ -9,13 +10,12 @@
 
 .chapter {
   --b: var(--beat, 125ms);
-  --before: clamp(64px, 8vw, 112px);
+  --before: clamp(72px, 9vw, 120px);
   --after: clamp(56px, 6.5vw, 96px);
-  border-top: 1px solid var(--line);
   scroll-margin-top: var(--tb-header-h);
 }
 .chapter[data-quiet] {
-  --before: clamp(48px, 5.5vw, 80px);
+  --before: clamp(56px, 6vw, 88px);
   --after: clamp(48px, 5vw, 72px);
 }
 
@@ -29,16 +29,16 @@
   display: block;
 }
 .headline {
-  margin-top: 20px;
+  margin-top: 18px;
   max-width: 15em;
 }
 .lead {
-  margin-top: 22px;
+  margin-top: 20px;
   max-width: 40em;
 }
 .chapter[data-quiet] .headline {
-  margin-top: 16px;
-  font-size: clamp(28px, 3vw, 42px);
+  margin-top: 14px;
+  font-size: clamp(32px, 3.6vw, 48px);
 }
 .chapter[data-quiet] .lead {
   margin-top: 16px;
@@ -46,7 +46,7 @@
 
 /*
  * The knot that hangs the label on the thread down the left gutter (see thread.module.css): an
- * empty square centered on the line, filled while the chapter holds the middle of the screen.
+ * empty ring centered on the line, filled while the chapter holds the middle of the screen.
  * Without the thread (narrow screens) there is no knot.
  */
 .knot {
@@ -59,13 +59,15 @@
     left: calc(var(--gutter) / -2);
     translate: -50% -50%;
     display: block;
-    width: 7px;
-    height: 7px;
-    border: 1px solid var(--tone-keep);
-    background: var(--paper);
+    width: 9px;
+    height: 9px;
+    border: 1px solid var(--ink);
+    border-radius: 50%;
+    background: var(--page);
+    transition: background-color 0.3s ease;
   }
   .chapter[data-current] .knot {
-    background: var(--tone-keep);
+    background: var(--ink);
   }
 }
 
@@ -136,6 +138,7 @@
 .list {
   display: flex;
   flex-direction: column;
+  gap: 4px;
   margin: 0;
   padding: 0 0 var(--note-pad, 0px);
   list-style: none;
@@ -157,6 +160,8 @@
   position: relative;
   display: flex;
   align-items: stretch;
+  border-radius: 14px;
+  transition: background-color 0.2s ease;
 }
 .choose {
   display: flex;
@@ -165,16 +170,14 @@
   gap: 12px;
   min-width: 0;
   min-height: 44px;
-  padding: 11px 12px;
+  padding: 11px 14px;
   border: 0;
+  border-radius: 14px;
   background: none;
-  color: var(--dim);
-  font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 1.5;
+  color: var(--muted);
+  font: 400 13px/1.5 var(--mono);
   text-align: left;
   cursor: pointer;
-  transition: none;
 }
 /* A word moves to the next line whole. Only one wider than the row itself breaks, after a dot. */
 .token {
@@ -187,7 +190,7 @@
 .prompt {
   flex: none;
   min-width: 1ch;
-  color: var(--dim);
+  color: var(--muted);
   user-select: none;
 }
 .cmd {
@@ -198,90 +201,95 @@
   font: inherit;
   color: inherit;
 }
-/* Hover names the command a reader is about to run: ink, at once, no fade. */
+.rowLine:hover {
+  background: var(--chip);
+}
 .choose:hover {
   color: var(--ink);
 }
-.choose:hover .prompt {
-  color: var(--tone-keep);
-}
 .choose:focus-visible {
-  outline: 2px solid var(--tone-keep);
+  outline: 2px solid var(--at);
   outline-offset: -2px;
 }
 
-/* The chosen command: ink and paper trade places. */
+/* The chosen command: the dark code block (tb-cb), with the copy button of its bar. */
 .row[data-chosen] .rowLine {
-  background: var(--ink);
+  background: var(--code);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 24px 44px -30px rgba(18, 12, 40, 0.6);
 }
 .row[data-chosen] .choose {
-  color: var(--paper);
+  color: var(--codeink);
 }
 .row[data-chosen] .prompt {
-  color: color-mix(in oklab, var(--paper) 62%, var(--ink));
+  color: var(--codemut);
 }
 .row[data-chosen] .choose:focus-visible {
-  outline-color: var(--tone-keep);
   outline-offset: 2px;
 }
 
 .copy {
   flex: none;
-  align-self: stretch;
-  padding: 0 12px;
+  align-self: center;
+  height: 28px;
+  margin-right: 8px;
+  padding: 0 11px;
   border: 0;
-  background: none;
-  color: color-mix(in oklab, var(--paper) 62%, var(--ink));
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e9eaf2;
+  font: 500 12px/1 var(--sans);
   cursor: pointer;
 }
-.copy:hover,
-.copy:focus-visible {
-  background: var(--tone-keep);
-  color: #fff;
-  outline: none;
+.copy:hover {
+  background: rgba(255, 255, 255, 0.16);
 }
 
 .note {
   margin: 0;
-  padding: 10px 12px 16px 36px;
+  padding: 10px 14px 16px 38px;
+  color: var(--muted);
   font-size: 14.5px;
   line-height: 1.5;
-  color: var(--dim);
   text-wrap: pretty;
 }
 
 .aside {
   margin: 28px 0 0;
-  padding: 0 12px;
+  padding: 0 14px;
+  color: var(--muted);
   font-size: 13.5px;
   line-height: 1.55;
-  color: var(--dim);
   text-wrap: pretty;
 }
 .more {
   align-self: flex-start;
   display: inline-flex;
   gap: 8px;
-  margin: 20px 0 0;
-  padding: 8px 12px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--ink);
+  margin: 20px 0 0 14px;
+  color: var(--at);
+  font: 500 14px/1.3 var(--sans);
+  text-decoration: none;
 }
-.more:hover,
-.more:focus-visible {
-  background: var(--ink);
-  color: var(--paper);
+.more:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
-/* The line under the picture ----------------------------------------------------------------- */
+/* The picture's card and the line under the picture ------------------------------------------ */
 
+.picture {
+  padding: clamp(16px, 2.4vw, 28px);
+  border-radius: 26px;
+  background: var(--glass);
+  box-shadow:
+    inset 0 1px 0 var(--sheen),
+    inset 0 0 0 1px var(--line),
+    0 40px 80px -60px color-mix(in srgb, var(--a) 60%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
 .figure {
   position: relative;
 }
@@ -293,15 +301,15 @@
   row-gap: 2px;
   min-height: 3.2em;
   margin: 20px 0 0;
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  line-height: 1.6;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
   color: var(--ink);
+  font: 400 12.5px/1.6 var(--mono);
 }
 .outPrompt {
   flex: none;
   min-width: 1ch;
-  color: var(--dim);
+  color: var(--muted);
   user-select: none;
 }
 .outCmd {
@@ -312,39 +320,34 @@
   display: inline-flex;
   gap: 10px;
   min-width: 0;
-  color: var(--dim);
+  color: var(--muted);
 }
 .outArrow {
   flex: none;
-  color: var(--tone-keep);
+  color: var(--at);
 }
 .outRest {
-  color: var(--dim);
+  color: var(--muted);
 }
 
 /* Entrance ------------------------------------------------------------------------------------ */
 
 /*
  * Only after hydration, and never with reduced motion (data-state="still"), things wait for
- * their turn. The headline sets line by line on the beat: each line comes in faint, then ink.
+ * their turn, with the browser landing's reveals: the headline rises 34 px in 1 s (its
+ * data-reveal="hd") and its phrase fades in 0.22 s later (an inline phrase cannot slide without
+ * losing its line breaks); the label and the lead rise 24 px (tb-in); the commands rise one after
+ * the other, 70 ms apart; the line under the picture types.
  */
-@keyframes set {
-  0% {
+@keyframes rise {
+  from {
     opacity: 0;
-  }
-  1% {
-    opacity: 0.22;
-  }
-  100% {
-    opacity: 1;
+    translate: 0 var(--rise, 24px);
   }
 }
-@keyframes cut {
+@keyframes fade {
   from {
-    visibility: hidden;
-  }
-  to {
-    visibility: visible;
+    opacity: 0;
   }
 }
 @keyframes type {
@@ -356,54 +359,43 @@
   }
 }
 
-.chapter[data-state="armed"] .head:not([data-play]) :is(.label, .word, .lead),
+.chapter[data-state="armed"] .head:not([data-play]) :is(.label, .headline, .lead),
 .chapter[data-state="armed"] .side:not([data-play]) :is(.row, .aside, .more),
 .chapter[data-state="armed"] .out:not([data-play]) {
-  visibility: hidden;
+  opacity: 0;
 }
 .chapter[data-state="armed"] .head[data-play] .label {
-  animation: cut var(--b) steps(1, end) both;
+  animation: rise 0.75s var(--tb-ease-power3) both;
 }
-.chapter[data-state="armed"] .head[data-play] .word {
-  animation: set var(--b) steps(1, end) both;
-  animation-delay: calc(var(--b) * (var(--l, 0) + 1));
+.chapter[data-state="armed"] .head[data-play] .headline {
+  --rise: 34px;
+  animation: rise 1s var(--tb-ease-expo) 0.07s both;
+}
+.chapter[data-state="armed"] .head[data-play] .headline :global(.t-mark) {
+  animation: fade 1s var(--tb-ease-expo) 0.29s both;
 }
 .chapter[data-state="armed"] .head[data-play] .lead {
-  animation: cut var(--b) steps(1, end) both;
-  animation-delay: calc(var(--b) * (var(--lines, 3) + 2));
+  animation: rise 0.75s var(--tb-ease-power3) 0.21s both;
 }
 .chapter[data-state="armed"] .side[data-play] .row {
-  animation: cut var(--b) steps(1, end) both;
-  animation-delay: calc(var(--b) * (var(--i) + 2));
+  animation: rise 0.75s var(--tb-ease-power3) calc(0.14s + var(--i) * 70ms) both;
 }
 .chapter[data-state="armed"] .side[data-play] :is(.aside, .more) {
-  animation: cut var(--b) steps(1, end) both;
-  animation-delay: calc(var(--b) * 7);
+  animation: rise 0.75s var(--tb-ease-power3) 0.5s both;
+}
+.chapter[data-state="armed"] .out[data-play] {
+  animation: rise 0.6s var(--tb-ease-power3) both;
 }
 .chapter[data-state="armed"] .outCmd {
   animation: type calc(var(--b) * 3) steps(var(--n, 24), end) both;
 }
 .chapter[data-state="armed"] .outResult {
-  animation: cut var(--b) steps(1, end) both;
+  animation: rise 0.45s var(--tb-ease-power3) calc(var(--b) * 3) both;
 }
 
-/*
- * After the first chapter the reader knows the gesture: the same entrance in fewer beats. The
- * lines still set one per beat, but at once from the first; the lead follows the last line, the
- * whole list comes in one beat and the rest one beat later.
- */
-.chapter[data-state="armed"][data-pace="brisk"] .head[data-play] .label {
-  animation-delay: 0s;
-}
-.chapter[data-state="armed"][data-pace="brisk"] .head[data-play] .word {
-  animation-delay: calc(var(--b) * var(--l, 0));
-}
-.chapter[data-state="armed"][data-pace="brisk"] .head[data-play] .lead {
-  animation-delay: calc(var(--b) * var(--lines, 3));
-}
-.chapter[data-state="armed"][data-pace="brisk"] .side[data-play] .row {
-  animation-delay: var(--b);
-}
-.chapter[data-state="armed"][data-pace="brisk"] .side[data-play] :is(.aside, .more) {
-  animation-delay: calc(var(--b) * 2);
+@media (prefers-reduced-motion: reduce) {
+  .rowLine,
+  .knot {
+    transition: none;
+  }
 }

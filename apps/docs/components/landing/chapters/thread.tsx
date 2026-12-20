@@ -5,7 +5,7 @@ import { SESSION } from "./context";
 import s from "./thread.module.css";
 
 /*
- * Finding the way down the page. The hero's blue thread is the conversation 7f3c9a2e running
+ * Finding the way down the page. The hero's ink thread is the conversation 7f3c9a2e running
  * through the accounts; the page keeps it going as a hairline in the left gutter, from under
  * the hero to the footer. It comes down out of the hero's sky to a socket labeled with the
  * conversation's id, every chapter's label hangs on it by a knot (section.module.css), one bead of
@@ -13,7 +13,7 @@ import s from "./thread.module.css";
  * the conversation goes on past the page. The bead is only `position: sticky`, so the scroll
  * itself moves it, with no script and nothing measured per frame. Only from 1200 px wide: under
  * that the gutter is under 48 px and the knots would touch the window's edge (on a phone it is
- * 20 px, and a line there would crowd the text and the pictures' own blue bar).
+ * 20 px, and a line there would crowd the text and the pictures' own bar).
  */
 
 const STORY_IDS = SECTION_IDS.filter((id): id is StoryId => id !== "hero");

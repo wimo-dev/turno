@@ -1,21 +1,72 @@
 /*
- * The landing page. Rules of the look, shared with the scenes:
- * - Paper and ink with hairlines and square corners. Color means account (see global.css).
- * - Hover is an instant swap of ink and paper: no fade.
- * - Things appear in steps on a 125 ms beat. Only things that travel get easing.
+ * The home page, in the language of the browser landing (components/browser-landing): the page
+ * over the drifting light of the identity, serif titles with the phrase that carries the idea in
+ * the accent, mono labels, glass cards, the ink install pill and dark code blocks.
+ * Color means account: each account takes an identity's palette through data-id (kit.tsx,
+ * toneProps), and what turno keeps is the neutral ink.
  */
 
 .t-site {
-  --ink: var(--color-fd-foreground);
-  --paper: var(--color-fd-background);
-  --dim: var(--color-fd-muted-foreground);
-  --line: var(--color-fd-border);
-  --card: var(--color-fd-card);
   --beat: 125ms;
   --gutter: clamp(20px, 4vw, 56px);
+  /* The browser landing's glass: lighter in light, deeper in dark. */
+  --glass: rgba(255, 255, 255, 0.7);
+  position: relative;
+  overflow: clip;
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+:where(.dark) .t-site {
+  --glass: rgba(28, 26, 44, 0.62);
+}
+.t-site :focus-visible {
+  outline: 2px solid var(--at);
+  outline-offset: 2px;
+}
+
+/* Accounts and what stays: --acct is the color of the tone of the nearest data-tone. */
+.t-site [data-tone] {
+  --acct: var(--at);
+  --acct-soft: color-mix(in srgb, var(--a) 12%, var(--page));
+}
+.t-site [data-tone="keep"] {
+  --acct: var(--ink);
+  --acct-soft: var(--chip);
+}
+
+/* The light behind the page: three washes of the identity, the first one drifting (tb-veil). */
+.t-veil {
+  inset: -4% -10% auto -10%;
+  height: 1400px;
+  opacity: 1;
+  background:
+    radial-gradient(42% 36% at 74% 22%, color-mix(in srgb, var(--a) 30%, transparent), transparent 70%),
+    radial-gradient(38% 40% at 16% 56%, color-mix(in srgb, var(--a2) 26%, transparent), transparent 70%),
+    radial-gradient(30% 26% at 60% 92%, color-mix(in srgb, var(--a3) 28%, transparent), transparent 70%);
+}
+.t-veil2,
+.t-veil3 {
+  position: absolute;
+  height: 1500px;
+  pointer-events: none;
+}
+.t-veil2 {
+  inset: 38% -10% auto -10%;
+  background:
+    radial-gradient(34% 30% at 86% 24%, color-mix(in srgb, var(--a2) 18%, transparent), transparent 70%),
+    radial-gradient(36% 34% at 8% 70%, color-mix(in srgb, var(--a) 16%, transparent), transparent 70%);
+}
+.t-veil3 {
+  inset: auto -10% 0 -10%;
+  background:
+    radial-gradient(40% 36% at 24% 34%, color-mix(in srgb, var(--a3) 20%, transparent), transparent 70%),
+    radial-gradient(44% 40% at 66% 78%, color-mix(in srgb, var(--a) 20%, transparent), transparent 70%);
 }
 
 .t-wrap {
+  position: relative;
   width: 100%;
   max-width: 1280px;
   margin-inline: auto;
@@ -25,158 +76,61 @@
 /* Type ------------------------------------------------------------------------------------- */
 
 .t-label {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--dim);
+  margin: 0;
+  color: var(--muted);
+  font: 500 12.5px/1.4 var(--mono);
 }
 
 .t-h1 {
-  font-size: clamp(44px, 7.4vw, 104px);
-  font-weight: 500;
-  line-height: 0.98;
-  letter-spacing: -0.045em;
+  margin: 0;
+  font: 400 clamp(44px, 6.4vw, 96px) / 1 var(--serif);
+  letter-spacing: -0.025em;
   text-wrap: balance;
 }
 
 .t-h2 {
-  font-size: clamp(32px, 4.2vw, 56px);
-  font-weight: 500;
-  line-height: 1.02;
-  letter-spacing: -0.035em;
+  margin: 0;
+  font: 400 clamp(38px, 5.4vw, 68px) / 1.02 var(--serif);
+  letter-spacing: -0.02em;
   text-wrap: balance;
 }
 
 .t-lead {
-  font-size: clamp(16px, 1.25vw, 18px);
-  line-height: 1.55;
-  color: var(--dim);
+  margin: 0;
   max-width: 34em;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1.55;
   text-wrap: pretty;
 }
 
-/* The words of a headline that carry the idea. Blue is what stays. */
+/* The phrase of a title that carries the idea, as the browser landing sets its <em>. */
 .t-mark {
-  color: var(--tone-keep);
+  color: var(--at);
+  font-style: italic;
 }
 
-/* Hover: ink and paper trade places at once. */
-.t-swap {
-  transition: none;
-}
-.t-swap:hover,
-.t-swap:focus-visible {
-  background: var(--ink);
-  color: var(--paper);
-}
+/* Buttons ---------------------------------------------------------------------------------- */
 
-/* Sections --------------------------------------------------------------------------------- */
-
-.t-section {
-  border-top: 1px solid var(--line);
-  scroll-margin-top: var(--tb-header-h);
-}
-
-/*
- * On a phone the scene comes right after the headline, before the commands: it is the point of
- * the section. On wide screens the text is one column and the scene sits beside it.
- */
-.t-section-grid {
-  display: grid;
-  grid-template-areas: "head" "stage" "more";
-  gap: 32px;
-  padding-block: clamp(56px, 8vw, 112px);
-}
-.t-section-head {
-  grid-area: head;
-}
-.t-section-more {
-  grid-area: more;
-}
-.t-stage {
-  grid-area: stage;
-}
-@media (min-width: 1024px) {
-  .t-section-grid {
-    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-    grid-template-areas: "head stage" "more stage";
-    grid-template-rows: auto 1fr;
-    column-gap: clamp(40px, 5vw, 88px);
-    row-gap: 32px;
-    align-items: start;
-  }
-}
-
-/* The frame a scene lives in. A scene fills it and decides its own height. */
-.t-stage {
-  position: relative;
-  border: 1px solid var(--line);
-  background: var(--card);
-  min-height: 420px;
-  display: flex;
-  flex-direction: column;
-}
-/* On wide screens the scene stays in view while the reader goes through the commands. */
-@media (min-width: 1024px) {
-  .t-stage {
-    position: sticky;
-    top: 88px;
-  }
-}
-.t-stage-body {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.t-stage-line {
-  border-top: 1px solid var(--line);
-  padding: 10px 14px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--dim);
-  display: flex;
-  gap: 10px;
-  min-height: 38px;
-  align-items: center;
-}
-.t-stage-line::before {
-  content: "";
-  flex: none;
-  width: 6px;
-  height: 6px;
-  background: var(--tone-keep);
-}
-
-/* Commands --------------------------------------------------------------------------------- */
-
+/* The install command: an ink pill in mono with its copy chip at the end. */
 .t-cmd {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  background: var(--paper);
-  color: var(--ink);
-  font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 1.4;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 100%;
+  min-height: 48px;
+  padding: 8px 8px 8px 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--page);
+  font: 400 14px/1.4 var(--mono);
   text-align: left;
   cursor: pointer;
 }
-.t-cmd:hover,
-.t-cmd:focus-visible {
-  background: var(--ink);
-  color: var(--paper);
-  border-color: var(--ink);
-}
 .t-cmd-prompt {
   flex: none;
-  color: var(--dim);
+  opacity: 0.55;
   user-select: none;
 }
 .t-cmd-text {
@@ -196,33 +150,54 @@
 }
 .t-cmd-state {
   flex: none;
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--dim);
+  display: inline-grid;
+  place-items: center;
+  min-width: 58px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--page) 16%, transparent);
+  font: 500 12.5px/1 var(--sans);
 }
-.t-cmd:hover .t-cmd-prompt,
-.t-cmd:hover .t-cmd-state,
-.t-cmd:focus-visible .t-cmd-prompt,
-.t-cmd:focus-visible .t-cmd-state {
-  color: inherit;
-  opacity: 0.7;
+.t-cmd:hover .t-cmd-state {
+  background: color-mix(in srgb, var(--page) 26%, transparent);
 }
 
-/* Kit: pills, panels and terminal lines the scenes share ------------------------------------- */
+/* A secondary action: a hairline pill. */
+.t-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 20px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink);
+  font: 500 14px/1 var(--sans);
+  text-decoration: none;
+  transition: box-shadow 0.2s ease;
+}
+.t-btn:hover {
+  color: var(--at);
+  box-shadow: inset 0 0 0 1.5px var(--at);
+}
+
+/* Pills: an account, as the status line draws it ------------------------------------------- */
 
 .t-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 8px;
-  background: var(--tone);
-  color: var(--paper);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.5;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--acct, var(--ink));
+  color: var(--page);
+  font: 600 12px/1 var(--mono);
   white-space: nowrap;
+  transition:
+    background-color 0.25s ease,
+    color 0.25s ease;
 }
 .t-pill-dot {
   width: 6px;
@@ -231,58 +206,8 @@
   background: currentColor;
 }
 .t-pill-quiet {
-  background: var(--tone-soft);
-  color: var(--tone);
-}
-
-.t-panel {
-  position: relative;
-  border: 1px solid var(--tone, var(--line));
-  background: var(--paper);
-}
-.t-panel-label {
-  position: absolute;
-  top: 0;
-  left: 10px;
-  transform: translateY(-50%);
-  padding-inline: 6px;
-  background: var(--paper);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--tone, var(--dim));
-  white-space: nowrap;
-}
-
-.t-term-line {
-  display: flex;
-  gap: 10px;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--ink);
-}
-.t-term-prompt {
-  flex: none;
-  color: var(--dim);
-  user-select: none;
-}
-.t-term-out {
-  color: var(--tone, var(--dim));
-}
-
-/* A stepped appearance: one hard cut on the beat, the way a terminal prints. */
-@keyframes t-pop {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-.t-pop {
-  animation: t-pop var(--beat) steps(1, end) both;
+  background: var(--acct-soft, var(--chip));
+  color: var(--acct, var(--ink));
 }
 
 /* Hero ------------------------------------------------------------------------------------- */
@@ -297,23 +222,21 @@
 /* The story under the hero: it carries the thread (chapters/thread.module.css) down its left gutter. */
 .t-story {
   position: relative;
-  border-top: 1px solid var(--line);
 }
 
 /*
- * The handover from the hero: where to start. The four problems sit in the text column, so the
- * thread passes beside them, with hairlines only between them; under them, every chapter in one
- * line, in the order the thread will carry them.
+ * The handover from the hero: where to start. The four problems are glass cards in the text
+ * column, so the thread passes beside them; under them, every chapter in one line, in the order
+ * the thread will carry them.
  */
 .t-start {
   display: grid;
-  gap: 14px;
-  padding-block: clamp(28px, 3.5vw, 44px) clamp(36px, 4.5vw, 56px);
+  gap: 16px;
+  padding-block: clamp(36px, 4.5vw, 64px) clamp(36px, 4.5vw, 56px);
 }
 .t-pains {
   display: grid;
-  margin-inline: -14px;
-  border-block: 1px solid var(--line);
+  gap: 12px;
 }
 @media (min-width: 720px) {
   .t-pains {
@@ -330,48 +253,88 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  padding: 16px 14px;
+  padding: 18px 20px;
+  border-radius: 20px;
+  background: var(--glass);
+  box-shadow:
+    inset 0 1px 0 var(--sheen),
+    inset 0 0 0 1px var(--line);
+  color: var(--ink);
   font-size: 15px;
-  line-height: 1.35;
+  line-height: 1.4;
+  text-decoration: none;
+  transition:
+    box-shadow 0.25s ease,
+    transform 0.25s ease;
 }
-.t-pain + .t-pain {
-  border-top: 1px solid var(--line);
+.t-pain:hover {
+  color: var(--ink);
+  transform: translateY(-3px);
+  box-shadow:
+    inset 0 0 0 1.5px var(--at),
+    0 24px 50px -30px var(--a);
 }
-@media (min-width: 720px) {
-  .t-pain + .t-pain {
-    border-top: 0;
-  }
-  .t-pain:nth-child(even) {
-    border-left: 1px solid var(--line);
-  }
-  .t-pain:nth-child(n + 3) {
-    border-top: 1px solid var(--line);
-  }
-}
-@media (min-width: 1100px) {
-  .t-pain + .t-pain {
-    border-left: 1px solid var(--line);
-  }
-  .t-pain:nth-child(n + 3) {
-    border-top: 0;
-  }
+.t-pain-go {
+  flex: none;
+  color: var(--at);
+  font: 500 13px/1.4 var(--mono);
 }
 .t-start > nav:last-child {
   margin-top: 6px;
-  margin-left: -8px;
 }
 
+/* The page's own foot, over the site footer: where the thread ends. */
+.t-section {
+  scroll-margin-top: var(--tb-header-h);
+}
 .t-foot {
   display: grid;
   gap: 28px;
-  padding-block: 32px 40px;
+  padding-block: 40px 56px;
 }
-.t-foot > nav:first-child {
-  margin-left: -8px;
+.t-foot-row {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.t-foot-row p {
+  margin: 0;
+  max-width: 36rem;
+}
+.t-foot-by {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+.t-foot-by a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--a) 35%, transparent);
+  text-underline-offset: 3px;
+}
+.t-foot-by a:hover {
+  color: var(--at);
+}
+@media (min-width: 768px) {
+  .t-foot-row {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .t-pop {
+  .t-site .tb-veil {
     animation: none;
+  }
+  .t-pain,
+  .t-pill,
+  .t-btn {
+    transition: none;
+  }
+  .t-pain:hover {
+    transform: none;
   }
 }

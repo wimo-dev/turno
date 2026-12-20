@@ -1,12 +1,12 @@
 import { Cloth, SAMPLES } from "./cloth";
-import { ACCOUNTS, type Account, createScene, curtainAt, fitAbove, hangRight, hemY, layoutScene, liveHemY, TONES, threadY } from "./layout";
+import { ACCOUNTS, type Account, createScene, curtainAt, fitAbove, hangRight, hemY, layoutScene, liveHemY, PALETTES, threadY } from "./layout";
 import { createPalette, createRenderer, type Frame, type Palette, type Renderer } from "./renderer";
 import { CURTAINS, GLYPHS, PULSES, RECTS } from "./shaders";
 
 /**
  * Runs the threads hero: curtains of light that the pointer pushes like cloth, and one thread
- * through them along which messages travel. The page only hears about what matters (where the
- * labels go, which account a message is in, when it arrives); everything per frame stays here.
+ * through them along which messages travel. The page only hears about what it draws itself (where
+ * the labels go, how much of the intro has shown); everything per frame stays here.
  */
 
 /** Where the small labels go, in CSS pixels from the hero's top left corner. */
@@ -15,20 +15,10 @@ export interface Placement {
   session: { x: number; y: number; below: boolean };
 }
 
-export type Moment =
-  | { kind: "drawn" }
-  | { kind: "sent"; by: "you" | "idle" }
-  | { kind: "crossing"; account: Account }
-  | { kind: "arrived"; account: Account; crossed: number }
-  | { kind: "parted"; account: Account }
-  | { kind: "still"; account: Account };
-
 export interface Hooks {
   placed(placement: Placement): void;
   /** How much of the intro has shown: 0 nothing, 1 the session id, 2 to 4 each account. */
   reveal(count: number): void;
-  account(account: Account): void;
-  moment(moment: Moment): void;
   /** WebGL2 could not start: the page shows its still picture instead. */
   failed(): void;
 }
@@ -92,22 +82,24 @@ function readPalette(palette: Palette, probe: ReturnType<typeof makeProbe>): voi
   const token = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
   const light = !document.documentElement.classList.contains("dark");
   palette.light = light;
-  probe(token("--color-fd-background", light ? "#ffffff" : "#07080a"), palette.skyLow);
-  probe(token("--tone-keep", light ? "#2457f5" : "#6a93ff"), palette.keep);
+  probe(token("--page", light ? "#ffffff" : "#0b0b12"), palette.skyLow);
+  // The thread is the conversation, what turno keeps: the neutral ink of the page.
+  probe(token("--ink", light ? "#15141d" : "#f2f0fa"), palette.keep);
   const sky = palette.skyLow;
   const keep = palette.keep;
-  // The sky darkens toward navy at the top in the dark, and barely tints on paper.
+  // The sky barely tints toward the ink at the top, in both themes.
   const high: [number, number, number] = [keep[0] ?? 0, keep[1] ?? 0, keep[2] ?? 0];
   mixInto(palette.skyHigh, 0, sky, 0, high, light ? 0.018 : 0.016);
   if (light) {
-    // On paper a message glows in the purest blue of the same hue: the brightest ink there is.
-    const peak = Math.max(keep[0] ?? 0, keep[1] ?? 0, keep[2] ?? 0, 1e-3);
-    for (let j = 0; j < 3; j++) palette.keepHot[j] = (keep[j] ?? 0) / peak;
+    // On paper the ink is already the strongest mark there is: a message burns in the same ink.
+    for (let j = 0; j < 3; j++) palette.keepHot[j] = keep[j] ?? 0;
   } else {
-    mixInto(palette.keepHot, 0, keep, 0, [0.92, 0.95, 1.0], 0.62);
+    mixInto(palette.keepHot, 0, keep, 0, [1, 1, 1], 0.62);
   }
-  TONES.forEach((tone, i) => {
-    probe(token(`--tone-${tone}`, "#888888"), palette.tone, i * 3);
+  PALETTES.forEach((id, i) => {
+    probe(token(`--${id}-a`, "#888888"), palette.tone, i * 3);
+    // In the dark each account's color is lifted toward white, as --at is, so it reads on the sky.
+    if (!light) mixInto(palette.tone, i * 3, palette.tone, i * 3, [1, 1, 1], 0.3);
     // Near the hem a curtain burns paler; high up it deepens. Both stay inside the account's hue.
     mixInto(palette.toneHot, i * 3, palette.tone, i * 3, [1, 1, 1], light ? 0.0 : 0.42);
     mixInto(palette.toneDeep, i * 3, palette.tone, i * 3, [0, 0, 0], light ? 0.12 : 0.38);
@@ -140,18 +132,16 @@ export function startThreads(root: HTMLElement, canvas: HTMLCanvasElement, calm:
   };
 
   const view = { width: 1, height: 1, aspect: 1 };
-  const pointer = { u: 0, y: 0, prevU: 0, prevY: 0, vx: 0, vy: 0, seen: false, inside: false, movedAt: -10, partedAt: -100 };
+  const pointer = { u: 0, y: 0, prevU: 0, prevY: 0, vx: 0, vy: 0, seen: false, inside: false, movedAt: -10 };
   interface Pulse {
     from: number;
     age: number;
     strength: number;
     alive: boolean;
     curtain: number;
-    crossed: number;
     draws: boolean;
   }
-  const pulses: Pulse[] = Array.from({ length: PULSES }, () => ({ from: 0, age: 0, strength: 0, alive: false, curtain: -1, crossed: 0, draws: false }));
-  let lead: Pulse | null = null;
+  const pulses: Pulse[] = Array.from({ length: PULSES }, () => ({ from: 0, age: 0, strength: 0, alive: false, curtain: -1, draws: false }));
   const breeze = { curtain: 0, u: 0, vx: 0, age: 0, life: 0, next: 4.5 };
   let clock = 0;
   let intro = 0;
@@ -294,9 +284,6 @@ export function startThreads(root: HTMLElement, canvas: HTMLCanvasElement, calm:
     frame.pulses[1] = 1;
     revealed = 4;
     hooks.reveal(4);
-    const account = ACCOUNTS[curtain] ?? "client";
-    hooks.account(account);
-    hooks.moment({ kind: "still", account });
     draw();
   };
 
@@ -341,9 +328,7 @@ export function startThreads(root: HTMLElement, canvas: HTMLCanvasElement, calm:
     slot.strength = strength;
     slot.alive = true;
     slot.curtain = -1;
-    slot.crossed = 0;
     slot.draws = draws;
-    lead = slot;
     return slot;
   };
 
@@ -388,22 +373,12 @@ export function startThreads(root: HTMLElement, canvas: HTMLCanvasElement, calm:
     pointer.vy += (Math.max(-4, Math.min(4, rawY)) - pointer.vy) * follow;
     const active = pointer.seen && clock - pointer.movedAt < 0.3;
     if (pointer.inside && !reduced) {
-      let strongest = 0;
-      let which = -1;
       const speed = Math.hypot(pointer.vx, pointer.vy);
       const drag = active ? Math.min(1, speed / 0.5) : 0;
       for (let i = 0; i < CURTAINS; i++) {
         const k = grip(i, pointer.u, pointer.y);
         const at = Math.max(0, pointer.y - hemY(scene, i, pointer.u));
         cloth.touch(i, pointer.u, at, pointer.vx * 0.42, pointer.vy * 0.3, PART, k, drag, dt);
-        if (k > strongest) {
-          strongest = k;
-          which = i;
-        }
-      }
-      if (which >= 0 && strongest > 0.5 && speed > 0.6 && clock - pointer.partedAt > 6) {
-        pointer.partedAt = clock;
-        hooks.moment({ kind: "parted", account: ACCOUNTS[which] ?? "work" });
       }
     }
 
@@ -428,7 +403,7 @@ export function startThreads(root: HTMLElement, canvas: HTMLCanvasElement, calm:
     }
     cloth.advance(dt);
 
-    // Messages: each one runs along the thread and says which account it is crossing.
+    // Messages: each one runs along the thread and stirs each curtain it goes through.
     for (const p of pulses) {
       if (!p.alive) continue;
       p.age += p.draws ? (dt * (1.08 / DRAW_FOR)) / PULSE_SPEED : dt;
@@ -437,17 +412,11 @@ export function startThreads(root: HTMLElement, canvas: HTMLCanvasElement, calm:
       const inside = curtainAt(scene, u);
       if (inside >= 0 && inside !== p.curtain) {
         p.curtain = inside;
-        p.crossed += 1;
         // The curtain stirs where the message goes through it.
         cloth.kick(inside, u, 0.08, 0.04);
         if (p.draws && revealed < 2 + inside) {
           revealed = 2 + inside;
           hooks.reveal(revealed);
-        }
-        if (p === lead) {
-          const account = ACCOUNTS[inside] ?? "work";
-          hooks.account(account);
-          if (!p.draws) hooks.moment({ kind: "crossing", account });
         }
       }
       if (u > 1.1) {
@@ -456,9 +425,6 @@ export function startThreads(root: HTMLElement, canvas: HTMLCanvasElement, calm:
           frame.threadHead = 1.2;
           revealed = 4;
           hooks.reveal(4);
-          hooks.moment({ kind: "drawn" });
-        } else if (p === lead && p.curtain >= 0) {
-          hooks.moment({ kind: "arrived", account: ACCOUNTS[p.curtain] ?? "personal", crossed: p.crossed });
         }
       }
     }
@@ -467,7 +433,6 @@ export function startThreads(root: HTMLElement, canvas: HTMLCanvasElement, calm:
     nextIdle -= dt;
     if (nextIdle <= 0 && intro >= 1 && revealed >= 4) {
       launch(-0.04, 0.85);
-      hooks.moment({ kind: "sent", by: "idle" });
       nextIdle = (clock - pointer.movedAt < 8 ? 16 : 9) + Math.random() * 3;
     }
   };
@@ -509,7 +474,7 @@ export function startThreads(root: HTMLElement, canvas: HTMLCanvasElement, calm:
     pointer.inside = false;
   };
 
-  const send = (from: number, by: "you" | "idle") => {
+  const send = (from: number) => {
     if (reduced) {
       // No travel with reduced motion: the message is simply shown in the next account.
       showStill((stillAt + 1) % CURTAINS);
@@ -517,7 +482,6 @@ export function startThreads(root: HTMLElement, canvas: HTMLCanvasElement, calm:
     }
     if (!renderer || revealed < 4) return;
     launch(from, 1);
-    hooks.moment({ kind: "sent", by });
     nextIdle = 14 + Math.random() * 4;
     wake();
   };
@@ -531,7 +495,7 @@ export function startThreads(root: HTMLElement, canvas: HTMLCanvasElement, calm:
       for (let i = 0; i < CURTAINS; i++) cloth.kick(i, pointer.u, 0.16 * grip(i, pointer.u, pointer.y));
     }
     // The message leaves from where the thread passes under the press, or from its start.
-    send(Math.max(-0.04, Math.min(0.9, pointer.u)), "you");
+    send(Math.max(-0.04, Math.min(0.9, pointer.u)));
   };
 
   const onVisibility = () => {
@@ -633,7 +597,7 @@ export function startThreads(root: HTMLElement, canvas: HTMLCanvasElement, calm:
   const fontTimer = setTimeout(begin, 1200);
 
   return {
-    send: () => send(-0.04, "you"),
+    send: () => send(-0.04),
     attach(next) {
       labels = next;
       for (let i = 0; i < CURTAINS; i++) {

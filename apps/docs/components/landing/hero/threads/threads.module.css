@@ -1,6 +1,8 @@
 /*
  * The threads hero. The picture fills the section behind the copy; the copy sits low and left,
- * in open sky, the way the words sit under the aurora on the owner's site.
+ * in open sky: the orb and the wordmark as the site header shows them, at the size of the hero,
+ * then the serif title with its phrase in the accent, the hook, the lead, the install pill and
+ * the actions, and the fine print last.
  */
 
 .root {
@@ -11,7 +13,7 @@
   flex-direction: column;
   justify-content: flex-end;
   overflow: hidden;
-  background: var(--paper);
+  background: var(--page);
   touch-action: pan-y;
 }
 
@@ -21,7 +23,7 @@
   display: block;
   width: 100%;
   height: 100%;
-  font-family: var(--font-mono);
+  font-family: var(--mono);
   transition: opacity 600ms ease-out;
 }
 .canvas:not([data-ready]) {
@@ -43,12 +45,26 @@
 /* On a phone the picture is the band over the copy. */
 @media (max-width: 767px) {
   .copy {
-    padding-top: 36svh;
+    padding-top: 34svh;
   }
 }
 .copy > * > *,
 .copy > p {
   pointer-events: auto;
+}
+
+/* The mark: the header's orb and wordmark, side by side, at the size of the hero. */
+.mark {
+  display: flex;
+  align-items: center;
+  gap: clamp(14px, 1.6vw, 20px);
+  margin: 0 0 clamp(18px, 2.4vw, 30px);
+  color: var(--ink);
+  font-size: clamp(54px, 5vw, 64px);
+  line-height: 1;
+}
+.wordmark {
+  letter-spacing: -0.01em;
 }
 
 /* The fine print goes last, under the buttons: the space over the headline belongs to the sky. */
@@ -57,24 +73,21 @@
 }
 
 /*
- * One sentence per line at every width: the box is just wider than the second sentence and
- * narrower than the first sentence plus the next word, and on a phone the size follows the width
- * so the second sentence fits. The Spanish sentences are longer, so they get their own measure.
+ * One sentence per line (parts.tsx breaks the line after the first one); on a phone the size
+ * follows the width so the longer sentence still fits. The Spanish sentences are longer, so they
+ * get their own measure.
  */
 .copy .title {
-  --measure: 9.35em;
-  --fit: 9.45;
-  font-size: min(clamp(40px, 5.2vw, 88px), calc((100vw - 2 * var(--gutter)) / var(--fit)));
-  max-width: var(--measure);
+  --fit: 9.2;
+  font-size: min(clamp(44px, 6.4vw, 96px), calc((100vw - 2 * var(--gutter)) / var(--fit)));
   text-wrap: wrap;
 }
 .root[data-lang="es"] .copy .title {
-  --measure: 11em;
-  --fit: 11.1;
+  --fit: 10.4;
 }
 
 .copy .hook {
-  margin-top: 26px;
+  margin-top: 24px;
 }
 
 .copy .lead {
@@ -83,14 +96,14 @@
 }
 
 .tools {
-  margin-top: 34px;
+  margin-top: 32px;
   display: flex;
   flex-direction: column;
   gap: 24px;
 }
 
 .copy .demo {
-  max-width: 30rem;
+  max-width: 34rem;
 }
 
 @media (min-width: 1024px) {
@@ -100,22 +113,26 @@
     gap: 28px;
   }
   .copy .demo {
-    flex: 0 1 26rem;
+    flex: 0 1 30rem;
   }
   /* The buttons line up with the command, not with the note under it. */
   .copy .actions {
-    margin-bottom: 28px;
+    margin-bottom: 30px;
     flex-wrap: nowrap;
   }
 }
 
 /* A short window: the copy tightens and gives room back to the picture. */
 @media (min-width: 900px) and (max-height: 820px) {
+  .mark {
+    font-size: 48px;
+    margin-bottom: 14px;
+  }
   .copy .title {
-    font-size: min(clamp(40px, 4.6vw, 72px), calc((100vw - 2 * var(--gutter)) / var(--fit)));
+    font-size: min(clamp(44px, 5.2vw, 76px), calc((100vw - 2 * var(--gutter)) / var(--fit)));
   }
   .copy .hook {
-    margin-top: 16px;
+    margin-top: 14px;
   }
   .copy .lead {
     max-width: 37em;
@@ -140,26 +157,26 @@
 .label {
   position: absolute;
   transform: translateX(-50%);
-  padding: 2px 5px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--label-tone);
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: var(--at);
   white-space: nowrap;
   visibility: hidden;
   /*
-   * On paper the wash of a curtain can reach under its name, and each tone holds 4.5:1 only on
-   * bare paper: the name sits on a scrap of it. In the dark the sky under a name is already dark.
+   * On paper the wash of a curtain can reach under its name, and each accent holds 4.5:1 only on
+   * bare paper: the name sits on a pill of it. In the dark the sky under a name is already dark.
    */
-  background: var(--paper);
+  background: var(--page);
 }
 :global(.dark) .label {
   background: transparent;
 }
 .label[data-on] {
   visibility: visible;
-  animation: arrive calc(var(--beat) * 2) steps(2, end) both;
+  animation: arrive 0.6s var(--tb-ease-power3) both;
 }
 
 /* The conversation's id, on its thread. It is also the keyboard's way to send a message. */
@@ -170,12 +187,13 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 3px 7px 3px 0;
+  padding: 3px 9px 3px 0;
   border: 0;
+  border-radius: 999px;
   background: transparent;
-  color: var(--tone-keep);
-  font-family: var(--font-mono);
-  font-size: 11px;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 12px;
   letter-spacing: 0.08em;
   line-height: 1.4;
   cursor: pointer;
@@ -186,21 +204,22 @@
 }
 .session[data-on] {
   visibility: visible;
-  animation: arrive calc(var(--beat) * 2) steps(2, end) both;
+  animation: arrive 0.6s var(--tb-ease-power3) both;
 }
 .session:hover,
 .session:focus-visible {
-  background: var(--tone-keep);
-  color: var(--paper);
-  padding-left: 7px;
+  background: var(--ink);
+  color: var(--page);
+  padding-left: 9px;
 }
 .session:focus-visible {
-  outline: 2px solid var(--tone-keep);
+  outline: 2px solid var(--at);
   outline-offset: 2px;
 }
 .node {
   width: 6px;
   height: 6px;
+  border-radius: 50%;
   background: currentColor;
 }
 
@@ -223,7 +242,7 @@
   position: absolute;
   top: 0;
   opacity: 0.55;
-  background: var(--label-tone);
+  background: var(--a);
   -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 1.5px, transparent 1.5px 7px), linear-gradient(to top, transparent, #000 30%, transparent 100%);
   -webkit-mask-composite: source-in;
   mask-image: repeating-linear-gradient(90deg, #000 0 1.5px, transparent 1.5px 7px), linear-gradient(to top, transparent, #000 30%, transparent 100%);

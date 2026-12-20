@@ -1,6 +1,6 @@
 /**
  * The words of the landing page, in English and Spanish: headlines, leads, commands and the
- * rail. A scene keeps the few labels that only it draws next to its own code.
+ * list of chapters. A scene keeps the few labels that only it draws next to its own code.
  */
 
 /**
@@ -23,7 +23,7 @@ export interface Command {
 }
 
 export interface SectionCopy {
-  /** The short name on the rail. */
+  /** The short name in the list of chapters. */
   tab: string;
   /** The label over the headline. */
   label: string;
@@ -34,13 +34,12 @@ export interface SectionCopy {
   aside?: string;
   /** The link to the documentation page that goes deeper. */
   more: { text: string; href: string };
-  /** What the rail says before the scene reports anything. */
+  /** What the line under the picture says before the first command runs. */
   rest: string;
 }
 
 export interface LandingCopy {
   hero: {
-    tab: string;
     eyebrow: string;
     headline: Headline;
     /** The line under the headline: the moment the page is about. */
@@ -49,17 +48,15 @@ export interface LandingCopy {
     demoLabel: string;
     demoNote: string;
     docs: string;
-    rest: string;
   };
   pains: { title: string; items: { text: string; to: StoryId }[] };
   sections: Record<StoryId, SectionCopy>;
-  rail: { label: string; previous: string; next: string; copy: string; copied: string };
+  rail: { label: string; copy: string; copied: string };
   footer: { disclaimer: string; madeBy: string; site: string };
 }
 
 const en: LandingCopy = {
   hero: {
-    tab: "hero",
     eyebrow: "Open source · Apache-2.0 · macOS and Linux",
     headline: ["Switch accounts. Keep ", "everything else", "."],
     hook: "Switching accounts? Keep talking.",
@@ -67,7 +64,6 @@ const en: LandingCopy = {
     demoLabel: "Try the demo",
     demoNote: "Runs in a throwaway HOME. Your own setup is not touched.",
     docs: "Read the docs",
-    rest: "one conversation, two accounts",
   },
   pains: {
     title: "Start from your problem",
@@ -201,7 +197,7 @@ const en: LandingCopy = {
       rest: "nothing leaves your machine",
     },
   },
-  rail: { label: "Sections", previous: "Previous section", next: "Next section", copy: "Copy", copied: "Copied" },
+  rail: { label: "Sections", copy: "Copy", copied: "Copied" },
   footer: {
     disclaimer:
       "turno is an independent open-source project. It is not affiliated with, endorsed by or sponsored by any vendor of the tools it works with.",
@@ -212,7 +208,6 @@ const en: LandingCopy = {
 
 const es: LandingCopy = {
   hero: {
-    tab: "inicio",
     eyebrow: "Código abierto · Apache-2.0 · macOS y Linux",
     headline: ["Cambia de cuenta. Conserva ", "todo lo demás", "."],
     hook: "¿Cambias de cuenta? La conversación sigue.",
@@ -220,7 +215,6 @@ const es: LandingCopy = {
     demoLabel: "Prueba la demo",
     demoNote: "Corre en un HOME desechable. No toca tu configuración.",
     docs: "Leer la documentación",
-    rest: "una conversación, dos cuentas",
   },
   pains: {
     title: "Empieza por tu problema",
@@ -354,7 +348,7 @@ const es: LandingCopy = {
       rest: "nada sale de tu máquina",
     },
   },
-  rail: { label: "Secciones", previous: "Sección anterior", next: "Sección siguiente", copy: "Copiar", copied: "Copiado" },
+  rail: { label: "Secciones", copy: "Copiar", copied: "Copiado" },
   footer: {
     disclaimer:
       "turno es un proyecto independiente de código abierto. No está afiliado, respaldado ni patrocinado por ningún proveedor de las herramientas con las que funciona.",

@@ -6,7 +6,8 @@ import { ChapterList, Thread } from "./chapters/thread";
 
 /**
  * The landing page: the hero, then the story under it (where to start, the nine chapters) with
- * the conversation's thread down its left gutter, and the footer where the thread ends.
+ * the conversation's thread down its left gutter, and the page's foot where the thread ends.
+ * The whole page sits over the drifting light of the identity, as the browser landing does.
  */
 export function LandingPage({ lang: given }: { lang: string }) {
   const lang = asLang(given);
@@ -14,6 +15,10 @@ export function LandingPage({ lang: given }: { lang: string }) {
 
   return (
     <main className="t-site flex-1">
+      <div aria-hidden="true" className="tb-veil t-veil" />
+      <div aria-hidden="true" className="t-veil2" />
+      <div aria-hidden="true" className="t-veil3" />
+
       <section id="hero" className="t-hero" aria-labelledby="hero-title">
         <ThreadsHero lang={lang} />
       </section>
@@ -24,11 +29,11 @@ export function LandingPage({ lang: given }: { lang: string }) {
         {/* The handover: the thread comes in here, under the hero, and the reader picks a way in. */}
         <div className="t-wrap t-start">
           <p className="t-label">{t.pains.title}</p>
-          <nav className="t-pains" aria-label={t.pains.title}>
+          <nav className="t-pains tb-stg" aria-label={t.pains.title}>
             {t.pains.items.map((pain) => (
-              <a key={pain.to} href={`#${pain.to}`} className="t-pain t-swap">
+              <a key={pain.to} href={`#${pain.to}`} className="t-pain">
                 <span>{pain.text}</span>
-                <span aria-hidden className="font-mono text-xs">
+                <span aria-hidden className="t-pain-go">
                   ↓
                 </span>
               </a>
@@ -43,13 +48,10 @@ export function LandingPage({ lang: given }: { lang: string }) {
       <footer className="t-section">
         <div className="t-wrap t-foot">
           <ChapterList lang={lang} where="end" />
-          <div className="flex flex-col gap-4 text-xs leading-relaxed text-fd-muted-foreground md:flex-row md:items-end md:justify-between">
-            <p className="max-w-xl">{t.footer.disclaimer}</p>
-            <p className="font-mono">
-              {t.footer.madeBy}{" "}
-              <a href="https://wimo.dev" className="text-fd-foreground underline underline-offset-4">
-                {t.footer.site}
-              </a>
+          <div className="t-foot-row">
+            <p>{t.footer.disclaimer}</p>
+            <p className="t-foot-by">
+              {t.footer.madeBy} <a href="https://wimo.dev">{t.footer.site}</a>
             </p>
           </div>
         </div>

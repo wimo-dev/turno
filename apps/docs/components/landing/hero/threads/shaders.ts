@@ -4,7 +4,7 @@
  *    puts in that cell (one channel per curtain, so tones never mix in the type).
  * 2. `BLUR` spreads those channels into a soft glow, twice: a near halo and a wide wash.
  * 3. `COMPOSITE` runs per pixel: the sky, the glow, one glyph per cell in the tone of the curtain
- *    that owns it, and over all of it the thread, a continuous line in turno's blue.
+ *    that owns it, and over all of it the thread, a continuous line in the page's ink.
  *
  * Coordinates in the field are page heights with y up: x runs from 0 to the aspect ratio, y from
  * 0 at the bottom of the hero to 1 at its top. `u` is x over the aspect ratio (0 to 1 across).
@@ -369,7 +369,7 @@ void main() {
   float paper = uLight;
   float pulse = 0.0;
   float spark = 0.0;
-  // On paper: the bloom around a message, its blue ring and its white-hot centre.
+  // On paper: the bloom around a message, its ink ring and its paper-white centre.
   float bloom = 0.0;
   float ring = 0.0;
   float hotspot = 0.0;
@@ -418,7 +418,7 @@ void main() {
     vec3 glyph = tint * (0.08 + 1.6 * level);
     vec3 starColor = vec3(0.72, 0.76, 0.86) * star * 0.55;
     color += ink * mix(glyph, starColor, step(0.001, star));
-    // The thread: turno's blue, near white at its core when a message passes.
+    // The thread: the page's ink (near white in the dark), brighter at its core when a message passes.
     color += uKeep * (haze * (0.07 + 0.05 * min(pulse, 1.0)) + halo * (0.35 + 0.8 * min(pulse, 1.5)));
     vec3 line = mix(uKeep * 1.25, uKeepHot, clamp(0.25 + 0.6 * pulse, 0.0, 1.0));
     color = mix(color, line, clamp(core, 0.0, 1.0));
@@ -454,13 +454,13 @@ void main() {
     float alpha = ink * smoothstep(0.015, 0.1, w) * (1.0 - glare);
     color *= mix(vec3(1.0), inkTone, clamp(alpha, 0.0, 1.0));
     color *= mix(vec3(1.0), uKeep, ink * star * 0.35);
-    // The thread: a fine halo of blue light, then the line itself in full blue ink. Where a
+    // The thread: a fine halo of the ink, then the line itself in full ink. Where a
     // message runs, the line turns to light: paler, wider, glowing.
     vec3 lit = mix(uKeepHot, sheet, 0.42);
     color = mix(color, lit, clamp(halo * (0.4 + 0.5 * min(pulse, 1.2)) + haze * 0.05, 0.0, 1.0));
     vec3 line = mix(uKeep, mix(uKeepHot, sheet, 0.3), clamp(0.75 * pulse, 0.0, 0.8));
     color = mix(color, line, clamp(core, 0.0, 1.0));
-    // The message: a bloom of blue light on the paper, a ring of blue, a white-hot point.
+    // The message: a bloom of the ink on the paper, a ring of ink, a paper-white point.
     color = mix(color, mix(uKeepHot, sheet, 0.5), clamp(bloom * 0.62, 0.0, 0.85));
     color = mix(color, uKeepHot, ring);
     color = mix(color, sheet, hotspot);

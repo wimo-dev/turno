@@ -1,13 +1,16 @@
 /*
- * Chapter 3: Chrome windows. A window outlined in the tone of the account it belongs to; solid
- * while Chrome runs, dashed while it is only the profile on disk, which stays signed in.
+ * Chapter 3: Chrome windows. A window outlined in the palette of the account it belongs to;
+ * solid while Chrome runs, dashed while it is only the profile on disk, which stays signed in.
  */
 
 .win {
-  border: 1.5px solid var(--tone);
-  background: var(--paper);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
+  overflow: hidden;
+  border: 1.5px solid var(--acct);
+  border-radius: 14px;
+  background: var(--win);
+  box-shadow: 0 18px 36px -28px rgba(18, 12, 40, 0.45);
+  font-family: var(--mono);
+  font-size: 12px;
   line-height: 1.5;
 }
 .win[data-win="closed"] {
@@ -21,6 +24,7 @@
   min-height: 33px;
   padding: 5px 12px 5px 12px;
   border-bottom: 1px solid var(--line);
+  background: var(--bar);
 }
 .win[data-win="closed"]:not([data-head]) .address {
   display: none;
@@ -28,7 +32,7 @@
 .win[data-win="closed"] .address {
   border-bottom-style: dashed;
 }
-/* The three window buttons, square like every mark on the page. */
+/* The three window buttons. */
 .lights {
   display: inline-flex;
   flex: none;
@@ -37,6 +41,7 @@
 .lights > i {
   width: 6px;
   height: 6px;
+  border-radius: 50%;
   background: var(--line);
 }
 .url {
@@ -54,24 +59,25 @@
   padding: 9px 12px 10px;
 }
 .signed {
-  color: var(--tone);
+  color: var(--acct);
 }
 .quiet {
-  color: var(--dim);
+  color: var(--muted);
 }
 .path {
   min-width: 0;
-  color: var(--dim);
+  color: var(--muted);
 }
 
 /* The link on its way, carried by turno. */
 .link {
   display: inline-block;
-  padding: 2px 9px;
-  border: 1.5px solid var(--tone-keep);
-  background: var(--paper);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
+  padding: 2px 10px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: var(--win);
+  font-family: var(--mono);
+  font-size: 12px;
   line-height: 1.5;
   color: var(--ink);
   white-space: nowrap;
@@ -91,7 +97,7 @@
 .identitySub {
   min-width: 0;
   overflow: hidden;
-  color: var(--tone-third);
+  color: var(--acct);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -111,10 +117,11 @@
   justify-content: center;
   padding: 0 12px;
   border: 1.5px dashed var(--line);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
+  border-radius: 14px;
+  font-family: var(--mono);
+  font-size: 12px;
   text-align: center;
-  color: var(--dim);
+  color: var(--muted);
 }
 
 /* It hangs from the bar: drawn down from its top edge, in steps, the way the divider drops. */
@@ -127,7 +134,7 @@
   }
 }
 .identity[data-drop] {
-  animation: drop calc(var(--b) * 3) steps(6, end) both;
+  animation: drop calc(var(--b) * 3) var(--tb-ease-power3) both;
 }
 @media (prefers-reduced-motion: reduce) {
   .identity[data-drop] {

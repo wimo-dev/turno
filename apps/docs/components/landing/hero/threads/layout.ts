@@ -9,8 +9,8 @@ import { CURTAINS } from "./shaders";
 
 export const ACCOUNTS = ["work", "client", "personal"] as const;
 export type Account = (typeof ACCOUNTS)[number];
-/** The tone token of each account, in curtain order. */
-export const TONES = ["work", "third", "personal"] as const;
+/** The identity palette (data-id) of each account, in curtain order: client takes school's. */
+export const PALETTES = ["work", "school", "personal"] as const;
 
 export interface Scene {
   /** The thread: y = a + b u + c u^2. */

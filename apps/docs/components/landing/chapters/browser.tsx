@@ -1,8 +1,8 @@
 "use client";
 
-import { type CSSProperties, Fragment, type ReactNode, type RefObject, useEffect, useRef } from "react";
+import { Fragment, type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { landingCopy, type Lang } from "../copy";
-import { AccountPill, type Tone } from "../kit";
+import { AccountPill, type Tone, toneProps } from "../kit";
 import s from "./browser.module.css";
 import { Below, Frame, useTravel } from "./logins";
 import l from "./logins.module.css";
@@ -191,7 +191,7 @@ export default function BrowserPicture({ lang, chosen, run, drawn, armed, reduce
 
 /* Parts --------------------------------------------------------------------------------------- */
 
-/** The link on its way: carried by turno, so blue. */
+/** The link on its way: carried by turno, so in the neutral ink. */
 function Link() {
   return <span className={s.link}>claude.ai/new</span>;
 }
@@ -229,7 +229,7 @@ interface WindowProps {
 
 function WindowBox({ tone, win, url = "", head, path, line, winRef }: WindowProps) {
   return (
-    <div ref={winRef} className={s.win} data-win={win} data-head={head ? true : undefined} style={{ "--tone": `var(--tone-${tone})` } as CSSProperties}>
+    <div ref={winRef} className={s.win} data-win={win} data-head={head ? true : undefined} {...toneProps(tone)}>
       <div className={s.address}>
         {head ?? (
           <>

@@ -115,25 +115,6 @@
   --color-fd-ring: var(--at);
 }
 
-/*
- * The tones of the site before the redesign, still read by the home page (components/landing).
- * They derive from the new palette: keep is the accent, the others are the identities.
- * Each tone reads at 4.5:1 or better on the page background.
- */
-:root,
-.dark {
-  --tone-keep: var(--at);
-  --tone-work: var(--work-a);
-  --tone-personal: var(--personal-a);
-  --tone-third: #a8500a;
-}
-
-.dark {
-  --tone-work: color-mix(in oklab, var(--work-a) 48%, #fff);
-  --tone-personal: color-mix(in oklab, var(--personal-a) 48%, #fff);
-  --tone-third: #f0a13a;
-}
-
 @theme inline {
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;

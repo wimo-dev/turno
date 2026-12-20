@@ -1,9 +1,8 @@
 "use client";
 
-import type { CSSProperties } from "react";
 import { useEffect } from "react";
 import { type Lang, landingCopy } from "../copy";
-import type { Tone } from "../kit";
+import { type Tone, toneProps } from "../kit";
 import s from "./accounts.module.css";
 import type { ChapterCommand, PictureProps } from "./section";
 import { type Lane, place, Stage, TRAVEL, usePhase } from "./stage";
@@ -143,7 +142,7 @@ function Folder({
   order: number;
 }) {
   return (
-    <div className={s.mover} style={{ ...place(lane, y), "--tone": `var(--tone-${tone})`, "--i": order } as CSSProperties} data-travel={travel || undefined}>
+    <div className={s.mover} style={place(lane, y, { "--i": order })} {...toneProps(tone)} data-travel={travel || undefined}>
       <div className={s.folder}>
         <div className={s.row}>
           <span aria-hidden className={s.icon} />

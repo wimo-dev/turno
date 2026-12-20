@@ -1,7 +1,7 @@
 /*
  * The agents on the stage. The lanes are the two Claude Code accounts, each a profile with its
- * launcher. Another agent's profile is not one of them: it hangs under the bar in the third tone,
- * as the browser chapter's identity does. Sizes and hairlines follow stage.module.css.
+ * launcher. Another agent's profile is not one of them: it hangs under the bar in the third
+ * account's palette (school's), as the browser chapter's identity does. Sizes and hairlines follow stage.module.css.
  */
 
 /* A thing in a lane, placed the way the stage places its own; it changes with a cut. */
@@ -20,9 +20,9 @@
   display: block;
   padding: 6px 12px 7px;
   border-top: 1px solid var(--line);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -34,8 +34,9 @@
   flex-direction: column;
   justify-content: space-between;
   height: var(--card-h);
-  border: 1.5px solid color-mix(in oklab, var(--tone-work) 70%, var(--paper));
-  background: var(--paper);
+  border: 1.5px solid color-mix(in oklab, var(--acct) 70%, var(--page));
+  border-radius: 14px;
+  background: var(--win);
 }
 .head {
   display: flex;
@@ -44,19 +45,19 @@
   gap: 10px;
   min-height: 33px;
   padding: 5px 12px;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-family: var(--mono);
+  font-size: 12px;
   white-space: nowrap;
 }
 .name {
   font-weight: 600;
-  color: var(--tone-work);
+  color: var(--acct);
 }
 .where {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--dim);
+  color: var(--muted);
 }
 
 /* A line to the gateway, from under a lane's card down to the bar. */
@@ -66,7 +67,7 @@
   left: 50%;
   width: 0;
   height: calc(var(--slot) + var(--gap-y) - 66px);
-  border-left: 1px solid color-mix(in oklab, var(--tone-keep) 45%, var(--paper));
+  border-left: 1px solid color-mix(in oklab, var(--ink) 45%, var(--page));
   translate: calc(var(--lane, 0) * var(--dx)) calc(var(--lane, 0) * var(--dy));
 }
 /* A phone stacks the lanes: the personal lane's line would cross the work lane. */
@@ -81,7 +82,7 @@
   display: inline-flex;
   flex-wrap: wrap;
   column-gap: 10px;
-  color: var(--dim);
+  color: var(--muted);
 }
 .unmanaged > [data-on] {
   color: var(--ink);
@@ -107,12 +108,13 @@
   flex-direction: column;
   justify-content: space-between;
   height: 100%;
-  border: 1.5px solid var(--tone);
-  background: var(--paper);
+  border: 1.5px solid var(--acct);
+  border-radius: 14px;
+  background: var(--win);
 }
-/* An agent turno does not manage has no profile of its own, so no tone. */
+/* An agent turno does not manage has no profile of its own, so no palette: a quiet ink. */
 .card[data-unmanaged] {
-  --tone: color-mix(in oklab, var(--ink) 45%, var(--paper));
+  --acct: color-mix(in oklab, var(--ink) 45%, var(--page));
 }
 .card[data-unmanaged] .name {
   color: var(--ink);
@@ -129,7 +131,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--tone-third);
+  color: var(--acct);
 }
 .foot {
   display: flex;
@@ -137,8 +139,8 @@
   gap: 10px;
   padding: 6px 12px 7px;
   border-top: 1px solid var(--line);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-family: var(--mono);
+  font-size: 12px;
   color: var(--ink);
   white-space: nowrap;
 }
@@ -152,10 +154,11 @@
   justify-content: center;
   padding: 0 12px;
   border: 1.5px dashed var(--line);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
+  border-radius: 14px;
+  font-family: var(--mono);
+  font-size: 12px;
   text-align: center;
-  color: var(--dim);
+  color: var(--muted);
 }
 
 /* It hangs from the bar: drawn down from its top edge in steps, as the browser identity is. */
@@ -168,7 +171,7 @@
   }
 }
 .other[data-drop] {
-  animation: drop calc(var(--b) * 3) steps(6, end) both;
+  animation: drop calc(var(--b) * 3) var(--tb-ease-power3) both;
 }
 
 /* The status line ------------------------------------------------------------------------------- */
@@ -191,9 +194,9 @@
   column-gap: 11px;
   row-gap: 2px;
   /* Over the hairline between the lanes, the way a terminal line would be. */
-  background: var(--paper);
-  font-family: var(--font-mono);
-  font-size: 10px;
+  background: var(--win);
+  font-family: var(--mono);
+  font-size: 12px;
   line-height: 20px;
 }
 .row {
@@ -211,12 +214,13 @@
   outline: none;
 }
 .part[data-pill] {
-  padding: 0 7px;
-  background: var(--tone-personal);
-  color: var(--paper);
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--acct);
+  color: var(--page);
   font-weight: 600;
 }
-/* The part being read: underlined in blue, the way the bar is blue. */
+/* The part being read: underlined in ink, as the bar is. */
 .part::after {
   content: "";
   position: absolute;
@@ -224,7 +228,7 @@
   right: 0;
   bottom: -3px;
   height: 2px;
-  background: var(--tone-keep);
+  background: var(--ink);
   visibility: hidden;
 }
 .part[data-at]::after,
@@ -235,14 +239,11 @@
 /* The parts come in one per beat, the way the line fills in a terminal. */
 @keyframes cut {
   from {
-    visibility: hidden;
-  }
-  to {
-    visibility: visible;
+    opacity: 0;
   }
 }
 .status[data-fill] .part {
-  animation: cut var(--b) steps(1, end) both;
+  animation: cut 0.45s var(--tb-ease-power3) both;
   animation-delay: calc(var(--b) * var(--i, 0));
 }
 .status[data-fill] .explain {
@@ -252,11 +253,11 @@
 .explain {
   margin: 0;
   padding-top: 10px;
-  background: var(--paper);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
+  background: var(--win);
+  font-family: var(--mono);
+  font-size: 12px;
   line-height: 1.5;
-  color: var(--dim);
+  color: var(--muted);
 }
 .full {
   margin-right: 12px;
@@ -268,7 +269,7 @@
   color: var(--ink);
 }
 .hint {
-  color: var(--dim);
+  color: var(--muted);
 }
 /* A phone wraps the line into three rows: the hint would spill out of the lane, so a part says
    what it is only when tapped. */

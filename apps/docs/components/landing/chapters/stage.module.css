@@ -1,7 +1,8 @@
 /*
- * The picture. No frame: two lanes on the paper, a hairline between them and the blue bar under
- * both. Moving things sit on one layer over the lanes and travel by `--lane`, eased; everything
- * else changes with a hard cut on the beat.
+ * The picture, inside the chapter's glass card: two lanes, a hairline between them and turno's
+ * bar under both, in the neutral ink (what every profile keeps). Each lane is an account in its
+ * identity's palette (--acct, from data-tone). Moving things sit on one layer over the lanes and
+ * travel by `--lane`, eased; the drawing itself still lands on the beat.
  */
 
 .wrap {
@@ -56,13 +57,14 @@
 .sub {
   min-width: 0;
   overflow: hidden;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
+  color: var(--acct);
+  font-family: var(--mono);
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* The hairline between the lanes: the only line in the picture that is not blue. */
+/* The hairline between the lanes. */
 .divider {
   position: absolute;
   top: 0;
@@ -95,6 +97,7 @@
   align-self: start;
   height: 112px;
   border: 1px dashed var(--line);
+  border-radius: 14px;
 }
 .vacant[data-lane="0"] {
   grid-area: s0;
@@ -199,11 +202,13 @@
 /* The conversation ---------------------------------------------------------------------------- */
 
 .card {
-  border: 1.5px solid var(--tone-keep);
-  background: var(--paper);
+  border: 1.5px solid var(--ink);
+  border-radius: 14px;
+  background: var(--win);
+  box-shadow: 0 18px 36px -28px rgba(18, 12, 40, 0.45);
 }
 .card[data-quiet] {
-  border-color: color-mix(in oklab, var(--tone-keep) 45%, var(--paper));
+  border-color: color-mix(in oklab, var(--ink) 35%, var(--page));
 }
 .cardHead {
   display: flex;
@@ -211,8 +216,8 @@
   justify-content: space-between;
   gap: 10px;
   padding: 8px 12px;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-family: var(--mono);
+  font-size: 12px;
   white-space: nowrap;
 }
 .card:not([data-compact]) .cardHead {
@@ -220,13 +225,13 @@
 }
 .cardId {
   font-weight: 600;
-  color: var(--tone-keep);
+  color: var(--ink);
 }
 .cardWhere {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--dim);
+  color: var(--muted);
 }
 .turns {
   display: flex;
@@ -236,19 +241,20 @@
   padding: 10px 12px 12px 0;
   list-style: none;
 }
-/* Each turn carries the tone of the account that ran it. */
+/* Each turn carries the palette of the account that ran it, and its name for assistive tech. */
 .turn {
   display: flex;
   gap: 9px;
   padding-left: 10px;
-  border-left: 3px solid var(--turn);
-  font-family: var(--font-mono);
+  border-left: 3px solid var(--acct);
+  border-radius: 2px;
+  font-family: var(--mono);
   font-size: 12px;
   line-height: 1.55;
 }
 .turnMark {
   flex: none;
-  color: var(--turn);
+  color: var(--acct);
 }
 .turnText {
   min-width: 0;
@@ -260,7 +266,7 @@
   color: var(--ink);
 }
 .turn[data-who="agent"] .turnText {
-  color: var(--dim);
+  color: var(--muted);
 }
 
 /* A new turn types in, the way the person typed it; the agent's answer prints at once. */
@@ -283,15 +289,16 @@
   justify-content: center;
   height: 112px;
   padding: 0 12px;
-  border: 1.5px dashed color-mix(in oklab, var(--tone-keep) 70%, var(--paper));
-  font-family: var(--font-mono);
-  font-size: 11.5px;
+  border: 1.5px dashed color-mix(in oklab, var(--ink) 55%, var(--page));
+  border-radius: 14px;
+  font-family: var(--mono);
+  font-size: 12px;
   text-align: center;
-  color: var(--tone-keep);
+  color: var(--ink);
 }
 .place[data-quiet] {
   border-color: var(--line);
-  color: var(--dim);
+  color: var(--muted);
 }
 
 /* Artifacts, the package, a service ---------------------------------------------------------- */
@@ -303,9 +310,10 @@
   width: auto;
   max-width: 100%;
   padding: 8px 12px 8px 10px;
-  border: 1.5px solid var(--tone);
-  background: var(--paper);
-  font-family: var(--font-mono);
+  border: 1.5px solid var(--acct);
+  border-radius: 12px;
+  background: var(--win);
+  font-family: var(--mono);
   font-size: 12px;
 }
 .page {
@@ -316,12 +324,13 @@
   width: 16px;
   height: 20px;
   padding: 3px;
-  border: 1.5px solid var(--tone);
+  border: 1.5px solid var(--acct);
+  border-radius: 3px;
 }
 .page > i {
   display: block;
   height: 1.5px;
-  background: var(--tone);
+  background: var(--acct);
 }
 .page > i:last-child {
   width: 60%;
@@ -330,18 +339,19 @@
   color: var(--ink);
 }
 .artifactTag {
-  color: var(--tone);
-  font-size: 11px;
+  color: var(--acct);
+  font-size: 12px;
 }
 
 .package {
   width: auto;
-  padding: 3px 9px;
-  border: 1.5px solid var(--tone-keep);
-  background: var(--paper);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--tone-keep);
+  padding: 3px 10px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: var(--win);
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink);
 }
 
 .service {
@@ -350,16 +360,18 @@
   gap: 8px;
   width: auto;
   padding: 6px 12px;
-  border: 1.5px solid var(--tone-work);
-  background: var(--paper);
-  font-family: var(--font-mono);
+  border: 1.5px solid var(--acct);
+  border-radius: 999px;
+  background: var(--win);
+  font-family: var(--mono);
   font-size: 12px;
   color: var(--ink);
 }
 .serviceDot {
   width: 7px;
   height: 7px;
-  background: var(--tone-work);
+  border-radius: 50%;
+  background: var(--acct);
 }
 
 /* The dot a call rides on, through the bar. Its owner moves it; it never rests in view. */
@@ -369,9 +381,10 @@
   left: 0;
   width: 10px;
   height: 10px;
+  border-radius: 50%;
   margin: -5px 0 0 -5px;
-  background: var(--tone-keep);
-  box-shadow: 0 0 0 3px var(--paper);
+  background: var(--ink);
+  box-shadow: 0 0 0 3px var(--page);
   pointer-events: none;
 }
 
@@ -384,7 +397,8 @@
 }
 .barLine {
   height: 6px;
-  background: var(--tone-keep);
+  border-radius: 999px;
+  background: var(--ink);
 }
 .barCaption {
   display: flex;
@@ -393,31 +407,28 @@
   column-gap: 12px;
   row-gap: 2px;
   margin: 10px 0 0;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-family: var(--mono);
+  font-size: 12px;
   line-height: 1.5;
 }
 .barName {
   font-weight: 600;
-  color: var(--tone-keep);
+  color: var(--ink);
 }
 .barText {
   min-width: 0;
-  color: var(--dim);
+  color: var(--muted);
 }
 .barEnd {
   margin-left: auto;
-  color: var(--tone-keep);
+  color: var(--ink);
 }
 
 /* Drawing itself, once ------------------------------------------------------------------------ */
 
 @keyframes cut {
   from {
-    visibility: hidden;
-  }
-  to {
-    visibility: visible;
+    opacity: 0;
   }
 }
 @keyframes wipe {
@@ -441,37 +452,37 @@
   visibility: hidden;
 }
 .stage[data-drawing] .vacant {
-  animation: cut var(--b) steps(1, end) both;
+  animation: cut 0.45s var(--tb-ease-power3) both;
   animation-delay: calc(var(--b) * 5);
 }
 [data-pace="brisk"] .stage[data-drawing] .vacant {
   animation-delay: calc(var(--b) * 2);
 }
 .stage[data-drawing] .barLine {
-  animation: wipe calc(var(--b) * 3) steps(8, end) both;
+  animation: wipe calc(var(--b) * 3) var(--tb-ease-power3) both;
 }
 .stage[data-drawing] .barCaption {
-  animation: cut var(--b) steps(1, end) both;
+  animation: cut 0.45s var(--tb-ease-power3) both;
   animation-delay: calc(var(--b) * 3);
 }
 .stage[data-drawing] .divider {
-  animation: drop calc(var(--b) * 2) steps(6, end) both;
+  animation: drop calc(var(--b) * 2) var(--tb-ease-power3) both;
   animation-delay: calc(var(--b) * 2);
 }
 .stage[data-drawing] .head[data-lane="0"] {
-  animation: cut var(--b) steps(1, end) both;
+  animation: cut 0.45s var(--tb-ease-power3) both;
   animation-delay: calc(var(--b) * 3);
 }
 .stage[data-drawing] .head[data-lane="1"] {
-  animation: cut var(--b) steps(1, end) both;
+  animation: cut 0.45s var(--tb-ease-power3) both;
   animation-delay: calc(var(--b) * 4);
 }
 .stage[data-drawing] .layer {
-  animation: cut var(--b) steps(1, end) both;
+  animation: cut 0.45s var(--tb-ease-power3) both;
   animation-delay: calc(var(--b) * 5);
 }
 .stage[data-drawing] .turn {
-  animation: cut var(--b) steps(1, end) both;
+  animation: cut 0.45s var(--tb-ease-power3) both;
   animation-delay: calc(var(--b) * 6);
 }
 .stage[data-drawing] .turn + .turn {
@@ -481,14 +492,14 @@
 /* After the first chapter the same drawing in five beats (BRISK_BEATS in section.tsx). */
 [data-pace="brisk"] .stage[data-drawing] .barLine {
   animation-duration: calc(var(--b) * 2);
-  animation-timing-function: steps(6, end);
+  animation-timing-function: var(--tb-ease-power3);
 }
 [data-pace="brisk"] .stage[data-drawing] .barCaption {
   animation-delay: calc(var(--b) * 2);
 }
 [data-pace="brisk"] .stage[data-drawing] .divider {
   animation-duration: var(--b);
-  animation-timing-function: steps(4, end);
+  animation-timing-function: var(--tb-ease-power3);
   animation-delay: var(--b);
 }
 [data-pace="brisk"] .stage[data-drawing] .head[data-lane="0"],

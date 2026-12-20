@@ -18,7 +18,7 @@ import {
 } from "react";
 import { localePath } from "@/lib/layout.shared";
 import type { Headline, Lang, SectionCopy } from "../copy";
-import { BEAT, useNarrate, useReducedMotion } from "../story";
+import { BEAT, useReducedMotion } from "../story";
 import s from "./section.module.css";
 
 /*
@@ -82,8 +82,8 @@ export function useDrawBeats(): number {
 /** How far the reader scrolls, as a share of the viewport height, to step to the next command. */
 const STEP = 0.3;
 
-/** The header over the page, in px: a pinned body centers in the screen under it. */
-const HEADER = 56;
+/** The site header over the page from 900 px up, in px: a pinned body centers in the screen under it. */
+const HEADER = 64;
 
 export function Chapter({
   id,
@@ -162,8 +162,6 @@ export function Chapter({
   const say = useCallback((next: OutLine) => {
     setLine((current) => (current && current.cmd === next.cmd && current.result === next.result && current.prompt === next.prompt ? current : next));
   }, []);
-
-  useNarrate(id, line?.result ?? copy.rest);
 
   const notePad = useNotePad(notesRef, commands, chosen);
 
@@ -366,61 +364,17 @@ function Out({ line, rest, drawn }: { line: OutLine | null; rest: string; drawn:
   );
 }
 
-/* The headline, set line by line --------------------------------------------------------------- */
+/* The headline --------------------------------------------------------------------------------- */
 
-/**
- * The headline's words, each in a span that knows its line (measured once laid out, and again on
- * resize), so the lines can set in one per beat.
- */
+/** The headline in the serif, with the phrase that carries the idea in the accent. */
 function SetHeadline({ id, parts }: { id: string; parts: Headline }) {
-  const ref = useRef<HTMLHeadingElement>(null);
-
-  useLayoutEffect(() => {
-    const node = ref.current;
-    if (!node) return;
-    const measure = () => {
-      let line = -1;
-      let top = Number.NEGATIVE_INFINITY;
-      for (const word of node.querySelectorAll<HTMLElement>("[data-w]")) {
-        if (word.offsetTop > top + 4) {
-          line += 1;
-          top = word.offsetTop;
-        }
-        word.style.setProperty("--l", String(line));
-      }
-      node.parentElement?.style.setProperty("--lines", String(line + 1));
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-
   const [before, mark, after] = parts;
   return (
-    <h2 ref={ref} id={id} className={`t-h2 ${s.headline}`}>
-      <Words text={before} />
-      <Words text={mark} mark />
-      <Words text={after} />
+    <h2 id={id} className={`t-h2 ${s.headline}`}>
+      {before}
+      <em className="t-mark">{mark}</em>
+      {after}
     </h2>
-  );
-}
-
-function Words({ text, mark = false }: { text: string; mark?: boolean }) {
-  // Keep the spaces as text between the words so the browser still breaks and balances lines.
-  return (
-    <>
-      {text.split(/(\s+)/).map((piece, index) =>
-        piece.trim() === "" ? (
-          piece
-        ) : (
-          // Pieces of a fixed string: their order never changes.
-          <span key={index} data-w className={`${s.word} ${mark ? "t-mark" : ""}`}>
-            {piece}
-          </span>
-        ),
-      )}
-    </>
   );
 }
 

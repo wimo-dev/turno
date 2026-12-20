@@ -2,7 +2,7 @@
 
 import { type CSSProperties, useEffect, useState } from "react";
 import { type Lang, landingCopy } from "../copy";
-import { AccountPill } from "../kit";
+import { AccountPill, toneProps } from "../kit";
 import { BEAT } from "../story";
 import s from "./hosts.module.css";
 import { type ChapterCommand, type PictureProps, useDrawBeats } from "./section";
@@ -160,7 +160,7 @@ export default function HostsPicture({ lang, chosen, run, drawn, armed, reduced,
         <div className={s.layer}>
           {agent ? (
             <div className={s.mover} style={{ "--col": moved ? 1 : 0 } as CSSProperties} data-travel={p === 2 || p === 3 || undefined}>
-              <div className={s.agent}>
+              <div className={s.agent} {...toneProps("work")}>
                 <span className={s.agentHead}>
                   <span className={s.agentName}>
                     <span aria-hidden>●</span> work
