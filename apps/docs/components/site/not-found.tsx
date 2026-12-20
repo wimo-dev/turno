@@ -22,7 +22,7 @@ const COPY: Record<string, { label: string; before: string; em: string; lead: st
     label: "404 · page not found",
     before: "Nothing lives at ",
     em: "this address.",
-    lead: "The page may have moved, or the link has a typo. Everything on the site starts from one of these four places.",
+    lead: "The page may have moved, or the link has a typo. Start from one of these four places.",
     places: [
       { path: cliSiteHome("en"), name: "turno", text: "Switch accounts. Keep everything else.", pal: "tb-pal-s" },
       { path: "/", name: "turno-browser", text: "A browser your agents use with your accounts.", pal: "tb-pal-w" },
@@ -34,7 +34,7 @@ const COPY: Record<string, { label: string; before: string; em: string; lead: st
     label: "404 · página no encontrada",
     before: "No hay nada en ",
     em: "esta dirección.",
-    lead: "Puede que la página se haya movido o que el enlace tenga un error. Todo el sitio parte de uno de estos cuatro lugares.",
+    lead: "Puede que la página se haya movido o que el enlace tenga un error. Empieza por uno de estos cuatro lugares.",
     places: [
       { path: cliSiteHome("es"), name: "turno", text: "Cambia de cuenta. Conserva todo lo demás.", pal: "tb-pal-s" },
       { path: "/", name: "turno-browser", text: "Un navegador que tus agentes usan con tus cuentas.", pal: "tb-pal-w" },

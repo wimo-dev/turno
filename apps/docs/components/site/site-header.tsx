@@ -17,9 +17,9 @@ import s from "./site-header.module.css";
 /*
  * The header of every page: the orb and the turno browser wordmark at the left, the search notch
  * hanging from the top edge, and at the right the version chip of turno browser, the sections,
- * GitHub, the theme and the language. As the window
- * narrows, Reference and Troubleshooting move into the menu first (below 1280 px), then
- * everything but the wordmark and the search does (below 900 px). Styles: site-header.module.css.
+ * GitHub, the theme and the language. As the window narrows, Reference and Troubleshooting move
+ * into the menu first (below 1280 px), then everything but the wordmark and the search does
+ * (below 900 px). Styles: site-header.module.css.
  */
 
 const COPY: Record<string, { search: string; menu: string; site: string; github: string; latest: string }> = {
@@ -95,7 +95,7 @@ export function SiteHeader({ lang, home, links, latest, repo }: SiteHeaderProps)
   const linkProps = (link: SiteLink) => ({
     href: link.url,
     prefetch: false,
-    "aria-current": active === link ? (pathname === link.url ? ("page" as const) : ("true" as const)) : undefined,
+    "aria-current": active === link ? (pathname === pathOf(link.url) ? ("page" as const) : ("true" as const)) : undefined,
   });
 
   return (

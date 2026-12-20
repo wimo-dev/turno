@@ -14,7 +14,7 @@ import { ContributorsBlock } from "@/components/releases/contributors";
 import { ReleaseHead } from "@/components/releases/release-head";
 import { ReleaseList } from "@/components/releases/release-list";
 import { releaseText } from "@/components/releases/text";
-import { type PageLinks, withLinks } from "@/components/routes/metadata";
+import { type PageLinks, pageTitle, withLinks } from "@/components/routes/metadata";
 import { isDocsHome, placeOf } from "@/lib/areas";
 import { feedOf } from "@/lib/feed";
 import { i18n } from "@/lib/i18n";
@@ -269,7 +269,7 @@ export function pageMetadata(lang: string, slugs: string[]): Metadata {
   const feed = feedOf(page.url, lang);
   return withPageLinks(
     {
-      title: page.data.title,
+      title: pageTitle(page.data.title, withoutPrefix(page.url, localePath(lang, ""))),
       description: page.data.description,
       alternates: {
         types: {

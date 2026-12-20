@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { landingCopy } from "@/components/browser-landing/copy";
 import { i18n } from "@/lib/i18n";
 import { localePath, SITE, SITE_NAME } from "@/lib/layout.shared";
+import { productOf } from "@/lib/products";
 
 /*
  * The metadata shared by every page: the root layout's fields and the links that place a page
@@ -41,6 +42,18 @@ export const rootViewport: Viewport = {
     { media: "(prefers-color-scheme: dark)", color: "#0b0b12" },
   ],
 };
+
+/**
+ * The title Next prints for a content page, given its path without the language prefix. A title
+ * that names turno browser stands alone. A page of turno, the CLI, outside troubleshooting and the
+ * blog, ends in "· turno" instead of the site's name. Any other page takes the site's template.
+ */
+export function pageTitle(title: string, path: string): string | { absolute: string } {
+  if (/turno[- ]browser/i.test(title)) return { absolute: title };
+  const ofCli = productOf(path) === "turno" && !/^\/(docs\/troubleshooting|blog)(\/|$)/.test(path);
+  if (!ofCli) return title;
+  return { absolute: /\bturno$/i.test(title) ? title : `${title} · turno` };
+}
 
 /**
  * Where a page lives: the address search engines and social cards should use for its content,
