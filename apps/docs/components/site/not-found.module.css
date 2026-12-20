@@ -1,0 +1,129 @@
+/*
+ * The page for an address that holds nothing (not-found.tsx): the browser landing's language at a
+ * smaller size. The drifting light behind, a mono label, the serif title with its phrase in the
+ * accent, and the four places as glass cards; the two products wear their identity palettes.
+ */
+
+.page {
+  position: relative;
+  overflow: clip;
+  flex: 1;
+  padding: clamp(56px, 10vh, 120px) clamp(16px, 4vw, 40px) clamp(72px, 12vh, 140px);
+  color: var(--ink);
+}
+
+.veil {
+  z-index: 0;
+}
+
+.wrap {
+  position: relative;
+  z-index: 1;
+  max-width: 1080px;
+  margin: 0 auto;
+}
+
+.label {
+  margin: 0 0 18px;
+  font: 400 12.5px/1.4 var(--mono);
+  color: var(--muted);
+}
+
+.title {
+  margin: 0;
+  max-width: 14ch;
+  font: 400 clamp(44px, 6.4vw, 88px) / 1.02 var(--serif);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.title em {
+  color: var(--at);
+}
+
+.lead {
+  max-width: 560px;
+  margin: 22px 0 0;
+  font-size: 17px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.places {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 14px;
+  margin-top: clamp(36px, 6vh, 56px);
+}
+
+.place {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 22px 22px 48px;
+  border-radius: 22px;
+  background: var(--glass);
+  box-shadow:
+    inset 0 1px 0 var(--sheen),
+    inset 0 0 0 1px var(--line);
+  backdrop-filter: blur(14px);
+  color: var(--ink);
+  text-decoration: none;
+  transition:
+    transform 0.35s var(--tb-ease-power3),
+    box-shadow 0.35s var(--tb-ease-power3);
+}
+
+.place:hover {
+  transform: translateY(-3px);
+  box-shadow:
+    inset 0 1px 0 var(--sheen),
+    inset 0 0 0 1px color-mix(in srgb, var(--ink) 22%, transparent),
+    0 18px 40px -24px color-mix(in srgb, var(--ink) 40%, transparent);
+}
+
+.place:focus-visible {
+  outline: 2px solid var(--at);
+  outline-offset: 3px;
+}
+
+.orb {
+  margin-bottom: 6px;
+}
+
+.name {
+  font: 400 30px/1.05 var(--serif);
+  letter-spacing: -0.01em;
+}
+
+.text {
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.go {
+  position: absolute;
+  left: 22px;
+  bottom: 18px;
+  font: 400 14px/1 var(--mono);
+  color: var(--at);
+  transition: transform 0.35s var(--tb-ease-power3);
+}
+
+.place:hover .go {
+  transform: translateX(4px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .place,
+  .go {
+    transition: none;
+  }
+  .place:hover,
+  .place:hover .go {
+    transform: none;
+  }
+}
