@@ -266,7 +266,10 @@ describe.skipIf(reason !== undefined)(
       const client = await start({ TURNO_BROWSER_CALL_TIMEOUT: "2s" });
       await open(client, `${web.url}/fetch-hang`);
       hangs = 0;
-      const stuck = await timed(client, "browser_click", { target: "#send" });
+      let stuck = await timed(client, "browser_click", { target: "#send" });
+      // Answered before its action began, on a slow machine: that click never runs, so it is asked again.
+      for (let i = 1; i < 3 && stuck.text.includes("browser_click was not run"); i++)
+        stuck = await timed(client, "browser_click", { target: "#send" });
       expect([stuck.isError, stuck.ms < 15_000], stuck.text).toEqual([true, true]);
       // What held the wait: the click's request, sent and never answered.
       expect(hangs).toBe(1);
@@ -372,7 +375,10 @@ describe.skipIf(reason !== undefined)(
       onTestFinished(() => web.close());
       const client = await start({ TURNO_BROWSER_CALL_TIMEOUT: "5s" });
       // The first call starts Chrome too; the alert can answer it, and tab 0 shows it either way.
-      await timed(client, "browser_navigate", { url: `${web.url}/alert` });
+      // Answered before its navigation began, it never runs: it is called again, 3 times at most.
+      let first = await timed(client, "browser_navigate", { url: `${web.url}/alert` });
+      for (let i = 1; i < 3 && first.text.includes("browser_navigate was not run"); i++)
+        first = await timed(client, "browser_navigate", { url: `${web.url}/alert` });
       for (let i = 0; i < 40; i++) {
         if ((await timed(client, "browser_tabs", { action: "list" })).text.includes("Left open")) break;
         await new Promise((r) => setTimeout(r, 50));

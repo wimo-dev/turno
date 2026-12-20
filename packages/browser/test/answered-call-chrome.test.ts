@@ -94,6 +94,16 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
   }
 }
 
+/**
+ * `call`, called again while its answer says it was not run (answered under a short limit before
+ * its action began, on a slow machine), 3 times at most.
+ */
+async function run(client: Client, name: string, args: Record<string, unknown> = {}) {
+  let last = await call(client, name, args);
+  for (let i = 1; i < 3 && last.text.includes(`${name} was not run`); i++) last = await call(client, name, args);
+  return last;
+}
+
 const settle = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -156,7 +166,7 @@ describe.skipIf(reason !== undefined)(
         .poll(async () => (await call(client, "browser_navigate", { url: `${url}/a` })).isError, { timeout: 30_000 })
         .toBe(false);
       expect((await call(client, "browser_navigate", { url: `${url}/b` })).isError).toBe(false);
-      await call(client, "browser_navigate", { url: `${url}/a` });
+      await run(client, "browser_navigate", { url: `${url}/a` });
       // The pace holds the second /b until its slot, past the call's limit: the watchdog answers it.
       const held = await call(client, "browser_navigate", { url: `${url}/b` });
       expect(held.isError, held.text).toBe(true);
@@ -216,8 +226,8 @@ describe.skipIf(reason !== undefined)(
     it("says the action stays done when the call limit answers a call whose action began", async () => {
       const url = await site();
       const client = await start({ TURNO_BROWSER_CALL_TIMEOUT: "2s" });
-      await call(client, "browser_navigate", { url: `${url}/a` });
-      const slow = await call(client, "browser_navigate", { url: `${url}/slow` });
+      await run(client, "browser_navigate", { url: `${url}/a` });
+      const slow = await run(client, "browser_navigate", { url: `${url}/slow` });
       expect(slow.isError, slow.text).toBe(true);
       expect(slow.text).toContain("browser_navigate did not finish within 2 s");
       expect(slow.text).toContain("What it did in the browser stays done");
