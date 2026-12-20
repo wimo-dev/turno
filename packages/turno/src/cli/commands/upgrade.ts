@@ -362,6 +362,7 @@ export async function runUpgrade(
     const newer = s.latest && compareVersions(s.latest, pkg.version) > 0;
     // When turno is the newest, a newer turno-browser can still be on the channel.
     const b = s.latest && !newer ? await newestBrowser(io.env, deps.browser ?? {}, channel) : undefined;
+    const again = channel === "latest" ? "turno upgrade" : `turno upgrade --channel ${channel}`;
     if (bool(p, "json"))
       emit(io, p, CHECK_JSON, {
         current: pkg.version,
@@ -376,8 +377,8 @@ export async function runUpgrade(
     else
       io.out(
         newer
-          ? `turno ${s.latest} is available (you have ${pkg.version}): turno upgrade`
-          : `turno ${pkg.version} is the newest on ${channel}${b?.updateAvailable ? `; turno-browser ${b.latest} is available (you have ${b.current}): turno upgrade` : ""}`,
+          ? `turno ${s.latest} is available (you have ${pkg.version}): ${again}`
+          : `turno ${pkg.version} is the newest on ${channel}${b?.updateAvailable ? `; turno-browser ${b.latest} is available (you have ${b.current}): ${again}` : ""}`,
       );
     return s.error ? 1 : 0;
   }

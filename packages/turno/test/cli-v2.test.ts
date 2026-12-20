@@ -256,6 +256,21 @@ describe("completion", () => {
 });
 
 describe("versions and upgrades", () => {
+  it("compares versions by semver precedence", () => {
+    expect(compareVersions("0.22.0-rc-1", "0.22.0-rc-2")).toBe(-1);
+    expect(compareVersions("1.0.0-rc.1+abc", "1.0.0-rc.1+xyz")).toBe(0);
+    expect(compareVersions("1.0.0-1a", "1.0.0-2")).toBe(1);
+    expect(compareVersions("1.0.0+build", "1.0.0")).toBe(0);
+    // The order the semver specification lists, each against every later one.
+    const order = ["alpha", "alpha.1", "alpha.beta", "beta", "beta.2", "beta.11", "rc.1", ""];
+    const v = (pre: string) => (pre ? `1.0.0-${pre}` : "1.0.0");
+    for (const [i, lower] of order.entries())
+      for (const higher of order.slice(i + 1)) {
+        expect([lower, higher, compareVersions(v(lower), v(higher))]).toEqual([lower, higher, -1]);
+        expect([higher, lower, compareVersions(v(higher), v(lower))]).toEqual([higher, lower, 1]);
+      }
+  });
+
   it("compares versions and picks the upgrade command for each install", () => {
     expect(compareVersions("0.2.0", "0.10.0")).toBe(-1);
     expect(compareVersions("1.0.0", "1.0.0-rc.2")).toBe(1);

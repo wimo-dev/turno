@@ -159,11 +159,20 @@ export function upgradeCommand(install: Install, name: string, spec: string): st
   }
 }
 
-/** -1, 0 or 1. Plain semver: a prerelease sorts before its release. */
+/**
+ * -1, 0 or 1, by semver precedence: build metadata does not count, a prerelease sorts before its
+ * release, and its dot-separated identifiers compare numerically when both are numbers, a number
+ * before text, and a shorter list first when the rest is equal.
+ */
 export function compareVersions(a: string, b: string): number {
   const parse = (v: string) => {
-    const [main, pre] = v.replace(/^v/, "").split("-", 2) as [string, string | undefined];
-    return { nums: main.split(".").map((n) => Number.parseInt(n, 10) || 0), pre };
+    const [core = ""] = v.replace(/^v/, "").split("+", 1);
+    const dash = core.indexOf("-");
+    const main = dash < 0 ? core : core.slice(0, dash);
+    return {
+      nums: main.split(".").map((n) => Number.parseInt(n, 10) || 0),
+      pre: dash < 0 ? undefined : core.slice(dash + 1),
+    };
   };
   const x = parse(a);
   const y = parse(b);
@@ -181,10 +190,12 @@ export function compareVersions(a: string, b: string): number {
     const q = ys[i];
     if (p === undefined) return -1;
     if (q === undefined) return 1;
-    const pn = /^\d+$/.test(p) ? Number(p) : undefined;
-    const qn = /^\d+$/.test(q) ? Number(q) : undefined;
-    if (pn !== undefined && qn !== undefined && pn !== qn) return pn < qn ? -1 : 1;
-    if (p !== q) return p < q ? -1 : 1;
+    if (p === q) continue;
+    const pn = /^\d+$/.test(p);
+    const qn = /^\d+$/.test(q);
+    if (pn && qn) return Number(p) < Number(q) ? -1 : 1;
+    if (pn !== qn) return pn ? -1 : 1;
+    return p < q ? -1 : 1;
   }
   return 0;
 }
