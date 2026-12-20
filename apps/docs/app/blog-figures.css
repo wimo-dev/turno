@@ -110,6 +110,23 @@
 .b-figure[data-kind="drawing"] {
   container-type: inline-size;
 }
+/* A row of identity marks (tb-orb in app/brand.css), each with its name under it. A child sets the
+   identity with data-id; the orb, its dial and its cursor take that palette. */
+.b-orbs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 28px 56px;
+  padding: 36px 16px;
+}
+.b-orbs > * {
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+}
+.b-orbs .tb-orb {
+  --tb-orb-size: 104px;
+}
 /* An image shows at its own size or narrower, never stretched past it. */
 .b-figure img,
 .b-compare img {
