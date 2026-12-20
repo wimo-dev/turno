@@ -43,13 +43,16 @@ const SIBLING = (other: string) => `<title>sibling</title><p>Page</p><iframe src
 
 let sb: Sandbox;
 let web: { url: string; other: string; server: Server };
+/** What a `?held` request waits for before it is answered. */
+let held: Promise<void> = Promise.resolve();
 const clients: Client[] = [];
 const saved: Record<string, string | undefined> = {};
 const ENV_KEYS = ["HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"] as const;
 
 beforeAll(async () => {
-  const server = createServer((req, res) => {
+  const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://x");
+    if (url.searchParams.has("held")) await held;
     const body =
       url.pathname === "/signin"
         ? SIGNIN
@@ -432,6 +435,93 @@ describe.skipIf(reason !== undefined)(
       expect(await page.frames()[1]!.evaluate(() => (document.getElementById("pw") as HTMLInputElement).value)).toBe(
         "",
       );
+    }, 60_000);
+
+    it("reads the focus again after a frame on its walk was replaced", async () => {
+      const client = await start();
+      const pages = hostPages();
+      await ok(client, "browser_navigate", { url: `${web.url}/nest` });
+      const page = pages[0]!;
+      // Every wait has a bound that names its step: a read of a frame being replaced can wait for good.
+      const bounded = <T>(work: Promise<T>, ms: number, step: string): Promise<T> => {
+        let timer: NodeJS.Timeout | undefined;
+        const late = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`no answer within ${ms} ms ${step}`)), ms);
+        });
+        return Promise.race([work, late]).finally(() => clearTimeout(timer));
+      };
+      /** The inner frame once its field has the focus, within 4 s (inside the key press's 5 s). */
+      const inner = async (step: string) => {
+        const until = Date.now() + 4_000;
+        for (;;) {
+          const frame = page.frames().find((f) => /\/inner$/.test(f.url()));
+          const read = frame?.evaluate(() => document.activeElement?.id === "pw").catch(() => false);
+          if (frame && (await bounded(read!, 1_000, "").catch(() => false))) return frame;
+          if (Date.now() >= until) throw new Error(`the inner frame's field had no focus within 4000 ms ${step}`);
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+      };
+      const before = await inner("after the navigation");
+      // As the walk reads the main frame's focused frame, that frame is replaced by a new one whose
+      // page is held back. The walk starts again and finds no field; only then is the new frame let
+      // load, and the read after that waits until its inner field has the focus.
+      let release = () => {};
+      held = new Promise<void>((resolve) => (release = resolve));
+      const proto = Object.getPrototypeOf(page.mainFrame()) as Frame;
+      const ownHandle = proto.evaluateHandle as (...a: unknown[]) => Promise<unknown>;
+      const ownEvaluate = proto.evaluate as (...a: unknown[]) => Promise<unknown>;
+      let replaced = false;
+      vi.spyOn(proto, "evaluateHandle").mockImplementation(async function (this: Frame, ...args: unknown[]) {
+        if (!replaced && this === page.mainFrame() && String(args[0]).includes("shadowRoot")) {
+          replaced = true;
+          await page.mainFrame().evaluate((src) => {
+            const frame = document.createElement("iframe");
+            frame.id = "outer";
+            frame.src = src;
+            document.getElementById("outer")!.replaceWith(frame);
+          }, `${web.other}/outer?held`);
+        }
+        return await ownHandle.apply(this, args);
+      });
+      // Each read of a frame's focus by the key press's check, as `path:what it found`. The flow
+      // recorder walks the focus too, after the check: its reads are left out.
+      const reads: string[] = [];
+      let restartedNone = false;
+      vi.spyOn(proto, "evaluate").mockImplementation(async function (this: Frame, ...args: unknown[]) {
+        if (!String(args[0]).includes("document.hasFocus") || new Error().stack?.includes("focusedField"))
+          return await ownEvaluate.apply(this, args);
+        if (restartedNone && this === page.mainFrame() && !reads.includes("focus confirmed"))
+          reads.push((await inner("before the read after the pause")) && "focus confirmed");
+        const got = await ownEvaluate.apply(this, args);
+        reads.push(`${new URL(this.url()).pathname}:${typeof got === "string" ? got : "field"}`);
+        if (replaced && !restartedNone && this === page.mainFrame() && got === "none") {
+          restartedNone = true;
+          release();
+        }
+        return got;
+      });
+      const typed = await bounded(
+        call(client, "browser_press_key", { key: "h" }),
+        15_000,
+        "from browser_press_key, whose action timeout is 5 s",
+      );
+      vi.restoreAllMocks();
+      release();
+      expect(replaced).toBe(true);
+      expect(reads).toEqual([
+        "/nest:frame",
+        "/nest:none",
+        "focus confirmed",
+        "/nest:frame",
+        "/outer:frame",
+        "/inner:field",
+      ]);
+      expect(typed.isError, typed.text).toBe(true);
+      expect(typed.text).toContain("that field takes a password");
+      const after = await inner("after the frame was replaced");
+      expect(after).not.toBe(before);
+      const value = after.evaluate(() => (document.getElementById("pw") as HTMLInputElement).value);
+      expect(await bounded(value, 1_000, "reading the new field's value")).toBe("");
     }, 60_000);
 
     it("reads a Numpad digit with no Shift in its key: a Shift a failed press left down writes it", async () => {

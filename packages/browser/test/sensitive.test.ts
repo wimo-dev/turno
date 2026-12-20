@@ -1,10 +1,11 @@
 import type { Page } from "patchright-core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { REDACTED, credentialName, redactNetworkText } from "../src/network-redact.js";
 import { Redactor } from "../src/redact.js";
 import {
   SENSITIVE_MARK,
   fieldKind,
+  focusedField,
   maskSnapshot,
   maskSnapshotJSON,
   namesTarget,
@@ -15,6 +16,7 @@ import {
 } from "../src/sensitive.js";
 import { cookieMaskReason } from "../src/storage-mask.js";
 import { TargetReads, deadlineIn } from "../src/target-read.js";
+import type { Deadline } from "../src/target-read.js";
 
 const field = (o: Partial<{ type: string; autocomplete: string; name: string; id: string }>) => ({
   type: "text",
@@ -442,5 +444,95 @@ describe("credentials in network output", () => {
     expect(out).toBe(JSON.stringify(JSON.parse(out), null, 2));
     const plain = '{"a":1}';
     expect(redactNetworkText(plain)).toBe(plain);
+  });
+});
+
+describe("the focus read of a key press, around its second read", () => {
+  /** A page whose main frame answers `reads` in turn (an Error rejects), then whatever `next` gives. */
+  function pageOf(reads: unknown[], next: () => unknown) {
+    const state = { closed: false, calls: 0 };
+    const frame = {
+      evaluate: async () => {
+        state.calls++;
+        const got = reads.length ? reads.shift() : next();
+        if (got instanceof Error) throw got;
+        return got;
+      },
+    };
+    const page = { mainFrame: () => frame, isClosed: () => state.closed } as unknown as Page;
+    return { page, state };
+  }
+  const cut = () => new Error("frame.evaluate: Execution context was destroyed, most likely because of a navigation");
+
+  it("reads again after each time its walk starts again", async () => {
+    const field = { type: "text", autocomplete: "", name: "note", id: "note" };
+    const { page, state } = pageOf([cut(), "none", cut(), "none", field], () => "none");
+    const by: Deadline = { showBy: Date.now() + 5_000, until: Date.now() + 5_000, ms: 5_000 };
+    expect(await focusedField(page, by)).toEqual(field);
+    expect(state.calls).toBe(5);
+  });
+
+  it("reports unread once the page closes during the pause before the second read", async () => {
+    const { page, state } = pageOf([cut(), "none"], () =>
+      state.closed ? new Error("frame.evaluate: Target page, context or browser has been closed") : "none",
+    );
+    // The second read answered "none": the page closes 20 ms into the pause that follows.
+    const own = page.mainFrame().evaluate;
+    Object.assign(page.mainFrame(), {
+      evaluate: async (...args: unknown[]) => {
+        const got = await (own as (...a: unknown[]) => Promise<unknown>)(...args);
+        if (state.calls === 2) setTimeout(() => (state.closed = true), 20);
+        return got;
+      },
+    });
+    const by: Deadline = { showBy: Date.now() + 5_000, until: Date.now() + 5_000, ms: 5_000 };
+    const start = Date.now();
+    expect(await focusedField(page, by)).toBe("unread");
+    expect(state.calls).toBe(3);
+    expect(Date.now() - start).toBeLessThan(2_000);
+  });
+
+  /** The result of `focusedField` once it has one, and whether it has. */
+  function track(read: Promise<unknown>) {
+    const out: { done: boolean; value?: unknown } = { done: false };
+    void read.then((value) => Object.assign(out, { done: true, value }));
+    return out;
+  }
+
+  it("reports unread once the deadline runs out during the pause before the second read", async () => {
+    vi.useFakeTimers();
+    try {
+      const { page, state } = pageOf([cut(), "none"], () => "none");
+      const by: Deadline = { showBy: Date.now() + 40, until: Date.now() + 40, ms: 40 };
+      const read = track(focusedField(page, by));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(state.calls).toBe(2);
+      // The pause is cut to the 40 ms left: still waiting at 39 ms, over at 40 ms with no other read.
+      await vi.advanceTimersByTimeAsync(39);
+      expect(read.done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(read).toEqual({ done: true, value: "unread" });
+      expect(state.calls).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reads the second time after the full pause when the deadline leaves room", async () => {
+    vi.useFakeTimers();
+    try {
+      const { page, state } = pageOf([cut(), "none"], () => "none");
+      const by: Deadline = { showBy: Date.now() + 5_000, until: Date.now() + 5_000, ms: 5_000 };
+      const read = track(focusedField(page, by));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(state.calls).toBe(2);
+      await vi.advanceTimersByTimeAsync(99);
+      expect(state.calls).toBe(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(state.calls).toBe(3);
+      expect(read).toEqual({ done: true, value: "none" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

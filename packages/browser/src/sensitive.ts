@@ -415,6 +415,9 @@ function focusIn(frame: Frame): Promise<FieldInfo | "frame" | "none"> {
 /** A read of the focus chain that has to start again from the main frame (`keysGoTo`). */
 class FocusMoved extends Error {}
 
+/** How long after a "none" `keysGoTo` reads the focus once more, when its walk started again. */
+const NONE_AGAIN_MS = 100;
+
 /**
  * The frame whose element has the focus in `frame`, or null for a frame element that has no
  * document. Throws `FocusMoved` when the focus is no longer on a frame element: it moved since
@@ -462,6 +465,11 @@ async function keysGoTo(
             return got;
           }),
         );
+  // After the walk started again (a frame went away, or the focus moved), a "none" is read once
+  // more, NONE_AGAIN_MS later and within the call's deadline, before it counts. Each start again
+  // earns that one more read.
+  let restarted = false;
+  let readAgain = false;
   for (;;) {
     if (Date.now() >= by.until) return late;
     try {
@@ -479,9 +487,14 @@ async function keysGoTo(
       // The focus did not move between the reads: each frame above still has its child focused.
       for (const [parent, child] of above)
         if ((await ask(parent, () => focusedChild(parent))) !== child) throw new FocusMoved();
-      return at === "none" ? "none" : { frame, info: at };
+      if (at !== "none") return { frame, info: at };
+      if (!restarted || readAgain) return "none";
+      readAgain = true;
+      await new Promise((resolve) => setTimeout(resolve, Math.min(NONE_AGAIN_MS, Math.max(0, by.until - Date.now()))));
     } catch (error) {
       if (error === late || error === silent) return error as { unread: string };
+      restarted = true;
+      readAgain = false;
       if (error instanceof FocusMoved) continue;
       if (page.isClosed()) return { unread: "its page closed" };
       if (cutByNavigation(error)) continue;
