@@ -332,12 +332,6 @@
   font: 500 14px/1.3 var(--sans);
   text-decoration: none;
 }
-.tb-lk {
-  color: var(--at);
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--a) 35%, transparent);
-  text-underline-offset: 3px;
-}
 
 /* The dark code block --------------------------------------------------------------------- */
 
@@ -370,18 +364,6 @@
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.16);
 }
-.tb-cb-tab {
-  height: 28px;
-  padding: 0 11px;
-  border-radius: 8px;
-  color: var(--codemut);
-  font: 500 11.5px/1 var(--sans);
-}
-.tb-cb-tab[data-on="y"],
-.tb-cb-tab[aria-selected="true"] {
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
-}
 .tb-cpy {
   margin-left: auto;
   height: 28px;
@@ -401,20 +383,10 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
-/* The prompt, comments, values and flags inside a command. */
+/* The prompt inside a command, which a reader selecting the line does not copy. */
 .tb-cb-p {
   color: var(--codemut);
   user-select: none;
-}
-.tb-cb-c {
-  color: var(--codemut);
-}
-.tb-cb-v {
-  color: var(--av);
-  transition: color 0.4s;
-}
-.tb-cb-f {
-  color: #c8cbe0;
 }
 
 /* Cards and windows ----------------------------------------------------------------------- */
@@ -442,13 +414,6 @@ a.tb-card:hover {
     0 0 0 1.5px var(--at),
     0 30px 50px -30px color-mix(in srgb, var(--a) 60%, transparent);
 }
-.tb-card-k {
-  color: var(--muted);
-  font: 500 11px/1 var(--mono);
-}
-.tb-card-q {
-  font: 400 27px/1.1 var(--serif);
-}
 .tb-card-t {
   font: 600 15px/1.3 var(--sans);
 }
@@ -456,22 +421,6 @@ a.tb-card:hover {
   color: var(--muted);
   font-size: 14px;
   line-height: 1.5;
-}
-.tb-card-go {
-  margin-top: auto;
-  padding-top: 6px;
-  color: var(--at);
-  font: 500 13.5px/1.3 var(--sans);
-}
-/* The square that holds a card's icon. */
-.tb-ic {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--a) 11%, transparent);
-  color: var(--at);
 }
 
 /* A browser window: the frame, its bar, its address. */
@@ -647,8 +596,7 @@ a.tb-card:hover {
   .tb-orb,
   .tb-card,
   .tb-fb,
-  .tb-veil,
-  .tb-cb-v {
+  .tb-veil {
     transition: none;
   }
 }
