@@ -1,0 +1,178 @@
+import { DocsBody, DocsDescription, DocsPage, DocsTitle, MarkdownCopyButton } from "fumadocs-ui/layouts/docs/page";
+import { createRelativeLink } from "fumadocs-ui/mdx";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import type { ComponentProps } from "react";
+import { PageFooter } from "@/components/docs/page-footer";
+import { getMDXComponents } from "@/components/mdx";
+import { ReleaseFacts } from "@/components/releases/release-facts";
+import { ReleaseList } from "@/components/releases/release-list";
+import { type PageLinks, withLinks } from "@/components/routes/metadata";
+import { placeOf } from "@/lib/areas";
+import { feedOf } from "@/lib/feed";
+import { i18n } from "@/lib/i18n";
+import { REPO } from "@/lib/layout.shared";
+import { isReleasePage } from "@/lib/releases";
+import { type SourcePage, source } from "@/lib/source";
+
+const TEXT: Record<string, { source: string; feed: string }> = {
+  en: { source: "View source", feed: "Feed" },
+  es: { source: "Ver el código fuente", feed: "Feed" },
+};
+
+const FALLBACK: Record<string, string> = {
+  es: "Esta página todavía no está traducida, así que la ves en inglés.",
+};
+
+/**
+ * The note over a page of another language that is the English page standing in for a missing
+ * translation: the loader gives every language the English files it does not have, as the same
+ * objects. None on a translated page. The blog's views say it too (components/routes/blog.tsx).
+ */
+export function fallbackNote(page: SourcePage, lang: string, slugs: string[]): string | undefined {
+  return isFallback(page, lang, slugs) ? FALLBACK[lang] : undefined;
+}
+
+/** Whether the page of another language is the English page standing in for a missing translation. */
+function isFallback(page: SourcePage, lang: string, slugs: string[]): boolean {
+  return lang !== i18n.defaultLanguage && source.getPage(slugs, i18n.defaultLanguage)?.data === page.data;
+}
+
+/** The page's file on GitHub: `page.path` names the English file even for a translation. */
+export function sourceUrl(page: SourcePage): string {
+  return `${REPO}/blob/main/apps/docs/content/${encodeURI(sourceFile(page))}`;
+}
+
+function sourceFile(page: SourcePage): string {
+  const marker = "/content/";
+  const at = page.absolutePath?.lastIndexOf(marker) ?? -1;
+  return at === -1 ? page.path : page.absolutePath!.slice(at + marker.length);
+}
+
+/**
+ * A page of the content folder, by its full slugs: the docs route passes ["docs", ...] and the
+ * releases route ["releases", ...]. A release page gets its facts (date, packages, older and
+ * newer) from its frontmatter, under the title. The blog has views of its own (components/routes/blog.tsx).
+ */
+export function DocsPageView({ lang, slugs }: { lang: string; slugs: string[] }) {
+  const page = source.getPage(slugs, lang);
+  if (!page) notFound();
+
+  const t = TEXT[lang] ?? TEXT.en!;
+  const fallback = fallbackNote(page, lang, slugs);
+  // The English text of a fallback page says so to screen readers and translators.
+  const contentLang = fallback ? i18n.defaultLanguage : undefined;
+  const place = placeOf(source.getPageTree(lang), lang, page.url);
+  // The three lists of releases (the pages under /releases that are not a version) offer their
+  // feed next to the other page actions.
+  const feed = isReleasePage(page) ? undefined : feedOf(page.url, lang);
+  const MDX = page.data.body;
+  return (
+    <DocsPage toc={page.data.toc} full={page.data.full} breadcrumb={{ enabled: false }} slots={{ footer: PageFooter }}>
+      <header className="d-head">
+        {fallback ? <p className="d-fallback">{fallback}</p> : null}
+        {place ? (
+          <p className="d-eyebrow">
+            <Link href={place.area.href}>{place.area.name}</Link>
+            {place.groups.map((group) => (
+              <span key={group}>
+                <span aria-hidden className="d-eyebrow-sep">
+                  /
+                </span>
+                {group}
+              </span>
+            ))}
+          </p>
+        ) : null}
+        <DocsTitle lang={contentLang} className="d-title">
+          {page.data.title}
+        </DocsTitle>
+        <DocsDescription lang={contentLang} className="d-description">
+          {page.data.description}
+        </DocsDescription>
+        <div className="d-actions">
+          <MarkdownCopyButton markdownUrl={`${page.url}.md`} className="d-action" />
+          <a href={sourceUrl(page)} rel="noreferrer noopener" target="_blank" className="d-action">
+            {t.source}
+          </a>
+          {feed ? (
+            <a href={feed.href} type="application/atom+xml" className="d-action">
+              {t.feed}
+            </a>
+          ) : null}
+        </div>
+      </header>
+      {isReleasePage(page) ? <ReleaseFacts page={page} lang={lang} /> : null}
+      <DocsBody lang={contentLang}>
+        <MDX
+          components={getMDXComponents({
+            a: createRelativeLink(source, page),
+            // The lists link the pages of the reader's language.
+            ReleaseList: (props: ComponentProps<typeof ReleaseList>) => <ReleaseList {...props} lang={lang} />,
+          })}
+        />
+      </DocsBody>
+    </DocsPage>
+  );
+}
+
+/** The slugs of one language under one section ("docs", "releases" or "blog"), for generateStaticParams. */
+export function pageParams(lang: string, section: string) {
+  return source
+    .generateParams()
+    .filter((p) => p.lang === lang && p.slug[0] === section)
+    .map((p) => ({ slug: p.slug.slice(1) }));
+}
+
+/**
+ * The canonical and language links of a page of the content folder. A page with its own text in
+ * its language is canonical at its own address. A fallback page (the English text under /es) is
+ * the same content as the English page, so it points there and is left out of the language links.
+ * Only the languages that have their own version of the page are linked to each other, with
+ * English as the default.
+ */
+function pageLinks(lang: string, slugs: string[]): PageLinks {
+  const page = source.getPage(slugs, lang);
+  if (!page) notFound();
+  const english = source.getPage(slugs, i18n.defaultLanguage);
+  if (english && isFallback(page, lang, slugs)) return { canonical: english.url };
+  const versions = i18n.languages.flatMap((code) => {
+    const version = source.getPage(slugs, code);
+    // A language without its own file gets the English page as the same object: not a version.
+    return version && (code === i18n.defaultLanguage || version.data !== english?.data) ? [version] : [];
+  });
+  if (versions.length < 2) return { canonical: page.url };
+  const languages: Record<string, string> = Object.fromEntries(versions.map((version) => [version.locale ?? i18n.defaultLanguage, version.url]));
+  if (english) languages["x-default"] = english.url;
+  return { canonical: page.url, languages };
+}
+
+/**
+ * A content page's metadata with its canonical link, language links and og:url set last. The blog's
+ * routes wrap the blog's metadata in it too, so the social fields of a post cannot point a fallback
+ * page anywhere but its canonical address.
+ */
+export function withPageLinks(metadata: Metadata, lang: string, slugs: string[]): Metadata {
+  return withLinks(metadata, lang, pageLinks(lang, slugs));
+}
+
+export function pageMetadata(lang: string, slugs: string[]): Metadata {
+  const page = source.getPage(slugs, lang);
+  if (!page) notFound();
+  const feed = feedOf(page.url, lang);
+  return withPageLinks(
+    {
+      title: page.data.title,
+      description: page.data.description,
+      alternates: {
+        types: {
+          "text/markdown": `${page.url}.md`,
+          ...(feed ? { "application/atom+xml": [{ url: feed.href, title: feed.title }] } : {}),
+        },
+      },
+    },
+    lang,
+    slugs,
+  );
+}

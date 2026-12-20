@@ -1,0 +1,38 @@
+import { notFound } from "next/navigation";
+import { blogCard, INK } from "@/components/blog/card";
+import { releaseDate } from "@/components/releases/data";
+import { postPages } from "@/lib/blog";
+import { AUTHOR } from "@/lib/blog-frontmatter";
+
+/*
+ * The social card of each post (components/blog/card.tsx): the title, the post's headline number
+ * (`stat`) when it has one, and the date and author at the foot. The page routes are catch-alls
+ * under two root layouts, so the card is a route of its own instead of an opengraph-image file.
+ */
+
+export const revalidate = false;
+// Every post's card is built ahead; any other path is a 404.
+export const dynamicParams = false;
+
+export function generateStaticParams() {
+  return postPages("en").map((page) => ({ slug: page.slugs[1]! }));
+}
+
+export async function GET(_req: Request, { params }: RouteContext<"/og/blog/[slug]/card.png">) {
+  const { slug } = await params;
+  const page = postPages("en").find((post) => post.slugs[1] === slug);
+  if (!page) notFound();
+  const { title, date, stat } = page.data;
+  return blogCard({
+    headline: title,
+    stat,
+    // The renderer treats a fragment as one child, so the two parts are passed as a list to keep
+    // the gap of the foot between them.
+    foot: [
+      <span key="date">{releaseDate(date).toUpperCase()}</span>,
+      <span key="author" style={{ color: INK }}>
+        {AUTHOR.name.toUpperCase()}
+      </span>,
+    ],
+  });
+}

@@ -1,0 +1,123 @@
+/*
+ * The thread down the left gutter, on the same x as the chapters' knots: the middle of the
+ * gutter of `.t-wrap` (1280 px wide at most, centered, padded by --gutter).
+ */
+.thread {
+  display: none;
+}
+@media (min-width: 1200px) {
+  .thread {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(max(0px, (100% - 1280px) / 2) + var(--gutter) / 2);
+    display: block;
+    width: 0;
+    pointer-events: none;
+  }
+  .thread::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -0.5px;
+    width: 1px;
+    background: linear-gradient(
+      to bottom,
+      color-mix(in oklab, var(--tone-keep) 70%, transparent) calc(100% - 200px),
+      transparent
+    );
+  }
+  /* Over the hero's last stretch the thread fades in from the sky: it comes down from there. */
+  .thread::after {
+    content: "";
+    position: absolute;
+    bottom: 100%;
+    left: -0.5px;
+    width: 1px;
+    height: clamp(96px, 18vh, 200px);
+    background: linear-gradient(to bottom, transparent, color-mix(in oklab, var(--tone-keep) 70%, transparent));
+  }
+}
+
+/* Where the thread comes in under the hero: an empty square on the hero's last hairline. */
+.socket {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  translate: -50% -50%;
+  border: 1px solid var(--tone-keep);
+  background: var(--paper);
+}
+/* The conversation's id, written along the thread the way the hero writes it on its own. */
+.id {
+  position: absolute;
+  top: 16px;
+  left: 0;
+  translate: -50% 0;
+  padding: 6px 0;
+  background: var(--paper);
+  color: var(--tone-keep);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  writing-mode: vertical-rl;
+}
+
+/*
+ * The bead: it leaves the socket and holds the middle of the screen while the thread passes
+ * under it. A ring of paper keeps it off the line; the halo is its light.
+ */
+.bead {
+  position: sticky;
+  top: calc(50vh - 3.5px);
+  display: block;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  background: var(--tone-keep);
+  box-shadow:
+    0 0 0 2px var(--paper),
+    0 0 14px 3px color-mix(in oklab, var(--tone-keep) 55%, transparent);
+}
+
+/* The list of chapters ------------------------------------------------------------------------ */
+
+.list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 10px;
+  row-gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dim);
+}
+/* Padded like the items, so with the list pulled 8 px left the words line up with the column. */
+.listLabel {
+  padding: 4px 8px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.items {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.item {
+  display: inline-flex;
+  padding: 4px 8px;
+  color: var(--ink);
+  transition: none;
+}
+.item:hover,
+.item:focus-visible {
+  background: var(--ink);
+  color: var(--paper);
+}
