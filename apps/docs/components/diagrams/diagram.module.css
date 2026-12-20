@@ -1258,3 +1258,109 @@
   display: grid;
   gap: 4px;
 }
+
+/* The profile that opens each folder ------------------------------------------------------ */
+
+.tree {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.trow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "name pill"
+    "note note";
+  align-items: center;
+  gap: 6px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.trow:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+@container (min-width: 560px) {
+  .trow {
+    grid-template-columns: 124px 96px minmax(0, 1fr);
+    grid-template-areas: "name pill note";
+  }
+}
+.tname {
+  grid-area: name;
+  color: var(--ink);
+  font: 400 13px/1.6 var(--mono);
+  white-space: pre;
+}
+.branch {
+  color: var(--muted);
+}
+.rule {
+  font-weight: 600;
+}
+.tpill {
+  grid-area: pill;
+  justify-self: start;
+}
+.tnote {
+  grid-area: note;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* The status line ------------------------------------------------------------------------- */
+
+.status {
+  margin: 0;
+}
+/* The two lines keep their columns and scroll inside the block on a narrow screen. */
+.statusBody {
+  padding: 14px 18px 16px;
+  overflow-x: auto;
+  font: 400 12px/32px var(--mono);
+}
+.statusLine {
+  white-space: nowrap;
+}
+.mark {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-left: 3px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.9);
+  color: #000;
+  font: 700 12px/1 var(--sans);
+  vertical-align: super;
+}
+.legend {
+  display: grid;
+  gap: 7px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+@container (min-width: 560px) {
+  .legend {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.legend > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--chip);
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.legend .t {
+  display: inline;
+  font-size: 12.5px;
+}

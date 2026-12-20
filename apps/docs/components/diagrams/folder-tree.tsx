@@ -1,6 +1,10 @@
+import s from "./diagram.module.css";
+import { DiagramFrame } from "./frame";
+
 /**
- * A folder tree where each folder shows the profile that opens it, in that profile's color:
- * a rule covers a folder and everything under it, and the longest matching path wins.
+ * A folder tree where each folder shows the profile that opens it, in that profile's palette and
+ * by name: a rule covers a folder and everything under it, and the longest matching path wins.
+ * Folders that carry a rule are in bold.
  */
 type Row = { depth: number; last: boolean[]; name: string; profile: "work" | "personal"; note: string; rule?: boolean };
 
@@ -13,35 +17,34 @@ const ROWS: Row[] = [
   { depth: 1, last: [true], name: "notes/", profile: "personal", note: "no rule: the default profile" },
 ];
 
-const PILL: Record<Row["profile"], string> = { work: "var(--pill-work)", personal: "var(--pill-personal)" };
+const PALETTE: Record<Row["profile"], string> = { work: "tb-pal-w", personal: "tb-pal-p" };
 
 function branch(row: Row): string {
   if (row.depth === 0) return "";
-  const lead = row.last.slice(0, -1).map((l) => (l ? "   " : "│  ")).join("");
+  const lead = row.last
+    .slice(0, -1)
+    .map((l) => (l ? "   " : "│  "))
+    .join("");
   return `${lead}${row.last.at(-1) ? "└─ " : "├─ "}`;
 }
 
 export function FolderTree() {
   return (
-    <figure className="not-prose my-6 overflow-x-auto rounded-xl border bg-fd-card p-4" aria-label="A folder tree with the profile that opens each folder">
-      <table className="w-full min-w-[560px] border-separate border-spacing-y-1 font-mono text-[13px] leading-6">
-        <tbody>
-          {ROWS.map((row) => (
-            <tr key={`${row.depth}-${row.name}`}>
-              <td className="whitespace-pre pr-4 text-fd-foreground">
-                <span className="text-fd-muted-foreground">{branch(row)}</span>
-                <span className={row.rule ? "font-semibold" : undefined}>{row.name}</span>
-              </td>
-              <td className="pr-4">
-                <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold text-white" style={{ backgroundColor: PILL[row.profile] }}>
-                  {row.profile}
-                </span>
-              </td>
-              <td className="font-sans text-xs text-fd-muted-foreground">{row.note}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </figure>
+    <DiagramFrame title="The profile that opens each folder" description="A folder tree with the profile that opens each folder">
+      <ul className={s.tree}>
+        {ROWS.map((row) => (
+          <li key={`${row.depth}-${row.name}`} className={s.trow}>
+            <span className={s.tname}>
+              <span className={s.branch} aria-hidden="true">
+                {branch(row)}
+              </span>
+              <span className={row.rule ? s.rule : undefined}>{row.name}</span>
+            </span>
+            <span className={`tb-pill tb-pill-a tb-pill-m ${PALETTE[row.profile]} ${s.tpill}`}>{row.profile}</span>
+            <span className={s.tnote}>{row.note}</span>
+          </li>
+        ))}
+      </ul>
+    </DiagramFrame>
   );
 }

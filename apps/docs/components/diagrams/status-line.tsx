@@ -1,6 +1,10 @@
+import s from "./diagram.module.css";
+import { DiagramFrame } from "./frame";
+
 /**
- * The status line with each part numbered, in its Unicode look (docs/ui.md). The values are an
- * example; the legend under it says what each part means.
+ * The status line with each part numbered, in its Unicode look (docs/ui.md), on the dark block of
+ * the terminal. The values are an example and the colors are the terminal's; the numbered list
+ * under it says what each part means, and is the drawing's text alternative.
  */
 const PARTS: [string, string][] = [
   ["Profile and plan", "The pill. Its color comes from the profile's color in config.toml."],
@@ -15,62 +19,67 @@ const PARTS: [string, string][] = [
 ];
 
 function Mark({ n }: { n: number }) {
-  return (
-    <sup className="ml-0.5 inline-flex size-4 items-center justify-center rounded-full bg-white/90 align-super font-sans text-[10px] font-bold leading-none text-black">
-      {n}
-    </sup>
-  );
+  return <sup className={s.mark}>{n}</sup>;
 }
 
 const sep = <span className="text-[#5c6370]"> │ </span>;
 
 export function StatusLine() {
   return (
-    <figure className="not-prose my-6 overflow-hidden rounded-xl border">
-      <div className="overflow-x-auto px-5 py-5 font-mono text-xs leading-8" style={{ backgroundColor: "var(--term-bg)", color: "var(--term-fg)" }}>
-        <div className="whitespace-nowrap">
-          <span className="rounded-sm px-2 py-0.5 font-semibold text-white" style={{ backgroundColor: "#2457f5" }}>
-            ◉ work · Max
+    <DiagramFrame title="The status line">
+      <div className={`tb-cb ${s.status}`}>
+        <div className="tb-cbh">
+          <span className="tb-cbd" aria-hidden="true">
+            <i />
+            <i />
+            <i />
           </span>
-          <Mark n={1} />
-          {sep}
-          <span className="text-[#98c379]">⧗ ▰▰▰▱▱▱▱▱ 41%</span> <span className="text-[#abb2bf]">↺ 2h01m</span>
-          <Mark n={2} />
-          {sep}
-          <span className="text-[#e5c07b]">▦ ▰▰▰▰▰▱▱▱ 67%</span> <span className="text-[#abb2bf]">↺ 2d7h</span>
-          <Mark n={3} />
-          {sep}
-          <span className="text-[#98c379]">◔ [##--------] 23%</span> 230k/1M
-          <Mark n={4} />
-          {sep}
-          <span className="text-[#98c379]">▮ ~38 turns</span>
-          <Mark n={5} />
         </div>
-        <div className="whitespace-nowrap">
-          <span className="font-semibold text-[#61afef]">▣ acme</span>
-          {sep}
-          <span className="text-[#56b6c2]">⎇ main</span>
-          <Mark n={6} />
-          {sep}± <span className="text-[#98c379]">+128</span> <span className="text-[#e06c75]">−14</span>
-          <Mark n={7} />
-          {sep}
-          <span className="text-[#c678dd]">◈ Opus 5.5 ✦ high</span>
-          <Mark n={8} />
-          {sep}
-          <span className="font-semibold text-[#98c379]">$4.82</span> <span className="text-[#abb2bf]">(sub $1)</span>
-          <Mark n={9} />
+        <div className={s.statusBody}>
+          <div className={s.statusLine}>
+            <span className="rounded-sm px-2 py-0.5 font-semibold text-white" style={{ backgroundColor: "#2457f5" }}>
+              ◉ work · Max
+            </span>
+            <Mark n={1} />
+            {sep}
+            <span className="text-[#98c379]">⧗ ▰▰▰▱▱▱▱▱ 41%</span> <span className="text-[#abb2bf]">↺ 2h01m</span>
+            <Mark n={2} />
+            {sep}
+            <span className="text-[#e5c07b]">▦ ▰▰▰▰▰▱▱▱ 67%</span> <span className="text-[#abb2bf]">↺ 2d7h</span>
+            <Mark n={3} />
+            {sep}
+            <span className="text-[#98c379]">◔ [##--------] 23%</span> 230k/1M
+            <Mark n={4} />
+            {sep}
+            <span className="text-[#98c379]">▮ ~38 turns</span>
+            <Mark n={5} />
+          </div>
+          <div className={s.statusLine}>
+            <span className="font-semibold text-[#61afef]">▣ acme</span>
+            {sep}
+            <span className="text-[#56b6c2]">⎇ main</span>
+            <Mark n={6} />
+            {sep}± <span className="text-[#98c379]">+128</span> <span className="text-[#e06c75]">−14</span>
+            <Mark n={7} />
+            {sep}
+            <span className="text-[#c678dd]">◈ Opus 5.5 ✦ high</span>
+            <Mark n={8} />
+            {sep}
+            <span className="font-semibold text-[#98c379]">$4.82</span> <span className="text-[#abb2bf]">(sub $1)</span>
+            <Mark n={9} />
+          </div>
         </div>
       </div>
-      <ol className="grid gap-x-6 gap-y-2 border-t bg-fd-card p-5 text-sm sm:grid-cols-2">
+      <ol className={s.legend}>
         {PARTS.map(([name, what], i) => (
-          <li key={name} className="flex gap-2.5">
-            <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-fd-foreground text-[11px] font-bold text-fd-background">{i + 1}</span>
+          <li key={name}>
+            <span className={s.num}>{i + 1}</span>
             <span>
-              <span className="font-medium text-fd-foreground">{name}.</span> <span className="text-fd-muted-foreground">{what}</span>
+              <span className={s.t}>{name}.</span> {what}
             </span>
           </li>
         ))}
       </ol>
-    </figure>
+    </DiagramFrame>
   );
 }
