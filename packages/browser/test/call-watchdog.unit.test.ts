@@ -391,6 +391,17 @@ describe("call watchdog", () => {
     );
   });
 
+  it("names the phase a call was in when no part of it is named", () => {
+    const stuck = { tool: "browser_click", limitMs: 90_000, pending: "browser_click itself", dialogs: [] };
+    expect(stuckMessage({ ...stuck, step: "observe" })).toContain(
+      "Still pending: browser_click itself (in the reads of the page after the call).",
+    );
+    expect(stuckMessage({ ...stuck, step: "paceHold" })).toContain(
+      "Still pending: browser_click itself (in the pace's hold for its slot).",
+    );
+    expect(stuckMessage(stuck)).toContain("Still pending: browser_click itself. What it did");
+  });
+
   it("says what was pending, where, and the dialog that holds the page", () => {
     const text = stuckMessage({
       tool: "browser_click",

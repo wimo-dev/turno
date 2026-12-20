@@ -28,6 +28,18 @@ describe("CallClock", () => {
     expect(clock.snapshot()).toEqual({ guard: 5, action: 11, settle: 20, observe: 7 });
   });
 
+  it("says which phase the call is in now: the innermost open span, none once all ended", () => {
+    const { clock } = manual();
+    expect(clock.phase).toBeUndefined();
+    const action = clock.start("action");
+    const settle = clock.start("settle");
+    expect(clock.phase).toBe("settle");
+    settle();
+    expect(clock.phase).toBe("action");
+    action();
+    expect(clock.phase).toBeUndefined();
+  });
+
   it("rounds each phase to 0.1 ms and leaves out the phases that never ran", () => {
     const { clock } = manual();
     clock.add("guard", 1.26);

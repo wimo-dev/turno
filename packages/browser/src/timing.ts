@@ -30,6 +30,8 @@ export type ActionTiming = {
   resultTokens?: number;
 };
 
+/** A phase of a call (`ActionTiming`, without `resultTokens`, which is not a time). */
+export type CallPhase = Exclude<keyof ActionTiming, "resultTokens">;
 type Phase = keyof ActionTiming;
 
 /** The order a call goes through its phases in, which is the order a report lists them in. */
@@ -79,6 +81,12 @@ export class CallClock {
       if (span.parent) span.parent.inside += took;
       if (this.innermost === span) this.innermost = span.parent;
     };
+  }
+
+  /** The phase the call is in now (its innermost open span), if any: the watchdog names it. */
+  get phase(): CallPhase | undefined {
+    const phase = this.innermost?.phase;
+    return phase === "resultTokens" ? undefined : phase;
   }
 
   /** Adds `ms` to `phase` (for `resultTokens`, a count of tokens). */

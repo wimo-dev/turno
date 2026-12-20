@@ -1,3 +1,4 @@
+import type { CallPhase } from "./timing.js";
 import type { PaceGate } from "./pace-gate.js";
 import { parseDuration } from "./units.js";
 
@@ -89,6 +90,8 @@ export interface Stuck {
   limitMs: number;
   /** The part of the call that had not finished, like "browser_click itself". */
   pending: string;
+  /** The phase the call was in as it was answered (`CallClock.phase`), when no part is named. */
+  step?: CallPhase;
   url?: string;
   dialogs: readonly OpenDialog[];
   /** `"dialog"`: answered because a dialog opened during the call, before the limit. */
@@ -96,6 +99,20 @@ export interface Stuck {
   /** Where a `ScriptLimit` was: its limit ran from the start or the end of the call's script. */
   phase?: ScriptPhase;
 }
+
+/** What each phase of a call is, in the watchdog's answer (`timing.ts`). */
+const STEP_WORDS: Record<CallPhase, string> = {
+  resolve: "the reading of its target",
+  guard: "the checks turno runs on the page around the action",
+  paceHold: "the pace's hold for its slot",
+  map: "the mapping of its target",
+  post: "the step after the action",
+  action: "the action",
+  settle: "the wait after the action for the page to be done with it",
+  effect: "the check of what the action did",
+  observe: "the reads of the page after the call",
+  serialize: "the redaction of its result",
+};
 
 const seconds = (ms: number) => `${Math.round(ms / 100) / 10} s`;
 
@@ -106,7 +123,7 @@ export function stuckMessage(s: Stuck): string {
       ? `${s.tool} did not finish once the page${where} opened a dialog`
       : `${s.tool} did not finish within ${seconds(s.limitMs)}${s.phase ? PHASE_FROM[s.phase] : ""}${where}`;
   const lines = [
-    `${why}, so this server answers it now and keeps serving: the next calls run. Still pending: ${s.pending}. What it did in the browser stays done, and its result, if it comes, is dropped.`,
+    `${why}, so this server answers it now and keeps serving: the next calls run. Still pending: ${s.pending}${s.step ? ` (in ${STEP_WORDS[s.step]})` : ""}. What it did in the browser stays done, and its result, if it comes, is dropped.`,
   ];
   for (const d of s.dialogs)
     lines.push(

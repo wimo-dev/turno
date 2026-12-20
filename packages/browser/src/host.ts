@@ -209,7 +209,7 @@ import {
 import { DEFAULT_STEP_WAIT_MS, type OpenStep, StepTable } from "./step-wait.js";
 import { type SnapshotForm, compactResultText, compactSnapshot, snapshotForm } from "./snapshot-compact.js";
 import { SnapshotDeltas } from "./snapshot-delta.js";
-import { CallClock, currentClock, resultTokens, timed, withClock, withLastText } from "./timing.js";
+import { CallClock, type CallPhase, currentClock, resultTokens, timed, withClock, withLastText } from "./timing.js";
 import { type Tuning, type TuningFlags, resolveTuning } from "./tuning.js";
 import { type UiLocale, uiLocale, uiStrings } from "./ui-strings.js";
 import { codeHelper } from "./code-helper.js";
@@ -1790,7 +1790,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           )
         : [];
     };
-    const state = {
+    const state: Parameters<typeof calls.run>[0] = {
       started: performance.now(),
       ...(typeof limit === "number" ? {} : { limit, dialogCutoff: dialogRecheck(dialogs) }),
     };
@@ -1818,6 +1818,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       () => this.watch.paused || this.steps.running !== undefined,
       async (reason) => {
         for (const call of scriptCalls) call.answered();
+        // What held the call, read together as it is answered, before anything is awaited: the part
+        // and the phase may change while the answer looks up the page.
+        const held = { part: state.part, step: clock.phase };
         return this.host.redactor.result(
           errorResult(
             // A tab call is held by the tab it is on now (a new one), never by a dialog it left.
@@ -1828,6 +1831,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
               limit,
               reason,
               name === "browser_tabs" ? shown(await this.currentPageOf(key).catch(() => undefined)) : shown(callPage),
+              held,
             ),
             json,
           ),
@@ -2176,10 +2180,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private async stuck(
     name: string,
     key: string,
-    call: { limit?: ScriptLimit; part?: string },
+    call: { limit?: ScriptLimit },
     limit: number | ScriptLimit,
     reason: "limit" | "dialog",
     shown: Page | undefined,
+    held: { part?: string; step?: CallPhase },
   ): Promise<string> {
     let timer: NodeJS.Timeout | undefined;
     const page =
@@ -2202,8 +2207,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       limitMs: typeof limit === "number" ? limit : limit.ms,
       ...(typeof limit === "number" ? {} : { phase: limit.phase }),
       pending:
-        call.part ??
+        held.part ??
         (call.limit?.phase === "before" ? "the checks turno runs on the page before the script" : `${name} itself`),
+      // The phase it was in, when no part is named: the action, the wait after it, the reads after the call.
+      ...(held.part === undefined && held.step ? { step: held.step } : {}),
       ...(url ? { url } : {}),
       dialogs: page ? (this.openDialogs.get(page) ?? []) : [],
       reason,
