@@ -2,73 +2,150 @@
 @import "fumadocs-ui/css/neutral.css";
 @import "fumadocs-ui/css/preset.css";
 
-/* turno's blue, from the logo (docs/assets): #2457F5 on light, #4C7DFF on dark. */
+/*
+ * The tokens of the redesign, with the names its canvas uses so its CSS ports as written. Light
+ * on :root, dark on .dark (the class next-themes sets on html). The identity palette (--a, --a2,
+ * --a3) is school unless an ancestor sets data-id="work" or data-id="personal".
+ */
 :root {
-  /* Surfaces: paper and ink, with hairlines. Fumadocs reads these names. */
-  --color-fd-background: #ffffff;
-  --color-fd-foreground: #0b0c0f;
-  --color-fd-card: #f7f7f8;
-  --color-fd-card-foreground: #0b0c0f;
-  --color-fd-popover: #ffffff;
-  --color-fd-popover-foreground: #0b0c0f;
-  --color-fd-muted: #f1f1f3;
-  --color-fd-muted-foreground: #565b66;
-  --color-fd-secondary: #f1f1f3;
-  --color-fd-secondary-foreground: #0b0c0f;
-  --color-fd-accent: #ececef;
-  --color-fd-accent-foreground: #0b0c0f;
-  --color-fd-border: #e2e3e7;
-  /* turno's blue, from the logo (docs/assets): #2457F5 on light, #4C7DFF on dark. */
-  --color-fd-primary: #2457f5;
-  --color-fd-primary-foreground: #ffffff;
-  --color-fd-ring: #2457f5;
-  --turno-1: #acbffb;
-  --turno-2: #809ef9;
-  --turno-3: #5079f7;
-  --turno-4: #2457f5;
-  --turno-ink: #16161d;
+  --school-a: #2457f5;
+  --school-a2: #8b6cf7;
+  --school-a3: #ffbe7a;
+  --work-a: #c8381d;
+  --work-a2: #f0457e;
+  --work-a3: #ffc94d;
+  --personal-a: #0b7a5e;
+  --personal-a2: #2ea8c9;
+  --personal-a3: #d9e86a;
+
+  --page: #fff;
+  --ink: #15141d;
+  --muted: #5f5b6e;
+  --line: rgba(21, 20, 29, 0.1);
+  --chip: rgba(21, 20, 29, 0.05);
+  --glass: rgba(255, 255, 255, 0.72);
+  --sheen: rgba(255, 255, 255, 0.95);
+  --code: #0f1017;
+  --codeink: #e9eaf2;
+  --codemut: #8a8ea1;
+  --win: #fff;
+  --bar: #f0eff5;
+  --ok: #0f7a45;
+  --warn: #9a4a05;
+  --serif: var(--font-instrument-serif), "Instrument Serif", "Iowan Old Style", Georgia, serif;
+  --sans: var(--font-geist-sans), Geist, ui-sans-serif, system-ui, sans-serif;
+  --mono: var(--font-geist-mono), "Geist Mono", ui-monospace, Menlo, monospace;
+  /* The height of the site header (components/site/site-header.tsx). */
+  --tb-header-h: 64px;
+}
+
+.dark {
+  --page: #0b0b12;
+  --ink: #f2f0fa;
+  --muted: #a5a1b6;
+  --line: rgba(242, 240, 250, 0.12);
+  --chip: rgba(242, 240, 250, 0.07);
+  --glass: rgba(16, 15, 26, 0.72);
+  --sheen: rgba(255, 255, 255, 0.09);
+  --code: #14131e;
+  --win: #16151f;
+  --bar: #201e2c;
+  --ok: #49d08a;
+  --warn: #f2a94a;
+}
+
+@media (max-width: 899px) {
+  :root {
+    --tb-header-h: 56px;
+  }
+}
+
+:root,
+[data-id="school"] {
+  --a: var(--school-a);
+  --a2: var(--school-a2);
+  --a3: var(--school-a3);
+}
+[data-id="work"] {
+  --a: var(--work-a);
+  --a2: var(--work-a2);
+  --a3: var(--work-a3);
+}
+[data-id="personal"] {
+  --a: var(--personal-a);
+  --a2: var(--personal-a2);
+  --a3: var(--personal-a3);
+}
+/* A custom property resolves where it is declared, so what derives from --a is declared again
+   wherever --a changes. --at is the accent as text: lighter on dark so it keeps its contrast. */
+:root,
+[data-id="school"],
+[data-id="work"],
+[data-id="personal"] {
+  --at: var(--a);
+  --av: color-mix(in oklab, var(--a) 42%, #fff);
+}
+.dark,
+.dark [data-id="school"],
+.dark [data-id="work"],
+.dark [data-id="personal"] {
+  --at: color-mix(in oklab, var(--a) 48%, #fff);
+}
+
+/* Fumadocs draws its chrome with these: they follow the tokens, so every page takes the new
+   surfaces and ink. The opaque mixes stand where Fumadocs needs a solid fill (menus, popovers). */
+:root,
+.dark,
+.dark #nd-sidebar {
+  --color-fd-background: var(--page);
+  --color-fd-foreground: var(--ink);
+  --color-fd-card: color-mix(in srgb, var(--ink) 3%, var(--win));
+  --color-fd-card-foreground: var(--ink);
+  --color-fd-popover: var(--win);
+  --color-fd-popover-foreground: var(--ink);
+  --color-fd-muted: color-mix(in srgb, var(--ink) 5%, var(--page));
+  --color-fd-muted-foreground: var(--muted);
+  --color-fd-secondary: color-mix(in srgb, var(--ink) 5%, var(--page));
+  --color-fd-secondary-foreground: var(--ink);
+  --color-fd-accent: color-mix(in srgb, var(--ink) 8%, var(--page));
+  --color-fd-accent-foreground: var(--ink);
+  --color-fd-border: var(--line);
+  --color-fd-primary: var(--at);
+  --color-fd-primary-foreground: var(--page);
+  --color-fd-ring: var(--at);
+}
+
+/*
+ * The variables of the site before the redesign, still read by the home page and the diagrams.
+ * They derive from the new palette: blue is school, the tones are the identities.
+ */
+:root,
+.dark {
+  --turno-1: color-mix(in srgb, var(--at) 40%, var(--page));
+  --turno-2: color-mix(in srgb, var(--at) 58%, var(--page));
+  --turno-3: color-mix(in srgb, var(--at) 80%, var(--page));
+  --turno-4: var(--at);
+  --turno-ink: var(--ink);
   /*
    * Color means account. Blue is turno itself, the part that stays; every other tone is an
    * account that can change. Each tone reads at 4.5:1 or better on the page background.
    */
-  --tone-keep: #2457f5;
-  --tone-work: #6a45f0;
-  --tone-personal: #127a3e;
+  --tone-keep: var(--at);
+  --tone-work: var(--work-a);
+  --tone-personal: var(--personal-a);
   --tone-third: #a8500a;
   /* Profile pills, as the status line draws them. */
   --pill-work: var(--tone-work);
   --pill-personal: var(--tone-personal);
   --pill-codex: var(--tone-third);
-  --term-bg: #0f1117;
-  --term-fg: #d7dae0;
-  --term-muted: #7d8590;
+  --term-bg: var(--code);
+  --term-fg: var(--codeink);
+  --term-muted: var(--codemut);
 }
 
 .dark {
-  --color-fd-background: #07080a;
-  --color-fd-foreground: #f1f2f4;
-  --color-fd-card: #0d0f13;
-  --color-fd-card-foreground: #f1f2f4;
-  --color-fd-popover: #0d0f13;
-  --color-fd-popover-foreground: #f1f2f4;
-  --color-fd-muted: #14161b;
-  --color-fd-muted-foreground: #9da3ae;
-  --color-fd-secondary: #14161b;
-  --color-fd-secondary-foreground: #f1f2f4;
-  --color-fd-accent: #1a1d24;
-  --color-fd-accent-foreground: #f1f2f4;
-  --color-fd-border: #22252d;
-  --color-fd-primary: #4c7dff;
-  --color-fd-primary-foreground: #0b0d12;
-  --color-fd-ring: #4c7dff;
-  --turno-1: #26396f;
-  --turno-2: #324f9e;
-  --turno-3: #4067d1;
-  --turno-4: #4c7dff;
-  --turno-ink: #f3f4f8;
-  --tone-keep: #6a93ff;
-  --tone-work: #a892ff;
-  --tone-personal: #3fcf87;
+  --tone-work: color-mix(in oklab, var(--work-a) 48%, #fff);
+  --tone-personal: color-mix(in oklab, var(--personal-a) 48%, #fff);
   --tone-third: #f0a13a;
 }
 
@@ -84,6 +161,7 @@
 @theme inline {
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
+  --font-serif: var(--font-instrument-serif), "Iowan Old Style", Georgia, serif;
   --color-turno: var(--turno-4);
 }
 
