@@ -29,14 +29,14 @@ Read [Changed behavior](#changed-behavior) if an agent acts on pages that do not
 
 - **The passkey watch before an action has 10 seconds**: before a call that can act on the page, turno sets a watch for passkey requests. It now waits for the page's own frame for up to 10 seconds. Before, the action ran once the watch was set, even when the call had already been answered. Now the watch has 10 seconds: past that the action never runs. A call that the call limit answers sooner can still act if its watch is set within those 10 seconds.
   - **The error** names the step the page did not answer. The call limit's answer names it as well while the watch is under way.
-  - **When the error comes**: on a page that stays busy, later than 10 seconds, because after the call turno reads the page once more, for up to 750 ms.
+  - **When the error comes**: it can come later than 10 seconds on a page that stays busy, because after the call turno reads the page once more, for up to 750 ms.
   - **Passkeys**: `browser_login` with a passkey and `browser_passkey_register` stop the same way.
   - **Teach mode**, where the person acts, still waits as long as the page takes.
   - **Which calls go without the watch**, and its two limits, are in [A frame that never answers](/docs/browser/actions#a-frame-that-never-answers).
 
 ## Changed behavior
 
-- **A call that can act on the page is refused when the page does not answer within 10 seconds**, such as a page that keeps its main thread busy that long. The action is not run, and the error names the step. Before, the action ran once the watch was set. Call again once the page answers.
+- **A call that can act on the page is refused when the page does not answer within 10 seconds**, such as a page that keeps its main thread busy that long. The action is not run, and the error names the step. Before, the action ran once the watch was set. Call again once the page answers. Where the passkey watch is off (read mode, Camoufox, or a headless Chrome with the live view off), nothing changes.
 - **A passkey sign-in or registration on such a page stops the same way**: `browser_login` with a passkey and `browser_passkey_register` fail where they used to sign in or register. A registration stops before its click. A sign-in stops before its click or, at a later watch, after the steps it already took.
 
 ## Links

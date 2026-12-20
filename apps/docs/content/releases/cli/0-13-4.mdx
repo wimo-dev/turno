@@ -13,7 +13,7 @@ with: ["turno-browser@0.21.1"]
 
 <Upgrade>
 
-**Update `turno-cli` and `turno-browser` together**, as with every release: run `turno upgrade` once. From this version on, it brings turno-browser too. For a turno-browser installed on its own:
+**Update `turno-cli` and `turno-browser` together**, as with every release: run `turno upgrade` once. It brings turno-browser too, and from this version on even when turno is already the newest. For a turno-browser installed on its own:
 
 ```sh
 npm install --global turno-browser
@@ -33,10 +33,10 @@ npm install --global turno-browser
 
 ## Changed behavior
 
-- **`turno upgrade` when turno is already the newest**: with turno-browser installed and a newer one on the same channel, it now runs that update, where it used to only say that turno is the newest. If the update fails, it exits 1 and prints the command to run by hand.
+- **`turno upgrade` when turno is already the newest**: with turno-browser installed and a newer one on the same channel, it now updates turno-browser with the tool that installed turno, or prints the command, where it used to only say that turno is the newest. If the update fails, it exits 1 and prints the command to run by hand.
 
 ## Links
 
 - Full changelog: [turno-cli](https://github.com/wimo-dev/turno/blob/turno-cli%400.13.4/packages/turno/CHANGELOG.md).
-- [Update](/docs/get-started/install#update) on the install page
+- [Update](/docs/get-started/install#update) on the install page.
 - [turno-browser 0.21.1](/releases/browser/0-21-1).
