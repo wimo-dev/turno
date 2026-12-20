@@ -237,13 +237,13 @@
   padding: 0 11px;
   border: 0;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.08);
-  color: #e9eaf2;
+  background: color-mix(in srgb, var(--codeink) 8%, transparent);
+  color: var(--codeink);
   font: 500 12px/1 var(--sans);
   cursor: pointer;
 }
 .copy:hover {
-  background: rgba(255, 255, 255, 0.16);
+  background: color-mix(in srgb, var(--codeink) 16%, transparent);
 }
 
 .note {
