@@ -107,6 +107,83 @@ describe("URL credentials in what the model reads", () => {
     );
   });
 
+  const V = "012a".repeat(6);
+  const base = "https://app.example.com";
+  const pair = `/?copy=${V}&token=${V}`;
+  const marked = "/?copy=[masked:1]&token=[masked:1]";
+  it.each([
+    [pair, marked],
+    [
+      `/?next=https%3A%2F%2Fb.example.com%2Fcb%3Fx%3D${V}&token=${V}`,
+      "/?next=https%3A%2F%2Fb.example.com%2Fcb%3Fx%3D%5Bmasked%3A1%5D&token=[masked:1]",
+    ],
+    [`/?x=${V}&next=%2Fcb%3Ftoken%3D${V}`, "/?x=[masked:1]&next=%2Fcb%3Ftoken%3D%5Bmasked%3A1%5D"],
+    ["/a+b+cdef?token=a%2Bb%2Bcdef", "/[masked:1]?token=[masked:1]"],
+    ["/abcd+efgh+ijkl?token=abcd+efgh+ijkl", "/abcd+efgh+ijkl?token=[masked:1]"],
+    [`/caf%C3%A9${V}%F0%9F%98%80${V}x?token=${V}`, "/caf%C3%A9[masked:1]%F0%9F%98%80[masked:1]x?token=[masked:1]"],
+    ["/?copy=nullnull&token=null", "/?copy=nullnull&token=[masked:1]"],
+    [`/?token=${V}#${V}`, "/?token=[masked:1]#[masked:1]"],
+    [`/#/page/${V}?token=${V}`, "/#/page/[masked:1]?token=[masked:1]"],
+    [`/?token=${V}#other`, "/?token=[masked:1]#other"],
+    [`/?next=%2F${V}%3Fx%3D1&token=${V}`, "/?next=%2F%5Bmasked%3A1%5D%3Fx%3D1&token=[masked:1]"],
+    [`/?token=${V}&copy=${V}`, "/?token=[masked:1]&copy=[masked:1]"],
+    [`${pair} ${base}${pair}`, `${marked} ${base}${marked}`],
+    [`${pair} Title: ${V}`, `${marked} Title: [masked:1]`],
+    ["/item/abc123?token=abc123", "/item/[masked:1]?token=[masked:1]"],
+    ["/?html=preabc123%20a%62c123post&token=abc123", "/?html=pre[masked:1]%20[masked:1]post&token=[masked:1]"],
+    ["/1?copy=1&token=1", "/1?copy=1&token=[masked:1]"],
+  ])("marks copies within one URL occurrence in %s", (input, expected) => {
+    expect(counted().text(base + input)).toBe(base + expected);
+  });
+
+  it("preserves an inner parameter mark before a path copy", () => {
+    expect(counted().text(`${base}/x&foo=${T4}&id=${V}.html?token=${V}`)).toBe(
+      `${base}/x&foo=[masked:1]&id=[masked:2].html?token=[masked:2]`,
+    );
+  });
+
+  it("keeps a raw name inside an encoded value as written", () => {
+    expect(counted().text(`${base}/?next=%2Fa%3Fu%3Dq?${V}x=1&token=${V}`)).toBe(
+      `${base}/?next=%2Fa%3Fu%3Dq?${V}x=1&token=[masked:1]`,
+    );
+  });
+
+  it("still masks an encoded credential that sits inside a raw name", () => {
+    expect(counted().text(`${base}/?next=/cb?a%3Ftoken%3D${V}=1`)).toBe(
+      `${base}/?next=/cb?a%3Ftoken%3D%5Bmasked%3A2%5D`,
+    );
+  });
+
+  it("writes a rewritten encoded separator as %3D", () => {
+    expect(counted().text(`${base}/?next=%2Fcb%3ftoken%3dabcdefgh`)).toBe(
+      `${base}/?next=%2Fcb%3ftoken%3D%5Bmasked%3A1%5D`,
+    );
+  });
+
+  it("does not number parameters inside a fully masked path segment", () => {
+    expect(counted().text(`${base}/x&session=${T4}?token=${V}`)).toBe(`${base}/[masked:1]?token=[masked:2]`);
+  });
+
+  it("rejects restoring a word copy outside its source", () => {
+    const r = counted();
+    const shown = r.text(`${base}/?copy=correcthorsebattery&password=correcthorsebattery`);
+    expect(() => r.restoreUrl(shown)).toThrow(/only put back where it was shown/);
+    expect(shown).toBe(base + "/?copy=[masked:1]&password=[masked:1]");
+  });
+
+  it("rejects restoring an encoded token outside its nested value", () => {
+    const r = counted();
+    r.text(`${base}/?next=/cb?x=a%3Ftoken%3D${V}`);
+    expect(() => r.restoreUrl(base + "/?next=%3Ftoken%3D[masked:1]")).toThrow(/only put back where it was shown/);
+  });
+
+  it("keeps the authority, parameter names and later URLs intact", () => {
+    const r = counted();
+    const prefix = `https://${V}.example.com/?${V}=1&token=`;
+    expect(r.text(prefix + V)).toBe(prefix + "[masked:1]");
+    expect(r.text(`${base}/?copy=${V}`)).toBe(`${base}/?copy=${V}`);
+  });
+
   it("hides a plain value under a secret's name as a whole word, and an everyday word under another name nowhere else", () => {
     const r = counted();
     // A long password of letters only: hidden in the text by a mark that names no URL.

@@ -211,7 +211,7 @@ describe.skipIf(reason !== undefined)(
       expect(read!.tabs[0]!.idleMs).toBeGreaterThanOrEqual(0);
       expect((await backgroundTabs(ID, { env }))!.sessions, "a read opens no session").toHaveLength(2);
       // Tab rows use the same URL mask as every other output, in the URL and in the title.
-      const value = randomBytes(12).toString("hex");
+      const value = "012a".repeat(6);
       const res = await a.callTool("browser_navigate", { url: `${page(value)}&token=${value}` });
       expect(res.isError ?? false, textOf(res)).toBe(false);
       const masked = (await backgroundTabs(ID, { env }))!.tabs[0]!;

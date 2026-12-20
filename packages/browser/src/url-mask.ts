@@ -383,6 +383,58 @@ type Learn = "no" | "random" | "any";
 /** Most values kept for marks at once; the oldest go first. */
 const MAX_VALUES = 4096;
 
+type Site = string | undefined;
+type Span = { start: number; end: number; mark?: string; path?: boolean; enc?: boolean; frozen?: boolean };
+type Occurrence = { copies: Map<string, string>; spans: Span[] };
+
+function compose(url: string, { copies, spans }: Occurrence): string {
+  // A copy can sit inside a longer value such as html. Prefer hiding the substring within this URL.
+  const keys = [...copies.keys()].sort((a, b) => b.length - a.length);
+  const pattern = keys.length
+    ? new RegExp(keys.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "gu")
+    : undefined;
+  let out = "";
+  let cursor = 0;
+  let frozenEnd = 0;
+  spans.sort((a, b) => a.start - b.start);
+  for (const [i, { start, end, mark, path, enc, frozen }] of spans.entries()) {
+    // A whole-value mark takes precedence over any spans it covers.
+    if (start < cursor) continue;
+    // A raw name stays as written, and no copy is looked for inside it; a mark within it still applies.
+    if (frozen) frozenEnd = Math.max(frozenEnd, end);
+    if (frozen || (!mark && start < frozenEnd)) continue;
+    if (mark) {
+      out += url.slice(cursor, start) + mark;
+      cursor = end;
+      continue;
+    }
+    if (!pattern) continue;
+    // A copy must never consume the next span's mark.
+    const raw = url.slice(start, Math.min(end, spans[i + 1]?.start ?? end));
+    const plain = path ? percentDecoded(raw) : decoded(raw);
+    const offsets = [start];
+    if (raw.includes("%")) {
+      let pos = start;
+      for (const [run] of raw.matchAll(/(?:%[\da-f]{2})+|./giu)) {
+        const text = percentDecoded(run);
+        const bytes = run.length === 3 * text.length;
+        for (const ch of text) {
+          pos += run.length <= 2 ? ch.length : bytes ? 3 : 3 * Buffer.byteLength(ch);
+          if (ch.length === 2) offsets.push(pos);
+          offsets.push(pos);
+        }
+      }
+    }
+    for (const match of plain.matchAll(pattern)) {
+      const shown = copies.get(match[0])!;
+      out += url.slice(cursor, offsets[match.index] ?? start + match.index) + (enc ? encodeURIComponent(shown) : shown);
+      const after = match.index + match[0].length;
+      cursor = offsets[after] ?? start + after;
+    }
+  }
+  return out + url.slice(cursor);
+}
+
 /**
  * `value` with each run of `%XX` escapes decoded, never throwing: a stray `%` stays as it is, and
  * a run that is not UTF-8 (`%FF`) decodes byte by byte, so what follows is still read.
@@ -756,6 +808,8 @@ export class UrlMask {
     );
     // Path segments, after the authority of an absolute URL.
     const pathAt = /^[a-z][a-z0-9+.-]*:\/\/[^/]*/i.exec(head)?.[0].length ?? 0;
+    const local: Occurrence = { copies: new Map(), spans: [] };
+    let offset = pathAt;
     const segments = head.slice(pathAt).split("/");
     // A link without a scheme (`//files.example.com/<t>`) starts with its host, which names no link.
     const hostAt = pathAt === 0 && head.startsWith("//") ? 2 : -1;
@@ -777,58 +831,86 @@ export class UrlMask {
             ((this.pathShapes || learn) && !UUID.test(percentDecoded(part)) && randomSegment(percentDecoded(part))))
             ? this.markOf(part, site, `path:${i}`, learn ? "random" : "no")
             : part;
+        if (masked === part && i !== hostAt && !hidden(part))
+          local.spans.push({ start: offset, end: offset + part.length, path: true });
+        offset += segment.length + masked.length - part.length + 1;
         return [masked, ...params].join(";");
       })
       .join("/");
-    head = head.slice(0, pathAt) + path;
-    return (head + rest).replace(PARAM, (all, lead: string, name: string, value: string) =>
-      this.param(all, lead, name, value, site, false, "", 0),
-    );
+    // Read parameters after replacing whole segments so their contents cannot earn another mark.
+    const source = head.slice(0, pathAt) + path + rest;
+    const hash = source.indexOf("#");
+    if (hash >= 0) local.spans.push({ start: hash, end: source.length, path: true });
+    let i = 0;
+    const paths = local.spans.length;
+    for (const m of source.matchAll(PARAM)) {
+      while (i < paths && local.spans[i]!.end <= m.index) i++;
+      if (i < paths && local.spans[i]!.start <= m.index) local.spans[i]!.end = m.index;
+      this.param(local, m, 0, site, false, "", 0);
+    }
+    return compose(source, local);
   }
 
   /** A `name=value` pair, masked when it holds a credential; a value that is a URL is read too. */
   private param(
-    all: string,
-    lead: string,
-    name: string,
-    value: string,
+    local: Occurrence,
+    match: RegExpExecArray,
+    offset: number,
     site: string | undefined,
     enc: boolean,
     within: string,
     depth: number,
-  ): string {
-    if (hidden(value)) return all;
-    const eq = enc ? "%3D" : "=";
+  ): void {
+    const name = match[2]!;
+    const value = match[3]!;
+    if (hidden(value)) return;
+    const end = offset + match.index + match[0].length;
+    const start = end - value.length;
     const place = `${within}${decoded(name)}`;
     const credential = credentialName(name);
     const nested = (!enc && /[?#]/.test(value)) || /%3F|%23/i.test(value);
-    // Past the depth a value is read to, what is left goes whole (closed, not open).
-    if (nested && depth >= MAX_NESTING)
-      return `${lead}${name}${eq}${this.markOf(value, site, `param:${place}`, "no", enc)}`;
-    const inside = (v: string) => {
-      const inner = `${place}>`;
-      let out = v;
-      if (!enc && /[?#]/.test(out))
-        out = out.replace(PARAM, (a, l: string, n: string, x: string) =>
-          this.param(a, l, n, x, site, false, inner, depth + 1),
-        );
-      if (/%3F|%23/i.test(out))
-        out = out.replace(ENC_PARAM, (a, l: string, n: string, x: string) =>
-          this.param(a, l, n, x, site, true, inner, depth + 1),
-        );
-      return out;
+    // A pair that is rewritten writes its encoded separator as `%3D`, as it always has.
+    const eq = () => enc && local.spans.push({ start: start - 3, end: start, mark: "%3D" });
+    const cover = (learn: Learn) => {
+      const mark = this.markOf(value, site, `param:${place}`, learn, enc, local);
+      eq();
+      local.spans.push({ start, end, mark });
     };
+    if (nested && depth >= MAX_NESTING) return void cover("no");
+    const before = local.spans.length;
+    let free = end;
+    if (nested) {
+      const values: [number, number][] = [];
+      let i = 0;
+      const read = (pattern: RegExp, encoded: boolean) => {
+        for (const m of value.matchAll(pattern)) {
+          // Raw children already read the encoded parameters in their own values.
+          const stop = m.index + m[0].length;
+          if (!encoded) {
+            const at = stop - m[3]!.length;
+            values.push([at, stop]);
+            local.spans.push({ start: start + m.index, end: start + at, frozen: true });
+          }
+          while (encoded && values[i] && values[i]![1] <= m.index) i++;
+          if (encoded && values[i] && values[i]![0] <= m.index) continue;
+          free = Math.min(free, start + m.index);
+          this.param(local, m, start, site, encoded, `${place}>`, depth + 1);
+        }
+      };
+      if (!enc && /[?#]/.test(value)) read(PARAM, false);
+      if (/%3F|%23/i.test(value)) read(ENC_PARAM, true);
+    }
     if (credential || (!SEARCH.has(decoded(name).toLowerCase()) && randomValue(value))) {
       // A value masked whole that holds a URL with a credential in it (`next=%2Fcb%3Ftoken%3D...`,
       // `next=/reset/<token>`): that credential is learned too, so it is hidden wherever else it
       // shows up.
-      if (nested) inside(value);
+      local.spans.length = before;
       this.learnPath(value);
       const learn = !credential ? "no" : secretName(name) && !nameLike(value, name) ? "any" : "random";
-      return `${lead}${name}${eq}${this.markOf(value, site, `param:${place}`, learn, enc)}`;
+      return void cover(learn);
     }
-    // A URL or a path with a query inside the value, as written or encoded.
-    return nested ? `${lead}${name}${eq}${inside(value)}` : all;
+    if (nested) eq();
+    local.spans.push({ start, end: free, enc: enc || /%3F|%23/i.test(value) });
   }
 
   /**
@@ -988,7 +1070,7 @@ export class UrlMask {
    * segment after a secret's), or also as a whole word when it does not (`any`: a secret's name,
    * `learnedAsWord`).
    */
-  private markOf(value: string, site: string | undefined, place: string, learn: Learn, enc = false): string {
+  private markOf(value: string, site: Site, place: string, learn: Learn, enc = false, local?: Occurrence): string {
     let mark = this.marks.get(value);
     if (mark) {
       // Seen again: it moves to the end, so the values still in use are the last to go.
@@ -1008,19 +1090,22 @@ export class UrlMask {
     const known = this.values.get(mark)!;
     // Learned the first time it shows up where a credential stands, whether turno met it before
     // in a plain place or not (`/files/<t>`, then `?session=<t>`).
-    if (learn !== "no" && !known.learned) {
+    if (learn !== "no") {
       // A `+` in a path is the segment's own character; only a query reads it as a space.
       const path = place.startsWith("path:");
       const plain = path ? percentDecoded(value) : decoded(value);
       const random = tokenLike(plain) || (path && randomSegment(plain));
       if (random || (learn === "any" && learnedAsWord(plain))) {
-        known.learned = true;
         // A word of letters only takes the mark every such word takes: the page may use it in its
         // own prose, and a numbered mark there would tie that prose to this URL.
         const shown = !random && wordLike(plain) ? UNNUMBERED_MARK : mark;
-        this.seen?.(plain, shown, !random);
-        // As the page wrote it too (`a%2Db`), so neither form shows in the rest of the text.
-        if (value !== plain) this.seen?.(value, shown, !random);
+        if (learn === "any") local?.copies.set(plain, mark);
+        if (!known.learned) {
+          known.learned = true;
+          this.seen?.(plain, shown, !random);
+          // As the page wrote it too (`a%2Db`), so neither form shows in the rest of the text.
+          if (value !== plain) this.seen?.(value, shown, !random);
+        }
       }
     }
     // The site is bound once, the first time turno masks the value in a URL that names its host (a
