@@ -1,5 +1,0 @@
----
-"turno-browser": patch
----
-
-A humanized click keeps part of its call's timeout for the click itself: min(1 s, half the timeout), so half of a timeout under 2 s, and at least 1 ms. Reading the target, the reading pause, the wheel, the pointer's path and the pause before the press count toward the same timeout (5 s by default), and on a busy machine they could use nearly all of it: a click to a far target at `full` then got a few milliseconds and timed out halfway through the press. Each read and pause is now cut to end where the reserve begins; once no read fits before it, the wheel stops, the pointer goes straight to the target, the press comes at once, and a target not yet read is left to Playwright's own click. Double clicks, hovers, checks, option picks and the off-center click of level `off` share their timeout the same way. This shares the timeout; it is not a bound in real time: a pause that resumes late, or a step that takes no timeout of its own (a pointer move, a wheel notch, counting the target, reading the window's size) answered late, leaves the action what is left of the call, at least 1 ms.
