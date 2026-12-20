@@ -1037,8 +1037,9 @@
   white-space: nowrap;
   overflow: hidden;
 }
+/* The white label sits on solid --a (5.20:1 or more in every palette) before the bar turns to --a2. */
 .seg.open {
-  background: linear-gradient(90deg, var(--a2), var(--a));
+  background: linear-gradient(90deg, var(--a) 0, var(--a) 56px, var(--a2));
   color: #fff;
 }
 .seg.parked {
