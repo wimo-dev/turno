@@ -69,10 +69,13 @@ function home(parts: HeroParts, id: MomentId): Home {
   if (!el || !el.offsetParent) return { x: 0, y: 46, s: 0.8, r: 0, el: null };
   const a = el.getBoundingClientRect();
   const b = parts.stage.getBoundingClientRect();
+  // On a short screen the window is zoomed (hero.module.css): its translate counts in zoomed
+  // pixels and its offsetWidth in its own, so both are brought back to the page's pixels.
+  const z = Number.parseFloat(getComputedStyle(parts.win).zoom) || 1;
   return {
-    x: a.left + a.width / 2 - (b.left + b.width / 2),
-    y: a.top + a.height / 2 - (b.top + b.height / 2),
-    s: el.offsetWidth / parts.win.offsetWidth,
+    x: (a.left + a.width / 2 - (b.left + b.width / 2)) / z,
+    y: (a.top + a.height / 2 - (b.top + b.height / 2)) / z,
+    s: el.offsetWidth / (parts.win.offsetWidth * z),
     r: SATELLITE_TILT[id],
     el,
   };

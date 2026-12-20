@@ -885,6 +885,50 @@
   }
 }
 
+/* Short screens, from 700 px of height up: the whole hero fits under the header. The window
+   gives the room: smaller as a whole (zoom, so the drawing keeps its proportions and its cursor
+   its place) and a little higher over the wordmark, whose upper part stays in view. The
+   tagline, the wordmark, the moments and the buttons keep their size; the spacing tightens.
+   hero-motion.ts reads the zoom when the window flies to a small window. */
+@media (max-height: 959px) {
+  @container (min-width: 761px) {
+    .hero {
+      min-height: 0;
+      gap: 14px;
+      padding: 4px 0 12px;
+    }
+    .win {
+      zoom: 0.86;
+    }
+    .stage {
+      margin-top: min(clamp(70px, 15.2cqw, 220px), 198px);
+    }
+  }
+}
+@media (max-height: 879px) {
+  @container (min-width: 761px) {
+    .win {
+      zoom: 0.74;
+    }
+    .stage {
+      margin-top: min(clamp(70px, 15.2cqw, 220px), 175px);
+    }
+  }
+}
+@media (max-height: 799px) {
+  @container (min-width: 761px) {
+    .win {
+      zoom: 0.6;
+    }
+    .stage {
+      margin-top: min(clamp(70px, 15.2cqw, 220px), 142px);
+    }
+    .orb :global(.tb-orb.tb-orb-l) {
+      --tb-orb-size: clamp(120px, 20cqw, 180px);
+    }
+  }
+}
+
 /* Below 1280 px the small windows go; below 760 px the window loses its extras and the
    bubble moves under it. */
 @container (max-width: 1280px) {
