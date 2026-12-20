@@ -82,5 +82,12 @@
     "tracking": "https://github.com/wimo-dev/turno/issues/715",
     "pr": null,
     "added": "2026-12-20"
+  },
+  {
+    "file": "packages/browser/test/page-api.test.ts",
+    "name": "turno-browser/page on a real Chrome > ends a click on a page that changes every frame as soon as the click's own request and DOM change are done",
+    "tracking": "https://github.com/wimo-dev/turno/issues/685",
+    "pr": null,
+    "added": "2026-12-20"
   }
 ]
