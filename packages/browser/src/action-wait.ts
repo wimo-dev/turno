@@ -1234,6 +1234,14 @@ export function stillFor({
     let lastFrame = performance.now();
     const tick = () => {
       if (done) return;
+      // Diagnostic only: what this tick saw, kept below in a ring buffer (`__turnoDiag`).
+      const diagFramed = framed;
+      const diagChanged = changed.size;
+      let diagBest:
+        | { start: number; age: number; count: number; last: number | null; gap: number | null; goesOn: boolean }
+        | undefined;
+      let diagBroke = 0;
+      let diagBrokeGap = 0;
       if (mode !== "all") {
         // A part that changed in this tick counts until its run is `STREAK_MS` long and holds
         // `STREAK_CHANGES` changes, so a few changes far apart are not an animation. A run goes on
@@ -1256,6 +1264,19 @@ export function stillFor({
             const goesOn = run && run.last >= n - 2 && (!carried || now - run.lastAt < RUN_GAP_MS);
             const start = goesOn ? run.start : now;
             const count = goesOn ? run.count + 1 : 1;
+            if (run && !goesOn) {
+              diagBroke++;
+              diagBrokeGap = Math.max(diagBrokeGap, n - run.last);
+            }
+            if (!diagBest || count > diagBest.count)
+              diagBest = {
+                start: Math.round(start * 10) / 10,
+                age: Math.round((now - start) * 10) / 10,
+                count,
+                last: run ? run.last : null,
+                gap: run ? n - run.last : null,
+                goesOn: !!goesOn,
+              };
             mine.set(part, { start, last: n, lastAt: now, count });
             if (now - start < STREAK_MS || count < STREAK_CHANGES) {
               real = true;
@@ -1279,6 +1300,23 @@ export function stillFor({
         seen = record.changes;
         calm = 0;
       } else if (counts) calm++;
+      // Diagnostic only: the last 400 ticks of this document's checks, read by the tests.
+      const dg = globalThis as unknown as { __turnoDiag?: unknown[] };
+      if (!dg.__turnoDiag) dg.__turnoDiag = [];
+      dg.__turnoDiag.push({
+        t: Math.round(performance.now() * 10) / 10,
+        id,
+        mode,
+        framed: diagFramed,
+        changed: diagChanged,
+        n: ticks.n,
+        changes: record.changes,
+        calm,
+        best: diagBest ?? null,
+        broke: diagBroke,
+        brokeGap: diagBrokeGap,
+      });
+      if (dg.__turnoDiag.length > 400) dg.__turnoDiag.splice(0, dg.__turnoDiag.length - 400);
       if (calm >= frames) finish(true);
       else next();
     };
