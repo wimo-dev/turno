@@ -1,25 +1,80 @@
 ---
 title: turno-browser 0.21.0
-description: "An identity with --consent full lists browser_evaluate_page without TURNO_BROWSER_PAGE_SCRIPTS."
+description: "A click the last-click check could not read, and typing the check for password and code fields could not read, no longer go through. Consent lists browser_evaluate_page, and the pace tells the agent's requests from the page's own on Windows too."
 product: browser
 version: 0.21.0
 date: 2026-12-20
 with: ["turno-cli@0.13.3"]
 ---
 
-An identity with --consent full lists browser_evaluate_page without TURNO_BROWSER_PAGE_SCRIPTS.
+**[The last click](/docs/browser/live-view#the-last-click-is-yours)** and the check for **[password and code fields](/docs/browser/vault#password-fields-and-credentials)** no longer let an action go on to a target they could not read. **[Consent](/docs/browser/policy#consent)** lists `browser_evaluate_page` without `TURNO_BROWSER_PAGE_SCRIPTS`. **[The pace](/docs/browser/network#a-pace-for-your-own-sessions-on-a-site)** tells the agent's requests from the page's own on Windows too, and a **[humanized click](/docs/browser/actions#human-like-input)** keeps part of its timeout for the click itself. It came out with [turno 0.13.3](/releases/cli/0-13-3).
+
+## Upgrade
+
+<Upgrade>
+
+**Update `turno-cli` and `turno-browser` together**, as with every release. This one matters most if an identity leaves the last click to you, as it does by default, or if you rely on the agent never typing passwords and one-time codes. A background server started before the upgrade picks up the new version with:
+
+```sh
+turno-browser background restart <id> --when-idle
+```
+
+An agent's `turno-browser-mcp` keeps its version until the agent session that started it ends.
+
+Read [Changed behavior](#changed-behavior) if an agent works on pages that show a button or field after more than 2 s, fills forms whose fields show one after another, or sends `Tab` and text in one key press.
+
+</Upgrade>
+
+## Highlights
+
+<Highlight area="Browser" title="No action on a target turno could not read" href="/docs/browser/live-view#the-last-click-is-yours" more="The last click is yours">
+
+The check before a click that buys, sends, publishes or deletes, and the check that keeps the agent from typing passwords and one-time codes, now read their target before the action. No read, no action.
+
+- **Before**: when a page was slow to show or answer, the last-click check could give up, and the click went on. The same held for the check for password and code fields in `browser_type`, `browser_fill_form` and key presses: it could give up, and the typing went on. A form field the agent named as a slider was typed into with no check.
+- **A target the page shows within 2 s** (the action timeout, if shorter) is read and judged, as before. A selector that is not there by then gets the action's own error ("does not match any elements"), and a ref that is not on the page gets its error at once. Neither is acted on.
+- **A page that does not answer** is waited for up to the action timeout (`--timeout-action`, 5 s by default). Then nothing is clicked or typed, and the agent is told so.
+- **Both times count once** from the start of the call, for every target it names: each field of a form does not get 2 s of its own.
+- **Typing calls**: the check for password and code fields reads the field that `browser_type` or `browser_fill_form` names the same way, whatever the last-click setting. A field filled as a slider is checked as the text it types.
+- **Key presses**: a key that writes text is not sent when the check cannot read the field that has the focus. The check follows the focus down through the focused frames, and reads it again when the focus moves or a frame navigates, within the action timeout.
+- **What the check does not see**, as before: a key press that submits a form, and a click through the script tools (`browser_evaluate`, `browser_evaluate_page`, `browser_run_code_unsafe`).
+
+</Highlight>
 
 ## Changes
 
-- An identity with `--consent full` lists `browser_evaluate_page` without `TURNO_BROWSER_PAGE_SCRIPTS`; a policy that disables `evaluate` still leaves it out, and it stays refused on a page `browser_login` filled.
+- **Consent lists `browser_evaluate_page`**: an identity with `--consent full` lists [`browser_evaluate_page`](/docs/browser/actions#scripts-in-the-pages-own-context) without `TURNO_BROWSER_PAGE_SCRIPTS` in the server's environment.
+  - A policy that disables `evaluate` still leaves it out.
+  - It stays refused on a page `browser_login` filled.
+  - Consent is set with `turno-browser set <id> --consent full`, from your own terminal, and the server reads it when it starts.
+
+## Changed behavior
+
+- **A target that shows after 2 s**: `browser_click` while the last click is yours, `browser_type` and `browser_fill_form` give "does not match any elements" once 2 s have passed (the action timeout, if shorter), for any button or field. Before, the call went on and the action waited up to the action timeout.
+- **A form with a field that is not on the page yet**: `browser_fill_form` looks for every field it writes to first, a box to check or an option to pick included. It is refused whole when one is missing or cannot be read, or when there is no page to read them on, and nothing in it is written. A field that shows only after another is filled takes a second call: one to fill the first field and one for the rest.
+- **`Tab` with text in one key string**: a key string that holds `Tab` (or `Shift+Tab`) with a key that writes text, such as `Tab+a`, is refused and asks for two calls, because the field the text goes to only has the focus after the Tab. `Tab` alone goes through.
+- **More keys are checked like characters**: `Space`, a Numpad digit or its `.`, a paste such as `Control+v` or `Shift+Insert`, and a key name the check does not know. These keys and `browser_press_sequentially` now wait for a read of the focused field. A side's name (`ShiftLeft`, `ControlRight`) counts as its modifier.
+- **Keys that write no text never wait**: Escape, Tab, Enter, the arrows, Backspace, Delete, and shortcuts with Control, Alt or Meta other than a paste are not read and go through as before.
+- **A focused frame that does not answer** stops a key press that writes text, and so does a failed read of a code field's boxes.
+- **A navigation during the read**: if the page navigates while the check reads a target, within the 2 s, a selector is looked for again on the new page, and a ref, which named an element of the old page, is refused.
 
 ## Fixes
 
-- A humanized click keeps part of its call's timeout for the click itself: min(1 s, half the timeout), so half of a timeout under 2 s, and at least 1 ms. Reading the target, the reading pause, the wheel, the pointer's path and the pause before the press count toward the same timeout (5 s by default), and on a busy machine they could use nearly all of it: a click to a far target at `full` then got a few milliseconds and timed out halfway through the press. Each read and pause is now cut to end where the reserve begins; once no read fits before it, the wheel stops, the pointer goes straight to the target, the press comes at once, and a target not yet read is left to Playwright's own click. Double clicks, hovers, checks, option picks and the off-center click of level `off` share their timeout the same way. This shares the timeout; it is not a bound in real time: a pause that resumes late, or a step that takes no timeout of its own (a pointer move, a wheel notch, counting the target, reading the window's size) answered late, leaves the action what is left of the call, at least 1 ms.
-- The last-click check reads every target before the action and judges what it reads. A button the page shows within 2 s is read and judged, as before. One that is not there after 2 s gets the click's own error ("does not match any elements") from the check, and the click is not made. No look for a target is sent after the 2 s; a look sent within them that a busy page answers later is read and judged as the page shows it then. A page that does not answer is waited for up to the action timeout (`--timeout-action`, 5 s by default), and nothing is clicked past it. The 2 s and the action timeout count once from the start of the call, for all the targets it names: each field of a form does not get 2 s of its own. A ref's first lookup is a single look, as the click makes it. A read that a navigation cuts within the 2 s reads a selector again on the new page; a ref, which names an element of the page that went, is refused. Any other error of the read, such as a selector that does not parse or matches several elements, is the call's error and nothing runs. The check for password and code fields reads the field that `browser_type` or `browser_fill_form` names the same way, whatever the last-click setting. `browser_fill_form` has every field it writes to looked for first, a box to check or an option to pick included, and is refused whole when one is missing or cannot be read, or when there is no page to read them on. So a form whose field is not on the page yet is refused, and nothing in it is written: a field that shows only after another is filled takes a second call, one to fill the first field and one for the rest. A field filled as a slider is checked as text, as upstream types into it.
-- The pace tells the agent's fetch and XHR requests from the page's own on Windows too. It pairs each request with Chrome's report of who began it: a report stamped more than a margin after turno-browser's clock read as it saw the request belongs to a later request. The margin was 2 ms everywhere, and on Windows Node's clock can run up to one timer tick (15.6 ms) behind the one Chrome stamps its reports with, so an agent's request could lose its own report and count as the page's own: the default gap did not stop it. On Windows the margin is now 20 ms; elsewhere it stays 2 ms. The wider margin has a limit on Windows: when Chrome never reports a page's request, an agent's request to the same URL that begins within 20 ms of it can have its report taken by the page's, which then counts as the agent's, while the agent's counts as the page's own after 1.5 s.
-- A key press that writes text (`browser_press_key` or `browser_keydown` with a character, `Space`, `Shift` and a character, a Numpad digit or `.` with or without `Shift`, as a `Shift` an earlier failed press left down writes it, or a paste such as `Control+v` or `Shift+Insert`; `browser_press_sequentially`) is not sent when the check for password and code fields cannot read the field that has the focus. A side's name (`ShiftLeft`, `ControlRight`) counts as its modifier, as the engine holds it, and a key name the check does not know is taken to write. The check follows the focus from the page down through the focused frames only, and reads it again from the top when the focus moves, to a parent's field included, or a frame navigates, within the action timeout. A focused frame that does not answer stops the call. A failed read of a code field's boxes stops it too. Before, a read that failed counted as no field, and the keys went on. A flow being recorded reads the focus the same way, within the same time, so a frame off the focus that does not answer no longer makes a key a sensitive parameter. Keys that write no text (Escape, Tab, Enter, arrows, Backspace, Delete, and shortcuts with Control, Alt or Meta in any order) are not read and go through as before. A key string that holds `Tab` (or `Shift+Tab`) with a key that writes text, such as `Tab+a`, is refused and asks for two calls, because the field the text goes to only has the focus after the Tab; `Tab` alone goes through.
+- **The pace on Windows**: it tells the agent's fetch and XHR requests from the page's own there too. turno-browser pairs each request with Chrome's report of who began it. Chrome stamps each report with its own clock, and a report stamped more than a margin after the time turno-browser read when it saw the request is taken to belong to a later request.
+  - The margin was 2 ms everywhere. On Windows, Node's clock can run up to one timer tick (15.6 ms) behind the one Chrome stamps its reports with, so an agent's request could lose its report and count as the page's own, and the default gap did not hold it.
+  - On Windows the margin is now 20 ms. Elsewhere it stays 2 ms.
+  - **Its limit on Windows**: when Chrome never reports a page's request, and the agent requests the same URL within 20 ms of it, the page's request can take the agent's report. The page's request then counts as the agent's, and the agent's request counts as the page's own after 1.5 s.
+- **A humanized click keeps time for the click itself**: min(1 s, half the timeout) of its call's timeout, so half of a timeout under 2 s, and at least 1 ms. Reading the target, the reading pause, the wheel, the pointer's path and the pause before the press count toward the same timeout (5 s by default). On a busy machine they could use nearly all of it, and a click to a far target at `full` then timed out halfway through the press.
+  - Each read and pause is now cut to end where the reserve begins. Once no read fits before it, the wheel stops, the pointer goes straight to the target, the press comes at once, and a target not yet read is left to Playwright's own click.
+  - Double clicks, hovers, checks, option picks and the off-center click of level `off` share their timeout the same way.
+  - It shares the timeout and does not bound the call in real time: a pause that resumes late, or a step that takes no timeout of its own and is answered late, leaves the action what is left of the call, at least 1 ms.
+- **Recorded flows**: a flow being recorded reads the focus the same way as the key check, within the same time, so a frame off the focus that does not answer no longer makes a key a sensitive parameter.
 
 ## Links
 
 - Full changelog: [turno-browser](https://github.com/wimo-dev/turno/blob/turno-browser%400.21.0/packages/browser/CHANGELOG.md).
+- [The last click is yours](/docs/browser/live-view#the-last-click-is-yours) and [password fields](/docs/browser/vault#password-fields-and-credentials)
+- [Consent](/docs/browser/policy#consent) and [scripts in the page's own context](/docs/browser/actions#scripts-in-the-pages-own-context)
+- [A pace for your own sessions on a site](/docs/browser/network#a-pace-for-your-own-sessions-on-a-site)
+- [Human-like input](/docs/browser/actions#human-like-input)
+- [turno 0.13.3](/releases/cli/0-13-3)

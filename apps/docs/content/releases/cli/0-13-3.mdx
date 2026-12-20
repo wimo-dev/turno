@@ -1,13 +1,13 @@
 ---
 title: turno 0.13.3
-description: "turno 0.13.3 goes with turno-browser 0.21.0."
+description: "turno help environment says that an identity with consent lists browser_evaluate_page too, and turno 0.13.3 goes with turno-browser 0.21.0."
 product: cli
 version: 0.13.3
 date: 2026-12-20
 with: ["turno-browser@0.21.0"]
 ---
 
-It goes with [turno-browser 0.21.0](/releases/browser/0-21-0).
+**[`turno help environment`](/docs/reference/environment#what-turno-help-environment-prints)** says that an identity with **[consent](/docs/browser/policy#consent)** lists `browser_evaluate_page` too, next to `TURNO_BROWSER_PAGE_SCRIPTS`. It goes with [turno-browser 0.21.0](/releases/browser/0-21-0).
 
 ## Upgrade
 
@@ -17,6 +17,12 @@ It goes with [turno-browser 0.21.0](/releases/browser/0-21-0).
 
 </Upgrade>
 
+## Changes
+
+- **`turno help environment`**: the line for `TURNO_BROWSER_PAGE_SCRIPTS` ends with "an identity with consent lists it too". Consent is set with `turno-browser set <id> --consent full`, from your own terminal.
+
 ## Links
 
 - Full changelog: [turno-cli](https://github.com/wimo-dev/turno/blob/turno-cli%400.13.3/packages/turno/CHANGELOG.md).
+- [Environment variables](/docs/reference/environment#how-turno-behaves) and [consent](/docs/browser/policy#consent).
+- [turno-browser 0.21.0](/releases/browser/0-21-0).
