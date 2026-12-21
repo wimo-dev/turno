@@ -1,6 +1,6 @@
 ---
 title: "Use it from your code"
-description: "Compact snapshots, the changes after an action and the adaptive wait, on a Playwright or patchright page your own program drives."
+description: "Compact snapshots, the changes after an action, the adaptive wait and the challenge detector, on a Playwright or patchright page your own program drives."
 ---
 
 A program that already drives a Playwright or patchright page in its own process (an agent
@@ -157,3 +157,30 @@ and its requests need `response()` with a `status()`; `context()` and a request'
 `redirectedFrom()` are optional.
 
 These exports follow semver with the package.
+
+## Tell a challenge page from your own code
+
+Use `turno-browser/challenge` with a page you already drive. It loads the detector without the server.
+
+```ts
+import { classifyPage } from "turno-browser/challenge";
+
+await page.goto("https://app.test/sign-in");
+const result = await classifyPage(page);
+if (result) console.log(result.kind, result.markers);
+```
+
+A `captcha` asks for a puzzle, `verify` asks for proof of identity and `code` asks for a one-time
+code. A `block` means the request was refused, `locked` means the account is locked and
+`signed-out` means the session ended. The result includes the matching markers and the raw URL
+of the matching frame in `frame`. With no match on the main page, the result is `undefined`.
+
+The detector reads the main frame and the first 20 other frames in `page.frames()` order
+together. It gives each frame up to 5 seconds by default; set `classifyPage(page, { frameMs: 1000 })`
+to shorten that wait. A `frameMs` that is not a positive number of milliseconds throws a `RangeError`. It skips a child frame that fails or does not answer, and when the main frame
+itself cannot be read, the result is `undefined`. Only a main page identified by
+vendor marks alone can take the highest-ranked child result, and never a child's `signed-out`:
+a sign-in frame on a block page leaves the block. A captcha widget on an ordinary
+form leaves the main result unchanged.
+
+For HTML you already have, use `classifyChallenge(html)` to get the kind and markers.
