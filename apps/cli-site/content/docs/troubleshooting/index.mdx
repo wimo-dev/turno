@@ -27,7 +27,7 @@ It exits with code 1 when a check fails; warnings exit 0. Each row below is one 
 | [Node.js is too old](/docs/troubleshooting/node-too-old) | `node <node>, and turno needs 20 or newer` | failure |
 | [An agent that profiles use is not installed](/docs/troubleshooting/agent-not-on-path) | `<command> not found on PATH, and profiles use it` | failure |
 | [An agent is too old for the gateway entries](/docs/troubleshooting/agent-too-old-for-gateway) | `<command> <v> does not read the gateway entries turno mcp sync writes (<label> <gateway min version> or later does), so its gateway servers get no token and fail` | warning |
-| [Only Grok Build's grok is installed for Cursor profiles](/docs/troubleshooting/agent-grok-in-place-of-cursor-agent) | `<command> at <other> in place of <command>, which <label> profiles run: <why>` | warning |
+| [Only Grok Build's grok is installed for Cursor profiles](/docs/troubleshooting/agent-grok-in-place-of-cursor-agent) | `<command> at <other> in place of <command>, which <label> profiles run: <why>` | failure |
 | [Grok Build does not read Cursor's MCP servers](/docs/troubleshooting/grok-ignores-cursor-mcp) | `Grok Build does not read ~/.cursor/mcp.json ([compat.cursor] mcps = false in ~/.grok/config.toml), so the gateway entries turno mcp sync writes there do not reach it` | warning |
 | [The launcher folder is not on your PATH](/docs/troubleshooting/launchers-not-on-path) | `<bin> is not on your PATH, so launchers like <launcher name> will not be found (turno <names> works meanwhile)` | warning |
 | [Google Chrome is not installed](/docs/troubleshooting/chrome-not-found) | `Google Chrome not found: claude.ai links open in the default browser` | warning |

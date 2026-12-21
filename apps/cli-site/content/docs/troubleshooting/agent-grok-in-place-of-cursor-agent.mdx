@@ -10,14 +10,14 @@ This page is for when `turno doctor` reports the finding below: what it means an
 ## What you see
 
 ```text
-  !  <command> at <other> in place of <command>, which <label> profiles run: <why>
+  x  <command> at <other> in place of <command>, which <label> profiles run: <why>
 ```
 
-It is an informational row (info) without a Cursor profile and a warning (warn) with one; warnings do not change the exit code. Words in angle brackets stand for values from your machine.
+It is an informational row (info) without a Cursor profile and a failure (fail) with one; a failure makes `turno doctor` exit with code 1. Words in angle brackets stand for values from your machine.
 
 ## Why it happens
 
-Cursor CLI's terminal agent is now Grok Build's grok, and cursor-agent its legacy CLI. A Cursor profile keeps its sign-in apart with CURSOR_CONFIG_DIR, and grok documents no such folder per account, so the cursor-agent-&lt;profile&gt; launcher does not run grok: it stops and says why. With a Cursor profile, doctor also warns if cursor-agent resolves to grok or it cannot verify the links.
+Cursor CLI's terminal agent is now Grok Build's grok, and cursor-agent its legacy CLI. A Cursor profile keeps its sign-in apart with CURSOR_CONFIG_DIR, and grok documents no such folder per account, so the cursor-agent-&lt;profile&gt; launcher does not run grok: it stops and says why. With a Cursor profile, doctor also fails if cursor-agent resolves to grok, and warns if it cannot verify the links.
 
 ## Fix
 

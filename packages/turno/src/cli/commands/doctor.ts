@@ -392,7 +392,8 @@ export async function collectChecks(env: NodeJS.ProcessEnv, opts: CollectOptions
     const install = /^https?:\/\//.test(a.install) ? { manual: `install it: ${a.install}` } : { hint: a.install };
     if (at) {
       const issue = used.has(id) && a.refused && checkLinks(at, a.refused.command, alternative);
-      if (issue) add("system", "warn", `${a.command} ${issue}`, install);
+      // A profile's launcher refuses a command that resolves to the refused one, so that fails.
+      if (issue) add("system", issue.startsWith("resolves") ? "fail" : "warn", `${a.command} ${issue}`, install);
       else add("system", used.has(id) ? "ok" : "info", `${a.command} at ${tildify(at, env)}`);
       const v = !issue && used.has(id) && a.gatewayMinVersion ? await agentVersion(at, env) : undefined;
       if (v && a.gatewayMinVersion && olderThan(v, a.gatewayMinVersion))
@@ -406,7 +407,7 @@ export async function collectChecks(env: NodeJS.ProcessEnv, opts: CollectOptions
     } else if (a.refused && other) {
       add(
         "system",
-        used.has(id) ? "warn" : "info",
+        used.has(id) ? "fail" : "info",
         `${a.refused.command} at ${other} in place of ${a.command}, which ${a.label} profiles run: ${a.refused.why}`,
         install,
       );
@@ -418,8 +419,9 @@ export async function collectChecks(env: NodeJS.ProcessEnv, opts: CollectOptions
     let source: string | undefined;
     try {
       source = readFileSync(grokConfig, "utf8");
-    } catch {
-      add("system", "info", `could not read ${tildify(grokConfig, env)}`);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      add("system", "info", `could not read ${tildify(grokConfig, env)}${code ? ` (${code})` : ""}`);
     }
     if (source !== undefined)
       try {
@@ -427,7 +429,8 @@ export async function collectChecks(env: NodeJS.ProcessEnv, opts: CollectOptions
         if (toml.compat?.cursor?.mcps === false)
           add(
             "system",
-            "warn",
+            // turno mcp sync writes the entries only for Cursor profiles.
+            used.has("cursor") ? "warn" : "info",
             "Grok Build does not read ~/.cursor/mcp.json ([compat.cursor] mcps = false in ~/.grok/config.toml), so the gateway entries turno mcp sync writes there do not reach it",
             { manual: "remove mcps = false from [compat.cursor] in ~/.grok/config.toml, or set it to true" },
           );

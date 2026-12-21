@@ -492,24 +492,24 @@ describe("first-run paths (02-H12, 02-H13, 02-H14)", () => {
     });
   });
 
-  it("warns when a Cursor profile would follow an intermediate link to grok", async () => {
+  it("fails when a Cursor profile would follow an intermediate link to grok", async () => {
     sb.env.PATH = "/usr/bin:/bin";
     const actual = fakeCommand(sb, "actual", "exit 0");
     symlinkSync(actual, join(sb.home, "GrOk"));
     symlinkSync("../GrOk", join(sb.home, "fakebin", "cursor-agent"));
     writeFileSync(cfgFile(), `${readFileSync(cfgFile(), "utf8")}\n[profiles.cu]\nagent = "cursor"\n`);
     expect(await collectChecks(sb.env)).toContainEqual(
-      expect.objectContaining({ level: "warn", text: "cursor-agent resolves to grok" }),
+      expect.objectContaining({ level: "fail", text: "cursor-agent resolves to grok" }),
     );
   });
 
-  it("warns when a Cursor profile's cursor-agent is a hard link to the grok on PATH", async () => {
+  it("fails when a Cursor profile's cursor-agent is a hard link to the grok on PATH", async () => {
     sb.env.PATH = "/usr/bin:/bin";
     const grok = fakeCommand(sb, "grok", "exit 0");
     linkSync(grok, join(sb.home, "fakebin", "cursor-agent"));
     writeFileSync(cfgFile(), `${readFileSync(cfgFile(), "utf8")}\n[profiles.cu]\nagent = "cursor"\n`);
     expect(await collectChecks(sb.env)).toContainEqual(
-      expect.objectContaining({ level: "warn", text: "cursor-agent resolves to grok" }),
+      expect.objectContaining({ level: "fail", text: "cursor-agent resolves to grok" }),
     );
   });
 
@@ -524,7 +524,7 @@ describe("first-run paths (02-H12, 02-H13, 02-H14)", () => {
       ),
     });
     writeFileSync(cfgFile(), `${readFileSync(cfgFile(), "utf8")}\n[profiles.cu]\nagent = "cursor"\n`);
-    expect((await collectChecks(sb.env)).find((c) => c.text.startsWith("grok at "))?.level).toBe("warn");
+    expect((await collectChecks(sb.env)).find((c) => c.text.startsWith("grok at "))?.level).toBe("fail");
     fakeCommand(sb, "cursor-agent", "exit 0");
     const both = await collectChecks(sb.env);
     expect(both.find((c) => c.text.startsWith("grok at "))).toMatchObject({
