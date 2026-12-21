@@ -5,15 +5,18 @@ on:
   workflow_dispatch:
 
 permissions: {}
-concurrency: flake-quarantine-warn
+concurrency:
+  group: flake-quarantine-warn
+  cancel-in-progress: true
 
 jobs:
   warn:
+    name: Warn before quarantine entries expire
     runs-on: ubuntu-latest
     continue-on-error: true
     permissions:
-      contents: read
-      issues: write
+      contents: read # check out the quarantine list
+      issues: write # read and post comments on the tracking issue
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
