@@ -322,7 +322,7 @@ What turno-browser records for this identity (turno-browser record):
   --record-max-size <size>        cap of the traces and screenshots, "10MB" to "10GB" (default 200MB)
 Vault sign-ins and passwords never reach a flow, a trace or a screenshot.
 
-On when something answers them, for your own accounts only (they send page content to a
+On when something answers them, only for accounts you are authorized to use (they send page content to a
 third party, and many sites' terms forbid them; the server lists their tools from its next start).
 Without a provider, natural language actions (browser_act, browser_extract, browser_observe) use
 your client's model (MCP sampling), else OPENAI_API_KEY or ANTHROPIC_API_KEY from the environment,
@@ -349,7 +349,7 @@ The live view and take-over (turno-browser live, pause, resume):
                                   on by default, and the view opens only with turno-browser live <id>
   --live-wait <duration>          how long a paused call waits for you, "5s" to "30m" (default 2m)
 
-Network and user agent (for your own accounts and sites you may automate):
+Network and user agent (for accounts you are authorized to use and sites you may automate):
   --user-agent coherent|auto|off  coherent: the installed Chrome's own user agent and client
                                   hints, with this identity's languages and time zone, checked
                                   at every launch (a headless Chrome stops saying
