@@ -96,13 +96,25 @@ export class PaceGate {
    */
   reload(): void {
     let kept: Record<string, number[]> = {};
-    // Read only with budgets: an identity with none has a gate too (for a cool-down), and no use for the file.
-    if (this.rules.length)
+    if (this.paces)
       try {
-        const b = (JSON.parse(readFileSync(this.file, "utf8")) as { budgets?: unknown } | null)?.budgets;
+        const data = JSON.parse(readFileSync(this.file, "utf8"));
+        const b = data?.budgets;
+        const agent = data?.agent;
         const sorted = (v: unknown) => Array.isArray(v) && v.every((t, i) => Number.isFinite(t) && !(t < v[i - 1]));
         if (typeof b !== "object" || !b || Array.isArray(b) || !Object.values(b).every(sorted))
           throw new Error("it is not { budgets: { <match>: [<times, ascending>] } }");
+        if (agent !== undefined) {
+          if (
+            !agent ||
+            typeof agent !== "object" ||
+            Array.isArray(agent) ||
+            !Object.values(agent).every(Number.isFinite)
+          )
+            throw new Error("invalid agent request times");
+          for (const [site, t] of Object.entries(agent as Record<string, number>))
+            this.lastAgent.set(site, Math.max(t, this.lastAgent.get(site) ?? t));
+        }
         kept = b as Record<string, number[]>;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT")
@@ -147,11 +159,7 @@ export class PaceGate {
     const paid = new Set((except ?? []).flatMap((e) => this.rulesFor(URL.parse(e) ?? u)));
     const hits = this.rulesFor(u).filter((r) => !paid.has(r));
     const site = siteKey(u.hostname);
-    // A time past the longest hold comes from a clock that went back: it is brought back to it (a held
-    // request still goes out after it). One older than the longest gap can no longer hold anything.
-    for (const [k, t] of this.lastAgent)
-      if (t < now - (1 + this.jitter) * this.gapMs) this.lastAgent.delete(k);
-      else this.lastAgent.set(k, Math.min(t, now + MAX_HOLD_MS));
+    this.trimAgent(now);
     const gap =
       agent && except === undefined && this.settings.default
         ? this.gapMs * (1 + this.jitter * (2 * this.random() - 1))
@@ -231,7 +239,7 @@ export class PaceGate {
       slot.released = at;
       if (slot.site) this.lastAgent.set(slot.site, at);
     }
-    if (slots.some((s) => s.hits.length)) this.save();
+    if (slots.some((s) => s.hits.length || s.site)) this.save();
   }
 
   unreserve(_url: string, slot: Reservation): void {
@@ -281,6 +289,14 @@ export class PaceGate {
     return Math.min(h.to ?? now, h.until + HOLD_GRACE_MS, now);
   }
 
+  private trimAgent(now: number): void {
+    // A time past the longest hold comes from a clock that went back: it is brought back to it (a held
+    // request still goes out after it). One older than the longest gap can no longer hold anything.
+    for (const [k, t] of this.lastAgent)
+      if (t < now - (1 + this.jitter) * this.gapMs) this.lastAgent.delete(k);
+      else this.lastAgent.set(k, Math.min(t, now + MAX_HOLD_MS));
+  }
+
   private dirty = false;
 
   /** Saves again if the last save failed: called when the browser closes. */
@@ -292,7 +308,9 @@ export class PaceGate {
     this.dirty = true;
     mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
     const tmp = `${this.file}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify({ budgets: Object.fromEntries(this.log) })}\n`, { mode: 0o600 });
+    this.trimAgent(this.now());
+    const data = { budgets: Object.fromEntries(this.log), agent: Object.fromEntries(this.lastAgent) };
+    writeFileSync(tmp, `${JSON.stringify(data)}\n`, { mode: 0o600 });
     replaceFileSync(tmp, this.file);
     this.dirty = false;
   }

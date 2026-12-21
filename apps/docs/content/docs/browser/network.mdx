@@ -71,7 +71,7 @@ turno-browser show school   # the budgets, and what they cover
   fetch/XHR requests whose URL matches a budget, without the query. A redirect counts once.
   Images, scripts and other requests are not paced.
 - **Across servers.** When turno launches the identity's browser, it reloads the request times
-  other servers saved. The default gap starts over on restart.
+  other servers saved. The default gap for each site also carries over across restarts.
   If a save fails, the server still counts the request and reports the failure under `### Pace`.
   It tries again when the browser closes. A later server misses the request only if that save
   fails too, which the server also prints to its stderr.

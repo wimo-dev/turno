@@ -387,7 +387,7 @@ export class PaceRoute {
         if (!(await this.wait(request, { session, agent: session !== undefined, until }, Math.ceil(remaining))))
           return "";
       }
-      if (slot?.hits.length || prior?.hits.length) this.gate.probe();
+      if (slot?.hits.length || slot?.site || prior?.hits.length || prior?.site) this.gate.probe();
       sent = go();
     } finally {
       if (slot) this.gate.unreserve(url, slot);
