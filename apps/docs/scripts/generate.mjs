@@ -699,7 +699,7 @@ meta("reference/meta.json", {
     "",
     "</FindingFilter>",
   ];
-  emit("browser/troubleshooting/index.mdx", page({ title: "Troubleshooting", description: "Run turno browser doctor, then find the row it flags: one page per finding, with its fix.", body: browserIntro.join("\n") }));
+  emit("browser/troubleshooting/index.mdx", page({ title: "Troubleshooting", description: "Run turno-browser doctor, then find the row it flags: one page per finding, with its fix.", body: browserIntro.join("\n") }));
   meta("browser/troubleshooting/meta.json", { title: "Troubleshooting", description: "One page per turno browser doctor finding", root: true, pages: browserSidebar });
 }
 
