@@ -12,8 +12,8 @@ turno ui install --terminal current  # also set the font in this terminal
 ```
 
 Without the font the status line still works: it falls back to Unicode icons. More about the
-status line at [turno.wimo.dev](https://turno.wimo.dev/docs/concepts/profiles#the-status-line),
-and what each version changed in [Releases](https://turno.wimo.dev/releases).
+status line at [turno-cli.wimo.dev](https://turno-cli.wimo.dev/docs/concepts/profiles#the-status-line),
+and what each version changed in [Releases](https://turno-cli.wimo.dev/releases/cli).
 
 ## What is in it
 
