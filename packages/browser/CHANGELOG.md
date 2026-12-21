@@ -1,5 +1,27 @@
 # turno-browser
 
+## 0.22.0
+
+### Minor Changes
+
+- 7c84f63: `turno-browser setup antigravity` prints how Antigravity CLI gets an identity, and `turno-browser init --agent antigravity --yes` registers it with `agy mcp add`; without `agy` on the PATH they print the `mcpServers` entry to paste into `~/.gemini/config/mcp_config.json`. `doctor` and `remove` read that file too, and `doctor` warns when the entry is disabled there. Gemini CLI is unchanged. When `init --yes` finds neither an earlier entry nor the chosen program (`gemini` or `agy`), it says whether the other one is on the PATH.
+
+### Patch Changes
+
+- bbd84fe: A call that the call limit answered, or that the client cancelled, starts no action after that. Before, an action still held at that moment (a navigation the pace held until its slot, a click waiting for the page) ran later, after the agent was told the call did not finish; now it does not run, and the answer says it was not run and may be called again. An action that had already started keeps the answer it had. A batch, `browser_act` or a flow replay starts no further step the agent asked for, a snapshot or a sign-in included, and `browser_close` of a session that shares the browser's tabs closes nothing once cancelled. Only a few calls that read (`browser_snapshot`, the console and network lists, `browser_tabs` list, `browser_record` status) may still run after their call ended; any other call counts as an action. `browser_batch` and the other tools that wait by design have no call limit, so for them this applies to the client's cancel only.
+- 950726a: Doctor now names the command an agent runs for an existing browser entry and explains how to replace it.
+- 4d5e0f5: Under turno, three messages named commands turno does not have. `turno browser doctor` names `turno-browser setup` in the fix of an agent whose turno-browser-mcp is gone, of an agent that lost the server `init` registered, and of an identity no agent has; it printed `turno browser setup <agent> --identity <id>` (`turno: unknown browser command 'setup'`). `turno browser remove`, for a secret it cannot check is unused, names `turno secret rm <item>`; it printed `turno browser secret remove <item>`. turno-browser on its own already printed `turno-browser setup` and `turno-browser secret remove`. `turno browser do <id> read`, when an MCP server named `background` is from an older turno-browser, now says to restart it; it printed `turno browser background stop <id>`, turno-browser's own command.
+- d170ea1: A call's limit now excludes up to 30 s spent starting the browser or opening its session's first tab in an open browser. Waiting for a browser slot still counts.
+- c00f201: `init` lists Cursor among the agents found when Grok Build's `grok` is on the PATH, since grok reads `~/.cursor/mcp.json` when Cursor MCP compatibility is enabled.
+- ed03752: A key press reads the focus again when its read had to start again.
+- c0d845e: The wait after an action ends a request that fails after its answer came. Playwright reports such a request as failed but never settles its `finished()`, which the wait waited on, so it held the wait to its limit: on turno-browser 0.21.0 a click whose page aborts a body after its headers, or a click in a child frame that fetches and then navigates, ended `unsettled` after 6 s. On the test pages they now end at about 110 ms and 680 ms (the second waits for a 600 ms fetch of the top frame).
+- d7b5cb5: When the call limit or a dialog answers a call that is in none of the steps turno names, and a phase of the call was open, the answer now says which phase, for example `Still pending: browser_click itself (in the wait after the action for the page to be done with it)`; other phases include the action itself, the checks turno runs on the page around it, and the reads of the page after the call. Before, it said only `browser_click itself`, which did not tell whether the click had run.
+- 081b1ae: Count paced requests from when they are sent rather than when they take their slot, for rewritten requests and agent navigations too, and stop a request when the pace log's folder cannot be written. A request that was sent but could not be saved to the pace log is reported in the call's pace section.
+- e826d6f: Reload the pace log when turno launches a browser and retry a failed save when the browser closes. Keep the default gap across restarts. Let rewritten requests keep their place while waiting for their new URL.
+- 4988ad3: Mask copies of values from sensitive parameters in other parameter values and path segments of the same URL.
+- Updated dependencies [4d5e0f5]
+  - turno-core@0.7.3
+
 ## 0.21.1
 
 ### Patch Changes
