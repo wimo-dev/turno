@@ -74,15 +74,22 @@ to `main`, in four jobs:
    so no project or dependency code runs where the publish token lives.
 4. **tag**: creates the `name@version` git tags and GitHub releases, with the SBOM attached.
    Each release's notes are its package's `CHANGELOG.md` section for that version, under a
-   link to that package's release page on the site (or to the list of releases when the
-   package has no page for that version, as turno-core and turno-fonts never do).
+   link to that package's release page on its product's site (or to that product's list of
+   releases when the package has no page for that version; turno-core and turno-fonts never do,
+   and link turno's list on turno-cli.wimo.dev).
 
 ### The release pages
 
-Every version of turno-cli and of turno-browser gets a page on the site that tells what is new
-and how to use it: `apps/docs/content/releases/<product>/<x-y-z>.mdx`, where `<product>` is
-`cli` or `browser` and the file is named after the version with dashes
-(`browser/0-11-0.mdx`). That one file is the whole change: the lists of releases, the feeds, the
+Every version of turno-cli and of turno-browser gets a page on its product's site that tells
+what is new and how to use it. Each product's pages live in the app of its site
+(`PAGE_SITES` in `scripts/release-plan.mjs`):
+
+| Product | File | Site |
+|---|---|---|
+| turno-cli | `apps/cli-site/content/releases/cli/<x-y-z>.mdx` | turno-cli.wimo.dev |
+| turno-browser | `apps/docs/content/releases/browser/<x-y-z>.mdx` | turno.wimo.dev |
+
+The file is named after the version with dashes (`browser/0-11-0.mdx`). That one file is the whole change: the lists of releases, the feeds, the
 sidebar (newest first by semver) and the older and newer links all read its frontmatter, and the
 build fails when a field is wrong or the file name does not match the version:
 
@@ -107,8 +114,9 @@ the frontmatter, with `date` set to the day the draft was made (UTC, or the time
 every other package the release moves; a first paragraph; `## Upgrade` when the turno-cli page
 goes with a turno-browser version or an entry says "Behavior change" or names a migration; and
 the CHANGELOG entries as `## Changes` (minor and major) and `## Fixes` (patch), without "Updated
-dependencies" and with links to the site turned into site paths; and `## Links` with the
-product's changelog. turno-cli moves by a patch for a feature too, so a turno-cli version with
+dependencies" and with links to the page's own site turned into site paths (links to the other
+product's site stay absolute, and so does the link to the page of the other product released
+with it); and `## Links` with the product's changelog. turno-cli moves by a patch for a feature too, so a turno-cli version with
 only patch entries lists them under `## Changes`. A changeset that names both packages lands in
 both CHANGELOGs; the draft lists it on the turno-browser page only, and the turno-cli page links
 there. An existing page is never overwritten, and the changesets action redrafts the pages each
@@ -119,8 +127,13 @@ product:
 
 1. A paragraph with the headline features in bold, each linked to the docs page that explains it.
    When the version only follows the other product, say so in one sentence and link its page.
-2. `## Upgrade` with `<Upgrade>`; its children are what to run after upgrading, when there is
-   something. Leave the section out when there is nothing.
+2. `## Upgrade`, when there is something to run after upgrading; leave the section out when
+   there is nothing.
+   - On a turno-cli page it is an `<Upgrade>` block, which leads with `turno upgrade`; its
+     children are the steps. Only this page says to update turno-cli and turno-browser together.
+   - On a turno-browser page it is plain Markdown: first how to update turno-browser on its own
+     (`npm install --global turno-browser`, or the tool that installed it), then that
+     `turno upgrade` brings it too, then the steps. The draft writes this; keep the order.
 3. `## Highlights`: one `<Highlight area="Gateway" title="..." href="/docs/..." more="...">` per
    headline feature, with two or three lines and a short code block (comments under about 30
    characters, so it fits beside the text). `area` is CLI, Gateway, Browser, Accounts or Docs.
@@ -132,6 +145,12 @@ product:
 Browser highlights and changes go on the turno-browser page, the rest on the turno-cli page.
 Merge the pages just before merging the version pull request, so the site and the GitHub
 releases go live together.
+
+After the tags are pushed, give the new turno-browser page its "Who made" block: from a clone
+with the full history and every tag (`git fetch --unshallow --tags`), run
+`node apps/docs/scripts/contributors.mjs` and commit `apps/docs/lib/release-contributors.json`
+in a small pull request. Until then the page simply has no such block. A new author needs a
+line in the script's `LOGINS` first.
 
 The gate is the `npm` environment: the publish job waits until a required reviewer approves the
 deployment on GitHub. Approve it only once the `ci` run of the same commit on main is green
