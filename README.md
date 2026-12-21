@@ -49,7 +49,7 @@ No Node on the machine? Each [GitHub release](https://github.com/wimo-dev/turno/
 turno-browser has a standalone executable for macOS (Apple silicon and Intel) and Linux, with
 `SHA256SUMS` and build provenance attestations; a Windows one is experimental.
 [Install without Node](https://turno.wimo.dev/docs/browser/get-started#install-without-node) has
-the steps.
+the steps. The docs start with [Get started](https://turno.wimo.dev/docs/browser/get-started).
 
 ## See it work
 
@@ -91,9 +91,9 @@ steps, Pause and Hand back.
 - **The clicks that pay or send should be yours.** A click that would place an order, pay, send,
   publish or confirm a deletion is not made: the agent asks you. A password, a captcha or a
   second factor comes to you the same way, and the agent never gets what you typed.
-- **A browser left open eats the machine.** Tabs are capped, parked and closed, Chrome closes
-  when nobody is using it, and it closes with the agent that started it. Under memory pressure a
-  low-resource mode turns on by itself.
+- **A browser left open eats the machine.** Tabs are capped, parked and closed, and Chrome closes
+  when nobody is using it: with the agent that started it, or after an idle timeout when agents
+  share it. Under memory pressure a low-resource mode turns on by itself.
 - **Your agent works the same page out every time.** Every session is saved as a flow, and you
   can teach one by doing the task once. A replay runs the steps without working the page out, and
   each step checks that it acts on the same element it was recorded on.
@@ -134,7 +134,7 @@ Each feature links to its page in the docs, which has the commands and flags.
 
 - [Side panel](https://turno.wimo.dev/docs/browser/live-view#the-side-panel-in-the-agents-window): the agent's steps, Pause and Hand back next to the page, from an extension with the `sidePanel` permission only.
 - [Live view and take-over](https://turno.wimo.dev/docs/browser/live-view): `turno-browser live <id>` to watch from another window; when you click or type, the agent waits.
-- [The agent cursor](https://turno.wimo.dev/docs/browser/agent-cursor): Chrome highlights the element the agent acts on and shows a ripple for each of its clicks.
+- [The agent cursor](https://turno.wimo.dev/docs/browser/agent-cursor): while someone can see the browser, Chrome highlights the element the agent acts on and shows a ripple for each of its clicks.
 - [Notifications](https://turno.wimo.dev/docs/browser/live-view#notifications): a system notification when the agent waits for you and when a long run ends.
 - [Spanish interface](https://turno.wimo.dev/docs/browser/identities#defaults): with a Spanish locale, what a person sees in the browser is in Spanish.
 
@@ -142,13 +142,13 @@ Each feature links to its page in the docs, which has the commands and flags.
 
 - [Compact snapshots](https://turno.wimo.dev/docs/browser/actions#snapshots): every element the agent acts on and the text a reader needs; a long page comes back as a table of contents.
 - [`browser_batch`](https://turno.wimo.dev/docs/browser/actions#actions): up to 20 actions in one call, stopped at the first failure with a stable code.
-- [Faster steps](https://turno.wimo.dev/docs/browser/actions#actions): the wait after an action ends once the page has answered its requests and drawn two quiet frames ([measured](#measured)).
+- [Faster steps](https://turno.wimo.dev/docs/browser/actions#actions): the wait after a click, key press or typed text ends once the page has answered its requests and drawn two quiet frames ([measured](#measured)).
 - [Natural language actions](https://turno.wimo.dev/docs/browser/natural-language-and-captchas#natural-language-actions): `browser_act`, `browser_extract` and `browser_observe`, answered by your client's model, an API key or a CLI you are signed in to.
 - [Captcha solving](https://turno.wimo.dev/docs/browser/natural-language-and-captchas#captcha-solving): only with a solver key you configure; without one, the captcha goes to you.
 
 ### Your accounts stay yours
 
-- [Several agents, one browser](https://turno.wimo.dev/docs/browser/sharing): agent sessions share one identity's Chrome, each in its own tabs.
+- [Several agents, one browser](https://turno.wimo.dev/docs/browser/sharing): agent sessions that reach the same server (turno CLI's gateway, or `turno-browser do`) share one identity's Chrome, each in its own tabs.
 - [Cookies and storage](https://turno.wimo.dev/docs/browser/vault#cookies-and-stored-tokens): read and set them, with the values that keep you signed in masked.
 - [Identity policy](https://turno.wimo.dev/docs/browser/policy): the domains and features an identity allows, written only from the command line.
 - [Session health and reputation](https://turno.wimo.dev/docs/browser/identities#session-health): a check that the identity is still signed in, and a log of the challenges each site showed.
@@ -171,7 +171,7 @@ Each feature links to its page in the docs, which has the commands and flags.
 - [From your code](https://turno.wimo.dev/docs/browser/library): `turno-browser/page` gives a Playwright or patchright page the compact snapshot and the adaptive wait.
 - [Recordings](https://turno.wimo.dev/docs/browser/flows#recordings-and-traces): a screenshot after each action, none of a page a secret went into.
 - [doctor, status and show](https://turno.wimo.dev/docs/browser/identities#doctor): checks of the browsers and identities, each identity at a glance, and every setting with its source.
-- [Set up by a script, removed cleanly](https://turno.wimo.dev/docs/browser/reference/cli#turno-browser-remove): `init --yes --json` asks nothing, and `remove <id>` checks that nothing is left.
+- [Set up by a script, removed cleanly](https://turno.wimo.dev/docs/browser/reference/cli#turno-browser-remove): `init --identity <id> --agent <agent> --yes --json` sets one up without a question, and `remove <id>` checks that nothing is left.
 
 ## Where it sits
 

@@ -49,7 +49,8 @@ Chrome for Testing en la caché de tu usuario, sin permisos de administrador.
 de turno-browser trae un ejecutable independiente para macOS (Apple silicon e Intel) y Linux, con
 `SHA256SUMS` y atestaciones de procedencia de la compilación; el de Windows es experimental.
 [Instalar sin Node](https://turno.wimo.dev/es/docs/browser/get-started#install-without-node)
-tiene los pasos.
+tiene los pasos. La documentación empieza en
+[Primeros pasos](https://turno.wimo.dev/es/docs/browser/get-started).
 
 ## Míralo funcionar
 
@@ -92,8 +93,9 @@ tiempo de sus pasos, Pause y Hand back.
   enviaría, publicaría o confirmaría un borrado no se hace: el agente te pregunta. Una contraseña,
   un captcha o un segundo factor te llega igual, y el agente nunca recibe lo que escribiste.
 - **Un navegador abierto se come la máquina.** Las pestañas tienen un tope, se estacionan y se
-  cierran, Chrome se cierra cuando nadie lo usa y se cierra con el agente que lo abrió. Con poca
-  memoria se activa solo un modo de pocos recursos.
+  cierran, y Chrome se cierra cuando nadie lo usa: con el agente que lo abrió, o tras un tiempo
+  sin uso cuando varios agentes lo comparten. Con poca memoria se activa solo un modo de pocos
+  recursos.
 - **Tu agente descifra la misma página cada vez.** Cada sesión se guarda como un flujo, y puedes
   enseñarle uno haciendo la tarea una vez. Una repetición corre los pasos sin descifrar la página,
   y cada paso revisa que actúe sobre el mismo elemento con el que se grabó.
@@ -134,7 +136,7 @@ Cada función enlaza a su página en la documentación, con sus comandos y flags
 
 - [Panel lateral](https://turno.wimo.dev/es/docs/browser/live-view#the-side-panel-in-the-agents-window): los pasos del agente, Pause y Hand back junto a la página, desde una extensión que solo tiene el permiso `sidePanel`.
 - [Vista en vivo y tomar el control](https://turno.wimo.dev/es/docs/browser/live-view): `turno-browser live <id>` para mirar desde otra ventana; cuando haces clic o escribes, el agente espera.
-- [El cursor del agente](https://turno.wimo.dev/es/docs/browser/agent-cursor): Chrome resalta el elemento sobre el que actúa el agente y muestra una onda en cada uno de sus clics.
+- [El cursor del agente](https://turno.wimo.dev/es/docs/browser/agent-cursor): mientras alguien pueda ver el navegador, Chrome resalta el elemento sobre el que actúa el agente y muestra una onda en cada uno de sus clics.
 - [Notificaciones](https://turno.wimo.dev/es/docs/browser/live-view#notifications): una notificación del sistema cuando el agente te espera y cuando termina una corrida larga.
 - [Interfaz en español](https://turno.wimo.dev/es/docs/browser/identities#defaults): con una configuración regional en español, lo que una persona ve en el navegador está en español.
 
@@ -142,13 +144,13 @@ Cada función enlaza a su página en la documentación, con sus comandos y flags
 
 - [Snapshots compactos](https://turno.wimo.dev/es/docs/browser/actions#snapshots): cada elemento sobre el que actúa el agente y el texto que necesita un lector; una página larga llega como un índice.
 - [`browser_batch`](https://turno.wimo.dev/es/docs/browser/actions#actions): hasta 20 acciones en una llamada, que se detienen en la primera falla con un código estable.
-- [Pasos más rápidos](https://turno.wimo.dev/es/docs/browser/actions#actions): la espera después de una acción termina cuando la página respondió sus solicitudes y dibujó dos cuadros quietos ([medido](#medido)).
+- [Pasos más rápidos](https://turno.wimo.dev/es/docs/browser/actions#actions): la espera después de un clic, una tecla o un texto escrito termina cuando la página respondió sus solicitudes y dibujó dos cuadros quietos ([medido](#medido)).
 - [Acciones en lenguaje natural](https://turno.wimo.dev/es/docs/browser/natural-language-and-captchas#natural-language-actions): `browser_act`, `browser_extract` y `browser_observe`, respondidas por el modelo de tu cliente, una API key o una CLI con tu sesión.
 - [Resolución de captchas](https://turno.wimo.dev/es/docs/browser/natural-language-and-captchas#captcha-solving): solo con la clave de un servicio que configures tú; sin ella, el captcha te llega a ti.
 
 ### Tus cuentas siguen siendo tuyas
 
-- [Varios agentes, un navegador](https://turno.wimo.dev/es/docs/browser/sharing): varias sesiones de agente comparten el Chrome de una identidad, cada una en sus propias pestañas.
+- [Varios agentes, un navegador](https://turno.wimo.dev/es/docs/browser/sharing): las sesiones de agente que llegan al mismo servidor (el gateway de turno CLI, o `turno-browser do`) comparten el Chrome de una identidad, cada una en sus propias pestañas.
 - [Cookies y almacenamiento](https://turno.wimo.dev/es/docs/browser/vault#cookies-and-stored-tokens): léelos y cámbialos, con los valores que mantienen tu sesión enmascarados.
 - [Política de la identidad](https://turno.wimo.dev/es/docs/browser/policy): los dominios y funciones que permite una identidad, y solo la línea de comandos la escribe.
 - [Salud de la sesión y reputación](https://turno.wimo.dev/es/docs/browser/identities#session-health): una revisión de que la identidad sigue con sesión iniciada, y un registro de los desafíos que mostró cada sitio.
@@ -171,7 +173,7 @@ Cada función enlaza a su página en la documentación, con sus comandos y flags
 - [Desde tu código](https://turno.wimo.dev/es/docs/browser/library): `turno-browser/page` le da a una página de Playwright o patchright el snapshot compacto y la espera adaptativa.
 - [Grabaciones](https://turno.wimo.dev/es/docs/browser/flows#recordings-and-traces): una captura después de cada acción, ninguna de una página en la que entró un secreto.
 - [doctor, status y show](https://turno.wimo.dev/es/docs/browser/identities#doctor): revisiones de los navegadores y las identidades, cada identidad de un vistazo y cada ajuste con su origen.
-- [Configurado por un script, quitado por completo](https://turno.wimo.dev/es/docs/browser/reference/cli#turno-browser-remove): `init --yes --json` no pregunta nada, y `remove <id>` revisa que no quede nada.
+- [Configurado por un script, quitado por completo](https://turno.wimo.dev/es/docs/browser/reference/cli#turno-browser-remove): `init --identity <id> --agent <agent> --yes --json` configura una sin preguntar nada, y `remove <id>` revisa que no quede nada.
 
 ## Dónde se ubica
 

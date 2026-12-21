@@ -123,7 +123,7 @@ mcp_deny = ["mail"]     # aquí las sesiones ven todos los servidores MCP menos 
 
 Los detalles de cada agente están en [docs/agents.md](https://github.com/wimo-dev/turno/blob/main/docs/agents.md), los del gateway en
 [docs/mcp.md](https://github.com/wimo-dev/turno/blob/main/docs/mcp.md), y la referencia completa de comandos y configuración, en el
-[README en inglés](https://github.com/wimo-dev/turno/blob/main/README.md#reference).
+[README en inglés](https://github.com/wimo-dev/turno/blob/main/packages/turno/README.md#reference).
 
 ## Un navegador por identidad
 
@@ -217,7 +217,7 @@ resolver captchas puede incumplir los términos de un sitio.
 **¿Está permitido usar varias cuentas?** Depende de tu plan, no de turno. turno ejecuta la CLI
 oficial de cada proveedor sin modificarla, y cada cuenta inicia sesión con el login del propio
 proveedor en su propia carpeta. El uso pensado es separar cuentas de trabajo y personales. No lo
-uses para sortear límites de uso ni salvaguardas; lee [Vendor terms](https://github.com/wimo-dev/turno/blob/main/README.md#vendor-terms).
+uses para sortear límites de uso ni salvaguardas; lee [Vendor terms](https://github.com/wimo-dev/turno/blob/main/packages/turno/README.md#vendor-terms).
 
 **¿Dónde quedan mis credenciales?** Donde cada agente las guarda, dentro de la carpeta del perfil
 (o en el Llavero, si el agente lo usa). turno nunca lee, copia ni reenvía tokens de sesión. Los

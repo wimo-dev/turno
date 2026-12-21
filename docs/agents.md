@@ -44,7 +44,7 @@ agent = "codex"
 
 [agents.codex]
 default = "cx"
-# fallback = "cx2"   # optional, off unless set; see the vendor terms notice in the README
+# fallback = "cx2"   # optional, off unless set; see the vendor terms notice in packages/turno/README.md
 ```
 
 `turno auto --agent codex` in a folder without a Codex rule or default runs plain `codex` and says
