@@ -1,22 +1,42 @@
 ---
 title: turno 0.14.0
-description: "turno 0.14.0 goes with turno-browser 0.22.0."
+description: "turno mcp config prints the gateway entries for Antigravity CLI, and a Cursor profile with only Grok Build's grok installed says why its launcher does not run it."
 product: cli
 version: 0.14.0
 date: 2026-12-21
 with: ["turno-browser@0.22.0","turno-core@0.7.3"]
 ---
 
-It goes with [turno-browser 0.22.0](https://turno.wimo.dev/releases/browser/0-22-0).
+**[`turno mcp config --agent antigravity`](/docs/reference/cli/mcp#turno-mcp-config)** prints the gateway entries for Antigravity CLI. A **[Cursor profile](/docs/guides/claude-code-and-codex#cursors-particular-case)** with only Grok Build's `grok` installed now says why its launcher does not run it, and `turno doctor` reports `grok`. It goes with [turno-browser 0.22.0](https://turno.wimo.dev/releases/browser/0-22-0).
 
 ## Upgrade
 
 <Upgrade>
 
-**Update `turno-cli` and `turno-browser` together**, as with every release.
+**Update `turno-cli` and `turno-browser` together**, as with every release: run `turno upgrade` once. It brings turno-browser too. For a turno-browser installed on its own:
+
+```sh
+npm install --global turno-browser
+```
 
 </Upgrade>
+
+## Changes
+
+- **Antigravity CLI through the gateway**: `turno mcp config --agent antigravity` prints the gateway entries for Antigravity CLI (`serverUrl` and `headers`, for `~/.gemini/config/mcp_config.json`). Antigravity CLI documents no variable expansion in headers, so the entry asks for the token to be pasted.
+- **Grok Build and Cursor profiles**: with only Grok Build's `grok` installed, a `cursor-agent-<profile>` launcher stops and says why it does not run it (`grok` documents no sign-in per profile) and what to run instead. See [Only Grok Build's grok is installed for Cursor profiles](/docs/troubleshooting/agent-grok-in-place-of-cursor-agent).
+- **`turno doctor` and Grok Build**: `doctor` reports `grok` in place of `cursor-agent`. It warns when `[compat.cursor] mcps = false` in `~/.grok/config.toml` keeps Grok Build from reading `~/.cursor/mcp.json`, where `turno mcp sync` writes the gateway entries of Cursor profiles. See [Grok Build does not read Cursor's MCP servers](/docs/troubleshooting/grok-ignores-cursor-mcp).
+
+## Fixes
+
+- **`turno browser` names turno's own commands**: three messages named commands turno does not have.
+  - `turno browser doctor` now names `turno-browser setup` in its fix for an agent whose `turno-browser-mcp` is gone, an agent that lost the server `init` registered, and an identity no agent has. It printed `turno browser setup <agent> --identity <id>`, which turno does not know.
+  - `turno browser remove`, for a secret it cannot check is unused, now names `turno secret rm <item>`. It printed `turno browser secret remove <item>`.
+  - `turno browser do <id> read`, when an MCP server named `background` is from an older turno-browser, now says to restart it. It printed `turno browser background stop <id>`, a turno-browser command.
 
 ## Links
 
 - Full changelog: [turno-cli](https://github.com/wimo-dev/turno/blob/turno-cli%400.14.0/packages/turno/CHANGELOG.md).
+- [turno mcp config](/docs/reference/cli/mcp#turno-mcp-config)
+- [Cursor's particular case](/docs/guides/claude-code-and-codex#cursors-particular-case)
+- [turno-browser 0.22.0](https://turno.wimo.dev/releases/browser/0-22-0)
