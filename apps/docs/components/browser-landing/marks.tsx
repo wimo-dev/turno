@@ -8,9 +8,10 @@ import s from "./marks.module.css";
  * others are the files in /browser/logos/. Camoufox has no file here and keeps its letters.
  *
  * Every mark here is a trademark of its owner (Claude: Anthropic, PBC; Cursor: Anysphere, Inc.;
- * Copilot: GitHub, Inc.; Gemini: Google LLC; the files: see THIRD_PARTY_NOTICES.md). They are
- * shown only to identify the product the page names and are not covered by this project's license.
- * The path data of the four inline marks is in marks-data.ts, which is the file marked as theirs.
+ * Copilot: GitHub, Inc.; Gemini and Antigravity: Google LLC; the files: see THIRD_PARTY_NOTICES.md).
+ * They are shown only to identify the product the page names and are not covered by this
+ * project's license. The path data of the four inline marks is in marks-data.ts, which is the file
+ * marked as theirs.
  */
 
 const LOGO = "/browser/logos";
@@ -34,6 +35,7 @@ const ICONS: Record<string, ReactNode> = {
   Cursor: <Path d={CURSOR} fill="#000" />,
   "Copilot CLI": <Path d={COPILOT} fill="#000" size={25} />,
   "Gemini CLI": <Path d={GEMINI} fill="#8E75B2" />,
+  "Antigravity CLI": <Logo file="antigravity.png" />,
   Playwright: <Logo file="playwright.png" />,
   Chrome: <Logo file="chrome.png" />,
   Brave: <Logo file="brave.png" />,

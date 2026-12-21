@@ -18,6 +18,7 @@ const INLINE = "apps/docs/components/browser-landing/marks-data.ts";
 const HEADER = "apps/docs/components/site/github-mark.ts";
 const CLI_HEADER = "apps/cli-site/lib/layout.shared.tsx";
 const MARKS = [
+  ["Antigravity (for Antigravity CLI)", `${LOGOS}/antigravity.png`, "Google LLC"],
   ["Brave", `${LOGOS}/brave.png`, "Brave Software, Inc."],
   ["Browser Use", `${LOGOS}/browser-use.png`, "Browser Use"],
   ["Browserbase (also for Stagehand)", `${LOGOS}/browserbase.png`, "Browserbase, Inc."],
