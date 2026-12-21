@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, constants, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { replaceFileSync } from "turno-core/paths";
 import { siteKey } from "./health.js";
@@ -43,7 +43,14 @@ function rule(b: Budget): Rule {
   return { ...b, windowMs: parseDuration(b.window)!, host, path };
 }
 
-export type Reservation = Slot & { taken: boolean; deadline: number; hits: Rule[]; site?: string; gap?: number };
+export type Reservation = Slot & {
+  released?: number;
+  taken: boolean;
+  deadline: number;
+  hits: Rule[];
+  site?: string;
+  gap?: number;
+};
 
 export class PaceGate {
   private readonly pending = new Set<Reservation>();
@@ -125,9 +132,6 @@ export class PaceGate {
         : undefined;
     if (!hits.length && gap === undefined) return undefined;
     let clamped = false;
-    // Reject an invalid state path before dispatch. A later write cannot retract a sent request.
-    if (hits.length && statSync(this.file, { throwIfNoEntry: false })?.isFile() === false)
-      throw new Error(`${this.file} is not a file`);
     const pending = [...this.pending];
     const planned = (p: Reservation) => Math.min(p.at, now + MAX_HOLD_MS);
     const slots: Slot[] = hits.map((r) => {
@@ -180,12 +184,28 @@ export class PaceGate {
     return last === undefined ? at : Math.max(at, last + slot.gap!);
   }
 
-  release(slot: Reservation): void {
+  probe(): void {
+    mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
+    accessSync(dirname(this.file), constants.W_OK | constants.X_OK);
+    const file = lstatSync(this.file, { throwIfNoEntry: false });
+    if (file && !file.isFile()) throw new Error(`${this.file} is not a file`);
+    if (file) accessSync(this.file, constants.W_OK);
+  }
+
+  release(...slots: Reservation[]): void {
     const at = this.now();
-    this.pending.delete(slot);
-    for (const r of slot.hits) this.log.get(r.match)!.push(at);
-    if (slot.site) this.lastAgent.set(slot.site, at);
-    if (slot.hits.length) this.save();
+    for (const slot of slots) {
+      this.pending.delete(slot);
+      for (const r of slot.hits) {
+        const times = this.log.get(r.match)!;
+        const old = slot.released === undefined ? -1 : times.indexOf(slot.released);
+        if (old >= 0) times.splice(old, 1);
+        times.push(at);
+      }
+      slot.released = at;
+      if (slot.site) this.lastAgent.set(slot.site, at);
+    }
+    if (slots.some((s) => s.hits.length)) this.save();
   }
 
   unreserve(_url: string, slot: Reservation): void {

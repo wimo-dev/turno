@@ -1,3 +1,4 @@
+import { chmodSync, writeFileSync } from "node:fs";
 import { PaceGate } from "../src/pace-gate.js";
 import { sandbox } from "./helpers/sandbox.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -174,4 +175,112 @@ it("charges an early wake against the original deadline", async ({ onTestFinishe
   await vi.advanceTimersByTimeAsync(3000);
   expect(await second).toMatch(/^PACE_LIMIT/);
   expect(go).not.toHaveBeenCalled();
+});
+
+function traffic(home: string) {
+  const gate = new PaceGate(
+    {
+      budgets: [
+        { match: "site.test/*", limit: 1, window: "3s" },
+        { match: "site.test/x/e", limit: 1, window: "10s" },
+      ],
+    },
+    `${home}/pace.json`,
+  );
+  const route = new PaceRoute({ once() {}, on() {}, off() {} } as never, gate, () => undefined);
+  const go = vi.fn();
+  const navigate = (path: string, rewrite = false) => {
+    const request = { url: () => URL + path, isNavigationRequest: () => true } as never;
+    const fallback = async () => (rewrite ? route.charge(request, URL + "/e", go) : go());
+    return (route as unknown as { route(input: object): Promise<void> }).route({
+      request: () => request,
+      fallback,
+      abort: async () => {},
+    } as never);
+  };
+  return { gate, route, go, navigate };
+}
+
+it("lets a timer wake two milliseconds past its deadline", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { gate, route, go } = traffic(sb.home);
+  gate.release(gate.reserve(URL, false)!);
+  const request = { isNavigationRequest: () => false } as never;
+  const { charged } = route as unknown as { charged: WeakMap<object, object> };
+  charged.set(request, { agent: false, paid: [], maxWaitMs: 3000 });
+  const result = route.charge(request, URL, go);
+  vi.advanceTimersByTime(3002);
+  expect(await result).toBeUndefined();
+  expect(go).toHaveBeenCalledOnce();
+});
+
+it("counts the shared budget when the rewrite leaves at ten seconds", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { navigate, go } = traffic(sb.home);
+  await navigate("/e");
+  const rewritten = navigate("/c", true);
+  await vi.advanceTimersByTimeAsync(9999);
+  expect(go).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1);
+  await rewritten;
+  vi.advanceTimersByTime(100);
+  const last = navigate("/z");
+  await vi.advanceTimersByTimeAsync(2899);
+  expect(go).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(1);
+  await last;
+  expect(go).toHaveBeenCalledTimes(3);
+});
+
+it("counts a prepaid navigation when Chrome requests it", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { navigate, route, gate } = traffic(sb.home);
+  await route.before(URL, "s");
+  vi.advanceTimersByTime(500);
+  await navigate("");
+  expect(gate.reserve(URL, false)?.at).toBe(Date.now() + 3000);
+});
+
+it("returns the ticket if checking a hold throws", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { navigate, gate } = traffic(sb.home);
+  vi.spyOn(gate, "required").mockImplementationOnce(() => {
+    throw new Error("clock");
+  });
+  await navigate("");
+  expect(gate.reserve(URL, false)?.at).toBe(Date.now());
+});
+
+it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  "stops before dispatch for a read-only log",
+  async ({ onTestFinished }) => {
+    const sb = sandbox();
+    onTestFinished(() => sb.cleanup());
+    const { navigate, go, route } = traffic(sb.home);
+    const file = `${sb.home}/pace.json`;
+    writeFileSync(file, "{}");
+    chmodSync(file, 0o400);
+    await navigate("");
+    expect(go).not.toHaveBeenCalled();
+    expect(route.take("s")[0]?.error).toMatch(/^PACE_ERROR/);
+  },
+);
+
+it("reports a late save failure without failing the call", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { navigate, go, gate, route } = traffic(sb.home);
+  vi.spyOn(gate as unknown as { save(): void }, "save").mockImplementationOnce(() => {
+    throw Object.assign(new Error(), { code: "ENOSPC" });
+  });
+  await navigate("");
+  expect(go).toHaveBeenCalledOnce();
+  expect(gate.reserve(URL, false)?.at).toBe(Date.now() + 3000);
+  const [event] = route.take("s");
+  expect(event?.error).toBeUndefined();
+  expect(event?.text).toBe("could not save the pace log (ENOSPC): a server started later will not count this request");
 });

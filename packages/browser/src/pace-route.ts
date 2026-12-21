@@ -154,10 +154,10 @@ export class PaceRoute {
    */
   private readonly charged = new WeakMap<
     Request,
-    { agent: boolean; maxWaitMs?: number; session?: string; paid: string[] }
+    { agent: boolean; maxWaitMs?: number; session?: string; paid: string[]; prior?: Reservation }
   >();
   /** Navigations `before` waited for (the URL the browser requests: no fragment), with their session. */
-  private readonly paid = new Map<string, string>();
+  private readonly paid = new Map<string, { session: string; slot?: Reservation }>();
 
   constructor(
     private readonly context: BrowserContext,
@@ -240,7 +240,7 @@ export class PaceRoute {
   take(session: string): PaceEvent[] {
     const out = this.events.filter((e) => e.session === undefined || e.session === session);
     this.events = this.events.filter((e) => !out.includes(e));
-    for (const [url, paidBy] of this.paid) if (paidBy === session) this.paid.delete(url);
+    for (const [url, paidBy] of this.paid) if (paidBy.session === session) this.paid.delete(url);
     return out;
   }
 
@@ -256,9 +256,11 @@ export class PaceRoute {
     u.pathname = u.pathname.replaceAll("|", "%7C"); // As Chrome requests it.
     const refused = this.gate.refuse?.(u.href);
     // What a step before this one paid for went, or never asked (a page from the back/forward cache).
-    for (const [url, paidBy] of this.paid) if (paidBy === session) this.paid.delete(url);
-    const go = () => void this.paid.set(u.href, session);
-    return refused ?? (await this.pass(u.href, this.gate.reserve(u.href, true), session, undefined, go));
+    for (const [url, paidBy] of this.paid) if (paidBy.session === session) this.paid.delete(url);
+    if (refused) return refused;
+    const slot = this.gate.reserve(u.href, true);
+    const go = () => void this.paid.set(u.href, { session, slot });
+    return this.pass(u.href, slot, session, undefined, go);
   }
 
   /**
@@ -298,6 +300,7 @@ export class PaceRoute {
       const scripted = fetched && this.gate.paces && (await this.scripted(url.split("#")[0]!, page));
       const refused = navigation || fetched ? this.gate.refuse?.(url) : undefined;
       if (refused) return await this.stop(route, refused, session, seen);
+      const prior = navigation ? this.paid.get(url)?.slot : undefined;
       let slot: Reservation | undefined;
       // Uncounted: what `before` waited for, and the guard's way back to a tab's last allowed page.
       if (navigation && !this.paid.delete(url) && !(page && this.exempt(page, url)))
@@ -308,11 +311,11 @@ export class PaceRoute {
         this.charged.set(
           request,
           navigation
-            ? { agent: session !== undefined, session, paid: [url] }
-            : { agent: !!scripted, ...(scripted ? { maxWaitMs: 0 } : {}), paid: [url] },
+            ? { agent: session !== undefined, session, prior: prior ?? slot, paid: [url] }
+            : { prior: slot, agent: !!scripted, ...(scripted ? { maxWaitMs: 0 } : {}), paid: [url] },
         );
       const go = () => route.fallback().catch(() => {});
-      const error = await this.pass(url, slot, navigation ? session : undefined, request, go);
+      const error = await this.pass(url, slot, navigation ? session : undefined, request, go, prior);
       if (error) await this.stop(route, error, session, seen);
     } catch (error) {
       const why = `PACE_ERROR: ${error instanceof Error ? error.message : String(error)}`;
@@ -330,40 +333,41 @@ export class PaceRoute {
     session: string | undefined,
     request: Request | undefined,
     go: () => void | Promise<void>,
+    prior?: Reservation,
   ): Promise<string | undefined> {
-    if (!slot) {
-      await go();
-      return undefined;
-    }
-    const start = Date.now();
+    let start: number;
     let waited = false;
-    for (;;) {
-      const now = Date.now();
-      const until = slot.taken ? this.gate.required(slot) : slot.at;
-      const remaining = until - now;
-      if (!slot.taken || ((waited || remaining > 0) && performance.now() + Math.max(0, remaining) > slot.deadline)) {
-        this.gate.unreserve(url, slot);
-        const next = `in ${Math.ceil(Math.max(0, remaining) / 1000)}s (${new Date(until).toISOString()})`;
-        return `PACE_LIMIT: ${where(url)} waits for ${slot.why}; its next slot is ${next}`;
-      }
-      if (remaining <= 0) break;
-      waited = true;
-      if (!(await this.wait(request, { session, agent: session !== undefined, until }, Math.ceil(remaining)))) {
-        this.gate.unreserve(url, slot);
-        return "";
-      }
-    }
-    const sent = go();
+    let sent: void | Promise<void>;
     try {
-      this.gate.release(slot);
+      start = Date.now();
+      while (slot) {
+        const until = slot.taken ? this.gate.required(slot) : slot.at;
+        const remaining = until - Date.now();
+        if (slot.taken && remaining <= 0) break;
+        // reserve already checked the first sleep. Recheck only if the slot moved or the timer woke early.
+        if (!slot.taken || ((waited || until > slot.at) && performance.now() + remaining > slot.deadline)) {
+          const next = `in ${Math.ceil(remaining / 1000)}s (${new Date(until).toISOString()})`;
+          return `PACE_LIMIT: ${where(url)} waits for ${slot.why}; its next slot is ${next}`;
+        }
+        waited = true;
+        if (!(await this.wait(request, { session, agent: session !== undefined, until }, Math.ceil(remaining))))
+          return "";
+      }
+      if (slot?.hits.length || prior?.hits.length) this.gate.probe();
+      sent = go();
+    } finally {
+      if (slot) this.gate.unreserve(url, slot);
+    }
+    try {
+      if (slot || prior) this.gate.release(...[slot, prior].filter((s) => !!s));
     } catch (e) {
-      if (!request) throw e;
-      const error = `PACE_ERROR: ${e instanceof Error ? e.message : String(e)}`;
-      this.events.push({ at: performance.now(), text: error, error, session });
+      const code = (e as NodeJS.ErrnoException).code ?? "unknown";
+      const text = `could not save the pace log (${code}): a server started later will not count this request`;
+      this.events.push({ at: performance.now(), text, session });
     }
     const wait = Date.now() - start;
     await sent;
-    if (!waited) return undefined;
+    if (!waited || !slot) return undefined;
     const what = request && !isMainFrameNavigation(request) ? "a request" : "a navigation";
     const text = `held ${what} to ${where(url)} ${(wait / 1000).toFixed(1)}s: ${slot.why}`;
     this.events.push({ at: performance.now(), text, session });
@@ -498,7 +502,8 @@ export class PaceRoute {
     // Errors before dispatch stop the request. A later save error is reported by pass itself.
     let error: string | undefined;
     try {
-      error = await this.pass(to, this.gate.reserve(to, by.agent, by.maxWaitMs, by.paid), by.session, request, go);
+      const slot = this.gate.reserve(to, by.agent, by.maxWaitMs, by.paid);
+      error = await this.pass(to, slot, by.session, request, go, by.prior);
     } catch (e) {
       error = `PACE_ERROR: ${e instanceof Error ? e.message : String(e)}`;
     }
