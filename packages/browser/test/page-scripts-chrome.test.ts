@@ -525,6 +525,30 @@ describe.skipIf(reason !== undefined)(
       expect(leaks.length, "vault values in a tool result").toBe(0);
     }, 120_000);
 
+    it("under consent, refuses browser_login after browser_evaluate in the same server, and not in a later one", async () => {
+      fakeSecretStore(sb);
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("mine", sb.env);
+      const entry = { urls: [`${web.url}/login`], username: USERNAME, password: PASSWORD };
+      await vaultAdd("mine", "local", entry, { env: sb.env });
+      vaultSetSubmit("mine", "confirm", { env: sb.env });
+      let client = await start("mine", [], true);
+      await call(client, "browser_navigate", { url: `${web.url}/login` });
+      expect((await call(client, "browser_evaluate", { function: "() => document.title" })).error).toBe(false);
+      const refused = await call(client, "browser_login", { site: "local" });
+      expect(refused.error).toBe(true);
+      expect(refused.text).toMatch(/This holds while this server runs/);
+      expect(refused.text).not.toMatch(/clear-site/);
+      // A later server: the origin was not kept, so no clear-site step.
+      await running.pop()?.close();
+      await stopSandboxProcesses(sb.home);
+      client = await start("mine", [], true);
+      await call(client, "browser_navigate", { url: `${web.url}/login` });
+      const filled = await call(client, "browser_login", { site: "local" });
+      expect(filled.error, filled.text).toBe(false);
+    }, 120_000);
+
     // Reads the filled password from the opener, reversed: past any redaction of the value itself.
     const THROUGH_OPENER = "() => opener.document.querySelector('[type=password]').value.split('').reverse().join('')";
     const REVERSED = [...PASSWORD].reverse().join("");

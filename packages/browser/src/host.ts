@@ -1485,6 +1485,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       }
       launched.context.on("page", mask);
       this.host.agentCode.userBrowser = launched.userBrowser === true;
+      this.host.agentCode.consent = this.host.consent;
       // An identity's own Chrome profile keeps what a script left for a site across restarts, so
       // the origins a script of the agent reached are kept with the identity too.
       const keeper = this.host.identity;

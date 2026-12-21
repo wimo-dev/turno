@@ -57,6 +57,8 @@ interface RunningScript {
   moved: Set<Page>;
   collecting: boolean;
   answered: boolean;
+  /** What it reaches is kept on disk (`persistTo`): all but an isolated script under consent. */
+  keep: boolean;
 }
 
 /** Upstream's tab list (`upstream.ts` `UpstreamContext`): every change of current tab goes through it. */
@@ -99,6 +101,13 @@ export class AgentCode {
   private readonly reads = new Set<Promise<void>>();
   /** The browser is the person's own Chrome (attach mode): code left there outlives this server. */
   userBrowser = false;
+  /**
+   * The identity's consent (`consent.ts`): the origins only `browser_evaluate` reached count while
+   * this server runs and are not kept on disk, so a later server does not refuse them.
+   */
+  consent = false;
+  /** Origins that count in this server only (`consent`), until something kept reaches them. */
+  private readonly unkept = new Set<string>();
   /** browser_login calls that are filling now (`fillStarts`). */
   private fills = 0;
   /** Script tools let run so far (`scriptRuns`), so a fill can tell whether one ran meanwhile. */
@@ -157,11 +166,12 @@ export class AgentCode {
     if (before > 0) this.save();
   }
 
-  /** An origin counts from now on, and is kept on disk when this identity keeps them. */
-  private flag(origin: string): void {
-    if (this.origins.has(origin)) return;
+  /** An origin counts from now on, and is kept on disk when this identity keeps them and `keep`. */
+  private flag(origin: string, keep = true): void {
+    if (this.origins.has(origin) && !(keep && this.unkept.delete(origin))) return;
     this.origins.add(origin);
-    this.save();
+    if (keep) this.save();
+    else this.unkept.add(origin);
   }
 
   /**
@@ -172,7 +182,10 @@ export class AgentCode {
   private save(): void {
     if (!this.kept || this.kept.problem) return;
     try {
-      writeScriptOrigins(this.kept.file, [...this.origins].filter(webOrigin));
+      writeScriptOrigins(
+        this.kept.file,
+        [...this.origins].filter((o) => webOrigin(o) && !this.unkept.has(o)),
+      );
       this.kept.unsaved = undefined;
     } catch (err) {
       this.kept.unsaved = `${this.kept.file}: ${(err as Error).message}`;
@@ -198,7 +211,11 @@ export class AgentCode {
         const collecting = [...this.running].filter((call) => call.collecting);
         if (!collecting.length) return;
         const o = origin(frame.url());
-        if (o) this.flag(o);
+        if (o)
+          this.flag(
+            o,
+            collecting.some((call) => call.keep),
+          );
         for (const call of collecting) call.moved.add(page);
       });
     for (const page of context.pages()) navigations(page);
@@ -215,7 +232,8 @@ export class AgentCode {
    */
   async scriptRuns(name: string, page: Page | undefined, tabs?: TabList): Promise<ScriptCall> {
     this.scriptsRun++;
-    const running: RunningScript = { page, moved: new Set(), collecting: true, answered: false };
+    const keep = !(this.consent && name === "browser_evaluate");
+    const running: RunningScript = { page, moved: new Set(), collecting: true, answered: false, keep };
     this.running.add(running);
     if (tabs) this.watchTabs(tabs);
     let done: Promise<void> | undefined;
@@ -231,7 +249,7 @@ export class AgentCode {
         running.collecting = false;
         const end = (async () => {
           try {
-            for (const p of new Set([...(page ? [page] : []), ...running.moved])) await this.note(p);
+            for (const p of new Set([...(page ? [page] : []), ...running.moved])) await this.note(p, keep);
           } finally {
             this.running.delete(running);
           }
@@ -248,18 +266,18 @@ export class AgentCode {
     }
     if (page) {
       this.watch(page.context());
-      await this.note(page);
+      await this.note(page, keep);
     }
     return call;
   }
 
   /** The origins of `page`'s frames count from now on (`scriptRuns`). */
-  private async note(page: Page): Promise<void> {
-    for (const origin of urlOrigins(page)) this.flag(origin);
+  private async note(page: Page, keep: boolean): Promise<void> {
+    for (const origin of urlOrigins(page)) this.flag(origin, keep);
     const read: Promise<void> = securityOrigins(page, "unreadable")
       .then((found) => {
         if (found === undefined) this.everywhere ??= "unreadable";
-        else for (const origin of found) this.flag(origin);
+        else for (const origin of found) this.flag(origin, keep);
       })
       .finally(() => this.reads.delete(read));
     this.reads.add(read);
@@ -275,7 +293,11 @@ export class AgentCode {
       set(tab);
       const collecting = [...this.running].filter((call) => call.collecting);
       if (!collecting.length || !tab) return;
-      for (const o of urlOrigins(tab.page)) this.flag(o);
+      for (const o of urlOrigins(tab.page))
+        this.flag(
+          o,
+          collecting.some((call) => call.keep),
+        );
       for (const call of collecting) call.moved.add(tab.page);
     };
   }
@@ -485,14 +507,17 @@ export class AgentCode {
       return `${what} puts no vault value into this page: the origin of one of its frames could not be read. Nothing was filled; try again once the page has loaded.`;
     const reached = [...new Set([...urlOrigins(page), ...found])].filter((origin) => this.origins.has(origin));
     if (reached.length) {
+      // Kept on disk: the origins not reached only by an isolated script under consent.
+      const onDisk = this.kept ? reached.filter((o) => !this.unkept.has(o)) : [];
       const clear = this.kept?.clear;
-      const how = clear
-        ? ` To sign in there again, the person stops this identity's servers and clears the site's data, cookies kept: ${reached.map(clear).join("; ")}.`
-        : "";
+      const how =
+        clear && onDisk.length
+          ? ` To sign in there again, the person stops this identity's servers and clears the site's data, cookies kept: ${onDisk.map(clear).join("; ")}.`
+          : "";
       const unsaved = this.kept?.unsaved
         ? ` This identity could not write them to disk (${this.kept.unsaved}), so a later server will not refuse them; the person clears the site's data before signing in again.`
         : "";
-      return `${what} puts no vault value into this page: a script of the agent (browser_evaluate, browser_evaluate_page, browser_run_code_unsafe, or a page loaded while a route it added was active) ran on ${reached.join(", ")}${this.kept ? ", in this server or an earlier one of this identity" : ""}. Nothing was filled. ${this.kept ? keptLasts : lasts}${unsaved}${how} ${policy}`;
+      return `${what} puts no vault value into this page: a script of the agent (browser_evaluate, browser_evaluate_page, browser_run_code_unsafe, or a page loaded while a route it added was active) ran on ${reached.join(", ")}${onDisk.length ? ", in this server or an earlier one of this identity" : ""}. Nothing was filled. ${onDisk.length ? keptLasts : lasts}${unsaved}${how} ${policy}`;
     }
     return undefined;
   }
