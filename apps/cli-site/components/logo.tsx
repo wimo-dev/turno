@@ -1,6 +1,6 @@
 /**
- * The turno mark (the three sessions over one gateway of docs/assets/logo-light.svg and
- * logo-dark.svg), inline so its colors follow the theme. The header shows the mark alone: the
+ * The turno mark (the three sessions over one gateway of docs/assets/turno-cli-logo-light.svg
+ * and turno-cli-logo-dark.svg), inline so its colors follow the theme. The header shows the mark alone: the
  * tool switch beside it carries the names.
  */
 export function LogoMark({ className }: { className?: string }) {
