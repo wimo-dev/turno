@@ -6,10 +6,11 @@ import type { SidebarProduct } from "@/lib/products";
 /**
  * The areas of the site, each a folder of the page tree with its own home. The root folders of
  * content/docs are `(docs)` (a folder group, so its pages keep their URLs), `browser`
- * (turno-browser's own docs), `reference` and `troubleshooting`; content/releases is one more,
- * with a folder per product. The sidebar lists the areas of the product the page is about.
+ * (turno-browser's own docs, which holds one more root folder, `browser/troubleshooting`),
+ * `reference` and `troubleshooting`; content/releases is one more, with a folder per product.
+ * The sidebar lists the areas of the product the page is about.
  */
-export type AreaId = "docs" | "reference" | "troubleshooting" | "releases" | "browser" | "browser-releases" | "whats-new";
+export type AreaId = "docs" | "reference" | "troubleshooting" | "releases" | "browser" | "browser-releases" | "browser-troubleshooting" | "whats-new";
 
 const PATHS: Record<AreaId, string> = {
   docs: "/docs",
@@ -18,22 +19,24 @@ const PATHS: Record<AreaId, string> = {
   releases: "/releases/cli",
   browser: "/docs/browser",
   "browser-releases": "/releases/browser",
+  "browser-troubleshooting": "/docs/browser/troubleshooting",
   "whats-new": "/releases",
 };
 
 /** The areas each product's sidebar lists, in order; the combined releases page lists both products' releases. */
 const SIDEBARS: Record<SidebarProduct, AreaId[]> = {
   turno: ["docs", "reference", "troubleshooting", "releases"],
-  browser: ["browser", "browser-releases", "troubleshooting"],
+  browser: ["browser", "browser-releases", "browser-troubleshooting"],
   releases: ["whats-new", "releases", "browser-releases"],
 };
 
 /**
  * Where a page sits, for the label over its title: the first area whose folder holds it. The
  * product folders of releases come before the releases root, and turno-browser's docs come last,
- * since its sidebar also links pages of other areas (environment variables, what's new).
+ * since its sidebar also links pages of other areas (environment variables, what's new). Its
+ * findings come before its docs, because their folder sits inside them.
  */
-const PLACE_ORDER: AreaId[] = ["docs", "reference", "troubleshooting", "releases", "browser-releases", "whats-new", "browser"];
+const PLACE_ORDER: AreaId[] = ["docs", "reference", "troubleshooting", "releases", "browser-releases", "whats-new", "browser-troubleshooting", "browser"];
 
 /**
  * Two names per area: the short one inside a product's own list, where the product is clear,
@@ -48,6 +51,7 @@ const NAMES: Record<string, { short: Record<AreaId, string>; full: Record<AreaId
       releases: "Releases",
       browser: "Docs",
       "browser-releases": "Releases",
+      "browser-troubleshooting": "Troubleshooting",
       "whats-new": "What's new",
     },
     full: {
@@ -57,6 +61,7 @@ const NAMES: Record<string, { short: Record<AreaId, string>; full: Record<AreaId
       releases: "turno releases",
       browser: "turno-browser",
       "browser-releases": "turno-browser releases",
+      "browser-troubleshooting": "turno-browser troubleshooting",
       "whats-new": "What's new",
     },
   },
@@ -68,6 +73,7 @@ const NAMES: Record<string, { short: Record<AreaId, string>; full: Record<AreaId
       releases: "Versiones",
       browser: "Documentación",
       "browser-releases": "Versiones",
+      "browser-troubleshooting": "Solución de problemas",
       "whats-new": "Novedades",
     },
     full: {
@@ -77,6 +83,7 @@ const NAMES: Record<string, { short: Record<AreaId, string>; full: Record<AreaId
       releases: "Versiones de turno",
       browser: "turno-browser",
       "browser-releases": "Versiones de turno-browser",
+      "browser-troubleshooting": "Solución de problemas de turno-browser",
       "whats-new": "Novedades",
     },
   },
@@ -95,13 +102,14 @@ export type AreaLists = Record<SidebarProduct, AreaLink[]>;
 
 /**
  * The pages of an area. A link to another area (turno-browser's sidebar links the environment
- * variables and what's new) is not one of them; a page file always is.
+ * variables and what's new) is not one of them; a page file always is. A folder that is a root
+ * of its own (turno-browser's findings, inside its docs) is an area of its own, not part of this one.
  */
 function countPages(nodes: PageTree.Node[], href: string): number {
   let n = 0;
   for (const node of nodes) {
     if (node.type === "page") n += node.external || (!node.$ref && !node.url.startsWith(href)) ? 0 : 1;
-    else if (node.type === "folder") n += (node.index ? 1 : 0) + countPages(node.children, href);
+    else if (node.type === "folder" && !node.root) n += (node.index ? 1 : 0) + countPages(node.children, href);
   }
   return n;
 }
@@ -132,9 +140,9 @@ export function areaLists(tree: PageTree.Root, lang: string): AreaLists {
 }
 
 /** The areas of the docs whose home takes the docs home's look; the releases have their own. */
-const DOCS_HOMES: AreaId[] = ["docs", "browser", "reference", "troubleshooting"];
+const DOCS_HOMES: AreaId[] = ["docs", "browser", "reference", "troubleshooting", "browser-troubleshooting"];
 
-/** Whether a page is the home of a docs area (/docs, /docs/browser, /docs/reference, /docs/troubleshooting). */
+/** Whether a page is the home of a docs area (/docs, /docs/browser, /docs/reference, /docs/troubleshooting, /docs/browser/troubleshooting). */
 export function isDocsHome(lang: string, url: string): boolean {
   return DOCS_HOMES.some((id) => localePath(lang, PATHS[id]) === url);
 }
