@@ -235,3 +235,20 @@ it("keeps the default gap alone across restarts and drops old sites", () => {
   at(next, "https://other.test", true);
   expect(JSON.parse(readFileSync(file, "utf8")).agent).toEqual({ "other.test": now });
 });
+
+it("counts a held rewrite's hand-off once when the gate reloads during the hold", () => {
+  const g = gate({ budgets: [{ match: "site.test", limit: 3, window: "1m" }] });
+  const log = (g as unknown as { log: Map<string, number[]> }).log;
+  const handOff = g.reserve("https://site.test/c", false)!;
+  g.release(handOff);
+  g.requeue(handOff, now + 5000);
+  g.release(g.reserve("https://other.test", false) ?? g.reserve("https://site.test/z", false, 60_000)!);
+  g.reload();
+  g.restore(handOff);
+  expect(log.get("site.test")).toEqual([now, now]);
+});
+
+it("refuses to hold a rewritten request whose first one was never counted", () => {
+  const g = gate({ budgets: [{ match: "site.test", limit: 3, window: "1m" }] });
+  expect(() => g.requeue(g.reserve("https://site.test/c", false)!, now)).toThrow(/before its first one was counted/);
+});

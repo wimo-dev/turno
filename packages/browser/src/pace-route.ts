@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { BrowserContext, Page, Request, Route } from "patchright-core";
-import type { Holder, PaceGate, Reservation } from "./pace-gate.js";
+import { type Holder, type PaceGate, type Reservation, UNCOUNTED } from "./pace-gate.js";
 import { isMainFrameNavigation } from "./policy-guard.js";
 
 /**
@@ -534,10 +534,22 @@ export class PaceRoute {
     // Errors before dispatch stop the request. A later save error is reported by pass itself.
     let error: string | undefined;
     try {
+      // A rule's handler runs once the pace's returned, so `pass` has stamped the hand-off by now;
+      // checked before the new slot is taken, so a refusal leaves no slot behind.
+      if (by.prior && by.prior.released === undefined) throw new Error(UNCOUNTED);
       const slot = this.gate.reserve(to, by.agent, by.maxWaitMs, by.paid);
+      if (by.prior && slot) this.gate.requeue(by.prior, slot.at);
       error = await this.pass(to, slot, by.session, request, go, by.prior);
     } catch (e) {
       error = `PACE_ERROR: ${e instanceof Error ? e.message : String(e)}`;
+    } finally {
+      if (by.prior) {
+        try {
+          this.gate.restore(by.prior);
+        } catch (e) {
+          this.unsaved(e, by.session);
+        }
+      }
     }
     if (error) this.events.push({ at: performance.now(), text: `stopped: ${error}`, error, session: by.session });
     else if (error === undefined) by.paid.push(to);

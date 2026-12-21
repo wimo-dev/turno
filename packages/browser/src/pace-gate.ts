@@ -52,6 +52,8 @@ export type Reservation = Slot & {
   gap?: number;
 };
 
+export const UNCOUNTED = "a rewritten request reached its new URL before its first one was counted";
+
 export class PaceGate {
   private readonly pending = new Set<Reservation>();
   private readonly rules: Rule[];
@@ -127,7 +129,9 @@ export class PaceGate {
       const times = this.log.get(r.match) ?? [];
       // Match each file entry to at most one local release at the same millisecond.
       const counts = new Map<number, number>();
-      for (const t of times) counts.set(t, (counts.get(t) ?? 0) + 1);
+      // A held rewrite's hand-off is out of the log but in the file (`save`): it is this server's too.
+      const held = [...this.pending].filter((p) => p.released !== undefined && p.hits.includes(r));
+      for (const t of [...times, ...held.map((p) => p.released!)]) counts.set(t, (counts.get(t) ?? 0) + 1);
       for (const t of kept[r.match] ?? []) {
         const left = counts.get(t) ?? 0;
         if (left) counts.set(t, left - 1);
@@ -226,13 +230,40 @@ export class PaceGate {
     if (file && !file.isFile()) throw new Error(`${this.file} is not a file`);
   }
 
+  /**
+   * Puts a sent request that a rule rewrote back among the pending ones until its new URL's slot
+   * (`until`), its hand-off time out of the log, so later requests on its budgets queue behind it.
+   * `save` still writes that time, and `release` or `restore` ends the hold.
+   */
+  requeue(slot: Reservation, until: number): void {
+    if (slot.released === undefined) throw new Error(UNCOUNTED);
+    slot.at = Math.max(slot.released, until);
+    for (const r of slot.hits) {
+      const times = this.log.get(r.match)!;
+      const index = times.indexOf(slot.released);
+      if (index >= 0) times.splice(index, 1);
+    }
+    this.pending.add(slot);
+  }
+
+  /** Ends a hold that `release` did not: the request stopped, so its hand-off time counts again. */
+  restore(slot: Reservation): void {
+    if (slot.released === undefined || !this.pending.delete(slot)) return;
+    for (const r of slot.hits) {
+      const times = this.log.get(r.match)!;
+      times.push(slot.released);
+      times.sort((a, b) => a - b);
+    }
+    this.save();
+  }
+
   release(...slots: Reservation[]): void {
     const at = this.now();
     for (const slot of slots) {
-      this.pending.delete(slot);
+      const held = this.pending.delete(slot);
       for (const r of slot.hits) {
         const times = this.log.get(r.match)!;
-        const old = slot.released === undefined ? -1 : times.indexOf(slot.released);
+        const old = held || slot.released === undefined ? -1 : times.indexOf(slot.released);
         if (old >= 0) times.splice(old, 1);
         times.push(at);
       }
@@ -309,7 +340,12 @@ export class PaceGate {
     mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
     const tmp = `${this.file}.${process.pid}.tmp`;
     this.trimAgent(this.now());
-    const data = { budgets: Object.fromEntries(this.log), agent: Object.fromEntries(this.lastAgent) };
+    const budgets = Object.fromEntries(this.log);
+    // Keep the hand-off on disk until the rewrite goes, even during an unrelated save.
+    for (const slot of this.pending)
+      if (slot.released !== undefined)
+        for (const r of slot.hits) budgets[r.match] = [...budgets[r.match]!, slot.released].sort((a, b) => a - b);
+    const data = { budgets, agent: Object.fromEntries(this.lastAgent) };
     writeFileSync(tmp, `${JSON.stringify(data)}\n`, { mode: 0o600 });
     replaceFileSync(tmp, this.file);
     this.dirty = false;

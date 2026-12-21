@@ -177,12 +177,13 @@ it("charges an early wake against the original deadline", async ({ onTestFinishe
   expect(go).not.toHaveBeenCalled();
 });
 
-function traffic(home: string) {
+function traffic(home: string, window = "10s") {
   const gate = new PaceGate(
     {
       budgets: [
         { match: "site.test/*", limit: 1, window: "3s" },
-        { match: "site.test/x/e", limit: 1, window: "10s" },
+        { match: "site.test/x/e", limit: 1, window },
+        { match: "other.test", limit: 1, window: "3s" },
       ],
     },
     `${home}/pace.json`,
@@ -191,7 +192,11 @@ function traffic(home: string) {
   const go = vi.fn();
   const navigate = (path: string, rewrite = false) => {
     const request = { url: () => URL + path, isNavigationRequest: () => true } as never;
-    const fallback = async () => (rewrite ? route.charge(request, URL + "/e", go) : go());
+    // As Playwright: the next handler runs only once this one returned.
+    const fallback = async () => {
+      await Promise.resolve();
+      return rewrite ? route.charge(request, URL + "/e", go) : go();
+    };
     return (route as unknown as { route(input: object): Promise<void> }).route({
       request: () => request,
       fallback,
@@ -333,3 +338,59 @@ it("saves an unsaved release on close once the pace log can be written", ({ onTe
   expect(route.take("s")).toEqual([]);
 });
 
+it("queues a later request behind a held rewrite", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { navigate, go } = traffic(sb.home, "7s");
+  await navigate("/e");
+  const rewrite = navigate("/c", true);
+  await vi.advanceTimersByTimeAsync(3200);
+  const later = navigate("/z");
+  await vi.advanceTimersByTimeAsync(3799);
+  expect(go).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1);
+  await rewrite;
+  await vi.advanceTimersByTimeAsync(2999);
+  expect(go).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(1);
+  await later;
+  expect(go).toHaveBeenCalledTimes(3);
+});
+
+it("saves a held hand-off during another release and restores it once on stop", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { navigate, gate, route } = traffic(sb.home, "7s");
+  await navigate("/e");
+  const start = Date.now();
+  const rewrite = navigate("/c", true);
+  await vi.advanceTimersByTimeAsync(3200);
+  const file = sb.home + "/pace.json";
+  const times = () => JSON.parse(readFileSync(file, "utf8")).budgets["site.test/*"];
+  gate.release(gate.reserve("https://other.test", false)!);
+  expect(times()).toEqual([start, start + 3000]);
+  writeFileSync(file, '{"budgets":{}}');
+  gate.probe = () => {
+    throw new Error("stop");
+  };
+  await vi.advanceTimersByTimeAsync(3800);
+  await rewrite;
+  expect(route.take("s").some((e) => e.error?.includes("stop"))).toBe(true);
+  expect(times()).toEqual([start, start + 3000]);
+  expect((gate as unknown as { log: Map<string, number[]> }).log.get("site.test/*")).toEqual(times());
+});
+
+it("stops a rewrite whose first request was never counted, and leaves no slot behind", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { gate, route, go } = traffic(sb.home);
+  const request = { isNavigationRequest: () => true } as never;
+  const { charged } = route as unknown as { charged: WeakMap<object, object> };
+  // Taken, never sent: no hand-off time.
+  const prior = gate.reserve(URL + "/c", false)!;
+  gate.unreserve(URL + "/c", prior);
+  charged.set(request, { agent: false, paid: [URL + "/c"], prior });
+  expect(await route.charge(request, URL + "/e", go)).toMatch(/PACE_ERROR: a rewritten request reached its new URL/);
+  expect(go).not.toHaveBeenCalled();
+  expect((gate as unknown as { pending: Set<object> }).pending.size).toBe(0);
+});
