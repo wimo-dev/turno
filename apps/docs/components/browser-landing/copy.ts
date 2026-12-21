@@ -685,7 +685,7 @@ const en: LandingCopy = {
       kind: "time",
       date: "2026-12-19",
       how: "the run",
-      path: "/docs/benchmarks#turno-browser-0200-against-0190",
+      path: "/docs/browser/benchmarks#turno-browser-0200-against-0190",
       figure: "Two bars for the time of the same eleven tasks. The bar of 0.20.0 ends at about four fifths of the bar of 0.19.0.",
       was: "0.19.0",
       wasValue: "16,969 ms",
@@ -1388,7 +1388,7 @@ const es: LandingCopy = {
       kind: "tiempo",
       date: "2026-12-19",
       how: "la corrida",
-      path: "/docs/benchmarks#turno-browser-0200-against-0190",
+      path: "/docs/browser/benchmarks#turno-browser-0200-against-0190",
       figure:
         "Dos barras con el tiempo de las mismas once tareas. La barra de 0.20.0 termina en unas cuatro quintas partes de la barra de 0.19.0.",
       was: "0.19.0",

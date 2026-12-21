@@ -97,50 +97,7 @@ It exits with code 1 when a check fails; warnings exit 0. Each row below is one 
 
 ## turno browser doctor
 
-| Finding | What doctor prints | Level |
-| --- | --- | --- |
-| [A headed Chrome cannot open in an SSH session](/docs/troubleshooting/browser-ssh-session) | `this is an SSH session: a headed Chrome opens only in the signed-in desktop session (where mcpd runs)` | warning |
-| [There is no display for a headed Chrome](/docs/troubleshooting/browser-no-display) | `no display: a headed Chrome cannot open here` | warning |
-| [The virtual display is on, and Xvfb is not installed](/docs/troubleshooting/browser-virtual-display-no-xvfb) | `TURNO_BROWSER_VIRTUAL_DISPLAY is on, and Xvfb is not installed: a server that is not headless does not start` | failure |
-| [An Xvfb was left running](/docs/troubleshooting/browser-stray-xvfb) | `Xvfb pid <stray> was left running by a server that is gone` | warning |
-| [Chrome has few fonts on this Linux machine](/docs/troubleshooting/browser-few-fonts) | `<<found> font families installed\|fontconfig (fc-list) is not installed>, so Chrome has few fonts to draw pages with: text falls back to the same few, or shows as empty boxes` | warning |
-| [doctor could not count the fonts](/docs/troubleshooting/browser-fonts-not-counted) | `fonts not counted: <found>` | warning |
-| [The background server runs another turno-browser version](/docs/troubleshooting/browser-background-outdated) | `background server (pid <pid>) runs turno-browser <version>, another version than the installed <installed>, until it restarts` | warning |
-| [An agent's server runs another turno-browser version](/docs/troubleshooting/browser-stdio-outdated) | `turno-browser-mcp (pid <pid>) since <started at> runs <runs>, another version than the installed <installed>, until the agent session that started it ends` | warning |
-| [The one-time code helper cannot run](/docs/troubleshooting/browser-code-helper-unusable) | `one-time code helper unusable: <message>` | failure |
-| [An X server is running, but DISPLAY is not set](/docs/troubleshooting/browser-display-not-set) | `DISPLAY is not set, but an X server is running here on <display>` | warning |
-| [The machine is short of memory](/docs/troubleshooting/browser-memory-pressure) | `memory pressure is <level> on this machine (<total> in all): every Chrome an identity opens adds to it` | warning |
-| [An identity's identity.json is invalid](/docs/troubleshooting/browser-identity-json-invalid) | `identity.json <problems>` | failure |
-| [An identity's extension folder changed or cannot be loaded](/docs/troubleshooting/browser-extension-folder) | `extension <text>` | warning |
-| [A Chrome was left running with no server](/docs/troubleshooting/browser-orphan-chrome) | `Chrome pid <pid> was left running on this profile with no server` | warning |
-| [A Chrome that turno did not start holds the profile](/docs/troubleshooting/browser-foreign-chrome) | `Chrome pid <pid> holds this profile, but no turno process does` | warning |
-| [An identity has a stale runtime lock](/docs/troubleshooting/browser-stale-lock) | `stale runtime lock of pid <node pid> (that process is gone)` | warning |
-| [An identity is not signed in (NEEDS_AUTH)](/docs/troubleshooting/browser-needs-auth) | `NEEDS_AUTH: not signed in at <url>: <health> (checked <checked at>)` | warning or failure |
-| [An identity's health check could not run](/docs/troubleshooting/browser-health-check-failed) | `the health check of <url> could not run: <health> (checked <checked at>)` | warning |
-| [An identity met challenges in the last 7 days](/docs/troubleshooting/browser-challenges) | `<recent> challenge<s> in the last 7 days on <sites> site<s> (<kinds>)` | warning |
-| [No Chromium-based browser is installed (turno-browser)](/docs/troubleshooting/browser-chrome-not-found) | `Google Chrome not found, and no other Chromium-based browser (Edge, Brave, Chromium, Chrome for Testing)` | failure |
-| [An identity's browser is not installed](/docs/troubleshooting/browser-identity-browser-missing) | `browser: <browser label> (<from>) is not installed, so this identity's browser does not start` | failure |
-| [A newer browser last opened the identity's profile](/docs/troubleshooting/browser-profile-newer) | `the profile was last opened by version <last>, newer than <label> <version>: an older browser can refuse a profile whose data a newer one upgraded` | warning |
-| [Lightpanda is not installed, and an identity uses read mode](/docs/troubleshooting/browser-lightpanda-not-found) | `Lightpanda not found, and read mode needs it for <users>` | failure |
-| [Camoufox is not installed, and an identity uses it](/docs/troubleshooting/browser-camoufox-not-found) | `Camoufox not found, and the camoufox engine needs it for <who>` | failure |
-| [playwright-core is missing for Camoufox](/docs/troubleshooting/browser-playwright-core-missing) | `playwright-core not found, and Camoufox runs on stock Playwright (patchright-core drives Chromium only): needed for <who>` | failure |
-| [playwright-core has the wrong version for Camoufox](/docs/troubleshooting/browser-playwright-core-wrong-version) | `playwright-core <version> at <dir> is not the version patchright-core is built on, so Camoufox cannot run on it` | warning or failure |
-| [patchright-core is not the version turno verified](/docs/troubleshooting/browser-patchright-unverified) | `patchright-core <version> is not <version>, the version the reputation suite last passed with: how init scripts reach pages and the automation leak checks were not verified on it` | warning |
-| [No secret store for the proxy credentials](/docs/troubleshooting/browser-proxy-no-secret-store) | `the proxy credentials are in the secret store, and this machine has none` | failure |
-| [The proxy credentials are not in the secret store](/docs/troubleshooting/browser-proxy-secret-missing) | `proxy credentials: <label> has no item "<item>", so the browser does not start` | failure |
-| [No secret store for the vault](/docs/troubleshooting/browser-vault-no-secret-store) | `the vault has <sites> credential<s> in the secret store, and this machine has none` | failure |
-| [TURNO_SECRET_STORE names no usable store](/docs/troubleshooting/browser-secret-store-invalid) | `secret store: TURNO_SECRET_STORE names no store turno can use, so the vault and keychain: items cannot be used` | failure |
-| [The secret store did not answer for the vault](/docs/troubleshooting/browser-vault-store-no-answer) | `the <label> did not answer for the vault: <first line>` | warning |
-| [A vault credential is missing from the secret store](/docs/troubleshooting/browser-vault-item-missing) | `vault: <label> has no item for the credentials of <site>, so browser_login cannot sign in there` | failure |
-| [The identity's engine cannot use its passkeys](/docs/troubleshooting/browser-vault-passkeys-engine) | `vault: passkeys for <listed>, which <Camoufox\|read mode> cannot use (no virtual authenticator): browser_login signs in with the password there` | warning |
-| [An agent's MCP config cannot be read](/docs/troubleshooting/browser-agent-config-unreadable) | `could not read <label>'s config <file>: <error>` | warning |
-| [An agent still has the server of a deleted identity](/docs/troubleshooting/browser-agent-stale-server) | `<label> still has the MCP server <server> (<file>), and there is no identity "<id>"` | warning |
-| [An agent runs turno-browser-mcp from a path that is gone](/docs/troubleshooting/browser-agent-command-missing) | `<label> runs <server> with <e>, which is not there` | warning |
-| [An agent lost the server init registered](/docs/troubleshooting/browser-agent-registration-lost) | `<label> no longer has <server>, which init registered in <file>` | warning |
-| [No Chrome to attach to](/docs/troubleshooting/browser-attach-not-listening) | `attach: no Chrome with remote debugging on< for <dir>>, so the next tool call fails` | warning |
-| [Several sessions share one tab](/docs/troubleshooting/browser-sharing-not-exclusive) | `[server.<name>] in mcp.toml lets several sessions in (exclusive = false), but this identity serves one at a time ("sharing": "session"<, the default in attach mode>), so those sessions share one current tab` | warning |
-| [A Lightpanda was left running](/docs/troubleshooting/browser-stray-lightpanda) | `Lightpanda pid <stray> was left running by a server that is gone` | warning |
-| [The test launch of the browser failed](/docs/troubleshooting/browser-smoke-launch-failed) | `smoke launch failed: <first line>` | failure |
+See [turno browser troubleshooting](/docs/browser/troubleshooting) for every finding from `turno browser doctor`.
 
 </FindingFilter>
 

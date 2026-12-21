@@ -31,13 +31,15 @@ const browserPages = () => [
   { source: "/es/browser", destination: `${other.origin}/es`, permanent: true },
   ...["", "/es"].flatMap((lang) => [
     { source: `${lang}/docs/browser.md`, destination: `${other.origin}${lang}/docs/browser.md`, permanent: true },
-    { source: `${lang}/docs/browser/:path*`, destination: `${other.origin}${lang}/docs/browser/:path*`, permanent: true },
+    { source: `${lang}/docs/browser`, destination: `${other.origin}${lang}/docs/browser`, permanent: true },
+    { source: `${lang}/docs/browser/:path+`, destination: `${other.origin}${lang}/docs/browser/:path+`, permanent: true },
     { source: `${lang}/releases/browser.md`, destination: `${other.origin}${lang}/releases/browser.md`, permanent: true },
-    { source: `${lang}/releases/browser/:path*`, destination: `${other.origin}${lang}/releases/browser/:path*`, permanent: true },
+    { source: `${lang}/releases/browser`, destination: `${other.origin}${lang}/releases/browser`, permanent: true },
+    { source: `${lang}/releases/browser/:path+`, destination: `${other.origin}${lang}/releases/browser/:path+`, permanent: true },
     // browser-without-display is turno's own finding and stays here.
     {
       source: `${lang}/docs/troubleshooting/:id(browser-(?!without-display(?:\\.md)?$)[a-z0-9-]+(?:\\.md)?)`,
-      destination: `${other.origin}${lang}/docs/troubleshooting/:id`,
+      destination: `${other.origin}${lang}/docs/browser/troubleshooting/:id`,
       permanent: true,
     },
   ]),

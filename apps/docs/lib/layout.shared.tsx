@@ -52,7 +52,7 @@ const NAV: Record<string, Record<SiteLinkKey, string>> = {
 const PATHS: Record<SiteLinkKey, string> = {
   docs: "/docs/browser",
   reference: "/docs/browser/reference/cli",
-  troubleshooting: "/docs/troubleshooting#turno-browser-doctor",
+  troubleshooting: "/docs/browser/troubleshooting",
   releases: "/releases/browser",
   blog: "/blog",
 };
