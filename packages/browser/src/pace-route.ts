@@ -48,6 +48,27 @@ const TELL_MS = 3_000;
  * elsewhere. A wider margin has a cost: a request Chrome never tells of can take the news of a later
  * one to the same URL that began within it (network.mdx says what follows).
  */
+const UNSAVED = "could not save the pace log";
+
+/**
+ * The Pace section's lines. The same stop again and again (a page that polls) is one line with a
+ * count, and so is a save that fails again with the same code.
+ */
+export function paceLines(events: PaceEvent[], started: number): string[] {
+  const lines = new Map<string, { line: string; more: number; unsaved: boolean }>();
+  for (const e of events) {
+    const line = `${e.at < started ? "Before this call: " : ""}${e.text}`;
+    const unsaved = !e.error && e.text.startsWith(UNSAVED);
+    const key = e.error ? line.replace(/; its next slot is in .*/s, "") : unsaved ? line : `${lines.size}\n${line}`;
+    const same = lines.get(key);
+    if (same) same.more++;
+    else lines.set(key, { line, more: 0, unsaved });
+  }
+  return [...lines.values()].map((l) =>
+    !l.more ? l.line : l.unsaved ? `${l.line} (${l.more + 1} requests)` : `${l.line} (${l.more} more like it)`,
+  );
+}
+
 export const skewFor = (platform: NodeJS.Platform): number => (platform === "win32" ? 20 : 2);
 /**
  * Workers and frames in other processes tell of their requests on their own targets, attached
@@ -362,7 +383,7 @@ export class PaceRoute {
       if (slot || prior) this.gate.release(...[slot, prior].filter((s) => !!s));
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code ?? "unknown";
-      const text = `could not save the pace log (${code}): a server started later will not count this request`;
+      const text = `${UNSAVED} (${code}): a server started later will not count this request`;
       this.events.push({ at: performance.now(), text, session });
     }
     const wait = Date.now() - start;

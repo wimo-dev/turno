@@ -2,7 +2,7 @@ import { chmodSync, writeFileSync } from "node:fs";
 import { PaceGate } from "../src/pace-gate.js";
 import { sandbox } from "./helpers/sandbox.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PaceRoute, skewFor, tagSource } from "../src/pace-route.js";
+import { PaceRoute, paceLines, skewFor, tagSource } from "../src/pace-route.js";
 
 // How the route pairs Chrome's news of a fetch with the request it saw, with both clocks and the
 // order the two arrive in set by the test (pace-route-chrome.test.ts runs the route on a real Chrome).
@@ -285,4 +285,19 @@ it("reports a late save failure without failing the call", async ({ onTestFinish
   const [event] = route.take("s");
   expect(event?.error).toBeUndefined();
   expect(event?.text).toBe("could not save the pace log (ENOSPC): a server started later will not count this request");
+});
+
+it("folds repeated save failures into one line per code, with the count of requests", () => {
+  const unsaved = (code: string, at: number) => ({
+    at,
+    text: `could not save the pace log (${code}): a server started later will not count this request`,
+  });
+  const held = { at: 5, text: "held a request to site.test/x 1.0s: budget site.test/* allows 1 per 3s" };
+  const events = [unsaved("ENOSPC", 5), held, unsaved("ENOSPC", 6), unsaved("EACCES", 7), unsaved("ENOSPC", 8), held];
+  expect(paceLines(events, 0)).toEqual([
+    "could not save the pace log (ENOSPC): a server started later will not count this request (3 requests)",
+    held.text,
+    "could not save the pace log (EACCES): a server started later will not count this request",
+    held.text,
+  ]);
 });

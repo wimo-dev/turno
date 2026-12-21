@@ -131,7 +131,7 @@ import {
 } from "./policy.js";
 import { NavigationGuard } from "./policy-guard.js";
 import { PaceGate } from "./pace-gate.js";
-import { PaceRoute, tagSource, untag } from "./pace-route.js";
+import { PaceRoute, paceLines, tagSource, untag } from "./pace-route.js";
 import { FlowRecorder, type PendingStep } from "./recorder.js";
 import { DEFAULT_ACTION_TIMEOUT_MS, type Deadline, TargetReads } from "./target-read.js";
 import { writesSettled } from "./write-queue.js";
@@ -2593,16 +2593,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const out = { isError: true, error: `${stopped[0]!.error}${more}`, result: kept };
       return { ...error, content: [{ type: "text", text: JSON.stringify(out, null, 2) }, ...rest] };
     }
-    // The same stop again and again (a page that polls) is one line, with a count.
-    const lines = new Map<string, { line: string; more: number }>();
-    for (const e of events) {
-      const line = `${e.at < started ? "Before this call: " : ""}${e.text}`;
-      const key = e.error ? line.replace(/; its next slot is in .*/s, "") : `${lines.size}\n${line}`;
-      const same = lines.get(key);
-      if (same) same.more++;
-      else lines.set(key, { line, more: 0 });
-    }
-    const text = [...lines.values()].map((l) => (l.more ? `${l.line} (${l.more} more like it)` : l.line));
+    const text = paceLines(events, started);
     return text.length ? withTrailer(result, "Pace", text.join("\n"), "pace", json) : result;
   }
 
