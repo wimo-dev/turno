@@ -1,0 +1,129 @@
+<!doctype html>
+<!-- Social preview of turno browser: the image a link to https://turno.wimo.dev shows (the landing,
+     the docs and the release pages, everything without a card of its own).
+     To make the PNG: open this file from a checkout of the repository in a 1280x640 window, wait
+     for the fonts, take a screenshot of the page at a device scale of 1 (a 1280x640 PNG) and save
+     it as turno-browser-social-preview.png beside this file. Do not export a larger one: a device
+     scale of 2 gives a 2560x1280 PNG that goes over the 1 MB limit of a repository's social preview.
+     The idea is the landing's hero in small: a browser window of the identity school, already
+     signed in, with the orb (the agent, its dial and its cursor) in front of it. Around it, the dark
+     page with the washes of the school palette, the wordmark with the globe o, the landing's line
+     and one line from its copy (apps/docs/components/browser-landing/copy.ts). The orb and the
+     window follow app/brand.css (tb-orb, tb-dial) and browser-landing/hero.module.css.
+     Everything important stays at least 60 px from the edges, where platforms crop.
+     It needs no network and no script: the serif is the committed Instrument Serif, the small
+     text uses the system's sans and mono. -->
+<html lang="en"><head><meta charset="utf-8">
+<title>turno browser social preview</title>
+<style>
+  @font-face{font-family:"Instrument Serif";src:url("../../apps/docs/app/og/_fonts/InstrumentSerif-Regular.ttf") format("truetype");font-weight:400;font-style:normal;font-display:block}
+  :root{
+    --page:#0b0b12;--ink:#f2f0fa;--muted:#a5a1b6;--line:rgba(242,240,250,.12);--chip:rgba(242,240,250,.07);
+    --win:#16151f;--bar:#201e2c;--ok:#49d08a;
+    --a:#2457f5;--a2:#8b6cf7;--a3:#ffbe7a;--at:#96aefa;
+    --serif:"Instrument Serif",Georgia,serif;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace}
+  html,body{margin:0;width:1280px;height:640px;overflow:hidden;background:var(--page);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+  body{position:relative}
+  .wash{position:absolute;inset:0}
+  .w1{background:radial-gradient(circle at 78% 30%,rgba(36,87,245,.34) 0%,rgba(36,87,245,0) 44%)}
+  .w2{background:radial-gradient(circle at 10% 96%,rgba(139,108,247,.26) 0%,rgba(139,108,247,0) 42%)}
+  .w3{background:radial-gradient(circle at 90% 98%,rgba(255,190,122,.2) 0%,rgba(255,190,122,0) 36%)}
+
+  /* The text column. */
+  .text{position:absolute;left:72px;top:60px;bottom:56px;width:540px;display:flex;flex-direction:column;justify-content:space-between}
+  /* The wordmark as app/brand.css places it (tb-wm): the globe stands in for the o. */
+  .wm{display:inline-block;font:400 54px/1 var(--serif);letter-spacing:-.04em;white-space:nowrap}
+  .wm-o{position:relative;display:inline-block;width:.5em;height:1em;vertical-align:top}
+  .wm-o svg{position:absolute;left:0;top:.3365em;width:.5em;height:.5em;overflow:visible}
+  h1{margin:0;font:400 80px/1.02 var(--serif);letter-spacing:-.02em}
+  h1 em{font-style:normal;color:var(--at)}
+  .lead{margin:24px 0 0;color:var(--muted);font-size:27px;line-height:1.3}
+  .foot{padding-top:20px;border-top:1px solid var(--line);color:var(--muted);font:400 22px/1.2 var(--mono)}
+
+  /* The stage: a halo, the window and the orb in front of it. */
+  .halo{position:absolute;left:660px;top:90px;width:600px;height:460px;border-radius:50%;background:radial-gradient(closest-side,rgba(36,87,245,.42),rgba(139,108,247,.18) 55%,transparent);filter:blur(30px)}
+  .win{position:absolute;left:700px;top:150px;width:520px;height:316px;border-radius:18px;background:var(--win);overflow:hidden;box-shadow:0 0 0 1px var(--line),0 30px 80px rgba(4,3,12,.6)}
+  /* The windows of the other identities, stacked behind: only their tab bars show. */
+  .back{transform-origin:50% 0;box-shadow:0 0 0 1px var(--line),0 18px 50px rgba(4,3,12,.5)}
+  .b1{top:112px;transform:scale(.93);opacity:.8;filter:brightness(.8)}
+  .b2{top:74px;transform:scale(.86);opacity:.55;filter:brightness(.7)}
+  .work{--a:#c8381d;--a2:#f0457e;--a3:#ffc94d}
+  .personal{--a:#0b7a5e;--a2:#2ea8c9;--a3:#d9e86a}
+  .tabbar{display:flex;align-items:flex-end;gap:6px;height:48px;padding:0 14px;background:var(--bar)}
+  .lights{align-self:center;display:flex;gap:7px;margin-right:8px}
+  .lights i{width:12px;height:12px;border-radius:50%;background:#ff5f57}
+  .lights i:nth-child(2){background:#febc2e}
+  .lights i:nth-child(3){background:#28c840}
+  .tab{display:inline-flex;align-items:center;gap:9px;height:36px;padding:0 14px;border-radius:12px 12px 0 0;background:var(--win);color:var(--ink);font:400 16px/1 var(--sans)}
+  .tab s{display:block;width:120px;height:10px;border-radius:5px;background:rgba(242,240,250,.14)}
+  .tab i{width:14px;height:14px;border-radius:4px;background:rgba(242,240,250,.28)}
+  .grow{flex-grow:1}
+  .chip{align-self:center;display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 14px 0 5px;border-radius:999px;background:color-mix(in srgb,var(--a) 22%,var(--win));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--a) 45%,transparent);color:var(--ink);font:500 17px/1 var(--sans)}
+  .chip i{width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg,var(--a2),var(--a) 60%,var(--a3))}
+  .urlbar{display:flex;align-items:center;gap:10px;height:46px;padding:0 18px;border-bottom:1px solid var(--line);color:var(--muted);font:400 16px/1 var(--sans)}
+  .url{display:inline-flex;align-items:center;gap:9px;flex-grow:1;height:30px;padding:0 14px;border-radius:999px;background:var(--chip)}
+  .page{position:relative;padding:28px 30px}
+  .acct{display:flex;align-items:center;gap:14px}
+  .acct .av{width:52px;height:52px;border-radius:50%;background:linear-gradient(135deg,var(--a2),var(--a) 60%,var(--a3))}
+  .acct b{display:block;font:500 22px/1.1 var(--sans)}
+  .acct span{display:inline-flex;align-items:center;gap:8px;margin-top:6px;color:var(--ok);font:400 16px/1 var(--mono)}
+  .acct span::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ok)}
+  .bars{margin-top:26px;display:grid;gap:12px}
+  .bars i{display:block;height:12px;border-radius:6px;background:rgba(242,240,250,.08)}
+
+  /* The orb (tb-orb, tb-orb-l in app/brand.css) with its dial and the agent's cursor. */
+  .orb{position:absolute;left:654px;top:340px;width:200px;height:200px;border-radius:50%;display:grid;place-items:center;
+    background:radial-gradient(circle at 30% 24%,rgba(255,255,255,.96) 0,rgba(255,255,255,.5) 13%,transparent 44%),conic-gradient(from 205deg,var(--a2),var(--a) 36%,var(--a3) 70%,var(--a2));
+    box-shadow:0 0 90px 10px color-mix(in srgb,var(--a) 50%,transparent),inset 0 -19px 40px color-mix(in srgb,var(--a) 70%,#0a0620),inset 0 10px 26px rgba(255,255,255,.55)}
+  .dial{position:absolute;inset:-17px;border-radius:50%;background:repeating-conic-gradient(var(--ink) 0 1.1deg,transparent 1.1deg 12deg);
+    -webkit-mask:radial-gradient(closest-side,transparent calc(100% - 7px),#000 calc(100% - 6px));mask:radial-gradient(closest-side,transparent calc(100% - 7px),#000 calc(100% - 6px));opacity:.42}
+  .cursor{position:relative;width:27%;height:auto;filter:drop-shadow(0 7px 10px rgba(10,6,32,.45))}
+</style></head><body>
+<div class="wash w1"></div><div class="wash w2"></div><div class="wash w3"></div>
+
+<div class="halo"></div>
+<div class="win back b2 personal" aria-hidden="true">
+  <div class="tabbar">
+    <span class="lights"><i></i><i></i><i></i></span>
+    <span class="tab"><i></i><s></s></span>
+    <span class="grow"></span>
+    <span class="chip"><i></i>personal</span>
+  </div>
+</div>
+<div class="win back b1 work" aria-hidden="true">
+  <div class="tabbar">
+    <span class="lights"><i></i><i></i><i></i></span>
+    <span class="tab"><i></i><s></s></span>
+    <span class="grow"></span>
+    <span class="chip"><i></i>work</span>
+  </div>
+</div>
+<div class="win" aria-hidden="true">
+  <div class="tabbar">
+    <span class="lights"><i></i><i></i><i></i></span>
+    <span class="tab"><i></i>campus.example.edu</span>
+    <span class="grow"></span>
+    <span class="chip"><i></i>school</span>
+  </div>
+  <div class="urlbar">
+    <span class="url"><svg width="12" height="13" viewBox="0 0 11 12" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1" y="5" width="9" height="6" rx="1.5"/><path d="M3 5V3.5a2.5 2.5 0 0 1 5 0V5"/></svg>campus.example.edu</span>
+  </div>
+  <div class="page">
+    <div class="acct"><i class="av"></i><div><b>dev-school</b><span>signed in</span></div></div>
+    <div class="bars"><i style="width:88%"></i><i style="width:72%"></i><i style="width:80%"></i></div>
+  </div>
+</div>
+<div class="orb" aria-hidden="true">
+  <i class="dial"></i>
+  <svg class="cursor" viewBox="0 0 20 22"><path d="M2 2l5.2 16.5 3.1-6.6 6.9-2.6L2 2Z" fill="#fff" stroke="rgba(10,6,32,.35)" stroke-width=".6" stroke-linejoin="round"/></svg>
+</div>
+
+<div class="text">
+  <span class="wm" role="img" aria-label="turno browser"><span aria-hidden="true">turn</span><span class="wm-o" aria-hidden="true"><svg viewBox="-50 -50 100 100" fill="none" stroke="currentColor"><circle r="45.4" stroke-width="9.2"/><path d="M-45.4 0H45.4M0-45.4A22.7 45.4 0 0 1 0 45.4M0-45.4A22.7 45.4 0 0 0 0 45.4" stroke-width="6.1"/></svg></span><span aria-hidden="true"> browser</span></span>
+  <div>
+    <h1>A browser your agents use <em>with your accounts.</em></h1>
+    <p class="lead">Signed in before the agent arrives.</p>
+  </div>
+  <div class="foot">turno.wimo.dev</div>
+</div>
+</body></html>
