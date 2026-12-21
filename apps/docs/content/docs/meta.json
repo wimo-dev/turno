@@ -1,9 +1,6 @@
 {
-  "title": "turno",
+  "title": "turno browser",
   "pages": [
-    "(docs)",
-    "browser",
-    "reference",
-    "troubleshooting"
+    "browser"
   ]
 }

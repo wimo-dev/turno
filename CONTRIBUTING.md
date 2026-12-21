@@ -48,13 +48,15 @@ The four packages:
 | `turno-core` | `packages/core` | what both share: paths, the secret store (Keychain, Secret Service), process helpers; `pnpm build` builds it first |
 | `turno-fonts` | `packages/fonts` | the status line font (not installed with `turno-cli`: `turno ui install` downloads the same files and checks their SHA-256) |
 
-The documentation site is a fourth workspace project, `apps/docs` (private, never published):
+The two sites are workspace projects too (private, never published): `apps/cli-site`, turno's
+site (turno-cli.wimo.dev), and `apps/docs`, turno browser's (turno.wimo.dev). Each has the same
+commands, `cli-site:*` for turno's and `docs:*` for turno browser's:
 
 ```sh
-pnpm build && pnpm docs:dev   # preview at http://localhost:3000
-pnpm docs:generate            # rewrite the reference and troubleshooting pages from the code
-pnpm docs:check               # what the docs workflow runs: generated pages, build, links
-pnpm docs:tapes               # re-render the text recordings (needs vhs, ttyd and ffmpeg)
+pnpm build && pnpm cli-site:dev   # preview at http://localhost:3000
+pnpm cli-site:generate            # rewrite the reference and troubleshooting pages from the code
+pnpm cli-site:check               # what the docs workflow runs: generated pages, build, links
+pnpm docs:tapes                   # re-render the text recordings (needs vhs, ttyd and ffmpeg)
 ```
 
 ## Rules for changes
