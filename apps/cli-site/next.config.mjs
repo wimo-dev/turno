@@ -68,10 +68,6 @@ const config = {
       ...moved("/docs/releases/v:version(\\d+-\\d+-\\d+)", "/releases/cli/:version"),
     ];
   },
-  // The site is not for search engines yet: turno's pages are still served by turno.wimo.dev.
-  async headers() {
-    return [{ source: "/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex" }] }];
-  },
   // The Markdown of each page, for agents and the "copy as Markdown" button (lib/source.ts).
   async rewrites() {
     return [{ source: "/:path*.md", destination: "/llms.mdx/:path*.md" }];
