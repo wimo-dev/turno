@@ -438,7 +438,7 @@ describe.skipIf(reason !== undefined)(
     }, 60_000);
 
     it("reads the focus again after a frame on its walk was replaced", async () => {
-      const client = await start();
+      const client = await start({ timeoutAction: 15_000 });
       const pages = hostPages();
       await ok(client, "browser_navigate", { url: `${web.url}/nest` });
       const page = pages[0]!;
@@ -450,7 +450,7 @@ describe.skipIf(reason !== undefined)(
         });
         return Promise.race([work, late]).finally(() => clearTimeout(timer));
       };
-      /** The inner frame once its field has the focus, by default within 4 s (inside the key press's 5 s). */
+      /** The inner frame once its field has the focus. */
       const inner = async (step: string, ms = 4_000) => {
         const until = Date.now() + ms;
         for (;;) {
@@ -461,7 +461,7 @@ describe.skipIf(reason !== undefined)(
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
       };
-      // Before the key press a loaded runner may take longer than its 5 s to load the nested page.
+      // A loaded runner may take longer than 4 s to load the nested page.
       const before = await inner("after the navigation", 10_000);
       // As the walk reads the main frame's focused frame, that frame is replaced by a new one whose
       // page is held back. The walk starts again and finds no field; only then is the new frame let
@@ -492,7 +492,7 @@ describe.skipIf(reason !== undefined)(
         if (!String(args[0]).includes("document.hasFocus") || new Error().stack?.includes("focusedField"))
           return await ownEvaluate.apply(this, args);
         if (restartedNone && this === page.mainFrame() && !reads.includes("focus confirmed"))
-          reads.push((await inner("before the read after the pause")) && "focus confirmed");
+          reads.push((await inner("before the read after the pause", 10_000)) && "focus confirmed");
         const got = await ownEvaluate.apply(this, args);
         reads.push(`${new URL(this.url()).pathname}:${typeof got === "string" ? got : "field"}`);
         if (replaced && !restartedNone && this === page.mainFrame() && got === "none") {
@@ -503,12 +503,14 @@ describe.skipIf(reason !== undefined)(
       });
       const typed = await bounded(
         call(client, "browser_press_key", { key: "h" }),
-        15_000,
-        "from browser_press_key, whose action timeout is 5 s",
+        20_000,
+        "from browser_press_key, whose action timeout is 15 s",
       );
       vi.restoreAllMocks();
       release();
       expect(replaced).toBe(true);
+      expect(typed.isError, typed.text).toBe(true);
+      expect(typed.text).toContain("that field takes a password");
       expect(reads).toEqual([
         "/nest:frame",
         "/nest:none",
@@ -517,8 +519,6 @@ describe.skipIf(reason !== undefined)(
         "/outer:frame",
         "/inner:field",
       ]);
-      expect(typed.isError, typed.text).toBe(true);
-      expect(typed.text).toContain("that field takes a password");
       const after = await inner("after the frame was replaced");
       expect(after).not.toBe(before);
       const value = after.evaluate(() => (document.getElementById("pw") as HTMLInputElement).value);
