@@ -7,7 +7,7 @@ date: 2026-12-21
 with: ["turno-core@0.7.3","turno-cli@0.14.0"]
 ---
 
-**[Antigravity CLI](/docs/browser/get-started#give-it-to-your-agent)** gets an identity with `turno-browser setup antigravity` and `turno-browser init --agent antigravity`. **[A call that does not finish](/docs/browser/actions#dialogs-and-calls-that-do-not-finish)**, because the call limit answered it or the client cancelled it, starts no action afterwards, and the limit no longer counts the browser's start. **[The pace](/docs/browser/network#a-pace-for-your-own-sessions-on-a-site)** counts a request from when it goes, and a server that launches the browser reads the times other servers saved. It came out with [turno 0.14.0](https://turno-cli.wimo.dev/releases/cli/0-14-0).
+**[Antigravity CLI](/docs/browser/get-started#give-it-to-your-agent)** gets an identity with `turno-browser setup antigravity` and `turno-browser init --agent antigravity`. **[A call that does not finish](/docs/browser/actions#dialogs-and-calls-that-do-not-finish)**, because the call limit answered it or the client cancelled it, starts no action afterwards, and the limit no longer counts up to 30 s of the browser's start. **[The pace](/docs/browser/network#a-pace-for-your-own-sessions-on-a-site)** counts a request from when it goes, and a server that launches the browser reads the times other servers saved. It came out with [turno 0.14.0](https://turno-cli.wimo.dev/releases/cli/0-14-0).
 
 ## Upgrade
 
@@ -25,7 +25,7 @@ turno-browser background restart <id> --when-idle
 
 An agent's `turno-browser-mcp` keeps its version until the agent session that started it ends.
 
-Read [Changed behavior](#changed-behavior) if an agent counts on a call that ran out of time still acting, or if an identity with a pace keeps its data in a folder turno may not be able to write.
+Read [Changed behavior](#changed-behavior) if an agent counts on a call that ran out of time still acting, or if an identity with a default gap keeps its data in a folder turno may not be able to write.
 
 ## Highlights
 
@@ -53,24 +53,24 @@ turno-browser init --agent antigravity --yes
 - **A call that did not finish starts no action afterwards**: when the call limit answers a call, or the client cancels it, an action still held at that moment is no longer run. Examples are a navigation the pace held until its slot, or a click waiting for the page.
   - Before, the action ran later, after the agent had been told the call did not finish. Now the answer says it was not run and may be called again.
   - An action that had already started keeps the answer it had.
-  - A batch, `browser_act` or a flow replay starts no further step, a snapshot or a sign-in included. `browser_close` of a session that shares the browser's tabs closes nothing once cancelled.
-  - A few calls that only read may still run after their call ended: `browser_snapshot`, the console and network lists, `browser_tabs` list and `browser_record` status.
+  - A batch, `browser_act` or a flow replay starts no further step the agent asked for, a snapshot or a sign-in included. `browser_close` of a session that shares the browser's tabs closes nothing once cancelled.
+  - A few calls that only read may still run after their call ended: `browser_snapshot`, the console and network lists, `browser_tabs` list and `browser_record` status. Any other call counts as an action.
   - `browser_batch` and the other tools that wait by design have no call limit, so for them this applies to the client's cancel only.
-- **The browser's start is outside the call limit**: a call's limit no longer counts up to 30 s spent starting the browser, or opening its session's first tab in a browser that is already open. Waiting for a browser slot still counts.
+- **Up to 30 s of the browser's start is outside the call limit**: a call's limit no longer counts up to 30 s spent starting the browser, or opening its session's first tab in a browser that is already open. Waiting for a browser slot still counts.
 - **The answer names the open phase**: when the call limit or a dialog answers a call that is in none of the steps turno names, the answer says which phase was open, for example `Still pending: browser_click itself (in the wait after the action for the page to be done with it)`. Before, it said only `browser_click itself`, which did not tell whether the click had run.
 - **The wait after an action ends on a failed request**: a request that fails after its answer came no longer holds the wait to its limit. On 0.21.0, a click whose page aborts a body after its headers, or a click in a child frame that fetches and then navigates, ended `unsettled` after 6 s. On the test pages they now end at about 110 ms and 680 ms (the second waits for a 600 ms fetch of the top frame).
 - **The pace counts a request from when it goes**: before, it counted from when the request took its slot, so two requests could go out closer together than the pace allows. This covers rewritten requests and the agent's navigations too.
   - A rewritten request keeps its place while it waits for its new URL, so a request that comes in meanwhile queues behind it.
   - When turno launches the identity's browser, it reads the request times other servers saved. The default gap for each site carries over across restarts.
   - A request that went out but could not be saved to the pace log is reported in the call's `### Pace` section, and turno saves it again when the browser closes.
-- **Masked values in the same URL**: a masked value is now marked wherever it appears in the same URL: other parameter values, path parts and the fragment.
+- **Copies of a masked value in the same URL**: a value masked under a sensitive parameter's name is now also marked where it is repeated in the same URL: other parameter values, path parts and the fragment.
 - **A key press reads the focus again** when its read had to start over.
 - **`doctor` and an existing entry**: `doctor` now names the command an agent runs for an existing browser entry and says how to replace it.
 
 ## Changed behavior
 
 - **A call that ran out of time does not act later**: an action the call limit or a cancel caught before it started is not run. An agent that called again after such an answer no longer risks acting twice. One that counted on the late action has to call again.
-- **A paced request stops when its pace log cannot be written**: a request on a budget, or an agent's navigation under the default gap, is stopped before it goes when the folder of the identity's pace log cannot be written, and the error says why. Before, it went out and was not saved.
+- **A paced request stops when its pace log cannot be written**: the check now runs just before the request goes, and covers an agent's navigation under the default gap too, since the default gap is now saved. Such a navigation is stopped, with an error that says why, when the folder of the identity's pace log cannot be written. A request on a budget was already stopped when its save failed.
 
 ## Links
 

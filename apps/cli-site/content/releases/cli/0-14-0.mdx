@@ -29,7 +29,7 @@ npm install --global turno-browser
 
 ## Fixes
 
-- **`turno browser` names turno's own commands**: three messages named commands turno does not have.
+- **`turno browser` messages name commands that exist**: three messages named commands turno does not have.
   - `turno browser doctor` now names `turno-browser setup` in its fix for an agent whose `turno-browser-mcp` is gone, an agent that lost the server `init` registered, and an identity no agent has. It printed `turno browser setup <agent> --identity <id>`, which turno does not know.
   - `turno browser remove`, for a secret it cannot check is unused, now names `turno secret rm <item>`. It printed `turno browser secret remove <item>`.
   - `turno browser do <id> read`, when an MCP server named `background` is from an older turno-browser, now says to restart it. It printed `turno browser background stop <id>`, a turno-browser command.
