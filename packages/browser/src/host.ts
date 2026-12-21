@@ -460,7 +460,45 @@ interface CallState {
   answered?: boolean;
   cancelled?: boolean;
   actionBegan?: boolean;
+  /** The call began with no page to act on (no browser, or no tab of its session): from then (`Date.now()`) it opens. */
+  opensFrom?: number;
+  /** When the call had the page its action uses (`pageReady`). */
+  pageAt?: number;
+  /** Each launch the call waited for, including retries. */
+  launches?: Set<LaunchWait>;
+  expired?: () => boolean;
 }
+
+/** A launch's wait for a slot under TURNO_BROWSER_MAX_BROWSERS (`Date.now()`). */
+interface LaunchWait {
+  from?: number;
+  to?: number;
+}
+
+/** The watchdog's answer for a call still starting the browser or opening its tab. */
+const OPENING_PART = "the start of the browser and the call's tab";
+
+/**
+ * The call has the page its action uses: its limit counts in full from now (`watchCall`'s
+ * `opening`). Each path calls it once it has that page, before the checks and the action. A path
+ * that does not leaves the call counted from its start plus OPENING_UNCOUNTED_MS: the miss costs
+ * 30 s at most, never a wait without end.
+ */
+function pageReady(): void {
+  const call = calls.getStore();
+  if (call?.opensFrom !== undefined) call.pageAt ??= Date.now();
+}
+
+/** Each distinct launch the call waits for (`LaunchWait`). */
+function waitsFor(launch: LaunchWait): void {
+  const call = calls.getStore();
+  if (call?.opensFrom === undefined) return;
+  call.launches ??= new Set();
+  call.launches.add(launch);
+}
+
+/** The part of `[a, b]` inside `[c, d]`, in ms. */
+const overlap = (a: number, b: number, c: number, d: number) => Math.max(0, Math.min(b, d) - Math.max(a, c));
 
 /**
  * Set around the backend call of a stock tool that acts (`callStock`, `callShared`): the
@@ -473,7 +511,7 @@ const stockAction = new AsyncLocalStorage<true>();
 /** Why a call's action does not start: the call was answered or cancelled before it (`CallState`). */
 function ended(call: CallState | undefined): string | undefined {
   if (call?.cancelled) return "the client cancelled the call";
-  if (call?.answered) return "this server already answered the call";
+  if (call?.answered || call?.expired?.()) return "this server already answered the call";
   return undefined;
 }
 
@@ -956,6 +994,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   /** The backend of the running browser, for the WebMCP tools a page registers. */
   private live: BrowserBackendInstance | undefined;
   private launched: LaunchedBrowser | undefined;
+  /** The launch `current` runs, and the tabs of the running browser, for the call that begins. */
+  private launchWait: LaunchWait = {};
+  private sharing: TabSharing | undefined;
   private disposed = false;
   /** What the last launch records, identity.json `record` and its defaults together. */
   private recordSettings: { flows: boolean } | undefined;
@@ -1154,7 +1195,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       this.launched = undefined;
       void stale.then(({ backend }) => backend.dispose()).catch(() => {});
     }
-    if (this.current) return this.current;
+    if (this.current) {
+      waitsFor(this.launchWait);
+      return this.current;
+    }
+    const launchWait: LaunchWait = {};
+    this.launchWait = launchWait;
+    waitsFor(launchWait);
     const clientInfo = this.info();
     // The waiting note goes to the call that started the launch, not to a later one.
     const note = this.waitNote;
@@ -1189,7 +1236,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const traces = identity && plan.traces;
       const title = this.title(clientInfo);
       const launchedAt = new Date().toISOString();
-      release = await this.slot(note);
+      launchWait.from = Date.now();
+      release = await this.slot(note).finally(() => {
+        launchWait.to = Date.now();
+      });
       if (this.disposed) throw new Error("the server closed while its browser waited for a slot");
       const launchStarted = performance.now();
       const launched = await engine.launch({
@@ -1644,6 +1694,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       if (isCurrent()) {
         this.live = backend;
         this.launched = launched;
+        this.sharing = sharing;
       }
       return {
         backend,
@@ -1857,6 +1908,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const state: CallState = {
       started: performance.now(),
       ...(typeof limit === "number" ? {} : { limit, dialogCutoff: dialogRecheck(dialogs) }),
+      ...(this.touchesBrowser(name) && (!this.launched?.isOpen() || this.sharing?.hasTab(key) === false)
+        ? { opensFrom: Date.now() }
+        : {}),
     };
     // The client's own cancel marks the call as the watchdog's answer does.
     const cancel = () => {
@@ -1895,7 +1949,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         // What held the call, read together as it is answered, before anything is awaited: the part,
         // the phase and a script's limit may change while the answer looks up the page.
         const held: Held = {
-          part: state.part,
+          part: state.part ?? (state.opensFrom !== undefined && state.pageAt === undefined ? OPENING_PART : undefined),
           step: clock.phase,
           limitMs: typeof limit === "number" ? limit : limit.ms,
           ...(typeof limit === "number" ? {} : { script: limit.phase }),
@@ -1956,6 +2010,19 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       this.host.pace && { gate: this.host.pace, session: key },
       // When the person last gave the browser back: the limit counts again from then.
       () => this.watch.gate.endedAt,
+      // Until the call has its page: the time a slot under TURNO_BROWSER_MAX_BROWSERS kept its
+      // launch waiting still counts.
+      (since, now) => {
+        if (state.opensFrom === undefined) return undefined;
+        const [from, to] = [Math.max(state.opensFrom, since), Math.min(state.pageAt ?? now, now)];
+        let waited = 0;
+        for (const slot of state.launches ?? [])
+          if (slot.from !== undefined) waited += overlap(slot.from, slot.to ?? now, from, to);
+        return { from, to, ms: Math.max(0, to - from - waited), done: state.pageAt !== undefined };
+      },
+      (expired) => {
+        state.expired = expired;
+      },
     );
     return answered;
   }
@@ -3293,6 +3360,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         }
         shared = { sharing: running.sharing, view, key, call };
       }
+      pageReady();
       const { backend, governor } = running;
       scriptView = view;
       const unchosenTab = () => unchosenUserTab(backend, governor, this.chosenUserTabs);
@@ -3543,6 +3611,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (refusal) return errorResult(refusal, !!(args._meta as { json?: boolean } | undefined)?.json);
     const running = await this.browser();
     const { governor, tuning, idle, sharing, launched } = running;
+    if (!sharing) pageReady();
     const json = !!(args._meta as { json?: boolean } | undefined)?.json;
     // A batch's, a flow's or a replay's navigation, browser_tabs new with a URL, and back, wait for their
     // slot before they go, as browser_navigate does; back within its document goes uncounted (`backUrl`).
@@ -3730,6 +3799,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
               () => shotsTaken(running),
               () => refuseEnded(name, args, false),
             );
+      pageReady();
       if (refused) result = errorResult(refused, json);
       else if (name === "browser_close") {
         // The last steps' screenshots are taken before the session's tabs close.
