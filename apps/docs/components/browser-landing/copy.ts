@@ -1,4 +1,3 @@
-import { asLang, type Lang } from "../landing/copy";
 import type { ChapterId, MomentId } from "./data";
 
 /*
@@ -1764,6 +1763,12 @@ const es: LandingCopy = {
     },
   },
 };
+
+type Lang = "en" | "es";
+
+function asLang(lang: string): Lang {
+  return lang === "es" ? "es" : "en";
+}
 
 const COPY: Record<Lang, LandingCopy> = { en, es };
 

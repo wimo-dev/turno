@@ -9,21 +9,16 @@ import { FindingFilter } from "@/components/docs/finding-filter";
 import { BrowserLayers } from "@/components/diagrams/browser-layers";
 import { EngineCards } from "@/components/diagrams/engine-cards";
 import { FlowReplay } from "@/components/diagrams/flow-replay";
-import { FolderTree } from "@/components/diagrams/folder-tree";
-import { GatewayDiagram } from "@/components/diagrams/gateway";
 import { IdentityProfiles } from "@/components/diagrams/identity-profiles";
 import { MachineBoundary } from "@/components/diagrams/machine-boundary";
 import { PolicyEffect } from "@/components/diagrams/policy-effect";
-import { ScopeTree } from "@/components/diagrams/scope-tree";
 import { SharedTabs } from "@/components/diagrams/shared-tabs";
 import { SnapshotTokens } from "@/components/diagrams/snapshot-tokens";
-import { StatusLine } from "@/components/diagrams/status-line";
 import { TabLifecycle } from "@/components/diagrams/tab-lifecycle";
 import { TabMemory } from "@/components/diagrams/tab-memory";
 import { VaultSignIn } from "@/components/diagrams/vault-sign-in";
 import { PostList } from "@/components/blog/post-list";
 import { Install } from "@/components/install";
-import { Recording } from "@/components/recording";
 import { Highlight } from "@/components/releases/highlight";
 import { ReleaseList } from "@/components/releases/release-list";
 import { Upgrade } from "@/components/releases/upgrade";
@@ -49,11 +44,6 @@ export function getMDXComponents(components?: MDXComponents) {
     Step,
     Steps,
     Install,
-    Recording,
-    GatewayDiagram,
-    FolderTree,
-    StatusLine,
-    ScopeTree,
     // Figures of the browser pages (content/docs/browser).
     IdentityProfiles,
     TabLifecycle,

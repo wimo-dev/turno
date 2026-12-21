@@ -5,8 +5,6 @@ next-env.d.ts
 # Screenshots and scratch output of local previews
 .tmp/
 # Copied from docs/assets by scripts/copy-assets.mjs
-public/demo.gif
-public/statusline.png
 public/social-preview.png
 # Written by `next dev` for coding agents; the repository's rules are in the root AGENTS.md
 AGENTS.md

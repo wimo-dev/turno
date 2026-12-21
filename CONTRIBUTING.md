@@ -56,7 +56,7 @@ commands, `cli-site:*` for turno's and `docs:*` for turno browser's:
 pnpm build && pnpm cli-site:dev   # preview at http://localhost:3000
 pnpm cli-site:generate            # rewrite the reference and troubleshooting pages from the code
 pnpm cli-site:check               # what the docs workflow runs: generated pages, build, links
-pnpm docs:tapes                   # re-render the text recordings (needs vhs, ttyd and ffmpeg)
+pnpm cli-site:tapes               # re-render the text recordings (needs vhs, ttyd and ffmpeg)
 ```
 
 ## Rules for changes

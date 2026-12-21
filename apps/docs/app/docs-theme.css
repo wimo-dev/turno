@@ -541,7 +541,7 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
 }
 
 /* ------------------------------------------------------------------------------------------ */
-/* Code blocks (components/docs/code-block.tsx, components/install.tsx, recording.tsx)      */
+/* Code blocks (components/docs/code-block.tsx, components/install.tsx)                     */
 /* ------------------------------------------------------------------------------------------ */
 
 /*
@@ -1135,7 +1135,7 @@ a.d-card:focus-visible {
 }
 
 /* ------------------------------------------------------------------------------------------ */
-/* The home of an area (isDocsHome in lib/areas.ts): /docs, /docs/browser, /docs/reference, /docs/troubleshooting, /docs/browser/troubleshooting */
+/* The home of an area (isDocsHome in lib/areas.ts): /docs/browser, /docs/browser/troubleshooting */
 /* ------------------------------------------------------------------------------------------ */
 
 /* The page runs across the rail's column. */
