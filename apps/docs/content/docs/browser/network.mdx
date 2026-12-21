@@ -70,6 +70,9 @@ turno-browser show school   # the budgets, and what they cover
 - **What counts.** Top-level navigations (a tool's, a click's, a script's, the page's own) and
   fetch/XHR requests whose URL matches a budget, without the query. A redirect counts once.
   Images, scripts and other requests are not paced.
+- **Across servers.** A server reads the identity's request times when it starts, and keeps the
+  default gap only while it runs. A server that started while another had the identity's browser
+  open does not count that one's later requests, and after a restart the default gap starts over.
 - **Held, or stopped.** A navigation or a page's request waits for its slot, up to 60 s; past that it
   is stopped with `PACE_LIMIT`. `browser_navigate`, `browser_tabs` `new` with a URL, a batch's, a
   flow's or a replay's navigation and `browser_navigate_back` wait before they go, so the navigation
