@@ -147,6 +147,12 @@ describe("URL credentials in what the model reads", () => {
     [`a=1;${V}`, "a=1;[masked:1]"],
     ["next=%2Fcb%3Fx%3D1%23frag", "next=%2Fcb%3Fx%3D1%23frag"],
     ["flag", "flag"],
+    [`${V}=1`, "[masked:1]=1"],
+    [`a=1&x${V}=2`, "a=1&x[masked:1]=2"],
+    [`next=/cb?${V}=1`, "next=/cb?[masked:1]=1"],
+    [`next=%2Fcb%3Fx%3D1%23${V}%3Fq%3D2`, "next=%2Fcb%3Fx%3D1%23%5Bmasked%3A1%5D%3Fq%3D2"],
+    [`next=%2Fcb%3F${V}%3D1`, "next=%2Fcb%3F%5Bmasked%3A1%5D%3D1"],
+    ["next=%2Fcb%3Fname%3D1&flag=2", "next=%2Fcb%3Fname%3D1&flag=2"],
   ])("marks copies in %s, and puts back only the parameter's own mark", (query, expected) => {
     const r = counted();
     const input = `https://a.example.com/p?${query}&token=${V}`;
@@ -171,15 +177,48 @@ describe("URL credentials in what the model reads", () => {
     expect(() => r.restoreUrl(shown)).toThrow(/turno never showed it|only put back where it was shown/);
   });
 
+  it.each([
+    [`/p;${V}`, "/p;[masked:1]"],
+    [`/p;a,${V}`, "/p;a,[masked:1]"],
+    [`/p;${V}/q`, "/p;[masked:1]/q"],
+    [`/p;k=${V}`, "/p;k=[masked:1]"],
+    [`/p;k=a,${V}`, "/p;k=a,[masked:1]"],
+    [`/p;${V},k=1`, "/p;[masked:1],k=1"],
+    ["/p;v=1;flag", "/p;v=1;flag"],
+  ])("marks copies in the path's matrix parameters in %s, and never puts them back", (path, expected) => {
+    const r = counted();
+    const input = `https://a.example.com${path}?token=${V}`;
+    const shown = r.text(input);
+    expect(shown).toBe(`https://a.example.com${expected}?token=[masked:1]`);
+    if (shown === input.replace(V, "[masked:1]")) expect(r.restoreUrl(shown)).toBe(input);
+    else expect(() => r.restoreUrl(shown)).toThrow(/turno never showed it|only put back where it was shown/);
+  });
+
+  it("marks a matrix copy after a segment masked whole, and leaves a link's host as written", () => {
+    expect(counted().text(`https://a.example.com/${T4};${V}?token=${V}`)).toBe(
+      "https://a.example.com/[masked:1];[masked:2]?token=[masked:2]",
+    );
+    expect(counted().text(`//h.example.com;${V}/x?token=${V}`)).toBe(`//h.example.com;${V}/x?token=[masked:1]`);
+  });
+
+  it("reads a matrix parameter with no `=` as the path, a `+` as itself", () => {
+    const r = counted();
+    const value = "abcd+efgh+ijkl";
+    expect(r.text(`${base}/r;${value}?token=${value}`)).toBe(`${base}/r;${value}?token=[masked:1]`);
+    expect(r.text(`${base}/r;${value}?token=${encodeURIComponent(value)}`)).toBe(
+      `${base}/r;[masked:2]?token=[masked:2]`,
+    );
+  });
+
   it("preserves an inner parameter mark before a path copy", () => {
     expect(counted().text(`${base}/x&foo=${T4}&id=${V}.html?token=${V}`)).toBe(
       `${base}/x&foo=[masked:1]&id=[masked:2].html?token=[masked:2]`,
     );
   });
 
-  it("keeps a raw name inside an encoded value as written", () => {
+  it("marks a copy in a raw name inside an encoded value, and keeps the rest of the name", () => {
     expect(counted().text(`${base}/?next=%2Fa%3Fu%3Dq?${V}x=1&token=${V}`)).toBe(
-      `${base}/?next=%2Fa%3Fu%3Dq?${V}x=1&token=[masked:1]`,
+      `${base}/?next=%2Fa%3Fu%3Dq?[masked:1]x=1&token=[masked:1]`,
     );
   });
 
@@ -212,9 +251,9 @@ describe("URL credentials in what the model reads", () => {
     expect(() => r.restoreUrl(base + "/?next=%3Ftoken%3D[masked:1]")).toThrow(/only put back where it was shown/);
   });
 
-  it("keeps the authority, parameter names and later URLs intact", () => {
+  it("keeps the authority, other parameter names and later URLs intact", () => {
     const r = counted();
-    const prefix = `https://${V}.example.com/?${V}=1&token=`;
+    const prefix = `https://${V}.example.com/?a${V.slice(1)}=1&token=`;
     expect(r.text(prefix + V)).toBe(prefix + "[masked:1]");
     expect(r.text(`${base}/?copy=${V}`)).toBe(`${base}/?copy=${V}`);
   });
