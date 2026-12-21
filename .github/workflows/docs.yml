@@ -53,7 +53,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ -n "$BASE" ] &&
             git fetch --no-tags --depth=1 origin "$BASE" && changed=$(git diff --no-renames --name-only "$BASE" HEAD); then
             inputs='docs/|packages/[^/]+/src/|packages/[^/]+/package\.json$|pnpm-lock\.yaml$|\.github/workflows/docs\.yml$'
-            browser='apps/docs/content/(docs/browser/|releases/browser/|docs/troubleshooting/browser-)'
+            browser='apps/docs/content/(docs/browser/|releases/browser/)'
             echo "$changed" | grep -qE "^(apps/docs/|$inputs)" || docs=false
             echo "$changed" | grep -qE "^(apps/cli-site/|$browser|$inputs)" || cli=false
           fi
@@ -113,7 +113,7 @@ jobs:
         run: |
           cd apps
           known='concepts: browser-identities\.mdx$|concepts/meta\.json and |troubleshooting/(meta\.json|index\.mdx) and '
-          stays='^Only in docs/content/docs/troubleshooting: browser-'
+          stays='^Only in docs/content/docs/browser/troubleshooting:'
           {
             for tree in "docs/(docs)" docs/reference docs/troubleshooting releases/cli recordings; do
               diff -rq "docs/content/$tree" "cli-site/content/$tree" || true

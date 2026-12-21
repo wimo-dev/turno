@@ -1,4 +1,5 @@
 import { createMDX } from "fumadocs-mdx/next";
+import { DOCTOR_CHECKS } from "./reference/doctor-checks.mjs";
 
 /**
  * A permanent redirect, for English and for Spanish under /es, and for the Markdown of the page
@@ -9,6 +10,11 @@ const moved = (from, to) =>
     { source: `${lang}${from}.md`, destination: `${lang}${to}.md`, permanent: true },
     { source: `${lang}${from}`, destination: `${lang}${to}`, permanent: true },
   ]);
+
+const browserFindingMoves = DOCTOR_CHECKS.filter((check) => check.source === "packages/browser/src/doctor.ts").map((check) => {
+  const id = check.id.replace(/^browser-/, "");
+  return moved(`/docs/troubleshooting/${check.id}`, `/docs/browser/troubleshooting/${id}`);
+});
 
 /** @type {import('next').NextConfig} */
 const config = {
@@ -22,6 +28,7 @@ const config = {
       { source: "/es/browser", destination: "/es", permanent: true },
       ...moved("/docs/browser-alternatives", "/docs/browser/alternatives"),
       ...moved("/docs/reference/turno-browser", "/docs/browser/reference/cli"),
+      ...browserFindingMoves.flat(),
       ...moved("/docs/releases", "/releases"),
       // Releases had one page per turno version, with both products in it. Each old address goes
       // to that version's turno-cli page, which links the turno-browser page of the same release.

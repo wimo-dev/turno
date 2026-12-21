@@ -50,7 +50,8 @@ export function otherSiteUrl(href: string): string | undefined {
   const md = path.endsWith(".md") ? ".md" : "";
   const bare = md ? path.slice(0, -md.length) : path;
   if (!ownedByOther(bare)) return undefined;
-  const target = MOVED[bare] ?? bare;
+  const finding = /^\/docs\/troubleshooting\/(browser-([a-z0-9-]+))$/.exec(bare);
+  const target = finding && !OWN_BROWSER_FINDINGS.has(finding[1]) ? `/docs/browser/troubleshooting/${finding[2]}` : (MOVED[bare] ?? bare);
   // The home has no Markdown copy, and in Spanish it is /es, not /es/.
   if (target === "/") return `${OTHER_ORIGIN}${lang || "/"}${rest}`;
   return `${OTHER_ORIGIN}${lang}${target}${md}${rest}`;

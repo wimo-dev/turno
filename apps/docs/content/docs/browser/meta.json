@@ -25,6 +25,8 @@
     "what-leaves-your-machine",
     "---Reference---",
     "reference/cli",
+    "troubleshooting",
+    "benchmarks",
     "library",
     "[Environment variables](/docs/reference/environment)",
     "alternatives",
