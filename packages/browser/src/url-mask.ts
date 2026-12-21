@@ -384,7 +384,7 @@ type Learn = "no" | "random" | "any";
 const MAX_VALUES = 4096;
 
 type Site = string | undefined;
-type Span = { start: number; end: number; mark?: string; path?: boolean; enc?: boolean; frozen?: boolean };
+type Span = { start: number; end: number; mark?: string; path?: boolean; enc?: boolean };
 type Occurrence = { copies: Map<string, string>; spans: Span[] };
 
 function compose(url: string, { copies, spans }: Occurrence): string {
@@ -395,14 +395,10 @@ function compose(url: string, { copies, spans }: Occurrence): string {
     : undefined;
   let out = "";
   let cursor = 0;
-  let frozenEnd = 0;
   spans.sort((a, b) => a.start - b.start);
-  for (const [i, { start, end, mark, path, enc, frozen }] of spans.entries()) {
+  for (const [i, { start, end, mark, path, enc }] of spans.entries()) {
     // A whole-value mark takes precedence over any spans it covers.
     if (start < cursor) continue;
-    // A raw name stays as written, and no copy is looked for inside it; a mark within it still applies.
-    if (frozen) frozenEnd = Math.max(frozenEnd, end);
-    if (frozen || (!mark && start < frozenEnd)) continue;
     if (mark) {
       out += url.slice(cursor, start) + mark;
       cursor = end;
@@ -833,6 +829,14 @@ export class UrlMask {
             : part;
         if (masked === part && i !== hostAt && !hidden(part))
           local.spans.push({ start: offset, end: offset + part.length, path: true });
+        // A matrix parameter with no `=` (`/p;<value>`) is read for copies too; one with `=` is a
+        // parameter, below.
+        let at = offset + masked.length;
+        for (const param of params) {
+          if (i !== hostAt && param && !param.includes("=") && !hidden(param))
+            local.spans.push({ start: at + 1, end: at + 1 + param.length, path: true });
+          at += param.length + 1;
+        }
         offset += segment.length + masked.length - part.length + 1;
         return [masked, ...params].join(";");
       })
@@ -871,6 +875,9 @@ export class UrlMask {
   ): void {
     const name = match[2]!;
     const value = match[3]!;
+    // The name stays as written, but a copy in it (`?<value>=1`) is marked as in a value.
+    const named = offset + match.index + match[1]!.length;
+    local.spans.push({ start: named, end: named + name.length, enc });
     if (hidden(value)) return;
     const end = offset + match.index + match[0].length;
     const start = end - value.length;
@@ -895,11 +902,7 @@ export class UrlMask {
         for (const m of value.matchAll(pattern)) {
           // Raw children already read the encoded parameters in their own values.
           const stop = m.index + m[0].length;
-          if (!encoded) {
-            const at = stop - m[3]!.length;
-            values.push([at, stop]);
-            local.spans.push({ start: start + m.index, end: start + at, frozen: true });
-          }
+          if (!encoded) values.push([stop - m[3]!.length, stop]);
           while (encoded && values[i] && values[i]![1] <= m.index) i++;
           if (encoded && values[i] && values[i]![0] <= m.index) continue;
           children.push([m.index, stop]);
