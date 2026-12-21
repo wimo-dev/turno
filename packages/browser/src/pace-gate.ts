@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { replaceFileSync } from "turno-core/paths";
 import { siteKey } from "./health.js";
@@ -28,7 +28,7 @@ export type Holder = { session?: string; agent: boolean; until: number };
 type Hold = Holder & { from: number; to?: number };
 
 /** When a request may go (`at`, epoch ms), and the budget or default gap that decided it (`why`). */
-export type Slot = { at: number; why: string };
+type Slot = { at: number; why: string };
 
 /** A path as Chrome sends it, compared: escapes in capitals (it sends `%c3%a9` as written) and `|` as `%7C`. */
 const escapesUpper = (path: string) => path.replace(/%[0-9a-f]{2}/gi, (e) => e.toUpperCase()).replaceAll("|", "%7C");
@@ -43,11 +43,14 @@ function rule(b: Budget): Rule {
   return { ...b, windowMs: parseDuration(b.window)!, host, path };
 }
 
+export type Reservation = Slot & { taken: boolean; deadline: number; hits: Rule[]; site?: string; gap?: number };
+
 export class PaceGate {
+  private readonly pending = new Set<Reservation>();
   private readonly rules: Rule[];
   private readonly gapMs: number;
   private readonly jitter: number;
-  /** Request times each budget counted (epoch ms, ascending; a held one is counted at its slot). */
+  /** Request times each budget counted (epoch ms, ascending, released only). */
   private readonly log = new Map<string, number[]>();
   /** The time of the agent's last request to each site. */
   private readonly lastAgent = new Map<string, number>();
@@ -103,10 +106,11 @@ export class PaceGate {
     maxWaitMs = MAX_HOLD_MS,
     /** The URLs already charged for this request: only the budgets none of them matched, and no default gap. */
     except?: readonly string[],
-  ): (Slot & { taken: boolean; lastAgent?: number }) | undefined {
+  ): Reservation | undefined {
     const u = URL.parse(url);
     if (u?.protocol !== "http:" && u?.protocol !== "https:") return undefined;
     const now = this.now();
+    const deadline = performance.now() + Math.min(maxWaitMs, MAX_HOLD_MS);
     const paid = new Set((except ?? []).flatMap((e) => this.rulesFor(URL.parse(e) ?? u)));
     const hits = this.rulesFor(u).filter((r) => !paid.has(r));
     const site = siteKey(u.hostname);
@@ -121,11 +125,17 @@ export class PaceGate {
         : undefined;
     if (!hits.length && gap === undefined) return undefined;
     let clamped = false;
+    // Reject an invalid state path before dispatch. A later write cannot retract a sent request.
+    if (hits.length && statSync(this.file, { throwIfNoEntry: false })?.isFile() === false)
+      throw new Error(`${this.file} is not a file`);
+    const pending = [...this.pending];
+    const planned = (p: Reservation) => Math.min(p.at, now + MAX_HOLD_MS);
     const slots: Slot[] = hits.map((r) => {
       const kept = this.log.get(r.match)!.filter((t) => t > now - r.windowMs);
       const times = kept.map((t) => Math.min(t, now + MAX_HOLD_MS));
       clamped ||= times.some((t, i) => t !== kept[i]);
-      this.log.set(r.match, times);
+      this.log.set(r.match, times.slice());
+      for (const p of pending) if (p.hits.includes(r)) times.push(planned(p));
       const full = times.length >= r.limit ? times[times.length - r.limit]! + r.windowMs : 0;
       // Not before the last slot: a budget's requests go in the order they took their slots (a page's
       // own request after a held one of the agent's too), which keeps at most `limit` in any window.
@@ -133,20 +143,20 @@ export class PaceGate {
     });
     if (gap !== undefined) {
       const why = `at least ${this.settings.default!.interval} between the agent's requests to ${site}`;
-      slots.push({ at: Math.max(now, (this.lastAgent.get(site) ?? Number.NEGATIVE_INFINITY) + gap), why });
+      const prior = pending.filter((p) => p.site === site).at(-1);
+      const last = prior ? planned(prior) : this.lastAgent.get(site);
+      slots.push({ at: Math.max(now, (last ?? Number.NEGATIVE_INFINITY) + gap), why });
     }
     const slot = slots.reduce((a, b) => (b.at > a.at ? b : a));
     if (slot.at > now) slot.at += this.jitter * this.gapMs * this.random();
+    const ticket = { ...slot, taken: true, deadline, hits, gap, site: gap === undefined ? undefined : site };
     if (slot.at - now > Math.min(maxWaitMs, MAX_HOLD_MS)) {
       // Saved, so a restart does not read the times ahead again.
       if (clamped) this.save();
-      return { ...slot, taken: false };
+      return { ...ticket, taken: false };
     }
-    for (const r of hits) this.log.get(r.match)!.push(slot.at);
-    const lastAgent = this.lastAgent.get(site);
-    if (agent && except === undefined) this.lastAgent.set(site, slot.at);
-    if (hits.length) this.save();
-    return { ...slot, taken: true, lastAgent };
+    this.pending.add(ticket);
+    return ticket;
   }
 
   /** The budgets that pace `u`, its path compared as Chrome sends it. */
@@ -154,17 +164,32 @@ export class PaceGate {
     return this.rules.filter((r) => hostAllowed([r.host], u) && (!r.path || r.path.test(escapesUpper(u.pathname))));
   }
 
-  /** Gives back a slot `reserve` took for a request that never went (it failed while held). */
-  unreserve(url: string, slot: { at: number; lastAgent?: number }): void {
-    const u = new URL(url);
-    for (const r of this.rulesFor(u)) {
-      const times = this.log.get(r.match)!;
-      if (times.includes(slot.at)) times.splice(times.lastIndexOf(slot.at), 1);
+  /** Only earlier tickets sharing a budget or gap can hold this one back. */
+  required(slot: Reservation): number {
+    let at = slot.at;
+    for (const prior of this.pending) {
+      if (prior === slot) break;
+      if ((slot.site && prior.site === slot.site) || prior.hits.some((r) => slot.hits.includes(r)))
+        return Math.max(at, prior.at, this.now() + 1);
     }
-    const site = siteKey(u.hostname);
-    if (this.lastAgent.get(site) === slot.at)
-      slot.lastAgent === undefined ? this.lastAgent.delete(site) : this.lastAgent.set(site, slot.lastAgent);
-    this.save();
+    for (const r of slot.hits) {
+      const oldest = this.log.get(r.match)!.at(-r.limit);
+      if (oldest !== undefined) at = Math.max(at, oldest + r.windowMs);
+    }
+    const last = slot.site === undefined ? undefined : this.lastAgent.get(slot.site);
+    return last === undefined ? at : Math.max(at, last + slot.gap!);
+  }
+
+  release(slot: Reservation): void {
+    const at = this.now();
+    this.pending.delete(slot);
+    for (const r of slot.hits) this.log.get(r.match)!.push(at);
+    if (slot.site) this.lastAgent.set(slot.site, at);
+    if (slot.hits.length) this.save();
+  }
+
+  unreserve(_url: string, slot: Reservation): void {
+    this.pending.delete(slot);
   }
 
   /**

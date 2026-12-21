@@ -1,3 +1,5 @@
+import { PaceGate } from "../src/pace-gate.js";
+import { sandbox } from "./helpers/sandbox.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PaceRoute, skewFor, tagSource } from "../src/pace-route.js";
 
@@ -109,4 +111,67 @@ describe("the pace's route pairing Chrome's news with a request", () => {
     expect([skewFor("win32"), skewFor("darwin"), skewFor("linux")]).toEqual([20, 2, 2]);
     expect(pairing().route.skewMs).toBe(skewFor(process.platform));
   });
+});
+
+function paced(home: string) {
+  const gate = new PaceGate({ budgets: [{ match: "site.test/x/e", limit: 1, window: "3s" }] }, `${home}/pace.json`);
+  const route = new PaceRoute({ once() {}, on() {}, off() {} } as never, gate, () => undefined);
+  const times: number[] = [];
+  const send = async () => {
+    const request = { isNavigationRequest: () => false } as never;
+    const { charged } = route as unknown as { charged: WeakMap<object, object> };
+    charged.set(request, { agent: false, paid: [`${URL}/c`] });
+    const go = () => void times.push(Date.now());
+    expect(await route.charge(request, `${URL}/e`, go)).toBeUndefined();
+  };
+  return { gate, send, times };
+}
+
+it("spaces rewritten releases after a late first dispatch", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { gate, send, times } = paced(sb.home);
+  const reserve = gate.reserve.bind(gate);
+  vi.spyOn(gate, "reserve").mockImplementationOnce((...args) => {
+    const slot = reserve(...args);
+    vi.advanceTimersByTime(524);
+    return slot;
+  });
+  await send();
+  const second = send();
+  await vi.advanceTimersByTimeAsync(3000);
+  await second;
+  expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(3000);
+});
+
+it("sleeps again when the timer wakes one millisecond early", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { send, times } = paced(sb.home);
+  await send();
+  const second = send();
+  vi.setSystemTime(Date.now() - 1);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(times).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+  await second;
+  expect(times[1]! - times[0]!).toBe(3000);
+});
+
+it("charges an early wake against the original deadline", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { gate } = paced(sb.home);
+  const route = new PaceRoute({ once() {}, on() {}, off() {} } as never, gate, () => undefined);
+  const url = `${URL}/e`;
+  gate.release(gate.reserve(url, false)!);
+  const request = { isNavigationRequest: () => false } as never;
+  const { charged } = route as unknown as { charged: WeakMap<object, object> };
+  charged.set(request, { agent: false, paid: [], maxWaitMs: 3000 });
+  const go = vi.fn();
+  const second = route.charge(request, url, go);
+  vi.setSystemTime(Date.now() - 1);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(await second).toMatch(/^PACE_LIMIT/);
+  expect(go).not.toHaveBeenCalled();
 });
