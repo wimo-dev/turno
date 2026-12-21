@@ -4,7 +4,7 @@
   "description": "MesloLGS Nerd Font 3.4.0, the font the turno status line icons are drawn with, bundled with checksums.",
   "license": "SEE LICENSE IN LICENSE.txt",
   "author": "William Frank Monroy Mamani (https://github.com/william-monroy)",
-  "homepage": "https://turno.wimo.dev",
+  "homepage": "https://turno-cli.wimo.dev",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/wimo-dev/turno.git",

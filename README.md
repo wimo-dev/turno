@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://turno.wimo.dev"><b>turno.wimo.dev</b></a> · <a href="https://turno.wimo.dev/docs">Docs</a> · <a href="https://turno.wimo.dev/releases">Releases</a> · English · <a href="README.es.md">Español</a>
+  <a href="https://turno-cli.wimo.dev"><b>turno-cli.wimo.dev</b></a> · <a href="https://turno-cli.wimo.dev/docs">Docs</a> · <a href="https://turno-cli.wimo.dev/releases/cli">Releases</a> · English · <a href="README.es.md">Español</a>
 </p>
 
 **Switching accounts? Keep talking.** The same session continues on your other account, with
@@ -41,7 +41,7 @@ agents.
   `turno undo` puts back every file a command changed.
 
 The same gateway starts each MCP server once and shares it between sessions; the measured
-memory saving is in [Benchmark](#benchmark). [turno.wimo.dev](https://turno.wimo.dev) tells the
+memory saving is in [Benchmark](#benchmark). [turno-cli.wimo.dev](https://turno-cli.wimo.dev) tells the
 whole story, with a small working picture of each part.
 
 ![turno demo: two profiles, one gateway, the status line, the picker and turno doctor, in a throwaway HOME](docs/assets/demo.gif)
@@ -77,12 +77,12 @@ Linux. Nothing leaves your machine: no account, no telemetry, no proxy for model
   conversations, skills, commands, hooks, plugins and settings, and keep only their own login.
   `turno work --resume <id>` continues a session that another account started, and
   `turno session handoff work` prints the exact command (`--fork` keeps this session open and
-  starts a copy). [What profiles share](https://turno.wimo.dev/docs/concepts/profiles).
+  starts a copy). [What profiles share](https://turno-cli.wimo.dev/docs/concepts/profiles).
 - **MCP sign-ins, once per account.** The gateway logs in to each OAuth remote server once per
   account (`turno mcp login <server>`) and every agent session of that account uses it; a
   variant per profile lets work and personal reach two accounts of the same service. Secrets
   live in the macOS Keychain or the Linux Secret Service, not in agent configs.
-  [The gateway](https://turno.wimo.dev/docs/concepts/gateway).
+  [The gateway](https://turno-cli.wimo.dev/docs/concepts/gateway).
 - **A browser per identity** (separate package `turno-browser`): an MCP server that drives your
   installed Chrome with one persistent profile per identity, so an agent works in the sessions
   you signed into by hand, and `turno open <profile> <url>` opens a claude.ai link with the
@@ -90,16 +90,16 @@ Linux. Nothing leaves your machine: no account, no telemetry, no proxy for model
 - **Skills that move work between accounts.** The Claude Code plugin adds `/switch-account`,
   `/fork-session` and `/copy-artifact`, and the accounts bridge lets a session delegate a task to
   a service only another profile is signed into, asking before it writes.
-  [Skills](https://turno.wimo.dev/docs/concepts/skills).
+  [Skills](https://turno-cli.wimo.dev/docs/concepts/skills).
 - **The folder picks the account.** `turno profile assign ~/code/acme work` and every agent you
   open in that repository uses your work login; `turno auto` picks it and says which account and
   why, and `turno status` shows who is logged in where. The same folder rule can choose which
-  MCP servers sessions there see. [Folder rules](https://turno.wimo.dev/docs/concepts/folder-rules).
+  MCP servers sessions there see. [Folder rules](https://turno-cli.wimo.dev/docs/concepts/folder-rules).
 - **The same profile on another machine.** `turno host add devbox` declares a machine you reach
   over SSH, `turno host list` shows how each host answers, and `turno work --on devbox` opens the
   work profile there, in Orca or in a tmux session, with that machine's own login. turno has to be
   installed on the host, and it never copies a keychain or credentials between machines.
-  [Several machines](https://turno.wimo.dev/docs/guides/several-machines).
+  [Several machines](https://turno-cli.wimo.dev/docs/guides/several-machines).
 - **One MCP gateway for every session.** `mcpd` listens on `127.0.0.1`, answers `initialize` and
   the tool lists from a cache, starts a server the first time one of its tools is called, shares
   that process between sessions where it is safe (`shared`, `project` or `session` scope) and
@@ -124,7 +124,7 @@ Linux. Nothing leaves your machine: no account, no telemetry, no proxy for model
   repairs what is safe, `--report` prints a block for an issue with no secrets), `turno mcp call`
   tries a tool the way a session would, `--no-gateway` opens the agent without turno's gateway to
   tell whose problem it is, and `turno undo` puts back every file a command changed.
-  [Troubleshooting](https://turno.wimo.dev/docs/troubleshooting).
+  [Troubleshooting](https://turno-cli.wimo.dev/docs/troubleshooting).
 
 ## Quick start
 
@@ -432,8 +432,8 @@ card when it waits for you.
   `turno browser reputation` shows how often each site challenged it.
 
 More in [Browser identities](https://turno.wimo.dev/docs/browser/identities) and
-[`turno browser`](https://turno.wimo.dev/docs/reference/cli/browser), and the whole tour at
-[turno.wimo.dev/browser](https://turno.wimo.dev/browser).
+[`turno browser`](https://turno-cli.wimo.dev/docs/reference/cli/browser), and the whole tour at
+[turno.wimo.dev](https://turno.wimo.dev).
 
 **Acceptable use.** Use it with your own accounts, on sites whose terms allow automated access
 by you, and at a human pace. Do not use it to get around access controls, paywalls or rate
@@ -555,7 +555,7 @@ licenses ([packages/fonts/LICENSE.txt](packages/fonts/LICENSE.txt)); dependencie
 
 ## Documentation
 
-[turno.wimo.dev](https://turno.wimo.dev) is the site: a landing page that tells the story in
-eight parts, and the [docs](https://turno.wimo.dev/docs) in three areas: guides by problem and
+[turno-cli.wimo.dev](https://turno-cli.wimo.dev) is the site: a landing page that tells the story in
+eight parts, and the [docs](https://turno-cli.wimo.dev/docs) in three areas: guides by problem and
 concepts, the reference generated from the code, and one troubleshooting page per `turno doctor`
-finding, with a filter. English and Spanish. Its source is in [apps/docs](apps/docs).
+finding, with a filter. English and Spanish. Its source is in [apps/cli-site](apps/cli-site).

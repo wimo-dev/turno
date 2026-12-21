@@ -19,7 +19,7 @@
   ],
   "license": "Apache-2.0",
   "author": "William Frank Monroy Mamani (https://github.com/william-monroy)",
-  "homepage": "https://turno.wimo.dev",
+  "homepage": "https://turno-cli.wimo.dev",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/wimo-dev/turno.git",

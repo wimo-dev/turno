@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://turno.wimo.dev/es"><b>turno.wimo.dev</b></a> · <a href="https://turno.wimo.dev/es/docs">Documentación</a> · <a href="https://turno.wimo.dev/es/releases">Versiones</a> · <a href="README.md">English</a> · Español
+  <a href="https://turno-cli.wimo.dev/es"><b>turno-cli.wimo.dev</b></a> · <a href="https://turno-cli.wimo.dev/es/docs">Documentación</a> · <a href="https://turno-cli.wimo.dev/es/releases/cli">Versiones</a> · <a href="README.md">English</a> · Español
 </p>
 
 **¿Cambias de cuenta? La conversación sigue.** La misma sesión continúa en tu otra cuenta, con
@@ -35,7 +35,7 @@ sus agentes de código.
 
 El mismo gateway arranca cada servidor MCP una sola vez y lo comparte entre sesiones; el ahorro
 de memoria medido está en [BENCHMARKS.md](BENCHMARKS.md). En
-[turno.wimo.dev](https://turno.wimo.dev/es) está la historia completa, con una imagen de cada
+[turno-cli.wimo.dev](https://turno-cli.wimo.dev/es) está la historia completa, con una imagen de cada
 parte que puedes probar.
 
 ![turno demo: dos perfiles, un gateway, la status line, el selector y turno doctor, en un HOME desechable](docs/assets/demo.gif)
@@ -194,8 +194,8 @@ tarjeta ámbar cuando te espera.
   `turno browser reputation` muestra cuántas veces cada sitio le puso un desafío.
 
 Más detalle en [Identidades del navegador](https://turno.wimo.dev/es/docs/browser/identities) y
-[`turno browser`](https://turno.wimo.dev/es/docs/reference/cli/browser), y el recorrido completo
-en [turno.wimo.dev/es/browser](https://turno.wimo.dev/es/browser).
+[`turno browser`](https://turno-cli.wimo.dev/es/docs/reference/cli/browser), y el recorrido completo
+en [turno.wimo.dev/es](https://turno.wimo.dev/es).
 
 **Uso aceptable.** Úsalo con tus propias cuentas, en sitios cuyos términos te permitan el acceso automatizado, y a
 ritmo humano. No lo uses para sortear controles de acceso, muros de pago o límites, para extraer
@@ -250,8 +250,8 @@ Licencia Apache 2.0.
 
 ## Documentación
 
-[turno.wimo.dev](https://turno.wimo.dev/es) es el sitio: una portada que cuenta la historia en
-ocho partes y la [documentación](https://turno.wimo.dev/es/docs), con guías por problema,
+[turno-cli.wimo.dev](https://turno-cli.wimo.dev/es) es el sitio: una portada que cuenta la historia en
+ocho partes y la [documentación](https://turno-cli.wimo.dev/es/docs), con guías por problema,
 conceptos, la referencia generada desde el código y una página de solución por cada hallazgo de
 `turno doctor`. Los primeros pasos y las preguntas frecuentes están en español; las demás
 páginas avisan cuando siguen en inglés.

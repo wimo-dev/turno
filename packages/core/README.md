@@ -19,5 +19,5 @@ It is internal to turno. For per-folder accounts and the MCP gateway, install
 [turno-cli](https://www.npmjs.com/package/turno-cli); for a browser with one profile per
 identity, [turno-browser](https://www.npmjs.com/package/turno-browser).
 
-[turno.wimo.dev](https://turno.wimo.dev) · [Security](https://turno.wimo.dev/docs/security) ·
-[Releases](https://turno.wimo.dev/releases) · Apache-2.0
+[turno-cli.wimo.dev](https://turno-cli.wimo.dev) · [Security](https://turno-cli.wimo.dev/docs/security) ·
+[Releases](https://turno-cli.wimo.dev/releases/cli) · Apache-2.0

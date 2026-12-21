@@ -31,7 +31,7 @@ the steps.
 
 The docs are at [turno.wimo.dev/docs/browser](https://turno.wimo.dev/docs/browser), starting with
 [Get started](https://turno.wimo.dev/docs/browser/get-started), and the whole tour is at
-[turno.wimo.dev/browser](https://turno.wimo.dev/browser).
+[turno.wimo.dev](https://turno.wimo.dev).
 
 ## See it work
 
@@ -196,7 +196,7 @@ turno-browser background stop school
 server for every session of every agent and stops it when nobody uses it. `turno browser
 <command>` and `turno identity ... browser:<id>` run the same commands and add what turno has,
 like the `mcp.toml` block. See the guide
-[Let an agent use my signed-in browser](https://turno.wimo.dev/docs/guides/signed-in-browser).
+[Let an agent use my signed-in browser](https://turno-cli.wimo.dev/docs/guides/signed-in-browser).
 
 `turno-browser --help` lists every command by section, and the
 [reference](https://turno.wimo.dev/docs/browser/reference/cli) has the help of each one.
