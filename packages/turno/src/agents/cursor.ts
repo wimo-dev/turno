@@ -11,6 +11,7 @@ export const cursor: AgentAdapter = {
   dirPrefix: ".cursor-",
   launcherPrefix: "cursor-agent-",
   install: "curl https://cursor.com/install -fsS | bash",
+  refused: { command: "grok", label: "Grok Build", why: "per-profile sign-in is not documented for grok" },
   loginSubcommand: "login",
   hub: (env) => join(paths(env).home, ".cursor"),
   homeMarkers: ["cli-config.json", "mcp.json"],

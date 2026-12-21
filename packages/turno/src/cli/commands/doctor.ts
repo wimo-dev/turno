@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join } from "node:path";
+import { parse as parseToml, TomlError } from "smol-toml";
 import { loadRegistry } from "../../accounts/registry.js";
 import { migrationPending } from "../../core/config-edit.js";
 import { type Config, loadConfig } from "../../core/config.js";
@@ -342,6 +343,25 @@ export interface CollectOptions {
   platform?: NodeJS.Platform;
 }
 
+function checkLinks(path: string, command: string, other?: string): string | undefined {
+  try {
+    if (other) {
+      const [a, b] = [statSync(path), statSync(other)];
+      if (a.dev === b.dev && a.ino === b.ino) return `resolves to ${command}`;
+    }
+    for (let hops = 0; hops < 40; hops++) {
+      const name = basename(path).toLowerCase();
+      if (name === command || name === `${command}.exe`) return `resolves to ${command}`;
+      if (!lstatSync(path).isSymbolicLink()) return;
+      const target = readlinkSync(path);
+      path = isAbsolute(target) ? target : `${dirname(path)}/${target}`;
+    }
+    return "has too many links";
+  } catch {
+    return "could not be verified";
+  }
+}
+
 export async function collectChecks(env: NodeJS.ProcessEnv, opts: CollectOptions = {}): Promise<Check[]> {
   const { cutover = false, platform = process.platform } = opts;
   const p = paths(env);
@@ -366,11 +386,16 @@ export async function collectChecks(env: NodeJS.ProcessEnv, opts: CollectOptions
   for (const id of AGENT_IDS) {
     const a = adapter(id);
     const at = findOnPath(a.command, env);
+    const alternative = a.refused && findOnPath(a.refused.command, env);
+    const other = alternative && tildify(alternative, env);
     // An install line is a command, or a page to follow when the agent has no one-line install.
     const install = /^https?:\/\//.test(a.install) ? { manual: `install it: ${a.install}` } : { hint: a.install };
     if (at) {
-      add("system", used.has(id) ? "ok" : "info", `${a.command} at ${tildify(at, env)}`);
-      const v = used.has(id) && a.gatewayMinVersion ? await agentVersion(at, env) : undefined;
+      const issue = used.has(id) && a.refused && checkLinks(at, a.refused.command, alternative);
+      // A profile's launcher refuses a command that resolves to the refused one, so that fails.
+      if (issue) add("system", issue.startsWith("resolves") ? "fail" : "warn", `${a.command} ${issue}`, install);
+      else add("system", used.has(id) ? "ok" : "info", `${a.command} at ${tildify(at, env)}`);
+      const v = !issue && used.has(id) && a.gatewayMinVersion ? await agentVersion(at, env) : undefined;
       if (v && a.gatewayMinVersion && olderThan(v, a.gatewayMinVersion))
         add(
           "system",
@@ -378,8 +403,42 @@ export async function collectChecks(env: NodeJS.ProcessEnv, opts: CollectOptions
           `${a.command} ${v} does not read the gateway entries turno mcp sync writes (${a.label} ${a.gatewayMinVersion} or later does), so its gateway servers get no token and fail`,
           install,
         );
+      if (a.refused && other) add("system", "info", `${a.refused.command} at ${other}`);
+    } else if (a.refused && other) {
+      add(
+        "system",
+        used.has(id) ? "fail" : "info",
+        `${a.refused.command} at ${other} in place of ${a.command}, which ${a.label} profiles run: ${a.refused.why}`,
+        install,
+      );
     } else if (used.has(id)) add("system", "fail", `${a.command} not found on PATH, and profiles use it`, install);
     else add("system", "info", `${a.command} not installed`, install);
+  }
+  const grokConfig = join(p.home, ".grok", "config.toml");
+  if (existsSync(grokConfig)) {
+    let source: string | undefined;
+    try {
+      source = readFileSync(grokConfig, "utf8");
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      add("system", "info", `could not read ${tildify(grokConfig, env)}${code ? ` (${code})` : ""}`);
+    }
+    if (source !== undefined)
+      try {
+        const toml = parseToml(source) as { compat?: { cursor?: { mcps?: unknown } } };
+        if (toml.compat?.cursor?.mcps === false)
+          add(
+            "system",
+            // turno mcp sync writes the entries only for Cursor profiles.
+            used.has("cursor") ? "warn" : "info",
+            "Grok Build does not read ~/.cursor/mcp.json ([compat.cursor] mcps = false in ~/.grok/config.toml), so the gateway entries turno mcp sync writes there do not reach it",
+            { manual: "remove mcps = false from [compat.cursor] in ~/.grok/config.toml, or set it to true" },
+          );
+      } catch (err) {
+        // The parser message includes lines from the user's file.
+        const position = err instanceof TomlError ? ` at line ${err.line}, column ${err.column}` : "";
+        add("system", "info", `${tildify(grokConfig, env)}: invalid TOML${position}`);
+      }
   }
   const { pathAdvice } = await import("./profile.js");
   const advice = names.length ? pathAdvice(env) : undefined;

@@ -180,6 +180,11 @@ describe("turno-browser init", () => {
     mkdirSync(join(sb.env.HOME!, ".cursor"));
     expect(detectAgents(sb.env)).toEqual(["codex", "cursor", "gemini", "antigravity"]);
   });
+
+  it("counts Grok Build's grok as Cursor", () => {
+    sb.agent("grok");
+    expect(detectAgents(sb.env)).toEqual(["cursor"]);
+  });
 });
 
 describe("turno-browser init without a terminal", () => {
@@ -392,6 +397,17 @@ describe("turno-browser init without a terminal", () => {
     const gemini = await run(["--identity", "school", "--agent", "gemini", "--yes", "--json"]);
     expect(gemini.r?.mcp.status).toBe("already");
     expect(agent.calls).toEqual([]);
+  });
+
+  it("offers manual Cursor setup with only grok installed", async () => {
+    sb.agent("grok");
+    const agent = fakeAgentCli(sb.env);
+    const io = fakeIo(sb.env);
+    expect(
+      await init(ctx(api, { exec: agent.exec }), ["--identity", "school", "--agent", "cursor", "--yes", "--json"], io),
+    ).toBe(0);
+    expect(agent.calls).toEqual([]);
+    expect(report(io).mcp).toMatchObject({ status: "manual", register: null, file: join("~", ".cursor", "mcp.json") });
   });
 
   it("reports the block to paste for an agent without an add command", async () => {

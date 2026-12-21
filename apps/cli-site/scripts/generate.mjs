@@ -537,7 +537,7 @@ meta("reference/meta.json", {
         "",
         fence(shown.join("\n")),
         "",
-        `It is ${levelWords(f.levels)}${f.levels.includes("fail") ? `; a failure makes \`${command}\` exit with code 1` : "; warnings do not change the exit code"}.${/<[^>]+>/.test(shown.join("\n")) ? " Words in angle brackets stand for values from your machine." : ""}`,
+        `It is ${p.severity ?? levelWords(f.levels)}${f.levels.includes("fail") ? `; a failure makes \`${command}\` exit with code 1` : "; warnings do not change the exit code"}.${/<[^>]+>/.test(shown.join("\n")) ? " Words in angle brackets stand for values from your machine." : ""}`,
         "",
         "## Why it happens",
         "",

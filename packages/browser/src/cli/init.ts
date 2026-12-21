@@ -114,8 +114,10 @@ export function detectAgents(env: NodeJS.ProcessEnv): SetupAgent[] {
   const home = env.HOME ?? "";
   return SETUP_AGENTS.filter((a) => {
     if (a === "json") return false;
-    if (a === "cursor")
-      return Boolean(findOnPath("cursor-agent", env)) || (home !== "" && existsSync(join(home, ".cursor")));
+    if (a === "cursor") {
+      const cli = findOnPath("cursor-agent", env) || findOnPath("grok", env);
+      return Boolean(cli) || (home !== "" && existsSync(join(home, ".cursor")));
+    }
     return agentReachable(a, env);
   });
 }
