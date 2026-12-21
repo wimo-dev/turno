@@ -256,14 +256,16 @@ it("returns the ticket if checking a hold throws", async ({ onTestFinished }) =>
 });
 
 it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
-  "stops before dispatch for a read-only log",
+  "stops before dispatch when the log's folder is read-only",
   async ({ onTestFinished }) => {
     const sb = sandbox();
-    onTestFinished(() => sb.cleanup());
+    onTestFinished(() => {
+      chmodSync(sb.home, 0o700);
+      sb.cleanup();
+    });
     const { navigate, go, route } = traffic(sb.home);
-    const file = `${sb.home}/pace.json`;
-    writeFileSync(file, "{}");
-    chmodSync(file, 0o400);
+    writeFileSync(`${sb.home}/pace.json`, "{}");
+    chmodSync(sb.home, 0o500);
     await navigate("");
     expect(go).not.toHaveBeenCalled();
     expect(route.take("s")[0]?.error).toMatch(/^PACE_ERROR/);

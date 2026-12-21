@@ -2,4 +2,4 @@
 "turno-browser": patch
 ---
 
-Space paced requests from dispatch, including rewrites and agent navigations, and warn when a sent request could not be saved to the pace log.
+Count paced requests from when they are sent rather than when they take their slot, for rewritten requests and agent navigations too, and stop a request when the pace log's folder cannot be written. A request that was sent but could not be saved to the pace log is reported in the call's pace section.

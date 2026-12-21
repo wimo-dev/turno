@@ -1,4 +1,4 @@
-import { accessSync, constants, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { accessSync, constants, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { replaceFileSync } from "turno-core/paths";
 import { siteKey } from "./health.js";
@@ -186,10 +186,10 @@ export class PaceGate {
 
   probe(): void {
     mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
+    // save() writes a temporary file and renames it, so only the folder must be writable.
     accessSync(dirname(this.file), constants.W_OK | constants.X_OK);
-    const file = lstatSync(this.file, { throwIfNoEntry: false });
+    const file = statSync(this.file, { throwIfNoEntry: false });
     if (file && !file.isFile()) throw new Error(`${this.file} is not a file`);
-    if (file) accessSync(this.file, constants.W_OK);
   }
 
   release(...slots: Reservation[]): void {
