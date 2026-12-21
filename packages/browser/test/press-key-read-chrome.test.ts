@@ -450,6 +450,24 @@ describe.skipIf(reason !== undefined)(
         });
         return Promise.race([work, late]).finally(() => clearTimeout(timer));
       };
+      // Kept before the spies below, so a snapshot's read is not taken for the key press's own.
+      const frameEvaluate = (Object.getPrototypeOf(page.mainFrame()) as Frame).evaluate as (
+        this: Frame,
+        fn: () => string,
+      ) => Promise<string>;
+      /** Each frame's URL, focus and focused element, so a wait that ran out says what it found. */
+      const focusSnapshot = async () => {
+        const states = await Promise.all(
+          page.frames().map(async (f) => {
+            const read = frameEvaluate
+              .call(f, () => `${document.hasFocus()} ${document.activeElement?.tagName}#${document.activeElement?.id}`)
+              .catch((e: Error) => `unread (${e.message.split("\n")[0]})`);
+            const state = await bounded(read, 1_000, "").catch(() => "no answer");
+            return `${URL.parse(f.url())?.pathname ?? (f.url() || "(no url)")}${f.isDetached() ? " (detached)" : ""}: ${state}`;
+          }),
+        );
+        return states.join("; ");
+      };
       /** The inner frame once its field has the focus. */
       const inner = async (step: string, ms = 4_000) => {
         const until = Date.now() + ms;
@@ -457,7 +475,8 @@ describe.skipIf(reason !== undefined)(
           const frame = page.frames().find((f) => /\/inner$/.test(f.url()));
           const read = frame?.evaluate(() => document.activeElement?.id === "pw").catch(() => false);
           if (frame && (await bounded(read!, 1_000, "").catch(() => false))) return frame;
-          if (Date.now() >= until) throw new Error(`the inner frame's field had no focus within ${ms} ms ${step}`);
+          if (Date.now() >= until)
+            throw new Error(`the inner frame's field had no focus within ${ms} ms ${step} [${await focusSnapshot()}]`);
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
       };
