@@ -136,6 +136,32 @@
 .marks.browsers {
   gap: 10px 22px;
 }
+/*
+ * The agents: six marks in a row where the layer is wide enough, else two rows of three or three
+ * rows of two, never a row with one mark alone. The widths fit the six names at 11.5 px: about
+ * 417 px in one row and 230 px in three columns. The layer is its own named container, so these
+ * rules measure its content box (the shell stays the container of every unnamed rule).
+ */
+.agentSlab {
+  container: agents / inline-size;
+}
+.marks.agents {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  justify-content: center;
+  justify-items: center;
+  gap: 10px;
+}
+@container agents (min-width: 236px) {
+  .marks.agents {
+    grid-template-columns: repeat(3, auto);
+  }
+}
+@container agents (min-width: 420px) {
+  .marks.agents {
+    grid-template-columns: repeat(6, auto);
+  }
+}
 .hop {
   display: flex;
   align-items: center;

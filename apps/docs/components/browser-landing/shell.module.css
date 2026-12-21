@@ -1,6 +1,7 @@
 /*
  * The frame of the landing (shell.tsx). The shell is the container every @container rule and
- * cqw unit of the landing measures.
+ * cqw unit of the landing measures, except the rules of the named container `agents` (the top
+ * layer of the drawing in compare.module.css).
  */
 
 /* Where the landing differs from the docs: a light code block, a lighter glass in light and a

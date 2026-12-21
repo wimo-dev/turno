@@ -82,9 +82,9 @@ export function Compare({ copy: t, lang }: { copy: CompareCopy; lang: string }) 
         <div role="img" aria-label={fill(t.figure, { agents: BROWSER_AGENTS.join(", ") })} className={s.lay} data-reveal="lay">
           <i className={s.spine} />
           <i className={s.pulse} data-pulse="" />
-          <div className={s.slab} data-slab="">
+          <div className={`${s.slab} ${s.agentSlab}`} data-slab="">
             <span className={s.slabName}>{t.agents}</span>
-            <div className={s.marks}>
+            <div className={`${s.marks} ${s.agents}`}>
               {BROWSER_AGENTS.map((name) => (
                 <Mark key={name} name={name} />
               ))}

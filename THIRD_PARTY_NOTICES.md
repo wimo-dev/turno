@@ -34,6 +34,7 @@ and is not covered by this project's license (`LicenseRef-Trademarks` in `REUSE.
 
 | Mark | Where | Owner |
 |---|---|---|
+| Antigravity (for Antigravity CLI) | `apps/docs/public/browser/logos/antigravity.png` | Google LLC |
 | Brave | `apps/docs/public/browser/logos/brave.png` | Brave Software, Inc. |
 | Browser Use | `apps/docs/public/browser/logos/browser-use.png` | Browser Use |
 | Browserbase (also for Stagehand) | `apps/docs/public/browser/logos/browserbase.png` | Browserbase, Inc. |
