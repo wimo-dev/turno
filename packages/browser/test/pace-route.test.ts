@@ -1,4 +1,4 @@
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
 import { PaceGate } from "../src/pace-gate.js";
 import { sandbox } from "./helpers/sandbox.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -301,3 +301,35 @@ it("folds repeated save failures into one line per code, with the count of reque
     held.text,
   ]);
 });
+
+it("retries an unsaved release on close and reports another failure", ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { gate } = traffic(sb.home);
+  const once = vi.fn();
+  const route = new PaceRoute({ once } as never, gate, () => undefined);
+  const save = vi.spyOn(gate as unknown as { save(): void }, "save");
+  const blocked = sb.home + "/pace.json." + process.pid + ".tmp";
+  mkdirSync(blocked);
+  expect(() => gate.release(gate.reserve(URL, false)!)).toThrow();
+  once.mock.calls[0]![1]();
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(route.take("s")[0]?.text).toContain("could not save the pace log");
+});
+
+it("saves an unsaved release on close once the pace log can be written", ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { gate } = traffic(sb.home);
+  const once = vi.fn();
+  const route = new PaceRoute({ once } as never, gate, () => undefined);
+  const blocked = sb.home + "/pace.json." + process.pid + ".tmp";
+  mkdirSync(blocked);
+  expect(() => gate.release(gate.reserve(URL, false)!)).toThrow();
+  rmdirSync(blocked);
+  once.mock.calls[0]![1]();
+  const saved = JSON.parse(readFileSync(sb.home + "/pace.json", "utf8")).budgets["site.test/*"];
+  expect(saved).toEqual([Date.now()]);
+  expect(route.take("s")).toEqual([]);
+});
+

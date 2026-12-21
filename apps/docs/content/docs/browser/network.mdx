@@ -70,10 +70,13 @@ turno-browser show school   # the budgets, and what they cover
 - **What counts.** Top-level navigations (a tool's, a click's, a script's, the page's own) and
   fetch/XHR requests whose URL matches a budget, without the query. A redirect counts once.
   Images, scripts and other requests are not paced.
-- **Across servers.** A server reads the identity's request times when it starts, and keeps the
-  default gap only while it runs. A server that started while another had the identity's browser
-  open does not count that one's later requests, and after a restart the default gap starts over.
-  If saving the pace log fails after dispatch, the current server still counts the request and reports it under `### Pace`, but a server started later will not count it.
+- **Across servers.** When turno launches the identity's browser, it reloads the request times
+  other servers saved. The default gap starts over on restart.
+  If a save fails, the server still counts the request and reports the failure under `### Pace`.
+  It tries again when the browser closes. A later server misses the request only if that save
+  fails too, which the server also prints to its stderr.
+  In attach mode or with your own browser, turno does not lock the identity while the browser
+  runs. Two servers connected to the same browser count requests separately.
 - **Held, or stopped.** A navigation or a page's request waits for its slot, up to 60 s; past that it
   is stopped with `PACE_LIMIT`. `browser_navigate`, `browser_tabs` `new` with a URL, a batch's, a
   flow's or a replay's navigation and `browser_navigate_back` wait before they go, so the navigation

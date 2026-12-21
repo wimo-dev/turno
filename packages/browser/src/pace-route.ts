@@ -195,6 +195,12 @@ export class PaceRoute {
     // A closed context needs no route: its cool-down's timer goes, and a sync after does nothing.
     context.once("close", () => {
       this.closed = true;
+      try {
+        this.gate.retrySave();
+      } catch (e) {
+        // Nothing may read this route's events after its browser closed: stderr says it too.
+        process.stderr.write(`turno-browser-mcp: ${this.unsaved(e)}\n`);
+      }
       clearTimeout(this.ends);
       this.handler = undefined;
     });
@@ -344,6 +350,13 @@ export class PaceRoute {
     }
   }
 
+  private unsaved(e: unknown, session?: string): string {
+    const code = (e as NodeJS.ErrnoException).code ?? "unknown";
+    const text = `${UNSAVED} (${code}): a server started later will not count this request`;
+    this.events.push({ at: performance.now(), text, session });
+    return text;
+  }
+
   /**
    * Waits for a slot, or says why the request may not go (its error, not yet told); "" when
    * `request` failed while it waited (nothing goes on, nothing is told).
@@ -382,9 +395,7 @@ export class PaceRoute {
     try {
       if (slot || prior) this.gate.release(...[slot, prior].filter((s) => !!s));
     } catch (e) {
-      const code = (e as NodeJS.ErrnoException).code ?? "unknown";
-      const text = `${UNSAVED} (${code}): a server started later will not count this request`;
-      this.events.push({ at: performance.now(), text, session });
+      this.unsaved(e, session);
     }
     const wait = Date.now() - start;
     await sent;

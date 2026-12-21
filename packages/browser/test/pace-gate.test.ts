@@ -199,3 +199,24 @@ it("checks the released site gap and each budget again for queued tickets", () =
   g.release(second);
   expect(g.required(third)).toBe(now + 6000);
 });
+
+it("reloads releases made after the next server started", () => {
+  const settings = { budgets: [{ match: "site.test", limit: 1, window: "3s" }] };
+  const first = gate(settings);
+  const next = gate(settings);
+  at(first, "https://site.test");
+  next.reload();
+  expect(at(next, "https://site.test")?.wait).toBe(3000);
+});
+
+it("keeps the larger count of each time on reload", () => {
+  const settings = { budgets: [{ match: "site.test", limit: 3, window: "3s" }] };
+  const first = gate(settings);
+  const next = gate(settings);
+  at(first, "https://site.test");
+  at(first, "https://site.test");
+  at(next, "https://site.test");
+  first.reload();
+  expect(at(first, "https://site.test")?.wait).toBe(0);
+  expect(at(first, "https://site.test")?.wait).toBe(3000);
+});

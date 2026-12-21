@@ -86,20 +86,46 @@ export class PaceGate {
     this.rules = (settings.budgets ?? []).map(rule);
     this.gapMs = settings.default ? parseDuration(settings.default.interval)! : 0;
     this.jitter = (settings.default?.jitter ?? 0) / 100;
+    this.reload();
+  }
+
+  /**
+   * Reads the times other servers saved and keeps each time as often as the file or this server
+   * counted it, whichever is more. Called when turno launches the identity's browser: the runtime
+   * lock then keeps any other server from sending until this one closes it.
+   */
+  reload(): void {
     let kept: Record<string, number[]> = {};
     // Read only with budgets: an identity with none has a gate too (for a cool-down), and no use for the file.
     if (this.rules.length)
       try {
-        const b = (JSON.parse(readFileSync(file, "utf8")) as { budgets?: unknown } | null)?.budgets;
+        const b = (JSON.parse(readFileSync(this.file, "utf8")) as { budgets?: unknown } | null)?.budgets;
         const sorted = (v: unknown) => Array.isArray(v) && v.every((t, i) => Number.isFinite(t) && !(t < v[i - 1]));
         if (typeof b !== "object" || !b || Array.isArray(b) || !Object.values(b).every(sorted))
           throw new Error("it is not { budgets: { <match>: [<times, ascending>] } }");
         kept = b as Record<string, number[]>;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT")
-          throw new Error(`${file} cannot be read (${(error as Error).message}); remove it to start the pace over`);
+          throw new Error(
+            `${this.file} cannot be read (${(error as Error).message}); remove it to start the pace over`,
+          );
       }
-    for (const r of this.rules) this.log.set(r.match, kept[r.match] ?? []);
+    const now = this.now();
+    for (const r of this.rules) {
+      const times = this.log.get(r.match) ?? [];
+      // Match each file entry to at most one local release at the same millisecond.
+      const counts = new Map<number, number>();
+      for (const t of times) counts.set(t, (counts.get(t) ?? 0) + 1);
+      for (const t of kept[r.match] ?? []) {
+        const left = counts.get(t) ?? 0;
+        if (left) counts.set(t, left - 1);
+        else times.push(t);
+      }
+      this.log.set(
+        r.match,
+        times.filter((t) => t > now - r.windowMs).sort((a, b) => a - b),
+      );
+    }
   }
 
   /**
@@ -255,10 +281,19 @@ export class PaceGate {
     return Math.min(h.to ?? now, h.until + HOLD_GRACE_MS, now);
   }
 
+  private dirty = false;
+
+  /** Saves again if the last save failed: called when the browser closes. */
+  retrySave(): void {
+    if (this.dirty) this.save();
+  }
+
   private save(): void {
+    this.dirty = true;
     mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
     const tmp = `${this.file}.${process.pid}.tmp`;
     writeFileSync(tmp, `${JSON.stringify({ budgets: Object.fromEntries(this.log) })}\n`, { mode: 0o600 });
     replaceFileSync(tmp, this.file);
+    this.dirty = false;
   }
 }
