@@ -497,9 +497,9 @@ All three honor `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `XDG_DATA_HOME`.
 
 turno is an independent open-source project. It is not affiliated with, endorsed by or
 sponsored by Anthropic, OpenAI, GitHub, Google, Anysphere or any other vendor. Claude, Claude
-Code, Codex, Copilot, Cursor and Gemini are trademarks of their owners; turno uses the names
-only to say which tools it works with. turno runs the vendors' own, unmodified command-line
-tools.
+Code, Codex, Copilot, Cursor, Gemini, Antigravity and Grok are trademarks of their owners;
+turno uses the names only to say which tools it works with. turno runs the vendors' own,
+unmodified command-line tools.
 
 ### Vendor terms
 
