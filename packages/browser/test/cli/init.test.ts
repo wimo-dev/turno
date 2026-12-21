@@ -377,7 +377,7 @@ describe("turno-browser init without a terminal", () => {
     const off = await run([...antigravity, "--json"]).then((x) => ({ r: x.r! }));
     expect(off.r.mcp.status).toBe("disabled");
     expect(off.r.mcp.notes.at(-1)).toBe(
-      'Antigravity CLI has the browser "school" (browser-school in ~/.gemini/config/mcp_config.json), but it is disabled there; it was left as it is. To turn it on: agy mcp enable browser-school.',
+      `Antigravity CLI has the browser "school" (browser-school in ${join("~", ".gemini", "config", "mcp_config.json")}), but it is disabled there; it was left as it is. To turn it on: agy mcp enable browser-school.`,
     );
     expect(off.r.next[0]).toMatch(/^Once it is enabled, start a new Antigravity CLI session/);
     const offText = await run(antigravity);
