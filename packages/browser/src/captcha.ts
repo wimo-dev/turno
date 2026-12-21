@@ -28,7 +28,7 @@ import { names } from "./names.js";
  * - Every attempt, solved or not, is one line in the identity's reputation log (`reputation.ts`)
  *   with the host name, the widget kind and the provider: never the token or the key.
  * - Many sites' terms forbid solving their captchas by machine; the docs say so and say it is
- *   meant for the person's own accounts.
+ *   meant for accounts the person is authorized to use.
  * - Under the identity's consent (`consent.ts`) it is listed without a key too, and first clicks a
  *   Turnstile or hCaptcha checkbox, or Friendly Captcha's start button, itself (`localClick`),
  *   with no third party involved.
@@ -536,7 +536,7 @@ function solveSchema(): ToolSchema {
     title: "Solve the captcha on the page",
     description: [
       "Solve the captcha widget on the current tab (reCAPTCHA v2, hCaptcha, Turnstile or Friendly Captcha) through the solver service the person configured for this browser identity, and put the token into the page.",
-      "Call it only when a captcha stands between you and a step the person asked for on their own account; then submit the form yourself, before the token expires (about two minutes).",
+      "Call it only when a captcha stands between you and a step the person asked for on an account they are authorized to use; then submit the form yourself, before the token expires (about two minutes).",
       "It does not answer full-page browser checks, verify-it's-you prompts or block pages: hand those to the person.",
       "When the person gave this identity their consent, it first clicks a Turnstile or hCaptcha checkbox, or Friendly Captcha's start button, with the browser's own input, once per widget and page load, and asks no solver.",
       "The solver sees the page URL and the widget. Every use is logged in the identity's reputation log.",

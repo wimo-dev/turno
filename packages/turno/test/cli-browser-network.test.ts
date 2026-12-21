@@ -46,7 +46,7 @@ describe("turno identity set: network and user agent", () => {
     const out = io.lines.join("\n");
     expect(out).toMatch(/proxy\s+http:\/\/proxy\.example\.com:8080, signs in as alice with keychain:net-proxy/);
     expect(out).toMatch(/its operator sees where this identity goes/);
-    expect(out).toMatch(/Meant for your own accounts and sites you may automate/);
+    expect(out).toMatch(/Meant for accounts you are authorized to use and sites you may automate/);
     // Merged with the saved user name and password, a SOCKS server is refused.
     await expect(
       identity.run(["set", "browser:net", "--proxy-server", "socks5://127.0.0.1:1080"], fakeIo(sb.env)),

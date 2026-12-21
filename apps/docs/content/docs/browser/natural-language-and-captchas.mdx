@@ -99,7 +99,7 @@ What the model gets and can do is fixed by turno, not by the model:
 What it costs: every call sends the instruction and the page's content (what the snapshot shows,
 including the text of your signed-in pages) to the model's provider, and a model can misread a
 page and click the wrong thing. On the CLI path a call uses your subscription's quota like any
-other prompt. Use it on your own accounts, for steps you would check. To keep these tools off for
+other prompt. Use it on accounts you are authorized to use, for steps you would check. To keep these tools off for
 an identity, list them in its [policy](/docs/browser/policy) (`"disabled": ["act"]`).
 
 With the other settings:
@@ -170,7 +170,7 @@ Say plainly what it means before you turn on a solver:
   widget, and usually loads the page on its own machines (or has people answer it) to produce
   the token.
 - Solving a site's captchas by machine may break its terms of service, and a site that notices
-  may suspend the account. It is meant for your own accounts, on sites where you accept that.
+  may suspend the account. It is meant for accounts you are authorized to use, on sites where you accept that.
 - It only answers widgets that hand back a token. A full-page "checking your browser" page, a
   "verify it's you" prompt or a block page is left to you in the window.
 
@@ -188,4 +188,4 @@ on with `from`.
 
 ## Acceptable use
 
-Use it with your own accounts, on sites whose terms allow automated access by you, and at a human pace. The same goes for the [network and user agent settings](/docs/browser/network#network-and-user-agent) and Camoufox: they are for your own accounts and sites you may automate. Do not use it to get around access controls, paywalls or rate limits, to scrape at scale, or to access accounts that are not yours. Captcha solving runs only with a solver key you configure, or as a checkbox click under your consent, and then it is for your own accounts only, with the costs [above](#captcha-solving). How you use the browser on third-party sites is between you and each site's terms.
+Use it with your own accounts, or with accounts whose owners have authorized you to use them, on sites whose terms allow that automated access, and at a human pace. A company or a program that runs it for its own customers needs each customer's authorization for the accounts and credentials it uses, and is responsible for that authorization and for each site's terms. Do not use it to get around access controls, paywalls or rate limits, to scrape at scale, or to access accounts without their owner's authorization. The same goes for the [network and user agent settings](/docs/browser/network#network-and-user-agent) and Camoufox: they are for accounts you are authorized to use and sites you may automate. Captcha solving runs only with a solver key you configure, or as a checkbox click under your consent, and then only for accounts you are authorized to use, with the costs [above](#captcha-solving). How you use the browser on third-party sites is between you and each site's terms.

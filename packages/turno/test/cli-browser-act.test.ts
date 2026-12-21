@@ -113,7 +113,7 @@ describe("turno browser set --act and --captcha-*", () => {
     });
     expect(on.out).toMatch(/captcha\s+solver: task-api at solver\.example\.com, key from identity\.json/);
     expect(on.out).toMatch(
-      /the solver service sees the page address and the captcha, and solving a site's captchas by machine may break its terms; use it only for your own accounts/,
+      /the solver service sees the page address and the captcha, and solving a site's captchas by machine may break its terms; use it only for accounts you are authorized to use/,
     );
     expect((await browser(["set", "work", "--engine", "lightpanda"])).code).toMatch(
       /captcha does not go with engine "lightpanda"/,
