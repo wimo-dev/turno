@@ -122,9 +122,9 @@ From a shell, `turno-browser do <id> save [--label <word>] [--full]` calls it an
 ## Actions
 
 turno adds `browser_batch` to the browser tools: it runs several actions (`browser_type`,
-`browser_click`, `browser_select_option`, ...) in order in one call, stops at the first one that
-fails, and returns one line per action plus, when asked, one snapshot at the end. A form filled
-in one call costs the agent one round trip instead of one per field. The line of a
+`browser_click`, `browser_select_option`, ...) in order in one call, up to 20 per call, stops at
+the first one that fails, and returns one line per action plus, when asked, one snapshot at the
+end. A form filled in one call costs the agent one round trip instead of one per field. The line of a
 `browser_find` or `browser_evaluate` action carries its result (up to 400 characters), so a
 batch of `browser_navigate` and `browser_find` pairs reads one value from each of several pages
 in one call.
