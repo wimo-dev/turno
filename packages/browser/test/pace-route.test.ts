@@ -289,20 +289,22 @@ it("reports a late save failure without failing the call", async ({ onTestFinish
   expect(gate.reserve(URL, false)?.at).toBe(Date.now() + 3000);
   const [event] = route.take("s");
   expect(event?.error).toBeUndefined();
-  expect(event?.text).toBe("could not save the pace log (ENOSPC): a server started later will not count this request");
+  expect(event?.text).toBe(
+    "could not save the pace log (ENOSPC): the next save writes this request, at the latest as the browser closes; a later server misses it only if that fails too",
+  );
 });
 
 it("folds repeated save failures into one line per code, with the count of requests", () => {
   const unsaved = (code: string, at: number) => ({
     at,
-    text: `could not save the pace log (${code}): a server started later will not count this request`,
+    text: `could not save the pace log (${code}): the next save writes this request, at the latest as the browser closes; a later server misses it only if that fails too`,
   });
   const held = { at: 5, text: "held a request to site.test/x 1.0s: budget site.test/* allows 1 per 3s" };
   const events = [unsaved("ENOSPC", 5), held, unsaved("ENOSPC", 6), unsaved("EACCES", 7), unsaved("ENOSPC", 8), held];
   expect(paceLines(events, 0)).toEqual([
-    "could not save the pace log (ENOSPC): a server started later will not count this request (3 requests)",
+    "could not save the pace log (ENOSPC): the next save writes this request, at the latest as the browser closes; a later server misses it only if that fails too (3 requests)",
     held.text,
-    "could not save the pace log (EACCES): a server started later will not count this request",
+    "could not save the pace log (EACCES): the next save writes this request, at the latest as the browser closes; a later server misses it only if that fails too",
     held.text,
   ]);
 });
@@ -317,9 +319,17 @@ it("retries an unsaved release on close and reports another failure", ({ onTestF
   const blocked = sb.home + "/pace.json." + process.pid + ".tmp";
   mkdirSync(blocked);
   expect(() => gate.release(gate.reserve(URL, false)!)).toThrow();
+  const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  onTestFinished(() => stderr.mockRestore());
   once.mock.calls[0]![1]();
   expect(save).toHaveBeenCalledTimes(2);
-  expect(route.take("s")[0]?.text).toContain("could not save the pace log");
+  // The last try: the line no longer says it will try again.
+  const last =
+    /^could not save the pace log \(\w+\) as the browser closed: until this server saves again, a server started now will not count the requests it could not save$/;
+  expect(route.take("s")[0]?.text).toMatch(last);
+  expect(String(stderr.mock.calls.at(-1)?.[0])).toMatch(
+    /^turno-browser-mcp: could not save the pace log \(\w+\) as the browser closed/,
+  );
 });
 
 it("saves an unsaved release on close once the pace log can be written", ({ onTestFinished }) => {
