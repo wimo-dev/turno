@@ -136,6 +136,41 @@ describe("URL credentials in what the model reads", () => {
     expect(counted().text(base + input)).toBe(base + expected);
   });
 
+  it.each([
+    [`next=%2Fcb%3Fx%3D1%23${V}`, "next=%2Fcb%3Fx%3D1%23%5Bmasked%3A1%5D"],
+    [`next=%2Fcb%3Fx%3D1%23${V}%2F${V}`, "next=%2Fcb%3Fx%3D1%23%5Bmasked%3A1%5D%2F%5Bmasked%3A1%5D"],
+    [V, "[masked:1]"],
+    [`a=1&${V}`, "a=1&[masked:1]"],
+    [`%30${V.slice(1)}`, "[masked:1]"],
+    [`next=%2Fcb%3Fx%3D1%23${V}%26q%3D2`, "next=%2Fcb%3Fx%3D1%23%5Bmasked%3A1%5D%26q%3D2"],
+    [`next=%2Fcb%3Fx%3D1%3B${V}%26q%3D2`, "next=%2Fcb%3Fx%3D1%3B%5Bmasked%3A1%5D%26q%3D2"],
+    [`a=1;${V}`, "a=1;[masked:1]"],
+    ["next=%2Fcb%3Fx%3D1%23frag", "next=%2Fcb%3Fx%3D1%23frag"],
+    ["flag", "flag"],
+  ])("marks copies in %s, and puts back only the parameter's own mark", (query, expected) => {
+    const r = counted();
+    const input = `https://a.example.com/p?${query}&token=${V}`;
+    const shown = r.text(input);
+    expect(shown).toBe(`https://a.example.com/p?${expected}&token=[masked:1]`);
+    if (shown === input.replace(V, "[masked:1]")) expect(r.restoreUrl(shown)).toBe(input);
+    else expect(() => r.restoreUrl(shown)).toThrow(/turno never showed it|only put back where it was shown/);
+  });
+
+  it("reads a fragment item as the path, a `+` as itself", () => {
+    const r = counted();
+    const value = "abcd+efgh+ijkl";
+    expect(r.text(`${base}/r/${value}?token=${value}#/r/${value}`)).toBe(
+      `${base}/r/${value}?token=[masked:1]#/r/${value}`,
+    );
+  });
+
+  it("marks a copy in an item with no `=` in the fragment", () => {
+    const r = counted();
+    const shown = r.text(`https://a.example.com/p?x=1#a=1&${V}&token=${V}`);
+    expect(shown).toBe("https://a.example.com/p?x=1#a=1&[masked:1]&token=[masked:1]");
+    expect(() => r.restoreUrl(shown)).toThrow(/turno never showed it|only put back where it was shown/);
+  });
+
   it("preserves an inner parameter mark before a path copy", () => {
     expect(counted().text(`${base}/x&foo=${T4}&id=${V}.html?token=${V}`)).toBe(
       `${base}/x&foo=[masked:1]&id=[masked:2].html?token=[masked:2]`,
