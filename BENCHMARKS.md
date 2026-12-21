@@ -78,7 +78,7 @@ sessions; `mcpd` stayed between 59 and 96 MiB and most of the spread was in the 
 
 ## turno-browser evaluation suite
 
-The browser server has its own benchmarks in `bench/browser`; [the docs page](https://turno.wimo.dev/docs/benchmarks#turno-browser) describes each of them. The evaluation suite runs eleven scripted tasks on local pages, the same calls in every configuration, and checks the result from what the page received.
+The browser server has its own benchmarks in `bench/browser`; [the docs page](https://turno.wimo.dev/docs/browser/benchmarks) describes each of them. The evaluation suite runs eleven scripted tasks on local pages, the same calls in every configuration, and checks the result from what the page received.
 
 ### Results
 

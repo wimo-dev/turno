@@ -1,19 +1,28 @@
 # Writing a blog post
 
-The blog at `/blog` holds technical notes from building turno and turno-browser: measurements,
-bugs and the decisions behind a change. A post is one file; the list, the feed
-(`/blog/feed.xml`), `llms.txt`, the Markdown copy of the page (its URL plus `.md`), the social
-card and the links from release pages all come from its frontmatter.
+Each product has its own blog at `/blog` on its own site: turno browser's on turno.wimo.dev
+(`apps/docs`) and turno's on turno-cli.wimo.dev (`apps/cli-site`). Each holds technical notes
+from building its product: measurements, bugs and the decisions behind a change. A post is one
+file; the list, the feed (`/blog/feed.xml`), `llms.txt`, the Markdown copy of the page (its URL
+plus `.md`), the social card and the links from release pages all come from its frontmatter.
+
+## Which blog
+
+The `product` field picks the blog: a post with `product: browser` goes to `apps/docs`, and one
+with `product: cli` to `apps/cli-site`. A post about both tools leaves `product` out and goes to
+the blog of the product its title names first. Links from a post to the other site's pages can be
+written as paths (`/docs/concepts/gateway`, `/releases/browser/0-21-1`): each site points them
+at the other site when it builds. A post's images are always on its own site.
 
 ## The file
 
-`apps/docs/content/blog/<slug>.mdx`, directly in that folder (no subfolders). The slug is the
-URL, `/blog/<slug>`: lowercase letters and digits joined by single dashes, like
+`content/blog/<slug>.mdx` in the app of its blog, directly in that folder (no subfolders). The
+slug is the URL, `/blog/<slug>`: lowercase letters and digits joined by single dashes, like
 `faster-snapshots.mdx`, with no date in the name. A Spanish translation is `<slug>.es.mdx` next
 to it and is served at `/es/blog/<slug>`; without one, `/es/blog/<slug>` shows the English post
 under a note that says so.
 
-Images go in `apps/docs/public/blog/<slug>/` and are linked from the post as
+Images go in `public/blog/<slug>/` of the same app and are linked from the post as
 `/blog/<slug>/<name>.png`.
 
 ## Frontmatter
@@ -47,20 +56,21 @@ changes:
   UTC, or the build fails) and a `note` of one sentence. The last one is the day the post
   counts as updated (in the feed, the structured data, `llms.txt` and the line under the title).
   A typo fix is not a change. There is no `updated` field.
-- `tags`: required, at least one of `performance`, `debugging`, `benchmarks`, `research`, `design`.
-  The list lives in `TAGS` in `apps/docs/lib/blog-frontmatter.ts`; a new tag is one line there.
-- `product`: optional, `cli` or `browser`. Leave it out when the post is about both tools or
-  neither.
+- `tags`: required, at least one of `performance`, `debugging`, `benchmarks`, `research`, `design`
+  (`design` on turno browser's blog only). The list lives in `TAGS` in `lib/blog-frontmatter.ts`
+  of each app; a new tag is one line there.
+- `product`: optional, `cli` or `browser`, and it picks the blog (see [Which blog](#which-blog)).
+  Leave it out when the post is about both tools or neither.
 - `releases`: optional, the releases the post is about, as git tags (`turno-browser@0.12.1`).
 - `measured` and `method`: both or neither. `measured` is the day the post's numbers were
-  taken; `method` is where the way they were taken is written down: a path on this site
-  (`/docs/...`) or an `https://` URL.
+  taken; `method` is where the way they were taken is written down: a path on either site
+  (`/docs/...`, pointed at the other site when that one owns it) or an `https://` URL.
 - `environment`: optional, only with `measured`. The machine, system and browser the numbers
   were taken on, in at most 120 characters.
 - `stat`: optional, the post's headline number, shown large in the list of posts and on the
-  social card (`apps/docs/components/og/card.tsx`, in the palette of the post's first tag)
-  instead of a picture. `value` is a string of at most 8 characters (`2x`, `14.5k`,
-  `-82%`); `label` says what it counts in at most 60 characters.
+  social card (on turno browser's blog, `apps/docs/components/og/card.tsx`, in the palette of
+  the post's first tag) instead of a picture. `value` is a string of at most 8 characters (`2x`,
+  `14.5k`, `-82%`); `label` says what it counts in at most 60 characters.
 
 There is no `author` field: every post is by William Monroy (`AUTHOR` in the same file), and
 the build fails if a post names another. A wrong value of any field fails the build with the
@@ -102,7 +112,7 @@ The text is Markdown; these parts of it have their own look on the blog:
 Four components, written as JSX in the post, show what a post found: images, before and after,
 measurements and notes in the margin. They draw text and boxes, not pictures of text, so they
 stay sharp, follow the light and dark theme, can be selected and translated, and fit a phone.
-They live in `apps/docs/components/blog/`, with their styles in `apps/docs/app/blog-figures.css`.
+They live in `components/blog/` of each app, with their styles in its `app/blog-figures.css`.
 They work in posts only: the blog's pages register them (`components/blog/prose.tsx`) and load
 their styles, and a docs or release page does neither. A wrong prop fails the build with the
 component and the field.
@@ -222,5 +232,6 @@ To link a release from inside the text, use its site path: `/releases/browser/0-
   [CONTRIBUTING.md](../CONTRIBUTING.md#rules-for-changes).
 - The only author is William Monroy.
 
-Preview with `pnpm docs:dev`, then open `/blog`. `pnpm docs:check` builds the site and checks
-every link, the blog included.
+Preview with `pnpm docs:dev` (turno browser's blog) or `pnpm cli-site:dev` (turno's), then open
+`/blog`. `pnpm docs:check` and `pnpm cli-site:check` build each site and check every link, the
+blog included.
