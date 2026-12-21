@@ -1,12 +1,12 @@
 ---
 title: "turno browser has its own site: a mark that stands for an identity, and motion without a library"
-description: "turno browser now has turno.wimo.dev to itself, and turno keeps its own site at turno-cli.wimo.dev. The browser's site has a new look: an orb that stands for a signed-in profile, a palette per identity and a wordmark whose o is a globe. It costs bytes: the docs and release pages measured send 6.4% more, the blog about 31% fewer."
+description: "turno browser now has turno.wimo.dev to itself, with a new look, and turno keeps its own site at turno-cli.wimo.dev. What each part of the look means, where everything moved and what it costs: the docs and release pages measured send 6.4% more bytes, the blog about 31% fewer."
 date: 2026-12-21
 tags: [design]
 product: browser
 measured: 2026-12-21
 method: /blog/the-site-redrawn#what-it-costs
-environment: "macOS 27.2.1, curl 8.7.1, against the production site; each file requested once with Accept-Encoding: br"
+environment: "Apple M3 MacBook, macOS 27.2.1, curl 8.7.1, zsh; the production site over the internet"
 stat:
   value: "+6.4%"
   label: bytes sent for /docs/browser/get-started, before and after
@@ -24,13 +24,13 @@ turno browser gives a coding agent a browser that is already signed in to your a
 | Blog feed | [`/blog/feed.xml`](/blog/feed.xml) | [`/blog/feed.xml`](https://turno-cli.wimo.dev/blog/feed.xml) |
 | Releases feed | [`/releases/browser/feed.xml`](/releases/browser/feed.xml) | [`/releases/cli/feed.xml`](https://turno-cli.wimo.dev/releases/cli/feed.xml) |
 
-The landing of turno browser, which was at `/browser`, is the home of this site now. Its docs, its release pages and the posts about it stay at the addresses they had. Two sets of its pages sat among turno's and moved. The findings of `turno-browser doctor` are under [`/docs/browser/troubleshooting`](/docs/browser/troubleshooting), and each old address redirects to its new one. The browser's benchmarks are at [`/docs/browser/benchmarks`](/docs/browser/benchmarks); turno's benchmarks page keeps a pointer for each section that left.
+The landing of turno browser, which was at `/browser`, is the home of this site now. Its docs, its release pages and the posts about it stay at the addresses they had. Some of its pages sat among turno's and moved. The findings of `turno-browser doctor` are under [`/docs/browser/troubleshooting`](/docs/browser/troubleshooting), and each old address redirects to its new one. So does turno's old page on browser identities, which leads to [`/docs/browser/identities`](/docs/browser/identities). The browser's benchmarks are at [`/docs/browser/benchmarks`](/docs/browser/benchmarks); their old address leads to turno's benchmarks page, which keeps a pointer for each section that left.
 
-turno's docs, its release pages and the posts about it moved to the other site, and every address they had here answers with a permanent redirect to its page there. So a link in an old post, a bookmark or a search result still lands on its page. The one address of turno that does not redirect is `/`: it was turno's home and is the home of turno browser now.
+turno's docs, its release pages and the posts about it moved to the other site, and every address they had here answers with a permanent redirect to its page there. So a link in an old post, a bookmark or a search result still lands on its page. The addresses that do not redirect are the ones both sites have. `/` and `/es` were turno's home and are the home of turno browser now, and `/blog` and its feed hold the browser's posts.
 
 Two things do not carry over by themselves:
 
-- **Feeds.** A feed reader keeps the address it was given. This blog's feed now holds the posts about turno browser, with the two release notes that cover both tools; the other posts about turno are in the feed of its own blog. The feed of all releases, `/releases/feed.xml`, now redirects to the browser's feed, while the list of all releases, `/releases`, redirects to turno's list. So following turno's versions takes the feed of the other site.
+- **Feeds.** A feed reader keeps the address it was given. This blog's feed now holds the posts about turno browser, with the two posts that announce a version of each tool together; the other posts about turno are in the feed of its own blog. The feed of all releases, `/releases/feed.xml`, now redirects to the browser's feed, while the list of all releases, `/releases`, redirects to turno's list. So following turno's versions takes the feed of the other site.
 - **Search.** The search box of each site finds that site's pages only.
 
 The footer of every page here links to turno's site.
@@ -79,7 +79,7 @@ The eleven diagrams of the browser docs were redrawn with the same tokens, and e
 
 A [release page](/releases/browser) ends with the people who made that version: the authors of the commits between the previous tag of that product and this one that touch its package, with the number of commits, and a mark on a first contribution. The accounts of bots are left out. A person is drawn as the mark with the initial of their GitHub login, next to the login; the site stores no photo of anyone.
 
-The site is built from a shallow clone, so git history is not there at build time. A script run after each release reads the git tags and writes one small file, committed to the repository: GitHub logins and counts, never a name or an address. A version the script has not read yet has no such block.
+The site is built from a shallow clone, so git history is not there at build time. A script reads the git tags and writes one small file, committed to the repository: GitHub logins and counts, never a name or an address. A version the script has not read yet has no such block.
 
 Above the list of versions, a strip shows when each one came out, a lit orb for a minor version and a small dot for a patch, so the rhythm of releases can be read at a glance.
 
@@ -94,9 +94,9 @@ The prototype of the landing moved with an animation library. The site did not t
 The motion is written with what the browser has:
 
 - CSS transitions and keyframes for the drifting light and the opening of the landing;
-- the Web Animations API where a step depends on state or on the scroll, such as the window flying to a small one and back when the moment changes, or a block rising when it enters the view;
+- the Web Animations API where a step depends on state, such as the window flying to a small one and back when the moment changes, or a block rising when it enters the view;
 - IntersectionObserver to start a reveal, a counter or a set of bars when it enters the view;
-- requestAnimationFrame for what changes on every frame, such as a counter on its way to its number and the slow sway of the globe in the wordmark.
+- requestAnimationFrame for what changes on every frame, such as a counter on its way to its number, the slow sway of the globe in the wordmark and what follows the scroll on the landing.
 
 With `prefers-reduced-motion: reduce` nothing moves by itself: every drawing shows its final state and every counter its final number. The one thing that still moves is the reading progress bar of a post or a docs page, which follows your scroll.
 
@@ -141,7 +141,7 @@ For each page it fetches the HTML, collects every distinct path under `/_next/st
 - It is not the transfer size a browser reports. Response headers are not counted, and nothing comes from a cache, so a file that two pages share counts on both.
 - It counts the files the HTML names, not the files a browser ends up loading. A script, stylesheet or font that is requested only later, by a click or by a stylesheet, is not in it.
 - Images are not counted at all. The landing now shows eleven logo images that it did not have in the first run, 48,025 bytes together as curl downloads them, and they are in none of the numbers above.
-- Each page was measured once, and each file once, so the numbers carry no range.
+- Each page was measured once, and each of its files once, so the numbers carry no range.
 - The first and the third run are about nineteen hours apart, and 29 commits were merged to `main` between them. The redesign and the split are among them; so are the logos, a troubleshooting section for turno browser and changes to the text of docs pages. The script cannot say which commit moved which byte.
 
 Three more costs, none of them in bytes:
