@@ -38,7 +38,7 @@ const browserPages = () => [
     { source: `${lang}/releases/browser/:path+`, destination: `${other.origin}${lang}/releases/browser/:path+`, permanent: true },
     // browser-without-display is turno's own finding and stays here.
     {
-      source: `${lang}/docs/troubleshooting/:id(browser-(?!without-display(?:\\.md)?$)[a-z0-9-]+(?:\\.md)?)`,
+      source: `${lang}/docs/troubleshooting/browser-:id((?!without-display(?:\\.md)?$)[a-z0-9-]+(?:\\.md)?)`,
       destination: `${other.origin}${lang}/docs/browser/troubleshooting/:id`,
       permanent: true,
     },

@@ -106,14 +106,13 @@ jobs:
           exit "$status"
       # Until turno's pages leave apps/docs, apps/cli-site holds a copy of them. A page changed in
       # one folder and not in the other is a warning here, never a failure: the copy is made
-      # again when the pages move. The findings of turno browser exist only in apps/docs, on
-      # purpose: they are listed as information, so a finding of turno's own whose id starts with
-      # browser- does not go unseen among them.
+      # again when the pages move. The findings of turno browser are generated only in apps/docs,
+      # under docs/browser/troubleshooting, a folder this step does not compare; a finding of
+      # turno's own whose id starts with browser- stays in docs/troubleshooting and is compared here.
       - name: turno's pages are the same in both sites (advisory)
         run: |
           cd apps
-          known='concepts: browser-identities\.mdx$|concepts/meta\.json and |troubleshooting/(meta\.json|index\.mdx) and '
-          stays='^Only in docs/content/docs/browser/troubleshooting:'
+          known='concepts: browser-identities\.mdx$|concepts/meta\.json and '
           {
             for tree in "docs/(docs)" docs/reference docs/troubleshooting releases/cli recordings; do
               diff -rq "docs/content/$tree" "cli-site/content/$tree" || true
@@ -126,15 +125,7 @@ jobs:
             for post in $(grep -l '^product: cli$' docs/content/blog/*.mdx); do
               [ -e "cli-site/content/blog/$(basename "$post")" ] || echo "Only in docs/content/blog: $(basename "$post")"
             done
-          } > "$RUNNER_TEMP/all.txt"
-          grep -E "$stays" "$RUNNER_TEMP/all.txt" > "$RUNNER_TEMP/stays.txt" || true
-          grep -vE "$stays" "$RUNNER_TEMP/all.txt" > "$RUNNER_TEMP/copies.txt" || true
-          if [ -s "$RUNNER_TEMP/stays.txt" ]; then
-            echo "::group::Findings of turno browser, only in apps/docs on purpose ($(wc -l < "$RUNNER_TEMP/stays.txt" | tr -d ' ') files)"
-            sed 's|^Only in docs/content/docs/troubleshooting: ||' "$RUNNER_TEMP/stays.txt"
-            echo "::endgroup::"
-            echo "If one of these is turno's own finding, add its id to OWN_BROWSER_FINDINGS in apps/cli-site/lib/other-site.ts and copy it to apps/cli-site/content."
-          fi
+          } > "$RUNNER_TEMP/copies.txt"
           if [ -s "$RUNNER_TEMP/copies.txt" ]; then
             while IFS= read -r line; do echo "::warning title=turno's pages in apps/cli-site::$line"; done < "$RUNNER_TEMP/copies.txt"
             echo "Copy these changes to apps/cli-site/content as well, or leave them for the move of turno's pages."
