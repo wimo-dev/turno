@@ -115,3 +115,18 @@
     font-size: 11.5px;
   }
 }
+
+/* Under 380 px the install pill (340 px) is wider than the screen and spills past both edges,
+   as the hero's did. A button takes the font of the page (shell.module.css sets
+   "font: inherit" on every button, which outranks the one class of .install), so the command
+   is 16 px Geist Sans. Two classes outrank that rule. The size shrinks with the shell from
+   16 px at 380 px to 13 px at 320 px, and the paddings and the gap are in em, so they keep
+   their proportions: the same values as the hero's pill (hero.module.css). */
+@container (max-width: 380px) {
+  .actions .install {
+    gap: 0.5em;
+    padding-left: 0.875em;
+    padding-right: 0.5em;
+    font-size: clamp(11px, 13px + (100cqw - 320px) * 0.05, 16px);
+  }
+}
