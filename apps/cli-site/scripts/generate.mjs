@@ -582,6 +582,7 @@ meta("reference/meta.json", {
   for (const command of order) {
     intro.push(`## ${command}`, "", table(["Finding", "What doctor prints", "Level"], indexRows.filter((r) => r.command === command).map((r) => r.row)), "");
   }
+  intro.push("## turno browser doctor", "", "See [turno browser troubleshooting](/docs/browser/troubleshooting) for every finding from `turno browser doctor`.", "");
   intro.push("</FindingFilter>", "");
   intro.push(
     "## What a run looks like",
