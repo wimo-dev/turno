@@ -41,17 +41,24 @@ export function publishOrder(manifests) {
   return out;
 }
 
-const SITE = "https://turno.wimo.dev";
-
-/** The product of each package that has release pages on the site (content/releases/<product>). */
+/** The product of each package that has release pages (content/releases/<product>). */
 export const PAGE_PRODUCTS = { "turno-cli": "cli", "turno-browser": "browser" };
+
+/**
+ * Where each product's release pages live: the app that holds them and the site that serves it.
+ * turno has its own site, turno browser keeps turno.wimo.dev, and neither app reads the other's folder.
+ */
+export const PAGE_SITES = {
+  cli: { app: "apps/cli-site", site: "https://turno-cli.wimo.dev" },
+  browser: { app: "apps/docs", site: "https://turno.wimo.dev" },
+};
 
 /** The slug of a release page on the site: 0.3.0 -> 0-3-0. */
 export function releaseSlug(version) {
   return version.replace(/\+.*$/, "").replace(/[.]/g, "-");
 }
 
-/** The site path of a package version's release page, or undefined when the package has none. */
+/** The path of a package version's release page on its product's site, or undefined when the package has none. */
 export function releasePagePath(name, version) {
   const product = PAGE_PRODUCTS[name];
   return product ? `/releases/${product}/${releaseSlug(version)}` : undefined;
@@ -74,13 +81,18 @@ export function changelogSection(changelog, version) {
 }
 
 /**
- * The GitHub release notes of a package: a link to its release page on the site (or to the list
- * of releases when it has none), then the package's own CHANGELOG section.
+ * The GitHub release notes of a package: a link to its release page on its product's site (or to
+ * the list of its product's releases when it has none; turno's list for a package without
+ * pages, such as turno-core), then the package's own CHANGELOG section.
  */
 export function releaseNotes({ changelog, name, version, hasPage }) {
   const path = releasePagePath(name, version);
+  const product = PAGE_PRODUCTS[name] ?? "cli";
+  const { site } = PAGE_SITES[product];
   const page =
-    hasPage && path ? `What's new in ${name} ${version}: ${SITE}${path}` : `Every release of turno: ${SITE}/releases`;
+    hasPage && path
+      ? `What's new in ${name} ${version}: ${site}${path}`
+      : `Every release of ${product === "browser" ? "turno-browser" : "turno"}: ${site}/releases/${product}`;
   const section = changelogSection(changelog, version) || "See CHANGELOG.md.";
   return `${page}\n\n${section}\n\nA CycloneDX SBOM is attached.\n`;
 }
@@ -104,7 +116,7 @@ function main() {
 
   const pageFile = (name, version) => {
     const product = PAGE_PRODUCTS[name];
-    return product && join(root, "apps/docs/content/releases", product, `${releaseSlug(version)}.mdx`);
+    return product && join(root, PAGE_SITES[product].app, "content/releases", product, `${releaseSlug(version)}.mdx`);
   };
   const plan = [];
   const folders = readdirSync(join(root, "packages")).map((dir) => ({

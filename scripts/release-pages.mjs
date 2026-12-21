@@ -5,21 +5,26 @@
 // (the description, the intro, Highlights) before it merges.
 //   node scripts/release-pages.mjs
 // A product's version "changed" when its package.json differs from the one at HEAD. An existing
-// page is never overwritten. The pages and their frontmatter are described in docs/RELEASING.md
-// and checked by apps/docs/lib/release-frontmatter.ts when the site builds.
+// page is never overwritten. Each product's pages go to the app of its own site: turno's to
+// apps/cli-site, turno-browser's to apps/docs. The pages and their frontmatter are described in
+// docs/RELEASING.md and checked by lib/release-frontmatter.ts of that app when the site builds.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { changelogSection, releaseSlug } from "./release-plan.mjs";
+import { changelogSection, PAGE_SITES, releaseSlug } from "./release-plan.mjs";
 
-/** The products with release pages: their folder under content/releases, package and title. */
+/**
+ * The products with release pages: their folder under content/releases, package and title, and
+ * the app and site their pages are on (PAGE_SITES in release-plan.mjs).
+ */
 export const PRODUCTS = [
-  { product: "cli", package: "turno-cli", dir: "turno", title: "turno" },
-  { product: "browser", package: "turno-browser", dir: "browser", title: "turno-browser" },
+  { product: "cli", package: "turno-cli", dir: "turno", title: "turno", ...PAGE_SITES.cli },
+  { product: "browser", package: "turno-browser", dir: "browser", title: "turno-browser", ...PAGE_SITES.browser },
 ];
 
-const SITE = "https://turno.wimo.dev";
+/** Where turno's docs say how to update turno, which also updates turno-browser. */
+const CLI_UPDATE = `${PAGE_SITES.cli.site}/docs/get-started/install#update`;
 const REPO = "https://github.com/wimo-dev/turno";
 
 /**
@@ -77,9 +82,12 @@ export function mdxText(text) {
     .join("\n");
 }
 
-/** Links to the site become site paths, as the release pages write them. */
-export function sitePaths(text) {
-  return text.replaceAll(`${SITE}/`, "/");
+/**
+ * Links to the site of the page's product become site paths, as the release pages write them.
+ * Links to the other product's site stay absolute, since that site is another app.
+ */
+export function sitePaths(text, product) {
+  return text.replaceAll(`${PAGE_SITES[product].site}/`, "/");
 }
 
 /**
@@ -141,16 +149,17 @@ export function renderPage({
   const patch = own(all.patch);
   const changes = [...major, ...minor];
   const first = changes[0] ?? patch[0];
+  // The sibling's page is on its own product's site.
   const siblingLink =
     sibling &&
-    `[${sibling.title} ${sibling.version}](/releases/${sibling.product}/${sibling.version.replace(/\./g, "-")})`;
+    `[${sibling.title} ${sibling.version}](${PAGE_SITES[sibling.product].site}/releases/${sibling.product}/${sibling.version.replace(/\./g, "-")})`;
   const description = first
     ? plainSentence(first.text)
     : sibling
       ? `${title} ${version} goes with ${sibling.title} ${sibling.version}.`
       : `${title} ${version}.`;
   const upgrade = [...changes, ...patch].filter((e) => /Behavior change|migrat/i.test(e.text));
-  const bullets = (entries) => entries.map((e) => bullet(mdxText(sitePaths(e.text)))).join("\n");
+  const bullets = (entries) => entries.map((e) => bullet(mdxText(sitePaths(e.text, product)))).join("\n");
   const front = [
     "---",
     `title: ${title} ${version}`,
@@ -170,9 +179,20 @@ export function renderPage({
   if (upgrade.length || together) {
     const items = [
       ...(together ? ["**Update `turno-cli` and `turno-browser` together**, as with every release."] : []),
-      ...upgrade.map((e) => mdxText(sitePaths(e.text.split("\n")[0]))),
+      ...upgrade.map((e) => mdxText(sitePaths(e.text.split("\n")[0], product))),
     ];
-    body.push(`## Upgrade\n\n<Upgrade>\n\n${items.join("\n\n")}\n\n</Upgrade>`);
+    // turno's <Upgrade> block leads with `turno upgrade`. A turno-browser page says first how to
+    // update turno-browser on its own, then that turno updates it too.
+    const steps =
+      product === "browser"
+        ? [
+            "Update turno-browser with npm, or with the tool that installed it:",
+            "```sh\nnpm install --global turno-browser\n```",
+            `With turno, [\`turno upgrade\`](${CLI_UPDATE}) brings it too.`,
+            ...items,
+          ].join("\n\n")
+        : `<Upgrade>\n\n${items.join("\n\n")}\n\n</Upgrade>`;
+    body.push(`## Upgrade\n\n${steps}`);
   }
   // turno-cli moves by a patch for a feature too, so its patch entries are its changes. For
   // turno-browser a patch entry is a fix.
@@ -223,9 +243,9 @@ function main() {
       console.log(`skip ${p.package}@${version}: a prerelease has no page`);
       continue;
     }
-    const file = join(root, "apps/docs/content/releases", p.product, `${releaseSlug(version)}.mdx`);
+    const file = join(root, p.app, "content/releases", p.product, `${releaseSlug(version)}.mdx`);
     if (existsSync(file)) {
-      console.log(`keep ${p.product}/${releaseSlug(version)}.mdx: it exists`);
+      console.log(`keep ${p.app}/content/releases/${p.product}/${releaseSlug(version)}.mdx: it exists`);
       continue;
     }
     const withTags = moved.filter((tag) => !tag.startsWith(`${p.package}@`));
@@ -240,8 +260,8 @@ function main() {
         : [],
     );
     const page = renderPage({ ...p, version, date, section: sectionOf(p), withTags, shared, sibling });
-    mkdirSync(join(root, "apps/docs/content/releases", p.product), { recursive: true });
+    mkdirSync(join(root, p.app, "content/releases", p.product), { recursive: true });
     writeFileSync(file, page);
-    console.log(`draft ${p.product}/${releaseSlug(version)}.mdx`);
+    console.log(`draft ${p.app}/content/releases/${p.product}/${releaseSlug(version)}.mdx`);
   }
 }
