@@ -1135,7 +1135,7 @@ a.d-card:focus-visible {
 }
 
 /* ------------------------------------------------------------------------------------------ */
-/* The home of an area (isDocsHome in lib/areas.ts): /docs, /docs/browser, /docs/reference, /docs/troubleshooting */
+/* The home of an area (isDocsHome in lib/areas.ts): /docs, /docs/browser, /docs/reference, /docs/troubleshooting, /docs/browser/troubleshooting */
 /* ------------------------------------------------------------------------------------------ */
 
 /* The page runs across the rail's column. */
