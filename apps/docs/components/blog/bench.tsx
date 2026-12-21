@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { BenchControls } from "./bench-controls";
 import { type BenchScaleKind, decimalsOf, formatValue, position, ratioOf, scaleOf, ticksOf } from "./bench-scale";
+import { siteHref } from "@/lib/other-site";
 import { isDay } from "@/lib/release-frontmatter";
 import { Caption, type FigureSize, sizeOf } from "./figure";
 import { blogText } from "./text";
@@ -87,6 +88,8 @@ export function Bench({
   const t = blogText(lang).figure;
   const layout = sizeOf("Bench", size);
   checkBench({ title, unit, better, rows, scale: scaleKind, method, measured, reproduce });
+  // A path to a page that moved (turno's, or one now under /docs/browser) points at where it is.
+  const reproduceHref = reproduce ? siteHref(reproduce) : undefined;
 
   // A range has no value of its own: where one number is needed (the scale, a replay) its end stands in.
   const isRange = rows.map((row) => row.value === undefined);
@@ -259,8 +262,8 @@ export function Bench({
         </div>
         <div className="b-bench-actions">
           <BenchControls replay={replay} values={values} texts={text} decimals={decimals} unit={unit} scale={scale} labels={{ replay: t.replay, stop: t.stop, viewData: t.viewData, viewChart: t.viewChart }} />
-          {reproduce ? (
-            <a className="tb-fb b-fig-btn" href={reproduce} target={reproduce.startsWith("/") ? undefined : "_blank"} rel="noreferrer noopener">
+          {reproduceHref ? (
+            <a className="tb-fb b-fig-btn" href={reproduceHref} target={reproduceHref.startsWith("/") ? undefined : "_blank"} rel="noreferrer noopener">
               {t.reproduce}
               <span aria-hidden>↗</span>
             </a>
