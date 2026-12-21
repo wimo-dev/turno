@@ -1,5 +1,5 @@
 ---
-title: Browser benchmarks
+title: Benchmarks
 description: How turno-browser does on a fixed set of browser tasks and what a page can observe about it.
 ---
 
@@ -319,5 +319,5 @@ Plain Chrome gets no input, so its event numbers show only what the page sees on
 - Passing a detector page says little about how a real site scores a visit; the value is the trend between runs and configurations.
 - The tasks are scripted. They measure the server's part (calls, waits, result size, memory), not a model's choices.
 - Tokens are estimated from bytes; a real tokenizer gives somewhat different numbers, the same way for both sides of an A/B.
-- Memory is RSS summed over the processes, which overstates real pressure as in the gateway benchmark above.
+- Memory is RSS summed over the processes, which overstates real pressure as in the [gateway benchmark](/docs/benchmarks#caveats).
 - Other work on the machine adds noise to wall time. Pairs and alternation spread it over both sides, and the interval shows how much is left; run five rounds or more before trusting a difference.
