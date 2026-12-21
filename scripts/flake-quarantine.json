@@ -40,5 +40,12 @@
     "tracking": "https://github.com/wimo-dev/turno/issues/685",
     "pr": null,
     "added": "2026-12-20"
+  },
+  {
+    "file": "packages/browser/test/browser-tools.test.ts",
+    "name": "browser tools on real Chrome > blocks a dedicated and a shared worker's requests too, by type and by pattern",
+    "tracking": "https://github.com/wimo-dev/turno/issues/751",
+    "pr": null,
+    "added": "2026-12-21"
   }
 ]
