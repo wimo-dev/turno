@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { DOCTOR_CHECKS } from "../reference/doctor-checks.mjs";
+import { BROWSER, DOCTOR_CHECKS } from "../reference/doctor-checks.mjs";
 import { DOCTOR_SOURCES, doctorFindings } from "./lib/doctor-findings.mjs";
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -680,13 +680,16 @@ meta("reference/meta.json", {
   // A root folder, like reference: its own sidebar, grouped by the command that reports each finding.
   meta("troubleshooting/meta.json", { title: "Troubleshooting", description: "One page per doctor finding", root: true, pages: sidebar });
   const browserIntro = [
-    "This page is for when something does not work: run `turno browser doctor`, find the row it flags, and open its page here.",
+    "This page is for when the browser does not work: run `turno-browser doctor`, find the row it flags, and open its page here.",
     "",
     "```sh",
-    "turno browser doctor          # Chrome and every browser identity (needs turno-browser)",
+    "# the browsers installed, a test launch, Lightpanda, Camoufox, and each identity",
+    "turno-browser doctor",
+    "# clears stale locks, a Chrome left running with no server, and a stray Lightpanda",
+    "turno-browser doctor --fix",
     "```",
     "",
-    "It exits with code 1 when a check fails; warnings exit 0. Each row below is one finding, with what doctor prints for it.",
+    "With turno installed, `turno browser doctor` runs the same checks. It exits with code 1 when a check fails; warnings exit 0. Each row below is one finding, with what doctor prints for it.",
     "",
     "<FindingFilter>",
     "",

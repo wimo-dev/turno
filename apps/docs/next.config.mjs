@@ -1,5 +1,5 @@
 import { createMDX } from "fumadocs-mdx/next";
-import { DOCTOR_CHECKS } from "./reference/doctor-checks.mjs";
+import { BROWSER, DOCTOR_CHECKS } from "./reference/doctor-checks.mjs";
 
 /**
  * A permanent redirect, for English and for Spanish under /es, and for the Markdown of the page
@@ -11,7 +11,7 @@ const moved = (from, to) =>
     { source: `${lang}${from}`, destination: `${lang}${to}`, permanent: true },
   ]);
 
-const browserFindingMoves = DOCTOR_CHECKS.filter((check) => check.source === "packages/browser/src/doctor.ts").map((check) => {
+const browserFindingMoves = DOCTOR_CHECKS.filter((check) => check.source === BROWSER).map((check) => {
   const id = check.id.replace(/^browser-/, "");
   return moved(`/docs/troubleshooting/${check.id}`, `/docs/browser/troubleshooting/${id}`);
 });

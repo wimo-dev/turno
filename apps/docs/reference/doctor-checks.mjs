@@ -12,7 +12,8 @@ const PROFILES = "packages/turno/src/core/profiles.ts";
 const HEALTH = "packages/turno/src/mcpd/health.ts";
 const ROTATE = "packages/turno/src/cli/commands/rotate-service.ts";
 const SECURITY = "packages/turno/src/cli/security.ts";
-const BROWSER = "packages/browser/src/doctor.ts";
+/** The source of turno browser's doctor: its findings live under /docs/browser/troubleshooting. */
+export const BROWSER = "packages/browser/src/doctor.ts";
 
 export const DOCTOR_CHECKS = [
   // turno doctor: system
