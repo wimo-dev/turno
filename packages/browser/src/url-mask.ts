@@ -848,6 +848,14 @@ export class UrlMask {
       if (i < paths && local.spans[i]!.start <= m.index) local.spans[i]!.end = m.index;
       this.param(local, m, 0, site, false, "", 0);
     }
+    // Items with no `=` in the query and the fragment (`?<value>&token=<value>`) are read for copies too.
+    const query = source.search(/[?#]/);
+    if (query >= 0)
+      for (const m of source.slice(query).matchAll(/[?#&;]([^?#&;=]+)(?=[?#&;]|$)/g)) {
+        const start = query + m.index + 1;
+        // In the fragment an item is read as the path is (a `+` stays a `+`).
+        local.spans.push({ start, end: start + m[1]!.length, path: hash >= 0 && start > hash });
+      }
     return compose(source, local);
   }
 
@@ -880,6 +888,7 @@ export class UrlMask {
     const before = local.spans.length;
     let free = end;
     if (nested) {
+      const children: [number, number][] = [];
       const values: [number, number][] = [];
       let i = 0;
       const read = (pattern: RegExp, encoded: boolean) => {
@@ -893,12 +902,21 @@ export class UrlMask {
           }
           while (encoded && values[i] && values[i]![1] <= m.index) i++;
           if (encoded && values[i] && values[i]![0] <= m.index) continue;
+          children.push([m.index, stop]);
           free = Math.min(free, start + m.index);
           this.param(local, m, start, site, encoded, `${place}>`, depth + 1);
         }
       };
       if (!enc && /[?#]/.test(value)) read(PARAM, false);
       if (/%3F|%23/i.test(value)) read(ENC_PARAM, true);
+      // What lies between children and after the last (`%23<fragment>`) is read for copies too, as the
+      // part before the first.
+      children.sort((a, b) => a[0] - b[0]);
+      let from = children[0]?.[1] ?? value.length;
+      for (const [at, stop] of [...children.slice(1), [value.length, value.length] as const]) {
+        if (at > from) local.spans.push({ start: start + from, end: start + at, enc: enc || /%3F|%23/i.test(value) });
+        from = Math.max(from, stop);
+      }
     }
     if (credential || (!SEARCH.has(decoded(name).toLowerCase()) && randomValue(value))) {
       // A value masked whole that holds a URL with a credential in it (`next=%2Fcb%3Ftoken%3D...`,
