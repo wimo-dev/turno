@@ -296,6 +296,21 @@ export const DOCTOR_CHECKS = [
     why: "The agent's entry for the identity names a command that is no longer on the PATH or at its path: turno-browser was uninstalled, moved, or installed by a Node version manager under another version. Running setup again writes the current command.",
   },
   {
+    id: "browser-agent-command-differs",
+    source: BROWSER,
+    match: "runs another command",
+    title: "An agent's browser entry runs another command",
+    why: "The entry still has the name init recorded, but it runs another command. Doctor shows the command and the config file.",
+    fix: "Doctor shows the removal command for your agent. For Cursor, delete only the named entry from ~/.cursor/mcp.json.",
+  },
+  {
+    id: "browser-agent-settings-differ",
+    source: BROWSER,
+    match: "has different ",
+    title: "An agent runs the browser with different settings",
+    why: "The command matches, but the arguments or required environment settings differ from setup. Extra environment keys are fine.",
+  },
+  {
     id: "browser-agent-registration-lost",
     source: BROWSER,
     match: "which init registered in",

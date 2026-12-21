@@ -2,9 +2,10 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SecretStore } from "turno-core/secrets";
 import { browserEntries, recordRegistration } from "../src/agent-mcp.js";
+import * as setup from "../src/cli/setup.js";
 import { backgroundDir } from "../src/background-state.js";
 import { type DoctorCheck, chromeVersionFromPlist, runDoctor, runningXDisplays } from "../src/doctor.js";
 import { writeHealth } from "../src/health.js";
@@ -14,7 +15,7 @@ import { recordChallenge } from "../src/reputation.js";
 import { acquireRuntimeLock, runtimeLockPath, stopCommand } from "../src/runtime-lock.js";
 import { PACKAGE_JSON, PACKAGE_VERSION } from "../src/runtime-stats.js";
 import { identityStateDir } from "../src/ids.js";
-import { STANDALONE_NAMES, useNames } from "../src/names.js";
+import { namesEnv, STANDALONE_NAMES, useNames } from "../src/names.js";
 import { identitySettingsPath, systemTimezone, writeIdentitySettings } from "../src/settings.js";
 import { vaultAdd, vaultItem } from "../src/vault.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
@@ -804,30 +805,161 @@ describe("browser doctor: the agents that have each identity", () => {
     expect(find(await rows(), "identity school", /^Gemini CLI has it/)?.level).toBe("ok");
   });
 
-  it("warns when an agent lost a server init registered", async () => {
-    addIdentity("school", sb.env);
-    recordRegistration("school", sb.env, {
-      agent: "claude-code",
-      server: "browser-school",
-      file: join(sb.home, ".claude.json"),
-      at: NOW.toISOString(),
+  describe.each([
+    ["claude-code", ".claude.json", "claude mcp remove --scope user browser-school"],
+    ["codex", ".codex/config.toml", "codex mcp remove browser-school"],
+    ["copilot", ".copilot/mcp-config.json", "copilot mcp remove browser-school"],
+    ["gemini", ".gemini/settings.json", "gemini mcp remove -s user browser-school"],
+    ["cursor", ".cursor/mcp.json", 'delete "browser-school" from ~/.cursor/mcp.json'],
+  ] as const)("%s registration", (agent, file, remove) => {
+    async function rows(entry?: Record<string, unknown>) {
+      addIdentity("school", sb.env);
+      recordRegistration("school", sb.env, {
+        agent,
+        server: "browser-school",
+        file: join(sb.home, file),
+        at: NOW.toISOString(),
+      });
+      const bin = join(sb.home, "bin");
+      fakeProgram(bin, "turno-browser-mcp");
+      fakeProgram(bin, "turno");
+      if (process.platform === "win32") fakeProgram(bin, "cmd");
+      const env = { ...sb.env, PATH: pathWith(sb.env.PATH, bin) };
+      if (entry)
+        sb.write(
+          file,
+          agent === "codex"
+            ? "[mcp_servers.browser-school]\n" +
+                Object.entries(entry)
+                  .map(([k, v]) => k + " = " + JSON.stringify(v))
+                  .join("\n")
+            : JSON.stringify({ mcpServers: { "browser-school": entry } }),
+        );
+      const { checks } = await doctor({ env, agents: browserEntries(env) });
+      const result = checks.filter((c) => c.text.includes("browser-school"));
+      expect(result.map((c) => c.area)).toEqual(["identity school"]);
+      return result.map((c) => ({ ...c, text: slashes(c.text), manual: c.manual && slashes(c.manual) }));
+    }
+    const local =
+      process.platform === "win32"
+        ? { command: "cmd", args: ["/c", "turno-browser-mcp", "--identity", "school"] }
+        : { command: "turno-browser-mcp", args: ["--identity", "school"] };
+    it.each(["direct", "node"])("accepts another installation (%s)", async (mode) => {
+      const path = "old/turno-browser/bin/mcp.js";
+      const script = sb.write(path, "", 0o755);
+      const args = ["--identity", "school"];
+      const entry =
+        mode === "direct" ? { command: script, args } : { command: process.execPath, args: [script, ...args] };
+      expect(await rows(entry)).toEqual([expect.objectContaining({ level: "ok" })]);
     });
-    sb.write(".claude.json", JSON.stringify({ mcpServers: {} }));
-    const { checks } = await doctor({ agents: agents() });
-    expect(
-      find(checks, "identity school", /Claude Code no longer has browser-school, which init registered/),
-    ).toMatchObject({
-      level: "warn",
+    it("reports a missing registered command at its original path", async () => {
+      const command = join(sb.home, "gone", "turno-browser", "bin", "mcp.js");
+      expect(await rows({ command, args: ["--identity", "school"] })).toEqual([
+        expect.objectContaining({ level: "warn", text: expect.stringContaining("which is not there") }),
+      ]);
     });
-    // turno has no `turno browser setup`: under turno's names too, the fix names turno-browser's.
-    const lost = /no longer has browser-school, which init registered/;
-    const setup = /^turno-browser setup \S+ --identity school$/;
-    expect(find(checks, "identity school", lost)?.fix).toMatch(setup);
-    useNames({ ...STANDALONE_NAMES, browser: "turno browser", subject: "browser " });
-    try {
-      expect(find((await doctor({ agents: agents() })).checks, "identity school", lost)?.fix).toMatch(setup);
-    } finally {
-      useNames(STANDALONE_NAMES);
+    it("accepts extra arguments for the registered identity", async () => {
+      expect(await rows({ ...local, args: [...local.args, "extra"] })).toEqual([
+        expect.objectContaining({ level: "ok" }),
+      ]);
+    });
+    it("accepts the current invocation", async () => {
+      expect(await rows(local)).toEqual([
+        expect.objectContaining({ level: "ok", text: expect.stringContaining("has it") }),
+      ]);
+    });
+    it("names standalone setup for a missing registration under both hosts", async () => {
+      const expected = [
+        expect.objectContaining({
+          level: "warn",
+          text: expect.stringContaining("no longer has browser-school, which init registered"),
+          fix: `turno-browser setup ${agent} --identity school`,
+        }),
+      ];
+      expect(await rows()).toEqual(expected);
+      useNames({ ...STANDALONE_NAMES, browser: "turno browser", subject: "browser " });
+      try {
+        expect(await rows()).toEqual(expected);
+      } finally {
+        useNames(STANDALONE_NAMES);
+      }
+    });
+    it.each([
+      ["other-server", ["--identity", "school"]],
+      ["turno", ["--identity", "work"]],
+      ["turno", ["status"]],
+    ])("reports another command (%s %s)", async (command, args) => {
+      expect(await rows({ command, args })).toEqual([
+        expect.objectContaining({
+          level: "warn",
+          text: `browser-school in ~/${file} runs another command (${command})`,
+          manual: expect.stringContaining(
+            `${remove}, then run turno-browser setup ${agent} --identity school. Or leave it as it is.`,
+          ),
+        }),
+      ]);
+    });
+    it("warns when the arguments name no identity", async () => {
+      expect(await rows({ ...local, args: local.args.slice(0, -2) })).toEqual([
+        expect.objectContaining({ level: "warn", text: expect.stringContaining("different arguments") }),
+      ]);
+    });
+    it("warns when the arguments select another identity", async () => {
+      const args = [...local.args.slice(0, -1), "work"];
+      expect(await rows({ ...local, args })).toEqual([
+        expect.objectContaining({
+          level: "warn",
+          text: expect.stringContaining("different arguments"),
+          manual: `Run turno-browser init --agent ${agent} --identity school again to review the entry.`,
+        }),
+      ]);
+    });
+    it("leaves the gateway in place", async () => {
+      const result = await rows({ url: "http://127.0.0.1:8765/mcp/browser-school" });
+      expect(result).toEqual([
+        expect.objectContaining({ level: "info", text: expect.stringContaining("turno's gateway") }),
+      ]);
+      expect(JSON.stringify(result)).not.toMatch(/delete|remove|setup/);
+    });
+    if (agent === "cursor") {
+      it("ignores extra standalone environment keys", async () => {
+        expect(await rows({ ...local, env: { EXTRA: "sample" } })).toEqual([expect.objectContaining({ level: "ok" })]);
+      });
+      it.each([{}, { TURNO_BROWSER_NAMES: "private-value" }])(
+        "checks required environment keys privately",
+        async (env) => {
+          const command = vi.spyOn(setup, "mcpCommand").mockReturnValue({ command: "custom", args: [], onPath: true });
+          useNames({ ...STANDALONE_NAMES, browser: "turno browser" });
+          try {
+            const result = await rows({ command: "custom", args: ["--identity", "school"], env });
+            expect(result).toEqual([
+              expect.objectContaining({ level: "warn", text: expect.stringContaining("environment") }),
+            ]);
+            expect(JSON.stringify(result)).not.toContain("private-value");
+          } finally {
+            command.mockRestore();
+            useNames(STANDALONE_NAMES);
+          }
+        },
+      );
+      it("accepts the required environment keys and values", async () => {
+        useNames({ ...STANDALONE_NAMES, browser: "turno browser" });
+        try {
+          expect(await rows({ ...local, env: namesEnv() })).toEqual([expect.objectContaining({ level: "ok" })]);
+        } finally {
+          useNames(STANDALONE_NAMES);
+        }
+      });
+      it.each([
+        [{ url: "https://example.com/mcp" }, "uses a remote server"],
+        [{ command: "other-server", args: [42] }, "could not be read"],
+      ] as const)("leaves %j alone (%s)", async (entry, detail) => {
+        const result = await rows(entry);
+        expect(result).toEqual([
+          expect.objectContaining({ level: "info", text: `browser-school in ~/${file} ${detail}. Leave it as it is.` }),
+        ]);
+        expect(JSON.stringify(result)).not.toMatch(/delete|remove|setup|has it|no longer has/);
+      });
     }
   });
 });

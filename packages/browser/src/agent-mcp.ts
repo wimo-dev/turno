@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { browserPaths, envValue, findOnPath, replaceFileSync } from "turno-core/paths";
+import { namesEnv } from "./names.js";
 import { identityStateDir } from "./ids.js";
 
 /**
@@ -124,6 +125,7 @@ export interface McpEntry {
   agent: McpAgent;
   server: string;
   file: string;
+  transport?: "remote" | "gateway";
   command?: string;
   args?: string[];
   /** Its environment's string values, as the config sets them. */
@@ -264,7 +266,7 @@ function tomlInline(text: string): Record<string, unknown> | undefined {
 }
 
 /** The keys of a server whose value tells what it runs. */
-const RUN_KEYS = ["command", "args"];
+const RUN_KEYS = ["command", "args", "url", "env"];
 
 /**
  * The servers under `mcp_servers` in a Codex config.toml, with their command and args, in each
@@ -327,6 +329,10 @@ export function agentServers(agent: McpAgent, env: NodeJS.ProcessEnv, file = AGE
   const entry = (server: string, e: unknown): McpEntry => {
     const o = isObject(e) ? e : {};
     const args = stringList(o.args);
+    const url = o.url ?? o.httpUrl;
+    const remote = "url" in o || "httpUrl" in o || o.type === "http" || o.type === "sse";
+    const gateway =
+      typeof url === "string" && /^http:\/\/127\.0\.0\.1:\d+\/mcp\/(.+)$/.exec(url)?.[1] === encodeURIComponent(server);
     const env = isObject(o.env)
       ? Object.entries(o.env).filter((e): e is [string, string] => typeof e[1] === "string")
       : [];
@@ -334,6 +340,8 @@ export function agentServers(agent: McpAgent, env: NodeJS.ProcessEnv, file = AGE
       agent,
       server,
       file,
+      ...(remote ? ({ transport: gateway ? "gateway" : "remote" } as const) : {}),
+      ...(("args" in o && !args) || ("env" in o && !isObject(o.env)) ? ({ unread: true } as const) : {}),
       ...(typeof o.command === "string" ? { command: o.command } : {}),
       ...(args ? { args } : {}),
       ...(env.length ? { env: Object.fromEntries(env) } : {}),
@@ -361,6 +369,22 @@ export function agentServers(agent: McpAgent, env: NodeJS.ProcessEnv, file = AGE
   return { agent, file, entries: Object.entries(servers).map(([server, e]) => entry(server, e)) };
 }
 
+export const entryDetail = {
+  gateway: "uses turno's gateway",
+  remote: "uses a remote server",
+  unreadable: "could not be read",
+};
+
+/** Compare only the environment keys setup requires. */
+export function compareEntry(entry: McpEntry | undefined, command: string, args: readonly string[]) {
+  if (!entry) return "missing";
+  if (entry.transport) return entry.transport;
+  if (entry.unread || !entry.command) return "unreadable";
+  if (entry.command !== command) return "command";
+  if (entry.args?.length !== args.length || entry.args.some((word, i) => word !== args[i])) return "args";
+  return Object.entries(namesEnv()).some(([k, v]) => entry.env?.[k] !== v) ? "env" : "match";
+}
+
 /** The identity's server in the agent's config, if it has one. */
 export function findEntry(agent: McpAgent, id: string, env: NodeJS.ProcessEnv): McpEntry | undefined {
   return agentServers(agent, env).entries.find((e) => e.server === serverName(id));
@@ -372,6 +396,7 @@ export function findEntry(agent: McpAgent, id: string, env: NodeJS.ProcessEnv): 
  * `browser-<something>` (browser-use, say) is someone else's.
  */
 export function isTurnoEntry(e: McpEntry): boolean {
+  if (e.transport) return false;
   const words = [e.command ?? "", ...(e.args ?? [])];
   if (/^turno-browser(\.exe)?$/i.test(e.command?.split(/[\\/]/).pop() ?? "") && e.args?.[0] === "mcp") return true;
   return words.some(
@@ -409,7 +434,7 @@ export function browserEntries(env: NodeJS.ProcessEnv): { entries: McpEntry[]; e
 export function entryCommandFound(e: McpEntry, env: NodeJS.ProcessEnv): boolean {
   const command = e.command;
   if (!command) return false;
-  if (command.includes("/")) return existsSync(command);
+  if (command.includes("/") || command.includes("\\")) return existsSync(command);
   return Boolean(findOnPath(command, env));
 }
 

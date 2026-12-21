@@ -42,6 +42,8 @@
     "agent-server-disabled",
     "agent-stale-server",
     "agent-command-missing",
+    "agent-command-differs",
+    "agent-settings-differ",
     "agent-registration-lost",
     "attach-not-listening",
     "sharing-not-exclusive",
