@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PaceGate } from "../src/pace-gate.js";
 import type { PaceSettings } from "../src/pace.js";
@@ -51,6 +52,7 @@ describe("the pace gate", () => {
     p.unreserve("https://example.com/p", p.reserve("https://example.com/p", true)!);
     expect([at(p, "https://example.com/q", true)?.wait, at(p, "https://example.com/p")?.wait]).toEqual([4_000, 10_000]);
     // The agent's first on a site given back leaves it none; one given back before a later one leaves the later.
+    now += 5000;
     const q = gate({ default: { interval: "4s" } });
     q.unreserve("https://example.com/q", q.reserve("https://example.com/q", true)!);
     const first = q.reserve("https://example.com/q", true)!;
@@ -103,6 +105,7 @@ describe("the pace gate", () => {
     const why = "at least 4s between the agent's requests to example.com";
     expect(at(g, "https://b.example.com/x", true)).toEqual({ wait: 8_000, taken: true, why });
     // A page's own request after it waits in order behind it when a budget matches both.
+    now += 5000;
     const both = gate({ budgets: [{ match: "example.com", limit: 3, window: "10s" }], default: { interval: "4s" } });
     at(both, "https://example.com/", true);
     expect(at(both, "https://example.com/", true)).toMatchObject({ wait: 4_000 });
@@ -198,4 +201,54 @@ it("checks the released site gap and each budget again for queued tickets", () =
   now += 4000;
   g.release(second);
   expect(g.required(third)).toBe(now + 6000);
+});
+
+it("reloads releases made after the next server started", () => {
+  const settings = { budgets: [{ match: "site.test", limit: 1, window: "3s" }] };
+  const first = gate(settings);
+  const next = gate(settings);
+  at(first, "https://site.test");
+  next.reload();
+  expect(at(next, "https://site.test")?.wait).toBe(3000);
+});
+
+it("keeps the larger count of each time on reload", () => {
+  const settings = { budgets: [{ match: "site.test", limit: 3, window: "3s" }] };
+  const first = gate(settings);
+  const next = gate(settings);
+  at(first, "https://site.test");
+  at(first, "https://site.test");
+  at(next, "https://site.test");
+  first.reload();
+  expect(at(first, "https://site.test")?.wait).toBe(0);
+  expect(at(first, "https://site.test")?.wait).toBe(3000);
+});
+
+it("keeps the default gap alone across restarts and drops old sites", () => {
+  const settings = { default: { interval: "4s" } };
+  sb.write("state/pace.json", '{"budgets":{}}');
+  at(gate(settings), "https://site.test", true);
+  now += 1000;
+  const next = gate(settings);
+  expect(at(next, "https://site.test", true)?.wait).toBe(3000);
+  now += 4000;
+  at(next, "https://other.test", true);
+  expect(JSON.parse(readFileSync(file, "utf8")).agent).toEqual({ "other.test": now });
+});
+
+it("counts a held rewrite's hand-off once when the gate reloads during the hold", () => {
+  const g = gate({ budgets: [{ match: "site.test", limit: 3, window: "1m" }] });
+  const log = (g as unknown as { log: Map<string, number[]> }).log;
+  const handOff = g.reserve("https://site.test/c", false)!;
+  g.release(handOff);
+  g.requeue(handOff, now + 5000);
+  g.release(g.reserve("https://other.test", false) ?? g.reserve("https://site.test/z", false, 60_000)!);
+  g.reload();
+  g.restore(handOff);
+  expect(log.get("site.test")).toEqual([now, now]);
+});
+
+it("refuses to hold a rewritten request whose first one was never counted", () => {
+  const g = gate({ budgets: [{ match: "site.test", limit: 3, window: "1m" }] });
+  expect(() => g.requeue(g.reserve("https://site.test/c", false)!, now)).toThrow(/before its first one was counted/);
 });

@@ -142,6 +142,22 @@ describe.skipIf(reason)(`the pace in Chrome${reason ? ` (skipped: ${reason})` : 
     expect(JSON.stringify(JSON.parse(asJson.text).result)).toMatch(/rejected/);
   }, 90_000);
 
+  it("counts the request times another server saved after this one started, once its browser launches", async () => {
+    const budget = { match: "127.0.0.1:*/page", limit: 1, window: "1h" };
+    const { site, go } = await start({ budgets: [budget] }, {}, sb.env, false);
+    // As a server that had the identity's browser until now leaves it.
+    writeFileSync(
+      join(identityStateDir("site", sb.env), "pace.json"),
+      JSON.stringify({ budgets: { [budget.match]: [Date.now()] } }),
+    );
+    const first = await go("/page");
+    expect([first.error, first.text]).toEqual([
+      true,
+      expect.stringContaining(`PACE_LIMIT: ${site}/page waits for budget`),
+    ]);
+    expect(served).not.toContain("/page");
+  });
+
   it("keeps the agent's gap to the calls that act, and masks the pace's URLs like the rest", async () => {
     const segment = randomBytes(24).toString("base64url");
     const budgets = [{ match: `127.0.0.1:*/tok/*`, limit: 1, window: "3s" }];

@@ -52,6 +52,8 @@ export type Reservation = Slot & {
   gap?: number;
 };
 
+export const UNCOUNTED = "a rewritten request reached its new URL before its first one was counted";
+
 export class PaceGate {
   private readonly pending = new Set<Reservation>();
   private readonly rules: Rule[];
@@ -86,20 +88,60 @@ export class PaceGate {
     this.rules = (settings.budgets ?? []).map(rule);
     this.gapMs = settings.default ? parseDuration(settings.default.interval)! : 0;
     this.jitter = (settings.default?.jitter ?? 0) / 100;
+    this.reload();
+  }
+
+  /**
+   * Reads the times other servers saved and keeps each time as often as the file or this server
+   * counted it, whichever is more. Called when turno launches the identity's browser: the runtime
+   * lock then keeps any other server from sending until this one closes it.
+   */
+  reload(): void {
     let kept: Record<string, number[]> = {};
-    // Read only with budgets: an identity with none has a gate too (for a cool-down), and no use for the file.
-    if (this.rules.length)
+    if (this.paces)
       try {
-        const b = (JSON.parse(readFileSync(file, "utf8")) as { budgets?: unknown } | null)?.budgets;
+        const data = JSON.parse(readFileSync(this.file, "utf8"));
+        const b = data?.budgets;
+        const agent = data?.agent;
         const sorted = (v: unknown) => Array.isArray(v) && v.every((t, i) => Number.isFinite(t) && !(t < v[i - 1]));
         if (typeof b !== "object" || !b || Array.isArray(b) || !Object.values(b).every(sorted))
           throw new Error("it is not { budgets: { <match>: [<times, ascending>] } }");
+        if (agent !== undefined) {
+          if (
+            !agent ||
+            typeof agent !== "object" ||
+            Array.isArray(agent) ||
+            !Object.values(agent).every(Number.isFinite)
+          )
+            throw new Error("invalid agent request times");
+          for (const [site, t] of Object.entries(agent as Record<string, number>))
+            this.lastAgent.set(site, Math.max(t, this.lastAgent.get(site) ?? t));
+        }
         kept = b as Record<string, number[]>;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT")
-          throw new Error(`${file} cannot be read (${(error as Error).message}); remove it to start the pace over`);
+          throw new Error(
+            `${this.file} cannot be read (${(error as Error).message}); remove it to start the pace over`,
+          );
       }
-    for (const r of this.rules) this.log.set(r.match, kept[r.match] ?? []);
+    const now = this.now();
+    for (const r of this.rules) {
+      const times = this.log.get(r.match) ?? [];
+      // Match each file entry to at most one local release at the same millisecond.
+      const counts = new Map<number, number>();
+      // A held rewrite's hand-off is out of the log but in the file (`save`): it is this server's too.
+      const held = [...this.pending].filter((p) => p.released !== undefined && p.hits.includes(r));
+      for (const t of [...times, ...held.map((p) => p.released!)]) counts.set(t, (counts.get(t) ?? 0) + 1);
+      for (const t of kept[r.match] ?? []) {
+        const left = counts.get(t) ?? 0;
+        if (left) counts.set(t, left - 1);
+        else times.push(t);
+      }
+      this.log.set(
+        r.match,
+        times.filter((t) => t > now - r.windowMs).sort((a, b) => a - b),
+      );
+    }
   }
 
   /**
@@ -121,11 +163,7 @@ export class PaceGate {
     const paid = new Set((except ?? []).flatMap((e) => this.rulesFor(URL.parse(e) ?? u)));
     const hits = this.rulesFor(u).filter((r) => !paid.has(r));
     const site = siteKey(u.hostname);
-    // A time past the longest hold comes from a clock that went back: it is brought back to it (a held
-    // request still goes out after it). One older than the longest gap can no longer hold anything.
-    for (const [k, t] of this.lastAgent)
-      if (t < now - (1 + this.jitter) * this.gapMs) this.lastAgent.delete(k);
-      else this.lastAgent.set(k, Math.min(t, now + MAX_HOLD_MS));
+    this.trimAgent(now);
     const gap =
       agent && except === undefined && this.settings.default
         ? this.gapMs * (1 + this.jitter * (2 * this.random() - 1))
@@ -192,20 +230,47 @@ export class PaceGate {
     if (file && !file.isFile()) throw new Error(`${this.file} is not a file`);
   }
 
+  /**
+   * Puts a sent request that a rule rewrote back among the pending ones until its new URL's slot
+   * (`until`), its hand-off time out of the log, so later requests on its budgets queue behind it.
+   * `save` still writes that time, and `release` or `restore` ends the hold.
+   */
+  requeue(slot: Reservation, until: number): void {
+    if (slot.released === undefined) throw new Error(UNCOUNTED);
+    slot.at = Math.max(slot.released, until);
+    for (const r of slot.hits) {
+      const times = this.log.get(r.match)!;
+      const index = times.indexOf(slot.released);
+      if (index >= 0) times.splice(index, 1);
+    }
+    this.pending.add(slot);
+  }
+
+  /** Ends a hold that `release` did not: the request stopped, so its hand-off time counts again. */
+  restore(slot: Reservation): void {
+    if (slot.released === undefined || !this.pending.delete(slot)) return;
+    for (const r of slot.hits) {
+      const times = this.log.get(r.match)!;
+      times.push(slot.released);
+      times.sort((a, b) => a - b);
+    }
+    this.save();
+  }
+
   release(...slots: Reservation[]): void {
     const at = this.now();
     for (const slot of slots) {
-      this.pending.delete(slot);
+      const held = this.pending.delete(slot);
       for (const r of slot.hits) {
         const times = this.log.get(r.match)!;
-        const old = slot.released === undefined ? -1 : times.indexOf(slot.released);
+        const old = held || slot.released === undefined ? -1 : times.indexOf(slot.released);
         if (old >= 0) times.splice(old, 1);
         times.push(at);
       }
       slot.released = at;
       if (slot.site) this.lastAgent.set(slot.site, at);
     }
-    if (slots.some((s) => s.hits.length)) this.save();
+    if (slots.some((s) => s.hits.length || s.site)) this.save();
   }
 
   unreserve(_url: string, slot: Reservation): void {
@@ -255,10 +320,34 @@ export class PaceGate {
     return Math.min(h.to ?? now, h.until + HOLD_GRACE_MS, now);
   }
 
+  private trimAgent(now: number): void {
+    // A time past the longest hold comes from a clock that went back: it is brought back to it (a held
+    // request still goes out after it). One older than the longest gap can no longer hold anything.
+    for (const [k, t] of this.lastAgent)
+      if (t < now - (1 + this.jitter) * this.gapMs) this.lastAgent.delete(k);
+      else this.lastAgent.set(k, Math.min(t, now + MAX_HOLD_MS));
+  }
+
+  private dirty = false;
+
+  /** Saves again if the last save failed: called when the browser closes. */
+  retrySave(): void {
+    if (this.dirty) this.save();
+  }
+
   private save(): void {
+    this.dirty = true;
     mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
     const tmp = `${this.file}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify({ budgets: Object.fromEntries(this.log) })}\n`, { mode: 0o600 });
+    this.trimAgent(this.now());
+    const budgets = Object.fromEntries(this.log);
+    // Keep the hand-off on disk until the rewrite goes, even during an unrelated save.
+    for (const slot of this.pending)
+      if (slot.released !== undefined)
+        for (const r of slot.hits) budgets[r.match] = [...budgets[r.match]!, slot.released].sort((a, b) => a - b);
+    const data = { budgets, agent: Object.fromEntries(this.lastAgent) };
+    writeFileSync(tmp, `${JSON.stringify(data)}\n`, { mode: 0o600 });
     replaceFileSync(tmp, this.file);
+    this.dirty = false;
   }
 }

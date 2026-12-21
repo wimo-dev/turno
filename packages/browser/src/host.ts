@@ -1264,7 +1264,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       });
       // A browser turno did not launch (attach mode) holds no slot; its own does until it closes.
       if (launched.engine === "attach" || launched.userBrowser) release();
-      else launched.context.once("close", release);
+      else {
+        launched.context.once("close", release);
+        try {
+          this.host.pace?.reload();
+        } catch (error) {
+          await launched.close().catch(() => {});
+          throw error;
+        }
+      }
       const launchMs = Math.round(performance.now() - launchStarted);
       // The policy the server started with, against the engine a flag or identity.json picked.
       const clash = policyEngineClash(launched.engine, this.host.policy);
