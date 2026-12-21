@@ -188,8 +188,8 @@ is the better choice.
 **On its own.** turno browser is its own package: it does not need turno CLI.
 `turno-browser setup <agent>` prints the config for Claude Code, Codex, Cursor, Copilot, Gemini
 or Antigravity (or a generic JSON entry), and writes nothing. The agent then runs
-`turno-browser-mcp --identity <id>` when it needs the browser. From a terminal, `turno-browser do` reaches the same browser
-through a background server it starts on demand:
+`turno-browser-mcp --identity <id>` when it needs the browser. From a terminal,
+`turno-browser do` reaches the same browser through a background server it starts on demand:
 
 ```sh
 turno-browser do school open https://example.com
@@ -199,8 +199,8 @@ turno-browser background stop school
 
 **With [turno CLI](packages/turno#readme).** Its gateway runs one browser server for every
 session of every agent and stops it when nobody uses it. `turno browser <command>` and
-`turno identity ... browser:<id>` run the same commands and add what turno CLI has, like the `mcp.toml`
-block. See the guide
+`turno identity ... browser:<id>` run the same commands and add what turno CLI has, like the
+`mcp.toml` block. See the guide
 [Let an agent use my signed-in browser](https://turno-cli.wimo.dev/docs/guides/signed-in-browser).
 
 `turno-browser --help` lists every command by section, and the
