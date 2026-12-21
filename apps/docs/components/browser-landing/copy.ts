@@ -1048,7 +1048,7 @@ const en: LandingCopy = {
     turno: "See turno",
     legal: {
       before:
-        "Use it with your own accounts, on sites whose terms allow automated access by you, and at a human pace. Do not use it to get around access controls, paywalls or rate limits, to scrape at scale, or to access accounts that are not yours. ",
+        "Use it with your own accounts, or with accounts whose owners have authorized you to use them, on sites whose terms allow that automated access, and at a human pace. A company or a program that runs it for its own customers needs each customer's authorization for the accounts and credentials it uses, and is responsible for that authorization and for each site's terms. Do not use it to get around access controls, paywalls or rate limits, to scrape at scale, or to access accounts without their owner's authorization. ",
       link: "Read the full note",
       after: ".",
     },
@@ -1752,7 +1752,7 @@ const es: LandingCopy = {
     turno: "Ver turno",
     legal: {
       before:
-        "Úsalo con tus propias cuentas, en sitios cuyos términos te permitan el acceso automatizado, y a ritmo humano. No lo uses para sortear controles de acceso, muros de pago o límites, para extraer datos a gran escala, ni para entrar a cuentas que no son tuyas. ",
+        "Úsalo con tus propias cuentas, o con cuentas cuyos dueños te autorizaron a usarlas, en sitios cuyos términos permitan ese acceso automatizado, y a ritmo humano. Una empresa o un programa que lo use para sus propios clientes necesita la autorización de cada cliente para las cuentas y credenciales que usa, y responde por esa autorización y por los términos de cada sitio. No lo uses para sortear controles de acceso, muros de pago o límites, para extraer datos a gran escala, ni para entrar a cuentas sin la autorización de su dueño. ",
       link: "Leer la nota completa",
       after: ".",
     },
