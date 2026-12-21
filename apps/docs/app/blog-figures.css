@@ -110,6 +110,28 @@
 .b-figure[data-kind="drawing"] {
   container-type: inline-size;
 }
+/* A row of identity marks (tb-orb in app/brand.css), each with its name under it. An item sets the
+   identity with data-id; only the orb takes that palette (the dial and the cursor keep their own
+   colors). MDX may wrap the items of the row in a paragraph, so the paragraph makes no box and the
+   items lay out the same under either parse. */
+.b-orbs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 28px 56px;
+  padding: 36px 16px;
+}
+.b-orbs > p {
+  display: contents;
+}
+.b-orbs [data-id] {
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+}
+.b-orbs .tb-orb {
+  --tb-orb-size: 104px;
+}
 /* An image shows at its own size or narrower, never stretched past it. */
 .b-figure img,
 .b-compare img {

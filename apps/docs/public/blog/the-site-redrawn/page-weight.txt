@@ -1,0 +1,25 @@
+# production before the redesign, 2026-12-20T12:05Z
+/browser html=38502 js=306172 css=37333 font=140700 files=18 total=522707
+/ html=15108 js=309132 css=39193 font=140700 files=19 total=504133
+/docs/browser/get-started html=47950 js=283502 css=22103 font=140700 files=17 total=494255
+/blog html=17488 js=290445 css=34218 font=419608 files=20 total=761759
+/blog/work-moved-out-of-the-call html=20710 js=290445 css=34218 font=419608 files=20 total=764981
+/releases/browser/0-21-0 html=43615 js=283502 css=22103 font=140700 files=17 total=489920
+
+# production after the redesign (commit b1bdb096), 2026-12-20T15:31Z
+/browser html=33963 js=276945 css=45670 font=171424 files=22 total=528002
+/ html=16268 js=312395 css=56910 font=171424 files=23 total=556997
+/docs/browser/get-started html=49834 js=282425 css=45670 font=171424 files=22 total=549353
+/blog html=15113 js=290609 css=56046 font=171424 files=22 total=533192
+/blog/work-moved-out-of-the-call html=23166 js=290609 css=56046 font=171424 files=22 total=541245
+/releases/browser/0-21-0 html=46097 js=282425 css=45670 font=171424 files=22 total=545616
+
+# production after the split (commit f0336238), 2026-12-21T06:48Z
+/ html=36749 js=275594 css=46705 font=171424 files=22 total=530472
+/docs/browser/get-started html=38547 js=281387 css=34663 font=171424 files=22 total=526021
+/blog html=13948 js=289566 css=45039 font=171424 files=22 total=519977
+/blog/work-moved-out-of-the-call html=23231 js=289566 css=45039 font=171424 files=22 total=529260
+/releases/browser/0-21-0 html=34012 js=281387 css=34663 font=171424 files=22 total=521486
+
+# https://turno-cli.wimo.dev, the same commit, 2026-12-21T06:48Z
+/ html=15093 js=307984 css=32483 font=140700 files=18 total=496260

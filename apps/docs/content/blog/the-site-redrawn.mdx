@@ -1,0 +1,163 @@
+---
+title: "turno browser has its own site: a mark that stands for an identity, and motion without a library"
+description: "turno browser now has turno.wimo.dev to itself, with a new look, and turno has its own site at turno-cli.wimo.dev, with the look it had. What each part of the new look means, what moved and what it costs: the docs and release pages measured send 6.4% more bytes than before the redesign, the blog about 31% fewer."
+date: 2026-12-21
+tags: [design]
+product: browser
+measured: 2026-12-21
+method: /blog/the-site-redrawn#what-it-costs
+environment: "Apple M3 MacBook, macOS 27.2.1, curl 8.7.1, zsh; the production site over the internet"
+stat:
+  value: "+6.4%"
+  label: bytes sent for /docs/browser/get-started, before and after
+---
+
+turno browser gives a coding agent a browser that is already signed in to your accounts. It began as a part of turno, the toolkit that keeps a session and its context when you switch between your own accounts, and until 2026-12-21 the two shared one site. They no longer do: turno.wimo.dev is the site of turno browser, drawn with a look of its own, and turno has its site at [turno-cli.wimo.dev](https://turno-cli.wimo.dev) with the look it had before. This post says what moved, what each part of the new look means and what it costs: the docs page measured below sends 6.4% more bytes than it did before the redesign, and the blog about 31% fewer.
+
+## Two sites
+
+| | turno browser | turno |
+|---|---|---|
+| Site | `turno.wimo.dev` | `turno-cli.wimo.dev` |
+| Docs | [`/docs/browser`](/docs/browser) | [`/docs`](https://turno-cli.wimo.dev/docs) |
+| Releases | [`/releases/browser`](/releases/browser) | [`/releases/cli`](https://turno-cli.wimo.dev/releases/cli) |
+| Blog feed | [`/blog/feed.xml`](/blog/feed.xml) | [`/blog/feed.xml`](https://turno-cli.wimo.dev/blog/feed.xml) |
+| Releases feed | [`/releases/browser/feed.xml`](/releases/browser/feed.xml) | [`/releases/cli/feed.xml`](https://turno-cli.wimo.dev/releases/cli/feed.xml) |
+
+The landing of turno browser, which was at `/browser`, is the home of this site now. Its docs, its release pages and the posts about it stay at the addresses they had. Some of its pages sat among turno's and moved. Among them, the findings of `turno-browser doctor` are under [`/docs/browser/troubleshooting`](/docs/browser/troubleshooting), and each old address redirects to its new one. So does the old address of the page on browser identities, which leads to [`/docs/browser/identities`](/docs/browser/identities). The browser's benchmarks are at [`/docs/browser/benchmarks`](/docs/browser/benchmarks); their old address leads to turno's benchmarks page, which keeps a pointer for each section that left.
+
+turno's docs, its release pages and the posts about it moved to the other site, and every address they had here answers with a permanent redirect to its page there. So a link in an old post, a bookmark or a search result still lands on its page. Of the addresses turno had here, the ones that do not redirect are the ones both sites have. `/` and `/es` were turno's home and are the home of turno browser now, and `/blog`, `/es/blog` and the feed hold the browser's posts. `/llms.txt`, `/llms-full.txt` and `/sitemap.xml` list the pages of this site only; turno's are on its own site.
+
+Two things do not carry over by themselves:
+
+- **Feeds.** A feed reader keeps the address it was given. This blog's feed now holds the posts about turno browser, with the two posts that announce a version of each tool together; the other posts about turno are in the feed of its own blog. The feed of all releases, `/releases/feed.xml`, now redirects to the browser's feed, while the list of all releases, `/releases`, redirects to turno's list. So following turno's versions takes the feed of the other site.
+- **Search.** The search box of each site finds that site's pages only.
+
+The footer of every page here links to turno's site.
+
+## The mark stands for an identity
+
+In turno browser an identity is one Chrome profile on your machine, with the sign-ins you made by hand. The agent works inside that profile. The new mark draws that: a lit sphere in the colors of the identity, a dial around it and the agent's cursor inside.
+
+<Figure caption="The mark in the three sample identities of the docs: school, work and personal.">
+  <div className="b-orbs" role="img" aria-label="Three marks side by side, each a lit sphere with a dial around it and a cursor inside, in the colors of the identities school, work and personal.">
+    <span data-id="school"><span className="tb-orb"><i className="tb-dial" /><svg className="tb-orb-cursor" viewBox="0 0 20 22" focusable="false"><path d="M2 2l5.2 16.5 3.1-6.6 6.9-2.6L2 2Z" fill="#fff" stroke="rgba(10,6,32,.35)" strokeWidth=".6" strokeLinejoin="round" /></svg></span><code>{"school"}</code></span>
+    <span data-id="work"><span className="tb-orb"><i className="tb-dial" /><svg className="tb-orb-cursor" viewBox="0 0 20 22" focusable="false"><path d="M2 2l5.2 16.5 3.1-6.6 6.9-2.6L2 2Z" fill="#fff" stroke="rgba(10,6,32,.35)" strokeWidth=".6" strokeLinejoin="round" /></svg></span><code>{"work"}</code></span>
+    <span data-id="personal"><span className="tb-orb"><i className="tb-dial" /><svg className="tb-orb-cursor" viewBox="0 0 20 22" focusable="false"><path d="M2 2l5.2 16.5 3.1-6.6 6.9-2.6L2 2Z" fill="#fff" stroke="rgba(10,6,32,.35)" strokeWidth=".6" strokeLinejoin="round" /></svg></span><code>{"personal"}</code></span>
+  </div>
+</Figure>
+
+The mark it replaces here, three dots over a bar, is turno's own and stays on turno's site.
+
+## Color means an identity
+
+The docs use three sample identities, school, work and personal, and each has a palette of three colors. A page takes its accent, its glows and the fill of its marks from one identity: school, unless the page or a part of it names another. The values, in the light theme:
+
+| Identity | Main | Second | Third |
+|---|---|---|---|
+| school | `#2457f5` | `#8b6cf7` | `#ffbe7a` |
+| work | `#c8381d` | `#f0457e` | `#ffc94d` |
+| personal | `#0b7a5e` | `#2ea8c9` | `#d9e86a` |
+
+On the [landing](/) the three buttons under the browser window switch the identity, and the page's accent and the window's profile chip change with it. In this blog each tag takes one palette: research and design use school, benchmarks and performance use work, debugging uses personal. A post takes the palette of its first tag. Color is never the only signal: a tag is also a word, a bar also has a label, and an outcome that is good or bad uses the two outcome colors with its text.
+
+## The o is a globe
+
+The wordmark is set in Instrument Serif and its o is a globe. On the landing the letter turns into the globe when the page opens; in the header it is drawn already turned. Titles across the site use the same serif, text uses Geist and anything you would type (commands, tool names, flags, labels of data) uses Geist Mono.
+
+This blog used to set its text in a reading serif of its own, loaded only on the blog. It reads in Geist now; turno's blog keeps the reading serif. The one serif a post loads now is the display face of the titles, and it weighs far less than the reading face did; the numbers are in [What it costs](#what-it-costs).
+
+## One rule for figures
+
+Every chart in a post follows the same rule now. It has one scale, said in its header. The baseline is drawn in a neutral tone and the result in the accent. When a measurement has a range, it is drawn as a whisker, and the minimum and maximum are in the table under the chart. Under the chart, one line says how and when it was measured.
+
+A post with a headline number gets that number as its cover; a post without one gets a drawing for its first tag. The cover draws two bars only when the number says by itself how two things compare, such as a change in percent or a multiple: "-19.4%" is one bar at full length and one at 80.6% of it. A number that does not carry a ratio, such as a size in megabytes, gets no bars, because the cover would have to invent the other length.
+
+The eleven diagrams of the browser docs were redrawn with the same tokens, and each one now has a title over it. Their labels and numbers did not change.
+
+## Releases name who made them
+
+A [release page](/releases/browser) ends with the people who made that version: the authors of the commits between the previous tag of that product and this one that touch its package, with the number of commits, and a mark on a first contribution. The accounts of bots are left out. A person is drawn as the mark with the initial of their GitHub login, next to the login; the site stores no photo of anyone.
+
+The site is built from a shallow clone, so git history is not there at build time. A script reads the commits between the git tags and writes one small file, committed to the repository: GitHub logins, counts and a mark for a first contribution, never a name or an address. A version the script has not read yet has no such block.
+
+Above the list of versions, a strip shows when each one came out, a lit orb for a minor version and a small dot for a patch, so the rhythm of releases can be read at a glance.
+
+## Logos name the products
+
+The landing names the agents turno browser works with, the driver under it, the browsers it drives and the projects its comparison lists. The landing, and three diagrams of the docs, show a product's own logo next to its name where the site has one. A logo there does one job: it says which product the row or the tile is about. Each is a trademark of its owner and is not covered by this project's license. [`THIRD_PARTY_NOTICES.md`](https://github.com/wimo-dev/turno/blob/f03362383e776d7395d746534c8bfa6a6c3d5418/THIRD_PARTY_NOTICES.md) lists every one, with the file it is in and who owns it.
+
+## Motion without a library
+
+The prototype of the landing moved with an animation library. The site did not take it, and took no other library in its place: the dependencies in its `package.json` are the same as before the redesign.
+
+The motion is written with what the browser has:
+
+- CSS transitions and keyframes for the drifting light and the opening of the landing;
+- the Web Animations API where a step depends on state, such as the window flying to a small one and back when the moment changes, or a block rising when it enters the view;
+- IntersectionObserver to start a reveal, a counter or a set of bars when it enters the view;
+- requestAnimationFrame for what changes on every frame, such as a counter on its way to its number, the slow sway of the globe in the wordmark and what follows the scroll on the landing.
+
+With `prefers-reduced-motion: reduce` nothing moves by itself: every drawing shows its final state and every counter its final number. The one thing that still moves is the reading progress bar of a post or a docs page, which follows your scroll.
+
+## What it costs
+
+Five pages were fetched from the production site three times: on 2026-12-20 at 12:05 UTC, before the redesign was merged; the same day at 15:31 UTC, after it was merged and deployed; and on 2026-12-21 at 06:48 UTC, after the split. Each number is the bytes of the page's HTML plus every script, stylesheet and font under `/_next/static` that the HTML names, each requested once with Brotli. The landing was at `/browser` in the first two runs and at `/` in the third.
+
+| Page | Before | After the redesign | After the split | Change from before |
+|---|---:|---:|---:|---:|
+| The landing | 522,707 | 528,002 | 530,472 | +1.5% |
+| `/docs/browser/get-started` | 494,255 | 549,353 | 526,021 | +6.4% |
+| `/blog` | 761,759 | 533,192 | 519,977 | -31.7% |
+| `/blog/work-moved-out-of-the-call` | 764,981 | 541,245 | 529,260 | -30.8% |
+| `/releases/browser/0-21-0` | 489,920 | 545,616 | 521,486 | +6.4% |
+
+The docs page and the release page are 6.4% heavier than before the redesign. The blog is lighter by about 31%, and the landing stayed about where it was, 1.5% heavier. Each page also names two to five more files than before. From the first run to the third, split by kind of file, in bytes:
+
+| Page | HTML | Scripts | Stylesheets | Fonts |
+|---|---:|---:|---:|---:|
+| The landing | -1,753 | -30,578 | +9,372 | +30,724 |
+| `/docs/browser/get-started` | -9,403 | -2,115 | +12,560 | +30,724 |
+| `/blog` | -3,540 | -879 | +10,821 | -248,184 |
+| `/blog/work-moved-out-of-the-call` | +2,521 | -879 | +10,821 | -248,184 |
+| `/releases/browser/0-21-0` | -9,603 | -2,115 | +12,560 | +30,724 |
+
+- **The serif.** Instrument Serif is 30,724 bytes of font, and every page loads it now. On the three pages outside the blog it is added, because they had no serif before; on the two blog pages it replaces the reading serif, as the next point says. On the docs page and the release page it is nearly the whole increase: everything else they gained and lost comes to 1,042 and 842 bytes.
+- **The blog's reading serif.** The font of a blog page went from 419,608 to 171,424 bytes: the reading face is gone, and the display serif that replaces it is a fraction of its size. That is the whole of the blog's drop, and it is larger than everything the blog gained.
+- **Stylesheets.** They grew on every page: by 9,372 bytes on the landing, by 10,821 on the blog and by 12,560 on the docs page and the release page.
+- **The landing's scripts.** The landing sends 30,578 bytes less script than the page it replaced, which pays for most of its new font and stylesheets.
+- **The split.** Right after the redesign the docs page and the release page were about 11% heavier than before, and the split brought that down to 6.4%. Their HTML had grown by 1,884 and 2,482 bytes with the redesign and is now 9,403 and 9,603 bytes smaller than before it. Their navigation lists the pages of one product now, the likely reason for the smaller HTML.
+
+turno's home was redrawn with the rest and weighed 556,997 bytes in the second run, against 504,133 before. On its own site it has its earlier look again: fetched from there at the time of the third run, it weighed 496,260 bytes.
+
+The script is [`page-weight.sh`](/blog/the-site-redrawn/page-weight.sh), and [`page-weight.txt`](/blog/the-site-redrawn/page-weight.txt) holds the runs as it printed them, each under a line that says when it ran. It runs in zsh and takes the origin, then the paths:
+
+```sh
+zsh page-weight.sh https://turno.wimo.dev / /docs/browser/get-started /blog /blog/work-moved-out-of-the-call /releases/browser/0-21-0
+```
+
+For each page it fetches the HTML, collects every distinct path under `/_next/static` that ends in `.js`, `.css` or `.woff2`, then requests the HTML and each of those files with `Accept-Encoding: br` and adds up the size of each response body as curl reports it. What it does not measure:
+
+- It is not the transfer size a browser reports. Response headers are not counted, and nothing comes from a cache, so a file that two pages share counts on both.
+- It counts the files the HTML names, not the files a browser ends up loading. A script, stylesheet or font that is requested only later, by a click or by a stylesheet, is not in it.
+- Images are not counted at all. The landing now shows eleven logo images that it did not have in the first run, 48,025 bytes together as curl downloads them, and they are in none of the numbers above.
+- In each run, each page was measured once, and each of its files once, so the numbers carry no range.
+- The first and the third run are about nineteen hours apart, and 29 commits were merged to `main` between them. The redesign and the split are among them; so are the logos, a troubleshooting section for turno browser and changes to the text of docs pages. The script cannot say which commit moved which byte.
+
+Three more costs, none of them in bytes:
+
+- **Drawings can drift.** The landing draws the browser window, the live view and the side panel in the page's own style instead of showing screenshots. A drawing does not change when the product does. The docs keep the screenshots of the real screens, and the landing says so in the section that draws the live view and the side panel.
+- **Spanish is partial.** The landing and the labels of every page are translated. No docs page and no post is; a docs page shows in English under a line that says so.
+- **Old screenshots.** The tone that stood for "work" was purple (`#6a45f0`) and is red now (`#c8381d`), and "personal" went from green (`#127a3e`) to teal (`#0b7a5e`). A screenshot of the old site in a post or a talk no longer matches.
+
+## Sources
+
+- The redesign, with every file: [pull request 696](https://github.com/wimo-dev/turno/pull/696).
+- The split: turno's site as a second app in [pull request 712](https://github.com/wimo-dev/turno/pull/712), the landing at the root in [pull request 721](https://github.com/wimo-dev/turno/pull/721), the browser's troubleshooting and benchmarks pages in [pull request 725](https://github.com/wimo-dev/turno/pull/725), and the move of turno's pages with their redirects in [pull request 728](https://github.com/wimo-dev/turno/pull/728). The redirects are in [`apps/docs/next.config.mjs`](https://github.com/wimo-dev/turno/blob/f03362383e776d7395d746534c8bfa6a6c3d5418/apps/docs/next.config.mjs).
+- The logos: [pull request 713](https://github.com/wimo-dev/turno/pull/713).
+- The landing: [turno browser](/). The comparison it carries is the data of [Browser tools compared](/docs/browser/alternatives).
+- The palettes: [`apps/docs/app/global.css`](https://github.com/wimo-dev/turno/blob/f03362383e776d7395d746534c8bfa6a6c3d5418/apps/docs/app/global.css); the mark, the wordmark and the motion helpers: [`apps/docs/app/brand.css`](https://github.com/wimo-dev/turno/blob/f03362383e776d7395d746534c8bfa6a6c3d5418/apps/docs/app/brand.css); the palette of each tag: [`apps/docs/components/blog/tags.tsx`](https://github.com/wimo-dev/turno/blob/f03362383e776d7395d746534c8bfa6a6c3d5418/apps/docs/components/blog/tags.tsx).
+- How a post, its figures and its cover are written: [`docs/BLOG.md`](https://github.com/wimo-dev/turno/blob/f03362383e776d7395d746534c8bfa6a6c3d5418/docs/BLOG.md) and [`apps/docs/components/blog/cover.tsx`](https://github.com/wimo-dev/turno/blob/f03362383e776d7395d746534c8bfa6a6c3d5418/apps/docs/components/blog/cover.tsx).
+- The script that writes who made each release: [`apps/docs/scripts/contributors.mjs`](https://github.com/wimo-dev/turno/blob/f03362383e776d7395d746534c8bfa6a6c3d5418/apps/docs/scripts/contributors.mjs).
+- The logos and marks of other products on the site, where each one is and who owns it: [`THIRD_PARTY_NOTICES.md`](https://github.com/wimo-dev/turno/blob/f03362383e776d7395d746534c8bfa6a6c3d5418/THIRD_PARTY_NOTICES.md).
+- The measurement of this post: [`page-weight.sh`](/blog/the-site-redrawn/page-weight.sh) and its output, [`page-weight.txt`](/blog/the-site-redrawn/page-weight.txt).
