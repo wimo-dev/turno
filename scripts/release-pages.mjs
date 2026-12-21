@@ -175,6 +175,8 @@ export function renderPage({
   const opening = mdxText(description.replace(/\\/g, "\\\\"));
   const intro = [first ? opening : undefined, siblingLink ? `It goes with ${siblingLink}.` : undefined];
   const body = [intro.filter(Boolean).join(" ") || opening];
+  // Only turno-cli's page asks to update both together: a turno-browser page's Upgrade block
+  // already says that `turno upgrade` brings turno-browser too.
   const together = product === "cli" && withTags.some((t) => t.startsWith("turno-browser@"));
   if (upgrade.length || together) {
     const items = [

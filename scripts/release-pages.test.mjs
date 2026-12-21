@@ -80,6 +80,41 @@ test("the CLI page leaves shared changesets to the browser page and links it", (
   assert.match(page, /## Changes\n\n- `turno help` lists \[the docs\]\(\/docs\/cli\)\.\n\n## Links/);
 });
 
+test("only a turno-cli page asks to update turno-cli and turno-browser together", () => {
+  const together = /Update `turno-cli` and `turno-browser` together/;
+  const browser = (section) =>
+    renderPage({
+      product: "browser",
+      title: "turno-browser",
+      package: "turno-browser",
+      dir: "browser",
+      version: "0.12.0",
+      date: "2026-12-01",
+      section,
+      withTags: ["turno-cli@0.6.3"],
+    });
+  // A turno-browser page released with turno-cli: its Upgrade block has its own items only, and
+  // without any it has no Upgrade block.
+  const withUpgrade = browser(BROWSER);
+  assert.match(withUpgrade, /## Upgrade\n/);
+  assert.doesNotMatch(withUpgrade, together);
+  const without = browser("### Patch Changes\n\n- eeeeeee: A fix.");
+  assert.doesNotMatch(without, together);
+  assert.doesNotMatch(without, /## Upgrade/);
+  // The turno-cli page of the same release keeps it.
+  const cli = renderPage({
+    product: "cli",
+    title: "turno",
+    package: "turno-cli",
+    dir: "turno",
+    version: "0.6.3",
+    date: "2026-12-01",
+    section: CLI,
+    withTags: ["turno-browser@0.12.0"],
+  });
+  assert.match(cli, together);
+});
+
 test("a page writes links to its own product's site as paths, and keeps the other site's", () => {
   const text = "[a](https://turno-cli.wimo.dev/docs/x) [b](https://turno.wimo.dev/docs/browser/y)";
   assert.equal(sitePaths(text, "cli"), "[a](/docs/x) [b](https://turno.wimo.dev/docs/browser/y)");
