@@ -43,4 +43,4 @@ All three honor `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `XDG_DATA_HOME`. `turno 
 
 ## How these pages are made
 
-`apps/docs/scripts/generate.mjs` in the turno repository writes them: it runs the built CLI in a throwaway HOME for the help text, reads the command registry, the known config keys, the exit code table and the checks of `turno doctor` from the source, and compares the `mcp.toml` keys the parser reads with the documented ones. [Troubleshooting](/docs/troubleshooting) is generated the same way, one page per finding of `turno doctor`.
+`apps/cli-site/scripts/generate.mjs` in the turno repository writes them: it runs the built CLI in a throwaway HOME for the help text, reads the command registry, the known config keys, the exit code table and the checks of `turno doctor` from the source, and compares the `mcp.toml` keys the parser reads with the documented ones. [Troubleshooting](/docs/troubleshooting) is generated the same way, one page per finding of `turno doctor`.
