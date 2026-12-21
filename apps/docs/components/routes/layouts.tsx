@@ -50,7 +50,7 @@ export function DocsLayoutView({ lang, children }: { lang: string; children: Rea
         themeSwitch={{ enabled: false }}
         slots={{ navTitle: NoNavTitle, header: DocsSubnav, languageSelect: false }}
         sidebar={{
-          banner: <AreaTabs lists={areaLists(tree, lang)} prefix={localePath(lang, "")} label={AREAS_LABEL[lang] ?? AREAS_LABEL.en!} />,
+          banner: <AreaTabs areas={areaLists(tree, lang)} label={AREAS_LABEL[lang] ?? AREAS_LABEL.en!} />,
         }}
       >
         {/* The light behind the top of every docs page, under the sidebar, the page and the rail. */}

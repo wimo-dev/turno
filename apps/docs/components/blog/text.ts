@@ -7,7 +7,7 @@
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 const en = {
-  kick: "the turno blog",
+  kick: "the turno browser blog",
   breadcrumb: "Breadcrumb",
   title: ["Notes from ", "the build"] as readonly [string, string],
   posts: (n: number) => plural(n, "post", "posts"),
@@ -83,7 +83,7 @@ const en = {
 export type BlogText = typeof en;
 
 const es: BlogText = {
-  kick: "el blog de turno",
+  kick: "el blog de turno browser",
   breadcrumb: "Ruta de navegación",
   title: ["Notas de ", "la construcción"],
   posts: (n) => plural(n, "artículo", "artículos"),

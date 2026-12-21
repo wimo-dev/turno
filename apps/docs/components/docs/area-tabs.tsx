@@ -2,20 +2,17 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { AreaLists } from "@/lib/areas";
-import { productOf, withoutPrefix } from "@/lib/products";
+import type { AreaLink } from "@/lib/areas";
 
 /**
- * The areas of the product the page is about, at the top of the sidebar: turno's on its pages,
- * turno-browser's on its docs and releases, and both products' releases on the combined list.
- * Each area is a folder with its own sidebar, so this is how a reader moves between them. Drawn
- * like the landing's identity picker: a tinted box with a mono label, the current area raised on
- * the window color.
+ * The areas of the site at the top of the sidebar: turno-browser's docs, releases and
+ * troubleshooting. Each area is a folder with its own sidebar, so this is how a reader moves
+ * between them. Drawn like the landing's identity picker: a tinted box with a mono label, the
+ * current area raised on the window color.
  */
-export function AreaTabs({ lists, prefix, label }: { lists: AreaLists; prefix: string; label: string }) {
+export function AreaTabs({ areas, label }: { areas: AreaLink[]; label: string }) {
   const pathname = usePathname();
-  const areas = lists[productOf(withoutPrefix(pathname, prefix))];
-  // Areas nest (/docs holds /docs/reference), so the longest matching prefix is the current one.
+  // Areas nest (/docs/browser holds /docs/browser/troubleshooting), so the longest matching prefix is the current one.
   const current = areas
     .filter((area) => pathname === area.href || pathname.startsWith(`${area.href}/`))
     .sort((a, b) => b.href.length - a.href.length)[0];

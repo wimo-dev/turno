@@ -1,6 +1,6 @@
 {
   "title": "Blog",
-  "description": "Technical notes from building turno and turno-browser",
+  "description": "Technical notes from building turno browser",
   "root": true,
   "pages": [
     "index",

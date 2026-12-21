@@ -40,9 +40,9 @@ jobs:
           persist-credentials: false
       # One job for both sites, so a queued runner is taken once. On a pull request each site is
       # checked only when its folder or the inputs of its generated pages change; the base is
-      # fetched shallow and compared tree to tree, as in ci.yml. apps/cli-site also links the pages
-      # of turno browser that live in apps/docs, so a change to them checks both sites. A base that
-      # cannot be read, and every push to main, checks both.
+      # fetched shallow and compared tree to tree, as in ci.yml. Each site links the other's pages,
+      # so a change to the pages of one checks both sites. A base that cannot be read, and every
+      # push to main, checks both.
       - name: Sites to check
         id: scope
         env:
@@ -53,9 +53,8 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ -n "$BASE" ] &&
             git fetch --no-tags --depth=1 origin "$BASE" && changed=$(git diff --no-renames --name-only "$BASE" HEAD); then
             inputs='docs/|packages/[^/]+/src/|packages/[^/]+/package\.json$|pnpm-lock\.yaml$|\.github/workflows/docs\.yml$'
-            browser='apps/docs/content/(docs/browser/|releases/browser/)'
-            echo "$changed" | grep -qE "^(apps/docs/|$inputs)" || docs=false
-            echo "$changed" | grep -qE "^(apps/cli-site/|$browser|$inputs)" || cli=false
+            echo "$changed" | grep -qE "^(apps/docs/|apps/cli-site/content/|$inputs)" || docs=false
+            echo "$changed" | grep -qE "^(apps/cli-site/|apps/docs/content/|$inputs)" || cli=false
           fi
           echo "docs=$docs" >> "$GITHUB_OUTPUT"
           echo "cli=$cli" >> "$GITHUB_OUTPUT"
@@ -75,19 +74,32 @@ jobs:
       - name: Build the site (apps/docs)
         if: steps.scope.outputs.docs == 'true'
         run: pnpm docs:build
-      - name: Internal links and anchors (apps/docs)
-        if: steps.scope.outputs.docs == 'true'
-        run: pnpm --filter turno-docs run links
       - name: Generated pages match the code (apps/cli-site)
         if: steps.scope.outputs.cli == 'true'
         run: pnpm --filter turno-cli-site run generate:check
       - name: Build the site (apps/cli-site)
         if: steps.scope.outputs.cli == 'true'
         run: pnpm cli-site:build
-      # Links to turno.wimo.dev are checked too. When both sites were built in this job (every push
-      # to main, and a pull request that changes both or changes turno browser's pages), they are
-      # checked on the build of apps/docs, served on a second port, and a broken one fails.
+      # Each site's links to the other site are checked too. When both sites were built in this job
+      # (every push to main, and a pull request that changes both or the pages of one), they are
+      # checked on the build of the other site, served on a second port, and a broken one fails.
       # Otherwise they are checked on the live site and a broken one is a warning.
+      - name: Internal links and anchors, and links to turno-cli.wimo.dev (apps/docs)
+        if: steps.scope.outputs.docs == 'true'
+        env:
+          STRICT: ${{ steps.scope.outputs.docs == 'true' && steps.scope.outputs.cli == 'true' }}
+        run: |
+          if [ "$STRICT" != true ]; then
+            pnpm --filter turno-docs run links
+            exit 0
+          fi
+          PORT=4321 pnpm --filter turno-cli-site run start > /dev/null 2>&1 &
+          peer=$!
+          for _ in $(seq 1 100); do curl -sf -o /dev/null http://127.0.0.1:4321/llms.txt && break; sleep 0.2; done
+          status=0
+          PEER_ORIGIN=http://127.0.0.1:4321 PEER_STRICT=1 pnpm --filter turno-docs run links || status=$?
+          kill "$peer"
+          exit "$status"
       - name: Internal links and anchors, and links to turno.wimo.dev (apps/cli-site)
         if: steps.scope.outputs.cli == 'true'
         env:
