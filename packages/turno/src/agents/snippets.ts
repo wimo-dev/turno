@@ -6,7 +6,7 @@ import { gatewayUrl } from "./adapter.js";
  * from TURNO_MCPD_TOKEN where the agent expands variables, and says so where it does not.
  */
 
-export const SNIPPET_AGENTS = ["opencode", "gemini", "goose", "crush", "droid", "kiro"] as const;
+export const SNIPPET_AGENTS = ["opencode", "gemini", "antigravity", "goose", "crush", "droid", "kiro"] as const;
 export type SnippetAgent = (typeof SNIPPET_AGENTS)[number];
 
 export function isSnippetAgent(v: string): v is SnippetAgent {
@@ -65,6 +65,19 @@ export function gatewaySnippet(
           mcpServers: each((n) => ({ httpUrl: url(port, n), headers: headers(profile, "${TURNO_MCPD_TOKEN}") })),
         }),
         notes: [TOKEN_ENV],
+      };
+    case "antigravity":
+      return {
+        file: "~/.gemini/config/mcp_config.json (or .agents/mcp_config.json in a project)",
+        text: json({
+          mcpServers: each((n) => ({
+            serverUrl: url(port, n),
+            headers: headers(profile, `<paste the token from ${tokenFile}>`),
+          })),
+        }),
+        notes: [
+          "Antigravity CLI does not document variable expansion in headers: paste the token by hand and keep the file private (chmod 600).",
+        ],
       };
     case "goose": {
       const lines = ["extensions:"];

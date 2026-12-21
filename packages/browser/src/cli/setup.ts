@@ -23,7 +23,7 @@ import type { Ctx } from "./context.js";
  * agent's config is the person's (inside turno, `turno mcp sync` writes it from mcp.toml).
  */
 
-export const SETUP_AGENTS = ["claude-code", "codex", "cursor", "copilot", "gemini", "json"] as const;
+export const SETUP_AGENTS = ["claude-code", "codex", "cursor", "copilot", "gemini", "antigravity", "json"] as const;
 export type SetupAgent = (typeof SETUP_AGENTS)[number];
 
 /** `setup --json`: one object. */
@@ -107,8 +107,8 @@ export function mcpCommand(
 
 /**
  * The agent's `mcp add` words with `env` set, or null. Each flag goes where its docs show it:
- * claude's, codex's and gemini's right after `add`, before another option (claude's `-e` takes
- * every word up to the next option; gemini's, one value per flag); copilot's after the name, before `--`.
+ * claude's, codex's, gemini's and agy's right after `add`, before another option (claude's `-e` takes
+ * every word up to the next option; gemini's and agy's, one value per flag); copilot's after the name, before `--`.
  */
 export function addWords(
   agent: SetupAgent,
@@ -185,6 +185,14 @@ export function setupConfig(
         config: json({ mcpServers: { [server]: stdio } }),
         notes: [`When the file has other settings, add the "${server}" entry to its mcpServers.`],
       };
+    case "antigravity":
+      return {
+        ...base,
+        file: "~/.gemini/config/mcp_config.json (or .agents/mcp_config.json in a project)",
+        shell: add && shellLine(add),
+        config: json({ mcpServers: { [server]: stdio } }),
+        notes: [`When the file has other servers, add the "${server}" entry to its mcpServers.`],
+      };
     case "json":
       return {
         ...base,
@@ -202,6 +210,7 @@ export const AGENT_NAMES: Record<SetupAgent, string> = {
   cursor: AGENTS.cursor.label,
   copilot: AGENTS.copilot.label,
   gemini: AGENTS.gemini.label,
+  antigravity: AGENTS.antigravity.label,
   json: "any MCP client",
 };
 
@@ -214,6 +223,7 @@ Agents:
   cursor       an mcpServers entry for ~/.cursor/mcp.json
   copilot      an mcpServers entry for ~/.copilot/mcp-config.json, and the copilot mcp add command
   gemini       an mcpServers entry for ~/.gemini/settings.json, and the gemini mcp add command
+  antigravity  an mcpServers entry for ~/.gemini/config/mcp_config.json, and the agy mcp add command
   json         the generic mcpServers entry other MCP clients read
 
 Without --identity it uses the only identity there is. The agent then starts turno-browser-mcp

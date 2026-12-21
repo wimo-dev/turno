@@ -616,7 +616,7 @@ function subcommands(c: Ctx): Record<string, Sub> {
         },
         setup: {
           summary: "print the MCP config that gives an agent an identity (Claude Code, Codex, Cursor...)",
-          synopsis: "<claude-code|codex|cursor|copilot|gemini|json> [--identity <id>] [--json]",
+          synopsis: "<claude-code|codex|cursor|copilot|gemini|antigravity|json> [--identity <id>] [--json]",
           details: SETUP_DETAILS,
           flags: ["--identity", "--json"],
           json: SETUP_JSON,

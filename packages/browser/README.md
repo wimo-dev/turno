@@ -181,7 +181,7 @@ settings are worked out at every launch and never written into `identity.json`;
 ## On its own, or with turno
 
 **On its own.** turno-browser is its own package: it does not need turno. `turno-browser setup
-<agent>` prints the config for Claude Code, Codex, Cursor, Copilot or Gemini (or a generic JSON
+<agent>` prints the config for Claude Code, Codex, Cursor, Copilot, Gemini or Antigravity (or a generic JSON
 entry), and writes nothing. The agent then runs `turno-browser-mcp --identity <id>` when it needs
 the browser. From a terminal, `turno-browser do` reaches the same browser through a background
 server it starts on demand:

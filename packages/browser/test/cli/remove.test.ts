@@ -333,6 +333,25 @@ describe("turno-browser remove", () => {
     expect(seen).toEqual([profile.CLAUDE_CONFIG_DIR]);
     expect(JSON.parse(readFileSync(join(profile.CLAUDE_CONFIG_DIR!, ".claude.json"), "utf8")).mcpServers).toEqual({});
   });
+  it("takes the identity out of Antigravity CLI's file with agy mcp remove, disabled there or not", async () => {
+    installed("agy");
+    const file = join(sb.home, ".gemini", "config", "mcp_config.json");
+    mkdirSync(join(file, ".."), { recursive: true });
+    for (const disabled of [true, false]) {
+      api.addIdentity("school", sb.env);
+      const entry = { command: "turno-browser-mcp", args: ["--identity", "school"], disabled };
+      writeFileSync(file, JSON.stringify({ mcpServers: { "browser-school": entry } }));
+      const calls: string[][] = [];
+      const exec: ExecCommand = async (command, args) => {
+        calls.push([command, ...args]);
+        writeFileSync(file, JSON.stringify({ mcpServers: {} }));
+        return { code: 0, output: "" };
+      };
+      expect(await cli(api, { exec }).run("remove", ["school", "--yes", "--json"], fakeIo(sb.env))).toBe(0);
+      expect(calls).toEqual([["agy", "mcp", "remove", "browser-school"]]);
+    }
+  });
+
   it("reads agent files with comments, and lists one it cannot parse as not checked unless no key names the server", async () => {
     api.addIdentity("school", sb.env);
     writeFileSync(join(sb.home, ".claude.json"), '{"mcpServers":{"browser-school":{"command":"turno-browser-mcp",');
