@@ -141,12 +141,12 @@ jobs:
       # Every tape runs turno demo in throwaway HOMEs under /tmp. Ports, pids and times differ
       # between runs, so the result is uploaded for review, not compared with the committed files.
       - name: Render the tapes
-        run: pnpm docs:tapes
+        run: pnpm cli-site:tapes
         env:
           VHS_NO_SANDBOX: "true"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: recordings
-          path: apps/docs/content/recordings/
+          path: apps/cli-site/content/recordings/
           if-no-files-found: error
           retention-days: 14

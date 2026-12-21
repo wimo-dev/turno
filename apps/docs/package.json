@@ -14,7 +14,6 @@
     "generate": "node scripts/generate.mjs",
     "generate:check": "node scripts/generate.mjs --check",
     "links": "node scripts/check-links.mjs",
-    "tapes": "node scripts/render-tapes.mjs",
     "typecheck": "next typegen && tsc --noEmit"
   },
   "devDependencies": {

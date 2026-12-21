@@ -541,7 +541,7 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
 }
 
 /* ------------------------------------------------------------------------------------------ */
-/* Code blocks (components/docs/code-block.tsx, components/install.tsx, recording.tsx)      */
+/* Code blocks (components/docs/code-block.tsx, components/install.tsx)                     */
 /* ------------------------------------------------------------------------------------------ */
 
 /*

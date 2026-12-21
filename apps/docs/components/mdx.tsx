@@ -23,7 +23,6 @@ import { TabMemory } from "@/components/diagrams/tab-memory";
 import { VaultSignIn } from "@/components/diagrams/vault-sign-in";
 import { PostList } from "@/components/blog/post-list";
 import { Install } from "@/components/install";
-import { Recording } from "@/components/recording";
 import { Highlight } from "@/components/releases/highlight";
 import { ReleaseList } from "@/components/releases/release-list";
 import { Upgrade } from "@/components/releases/upgrade";
@@ -49,7 +48,6 @@ export function getMDXComponents(components?: MDXComponents) {
     Step,
     Steps,
     Install,
-    Recording,
     GatewayDiagram,
     FolderTree,
     StatusLine,

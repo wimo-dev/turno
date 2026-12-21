@@ -62,10 +62,10 @@ const DOTS = (
 );
 
 /**
- * A code block of the docs: `cb` is the dark block with the dots, `out` the light one. Shared by
- * the fenced blocks (DocsPre) and the terminal recordings (components/recording.tsx).
+ * A code block of the docs: `cb` is the dark block with the dots, `out` the light one. Used by
+ * the fenced blocks (DocsPre).
  */
-export function CodeFrame({
+function CodeFrame({
   kind,
   title,
   className,
