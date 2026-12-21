@@ -1,21 +1,14 @@
-// Reads the findings `turno doctor`, `turno doctor --security` and `turno browser doctor` can
-// report, straight from the TypeScript source: every object literal (or `add(...)` call) that
-// carries a level and a text. The checks have no id in the code, so the catalog in
-// reference/doctor-checks.json gives each one a stable id; generate.mjs fails when the two
-// disagree.
+// Reads the findings `turno browser doctor` can report, straight from the TypeScript source:
+// every object literal (or `add(...)` call) that carries a level and a text. The findings of
+// `turno doctor` are documented on turno's own site. The checks have no id in the code, so the
+// catalog in reference/doctor-checks.json gives each one a stable id; generate.mjs fails when
+// the two disagree.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 
 /** Source files that build doctor checks, with the command that reports them. */
-export const DOCTOR_SOURCES = [
-  { file: "packages/turno/src/cli/commands/doctor.ts", command: "turno doctor" },
-  { file: "packages/turno/src/core/profiles.ts", command: "turno doctor", only: "configFindings", level: "warn", area: "config" },
-  { file: "packages/turno/src/mcpd/health.ts", command: "turno doctor", area: "gateway" },
-  { file: "packages/turno/src/cli/commands/rotate-service.ts", command: "turno doctor", area: "rotate" },
-  { file: "packages/turno/src/cli/security.ts", command: "turno doctor --security", area: "security" },
-  { file: "packages/browser/src/doctor.ts", command: "turno browser doctor" },
-];
+export const DOCTOR_SOURCES = [{ file: "packages/browser/src/doctor.ts", command: "turno browser doctor" }];
 
 const LEVELS = new Set(["ok", "warn", "fail", "info"]);
 

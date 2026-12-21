@@ -5,7 +5,8 @@ import { packageLabel, releaseDate, releasedPackage } from "@/components/release
 import { type PostPage, relatedPosts } from "@/lib/blog";
 import { AUTHOR, lastChange } from "@/lib/blog-frontmatter";
 import { localePath } from "@/lib/layout.shared";
-import { releasePageOf } from "@/lib/releases";
+import { siteHref } from "@/lib/other-site";
+import { releaseLinkOf } from "@/lib/releases";
 import { Cover } from "./cover";
 import { PostCard } from "./post-list";
 import { PostActions } from "./post-actions";
@@ -38,11 +39,11 @@ function Out({ href, className, children }: { href: string; className?: string; 
   );
 }
 
-/** The releases a post is about, each with its page on this site, or its GitHub release when the package has none. */
+/** The releases a post is about, each with its page on this site or on turno's, or its GitHub release when the package has none. */
 function postReleases(page: PostPage, lang: string) {
   return (page.data.releases ?? []).map((tag) => {
-    const release = releasePageOf(tag, lang);
-    return { tag, label: packageLabel(tag), href: release ? release.url : releasedPackage(tag).release, onSite: release !== undefined };
+    const release = releaseLinkOf(tag, lang);
+    return { tag, label: packageLabel(tag), href: release ?? releasedPackage(tag).release, onSite: release !== undefined };
   });
 }
 
@@ -121,6 +122,7 @@ export function PostHeader({ page, lang, contentLang }: { page: PostPage; lang: 
 export function PostCover({ page, lang }: { page: PostPage; lang: string }) {
   const t = blogText(lang);
   const { measured, method, stat } = page.data;
+  // A method written as a path that moved in the split leads to its new address (lib/other-site.ts).
   return (
     <div className="b-post-cover tb-in" style={step(4)}>
       <Cover page={page} kind="post">
@@ -129,7 +131,7 @@ export function PostCover({ page, lang }: { page: PostPage; lang: string }) {
             <span className="tb-pill tb-pill-m">
               {t.measured} {measured}
             </span>
-            <Out href={method} className="tb-pill tb-pill-m">
+            <Out href={siteHref(method)} className="tb-pill tb-pill-m">
               {t.howMeasured}
             </Out>
           </div>
@@ -174,7 +176,7 @@ export function PostEnd({ page, lang, sourceUrl }: { page: PostPage; lang: strin
         <ul className="b-src">
           {measured && method ? (
             <li>
-              <Out href={method}>
+              <Out href={siteHref(method)}>
                 <small>{t.method}</small>
                 <span>
                   {t.howMeasured}, {measured}

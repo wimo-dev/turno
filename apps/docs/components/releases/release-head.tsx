@@ -7,7 +7,7 @@ import { postsOfRelease } from "@/lib/blog";
 import { localePath } from "@/lib/layout.shared";
 import type { ReleaseNotes } from "@/lib/release-notes";
 import { PRODUCTS } from "@/lib/release-frontmatter";
-import { type ReleasePage, releaseNeighbors, releasePageOf, releasePages } from "@/lib/releases";
+import { type ReleasePage, releaseLinkOf, releaseNeighbors, releasePages } from "@/lib/releases";
 import { packageLabel, releaseDate, releasedPackage } from "./data";
 import { releaseText } from "./text";
 
@@ -41,14 +41,15 @@ export function ReleaseHead({
   const pkg = releasedPackage(`${PRODUCTS[product].package}@${version}`);
   const { older } = releaseNeighbors(page, lang);
   const latest = releasePages(lang, product)[0]?.url === page.url;
-  const siblings = (page.data.with ?? []).map((tag) => ({ tag, pkg: releasedPackage(tag), page: releasePageOf(tag, lang) }));
+  const siblings = (page.data.with ?? []).map((tag) => ({ tag, pkg: releasedPackage(tag), href: releaseLinkOf(tag, lang) }));
   const posts = postsOfRelease(`${pkg.name}@${version}`, lang);
 
   return (
     <header className="d-head d-head-release">
       {fallback ? <p className="d-fallback">{fallback}</p> : null}
       <p className="d-crumb tb-in" style={step(0)}>
-        <Link href={localePath(lang, "/releases")}>{t.releases}</Link>
+        {/* The site lists one product's releases: turno's are on its own site. */}
+        <Link href={localePath(lang, `/releases/${product}`)}>{t.releases}</Link>
         <span aria-hidden className="d-crumb-sep">
           /
         </span>
@@ -97,12 +98,13 @@ export function ReleaseHead({
         </a>
         {siblings.map((sibling) => {
           const label = `${t.with} ${packageLabel(sibling.tag)}`;
-          return sibling.page ? (
-            <Link key={sibling.pkg.name} href={sibling.page.url} className="tb-ch d-action">
+          // Its page here, its page on turno's site, or its GitHub release.
+          return sibling.href?.startsWith("/") ? (
+            <Link key={sibling.pkg.name} href={sibling.href} className="tb-ch d-action">
               {label}
             </Link>
           ) : (
-            <a key={sibling.pkg.name} href={sibling.pkg.release} rel="noreferrer noopener" className="tb-ch d-action">
+            <a key={sibling.pkg.name} href={sibling.href ?? sibling.pkg.release} rel="noreferrer noopener" className="tb-ch d-action">
               {label}
               <span aria-hidden> ↗</span>
             </a>

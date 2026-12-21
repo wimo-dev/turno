@@ -62,11 +62,21 @@ test("takes one version's section of a CHANGELOG", () => {
   assert.equal(changelogSection(CHANGELOG, "9.9.9"), "");
 });
 
-test("release notes link the release page, or the list when the version has none", () => {
+test("release notes link the release page on its product's site, or the list when the version has none", () => {
   const withPage = releaseNotes({ changelog: CHANGELOG, name: "turno-cli", version: "0.3.0", hasPage: true });
-  assert.match(withPage, /^What's new in turno-cli 0\.3\.0: https:\/\/turno\.wimo\.dev\/releases\/cli\/0-3-0\n/);
+  assert.match(withPage, /^What's new in turno-cli 0\.3\.0: https:\/\/turno-cli\.wimo\.dev\/releases\/cli\/0-3-0\n/);
   assert.match(withPage, /- abc1234: New thing\./);
   assert.doesNotMatch(withPage, /Old thing/);
+  const browser = releaseNotes({ changelog: "", name: "turno-browser", version: "0.21.1", hasPage: true });
+  assert.match(
+    browser,
+    /^What's new in turno-browser 0\.21\.1: https:\/\/turno\.wimo\.dev\/releases\/browser\/0-21-1\n/,
+  );
   const without = releaseNotes({ changelog: "", name: "turno-core", version: "0.1.2", hasPage: false });
-  assert.match(without, /^Every release of turno: https:\/\/turno\.wimo\.dev\/releases\n\nSee CHANGELOG\.md\./);
+  assert.match(
+    without,
+    /^Every release of turno: https:\/\/turno-cli\.wimo\.dev\/releases\/cli\n\nSee CHANGELOG\.md\./,
+  );
+  const prerelease = releaseNotes({ changelog: "", name: "turno-browser", version: "0.22.0-next.0", hasPage: false });
+  assert.match(prerelease, /^Every release of turno-browser: https:\/\/turno\.wimo\.dev\/releases\/browser\n/);
 });

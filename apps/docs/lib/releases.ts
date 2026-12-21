@@ -1,3 +1,5 @@
+import { localePath } from "@/lib/layout.shared";
+import { movedHref } from "@/lib/other-site";
 import contributors from "@/lib/release-contributors.json";
 import { compareVersions, PRODUCTS, type Product, parseTag, parseVersion, type ReleaseFrontmatter } from "@/lib/release-frontmatter";
 import { type SourcePage, source } from "@/lib/source";
@@ -44,6 +46,19 @@ export function releasePageOf(tag: string, lang: string): ReleasePage | undefine
   const product = (Object.keys(PRODUCTS) as Product[]).find((p) => PRODUCTS[p].package === parsed?.name);
   if (!parsed || !product) return undefined;
   return releasePages(lang, product).find((page) => page.data.version === parsed.version);
+}
+
+/**
+ * Where the release notes of a package written as its git tag are: its page on this site; for a
+ * version of turno, its page on turno's site; otherwise undefined, and the caller links the
+ * GitHub release.
+ */
+export function releaseLinkOf(tag: string, lang: string): string | undefined {
+  const local = releasePageOf(tag, lang);
+  if (local) return local.url;
+  const parsed = parseTag(tag);
+  if (parsed?.name !== PRODUCTS.cli.package) return undefined;
+  return movedHref(localePath(lang, `/releases/cli/${parsed.version.replaceAll(".", "-")}`));
 }
 
 /** The newest release of each product in one language, for the version chip of the header. */

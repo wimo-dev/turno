@@ -28,7 +28,7 @@
     "library",
     "troubleshooting",
     "benchmarks",
-    "[Environment variables](/docs/reference/environment)",
+    "[Environment variables](https://turno-cli.wimo.dev/docs/reference/environment)",
     "alternatives",
     "---Releases---",
     "[What's new](/releases/browser)"

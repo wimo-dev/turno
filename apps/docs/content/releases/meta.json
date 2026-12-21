@@ -1,10 +1,8 @@
 {
   "title": "Releases",
-  "description": "What is new in each version of turno and turno-browser",
+  "description": "What is new in each version of turno-browser",
   "root": true,
   "pages": [
-    "index",
-    "cli",
     "browser"
   ]
 }

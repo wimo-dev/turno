@@ -1,13 +1,13 @@
 # turno: rules for agents working in this repository
 
 Start with the public docs: `CONTRIBUTING.md` for the setup and the rules for changes,
-`docs/` and `apps/docs` for how turno works, `SECURITY.md` for what it stores and how releases
-are built.
+`docs/` and `apps/cli-site` for how turno works, `apps/docs` for turno browser, `SECURITY.md`
+for what it stores and how releases are built.
 
 ## Hard rules
 
 - English everywhere in the repository: code, comments, CLI output, docs, commits. The
-  only Spanish is `README.es.md` and the `*.es.mdx` pages of the docs site.
+  only Spanish is `README.es.md` and the `*.es.mdx` pages of the two sites.
 - Never use the em dash character (U+2014). `pnpm check` fails if one appears.
 - Conventional Commits (`feat(mcpd): ...`, `fix(cli): ...`). No `Co-Authored-By`, no
   `Generated with`, no attribution trailers of any kind. The only author is the owner.
@@ -36,8 +36,10 @@ are built.
 - New commands go in `cli/registry.ts`; keep old names as aliases there. Writes to user files go
   through `core/journal.ts` so `turno undo` can revert them. Read commands take `--json`,
   write commands take `--dry-run` (shared flags in `cli/args.ts`).
-- The docs site is `apps/docs`. Its reference and troubleshooting pages are
-  generated: after changing a command's help, a config or `mcp.toml` key, an exit code or a
-  doctor check, run `pnpm build && pnpm docs:generate` and commit the result (a new doctor
-  warning or failure also needs an entry in `apps/docs/reference/doctor-checks.mjs`).
-  `pnpm docs:check` runs what the `docs` workflow runs; `pnpm docs:dev` previews the site.
+- turno's site is `apps/cli-site` (turno-cli.wimo.dev) and turno browser's is `apps/docs`
+  (turno.wimo.dev). Their reference and troubleshooting pages are generated: after changing a
+  command's help, a config or `mcp.toml` key, an exit code or a doctor check, run `pnpm build`,
+  then `pnpm cli-site:generate` (turno) or `pnpm docs:generate` (turno browser), and commit the
+  result (a new doctor warning or failure also needs an entry in `reference/doctor-checks.mjs`
+  of that app). `pnpm cli-site:check` and `pnpm docs:check` run what the `docs` workflow runs;
+  `pnpm cli-site:dev` and `pnpm docs:dev` preview each site.

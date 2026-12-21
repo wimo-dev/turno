@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mdxText, parseSection, plainSentence, releaseDay, renderPage } from "./release-pages.mjs";
+import { mdxText, parseSection, plainSentence, releaseDay, renderPage, sitePaths } from "./release-pages.mjs";
 
 const BROWSER = `### Minor Changes
 
@@ -17,7 +17,7 @@ const BROWSER = `### Minor Changes
 const CLI = `### Patch Changes
 
 - aaaaaaa: Shared feature. It is on by default.
-- ddddddd: \`turno help\` lists [the docs](https://turno.wimo.dev/docs/cli).`;
+- ddddddd: \`turno help\` lists [the docs](https://turno-cli.wimo.dev/docs/cli).`;
 
 test("reads the entries of a section with their commit, without Updated dependencies", () => {
   const { minor, patch } = parseSection(BROWSER);
@@ -41,7 +41,12 @@ test("drafts a page: frontmatter, upgrade, changes and fixes", () => {
   });
   assert.match(page, /^---\ntitle: turno-browser 0\.12\.0\ndescription: "Shared feature\."\nproduct: browser\n/);
   assert.match(page, /\nwith: \["turno-cli@0\.6\.3"\]\n---\n/);
-  assert.match(page, /<Upgrade>\n\nBehavior change: the old flag is gone\./);
+  // turno-browser's own update comes first, then turno's, which brings it too.
+  assert.match(
+    page,
+    /## Upgrade\n\nUpdate turno-browser with npm, or with the tool that installed it:\n\n```sh\nnpm install --global turno-browser\n```\n\nWith turno, \[`turno upgrade`\]\(https:\/\/turno-cli\.wimo\.dev\/docs\/get-started\/install#update\) brings it too\.\n\nBehavior change: the old flag is gone\./,
+  );
+  assert.doesNotMatch(page, /<Upgrade>/);
   assert.match(page, /## Changes\n\n- Shared feature\. It is on by default\.\n- Behavior change/);
   // A changeset written as a list gives one item per line, not a bullet holding a bullet.
   assert.match(
@@ -64,10 +69,56 @@ test("the CLI page leaves shared changesets to the browser page and links it", (
     sibling: { title: "turno-browser", product: "browser", version: "0.12.0" },
   });
   assert.doesNotMatch(page, /Shared feature/);
-  assert.match(page, /It goes with \[turno-browser 0\.12\.0\]\(\/releases\/browser\/0-12-0\)\./);
+  // The browser page is on turno browser's site.
+  assert.match(
+    page,
+    /It goes with \[turno-browser 0\.12\.0\]\(https:\/\/turno\.wimo\.dev\/releases\/browser\/0-12-0\)\./,
+  );
   assert.match(page, /\*\*Update `turno-cli` and `turno-browser` together\*\*/);
-  // Only patch entries: they are the version's changes, with site links as paths.
+  // Only patch entries: they are the version's changes, with links to turno's site as paths.
+  assert.match(page, /<Upgrade>/);
   assert.match(page, /## Changes\n\n- `turno help` lists \[the docs\]\(\/docs\/cli\)\.\n\n## Links/);
+});
+
+test("only a turno-cli page asks to update turno-cli and turno-browser together", () => {
+  const together = /Update `turno-cli` and `turno-browser` together/;
+  const browser = (section) =>
+    renderPage({
+      product: "browser",
+      title: "turno-browser",
+      package: "turno-browser",
+      dir: "browser",
+      version: "0.12.0",
+      date: "2026-12-01",
+      section,
+      withTags: ["turno-cli@0.6.3"],
+    });
+  // A turno-browser page released with turno-cli: its Upgrade block has its own items only, and
+  // without any it has no Upgrade block.
+  const withUpgrade = browser(BROWSER);
+  assert.match(withUpgrade, /## Upgrade\n/);
+  assert.doesNotMatch(withUpgrade, together);
+  const without = browser("### Patch Changes\n\n- eeeeeee: A fix.");
+  assert.doesNotMatch(without, together);
+  assert.doesNotMatch(without, /## Upgrade/);
+  // The turno-cli page of the same release keeps it.
+  const cli = renderPage({
+    product: "cli",
+    title: "turno",
+    package: "turno-cli",
+    dir: "turno",
+    version: "0.6.3",
+    date: "2026-12-01",
+    section: CLI,
+    withTags: ["turno-browser@0.12.0"],
+  });
+  assert.match(cli, together);
+});
+
+test("a page writes links to its own product's site as paths, and keeps the other site's", () => {
+  const text = "[a](https://turno-cli.wimo.dev/docs/x) [b](https://turno.wimo.dev/docs/browser/y)";
+  assert.equal(sitePaths(text, "cli"), "[a](/docs/x) [b](https://turno.wimo.dev/docs/browser/y)");
+  assert.equal(sitePaths(text, "browser"), "[a](https://turno-cli.wimo.dev/docs/x) [b](/docs/browser/y)");
 });
 
 test("escapes what MDX would read as JSX, outside code", () => {

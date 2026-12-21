@@ -18,8 +18,7 @@ import { type PageLinks, pageTitle, withLinks } from "@/components/routes/metada
 import { isDocsHome, placeOf } from "@/lib/areas";
 import { feedOf } from "@/lib/feed";
 import { i18n } from "@/lib/i18n";
-import { localePath, REPO } from "@/lib/layout.shared";
-import { productOf, withoutPrefix } from "@/lib/products";
+import { REPO } from "@/lib/layout.shared";
 import { PRODUCTS } from "@/lib/release-frontmatter";
 import { releaseNotes } from "@/lib/release-notes";
 import { isReleasePage, latestReleases, releaseContributors, releaseNeighbors } from "@/lib/releases";
@@ -85,11 +84,11 @@ export async function DocsPageView({ lang, slugs }: { lang: string; slugs: strin
   const place = placeOf(source.getPageTree(lang), lang, page.url);
   const MDX = page.data.body;
   const release = isReleasePage(page) ? page : undefined;
-  // The three lists of releases (the pages under /releases that are not a version) offer their
-  // feed next to the other page actions, and take the whole width.
+  // The list of releases (the page under /releases that is not a version) offers its
+  // feed next to the other page actions, and takes the whole width.
   const releaseList = !release && page.slugs[0] === "releases";
   const feed = release ? undefined : feedOf(page.url, lang);
-  const version = release ? undefined : versionChip(lang, page.url);
+  const version = release ? undefined : versionChip(lang);
   // The home of a docs area: a bigger head with the orb, the page across the rail's column, no
   // table of contents (isDocsHome in lib/areas.ts says which pages these are).
   const home = !release && isDocsHome(lang, page.url);
@@ -216,11 +215,10 @@ export async function DocsPageView({ lang, slugs }: { lang: string; slugs: strin
   );
 }
 
-/** The package and the newest version of the tool a docs page is about, for the first chip. */
-function versionChip(lang: string, url: string): string | undefined {
-  const product = productOf(withoutPrefix(url, localePath(lang, ""))) === "browser" ? "browser" : "cli";
-  const latest = latestReleases(lang)[product];
-  return latest ? `${PRODUCTS[product].package} ${latest.version}` : undefined;
+/** The package and the newest version of turno browser, for the first chip of a docs page. */
+function versionChip(lang: string): string | undefined {
+  const latest = latestReleases(lang).browser;
+  return latest ? `${PRODUCTS.browser.package} ${latest.version}` : undefined;
 }
 
 /** The slugs of one language under one section ("docs", "releases" or "blog"), for generateStaticParams. */
@@ -269,7 +267,7 @@ export function pageMetadata(lang: string, slugs: string[]): Metadata {
   const feed = feedOf(page.url, lang);
   return withPageLinks(
     {
-      title: pageTitle(page.data.title, withoutPrefix(page.url, localePath(lang, ""))),
+      title: pageTitle(page.data.title),
       description: page.data.description,
       alternates: {
         types: {

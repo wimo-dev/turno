@@ -1,0 +1,18 @@
+{
+  "origin": "https://turno-cli.wimo.dev",
+  "posts": [
+    "a-contract-between-two-packages",
+    "a-lighter-locked-install",
+    "cancelled-call-that-ran-anyway",
+    "delegated-runs-do-not-trust-the-model",
+    "eight-sessions-six-servers",
+    "folder-names-outside-latin-1",
+    "one-oauth-login-per-account",
+    "questions-nobody-can-answer",
+    "secrets-off-the-command-line",
+    "swapped-arguments-and-a-guard-home",
+    "two-mcp-revisions-one-gateway",
+    "what-a-localhost-gateway-refuses",
+    "what-turno-undo-takes-back"
+  ]
+}

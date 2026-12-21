@@ -1,6 +1,6 @@
 import { AUTHOR, lastChange, TAGS } from "@/lib/blog-frontmatter";
 import { postPages } from "@/lib/blog";
-import { SITE } from "@/lib/layout.shared";
+import { SITE, SITE_NAME } from "@/lib/layout.shared";
 import { PRODUCTS, type Product } from "@/lib/release-frontmatter";
 import { releasePages } from "@/lib/releases";
 
@@ -49,14 +49,14 @@ ${lines.map((entry) => `${entry}\n`).join("")}</feed>
 }
 
 /**
- * The Atom feed of the release pages, of one product or of both (the feed.xml routes under app/(en)/releases).
- * Built from the same frontmatter as the lists, so it never needs an edit of its own.
+ * The Atom feed of one product's release pages (the feed.xml route under app/(en)/releases).
+ * Built from the same frontmatter as the list, so it never needs an edit of its own.
  */
-export function releaseFeed(product?: Product): Response {
+export function releaseFeed(product: Product): Response {
   return atomFeed({
-    home: product ? `/releases/${product}` : "/releases",
-    title: product ? `${PRODUCTS[product].name} releases` : "turno and turno-browser releases",
-    author: "turno",
+    home: `/releases/${product}`,
+    title: `${PRODUCTS[product].name} releases`,
+    author: SITE_NAME,
     since: "2026-11-16",
     entries: releasePages("en", product).map((page) => ({
       url: page.url,
@@ -71,7 +71,7 @@ export function releaseFeed(product?: Product): Response {
 export function blogFeed(): Response {
   return atomFeed({
     home: "/blog",
-    title: "turno blog",
+    title: `${SITE_NAME} blog`,
     author: AUTHOR.name,
     // The day the blog opened, the feed's date while it has no post.
     since: "2026-11-29",
@@ -86,7 +86,7 @@ export function blogFeed(): Response {
   });
 }
 
-/** The Atom feed a page offers: a product's releases, both products' on /releases, or the blog. English only. */
+/** The Atom feed a page offers: its product's releases, or the blog. English only. */
 export function feedOf(url: string, lang: string): { href: string; title: string } | undefined {
   // English URLs have no prefix; another language's start with it (/es/releases).
   const path = url.startsWith(`/${lang}/`) ? url.slice(lang.length + 1) : url;
@@ -95,6 +95,5 @@ export function feedOf(url: string, lang: string): { href: string; title: string
       return { href: `/releases/${product}/feed.xml`, title: `${PRODUCTS[product].name} releases` };
     }
   }
-  if (path === "/blog" || path.startsWith("/blog/")) return { href: "/blog/feed.xml", title: "turno blog" };
-  return path === "/releases" ? { href: "/releases/feed.xml", title: "turno and turno-browser releases" } : undefined;
+  return path === "/blog" || path.startsWith("/blog/") ? { href: "/blog/feed.xml", title: `${SITE_NAME} blog` } : undefined;
 }
