@@ -966,3 +966,31 @@
     margin: 0 0 -66px;
   }
 }
+
+/* Under 380 px the install pill (340 px) and the identity dial (326 px) are wider than the
+   screen, and the centered row spills past both edges. Buttons take the font of the page
+   (shell.module.css sets "font: inherit" on every button, which outranks the one class of
+   .install and .identity), so the command is 16 px Geist Sans, 252 px wide. Two classes
+   outrank that rule. Each size shrinks with the shell down from its full size, the pill
+   from 16 px at 380 px to 13 px at 320 px and the dial from 16 px at 360 px to 14 px, and
+   the paddings, the gap and the dot are in em, so they keep their proportions. At 320 px
+   the pill is 288 px wide (298 px while the chip says "Copiado") and the dial 289 px,
+   against the 304 px that leave 8 px to each edge. */
+@container (max-width: 380px) {
+  .actions .install {
+    gap: 0.5em;
+    padding-left: 0.875em;
+    padding-right: 0.5em;
+    font-size: clamp(11px, 13px + (100cqw - 320px) * 0.05, 16px);
+  }
+  .controls .identity {
+    gap: 0.5em;
+    padding-left: 0.625em;
+    padding-right: 0.875em;
+    font-size: clamp(12px, 14px + (100cqw - 320px) * 0.05, 16px);
+  }
+  .controls .identity i {
+    width: 1.125em;
+    height: 1.125em;
+  }
+}
