@@ -67,6 +67,8 @@ Both agents reach the same gateway, so a server started for a Claude Code sessio
 
 Cursor CLI moves only `cli-config.json` with its config folder; its MCP servers always come from `~/.cursor/mcp.json`, which the Cursor editor reads too. turno writes the gateway entries there once, with headers read from the environment: inside a `cursor-agent-<p>` launcher they carry the token and the profile, and anywhere else (the editor) they have no token and the gateway refuses them. Cursor asks to approve each new server once: `cursor-agent-<p> mcp enable <name>`.
 
+Grok Build's `grok` is Cursor CLI's terminal agent now, and `cursor-agent` its legacy CLI. A `cursor-agent-<p>` launcher runs `cursor-agent` only: grok documents no folder per account, so with only `grok` installed the launcher stops and says so. It also refuses a link to `grok`, but cannot tell what an arbitrary wrapper script runs, or whether a later `cursor-agent` starts Grok Build itself. `turno doctor` reports it, and warns when `[compat.cursor] mcps = false` in `~/.grok/config.toml` keeps Grok Build from reading `~/.cursor/mcp.json`.
+
 ## Agents turno does not manage
 
 opencode, Gemini CLI, Antigravity CLI, Goose, Crush, Droid and Kiro can use the gateway too. turno does not manage their profiles, but it prints their entries, with the file they go in:

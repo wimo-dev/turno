@@ -8,6 +8,8 @@
     "node-too-old",
     "agent-not-on-path",
     "agent-too-old-for-gateway",
+    "agent-grok-in-place-of-cursor-agent",
+    "grok-ignores-cursor-mcp",
     "launchers-not-on-path",
     "chrome-not-found",
     "chrome-not-found-linux",
