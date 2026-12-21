@@ -231,6 +231,7 @@ function workspaceText(dir: string): string {
 describe.skipIf(reason !== undefined)(
   reason ? `sensitive fields on real Chrome (skipped: ${reason})` : "sensitive fields on real Chrome",
   () => {
+    // Four servers, each with its own Chrome: on slow runners it has passed at 29.9 s of the default 30 s.
     it("masks a four-character code typed in one call and keeps code values out of flows", async () => {
       const site = await web();
       onTestFinished(() => site.close());
@@ -285,7 +286,7 @@ describe.skipIf(reason !== undefined)(
       await call(restricted, "browser_navigate", { url: `${site.url}/checkout` });
       const held = await call(restricted, "browser_click", { target: "button", element: "Place order" });
       expect(held.text).toMatch(/This click would buy/);
-    });
+    }, 60_000);
 
     it("masks a segmented code in the final key result and live timeline", async () => {
       const site = await web();

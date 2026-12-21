@@ -450,18 +450,19 @@ describe.skipIf(reason !== undefined)(
         });
         return Promise.race([work, late]).finally(() => clearTimeout(timer));
       };
-      /** The inner frame once its field has the focus, within 4 s (inside the key press's 5 s). */
-      const inner = async (step: string) => {
-        const until = Date.now() + 4_000;
+      /** The inner frame once its field has the focus, by default within 4 s (inside the key press's 5 s). */
+      const inner = async (step: string, ms = 4_000) => {
+        const until = Date.now() + ms;
         for (;;) {
           const frame = page.frames().find((f) => /\/inner$/.test(f.url()));
           const read = frame?.evaluate(() => document.activeElement?.id === "pw").catch(() => false);
           if (frame && (await bounded(read!, 1_000, "").catch(() => false))) return frame;
-          if (Date.now() >= until) throw new Error(`the inner frame's field had no focus within 4000 ms ${step}`);
+          if (Date.now() >= until) throw new Error(`the inner frame's field had no focus within ${ms} ms ${step}`);
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
       };
-      const before = await inner("after the navigation");
+      // Before the key press a loaded runner may take longer than its 5 s to load the nested page.
+      const before = await inner("after the navigation", 10_000);
       // As the walk reads the main frame's focused frame, that frame is replaced by a new one whose
       // page is held back. The walk starts again and finds no field; only then is the new frame let
       // load, and the read after that waits until its inner field has the focus.
