@@ -1,17 +1,18 @@
 ---
 title: "turno browser has its own site: a mark that stands for an identity, and motion without a library"
-description: "turno browser now has turno.wimo.dev to itself, and turno keeps its own site at turno-cli.wimo.dev. The browser's site has a new identity: an orb that stands for a signed-in profile, a palette per identity, a wordmark whose o is a globe, and figures that follow one rule. What each part means, where everything moved, and what it costs: the docs and release pages measured carry 6.4% more bytes, the blog about 31% fewer."
+description: "turno browser now has turno.wimo.dev to itself, and turno keeps its own site at turno-cli.wimo.dev. The browser's site has a new look: an orb that stands for a signed-in profile, a palette per identity and a wordmark whose o is a globe. It costs bytes: the docs and release pages measured send 6.4% more, the blog about 31% fewer."
 date: 2026-12-21
 tags: [design]
+product: browser
 measured: 2026-12-21
 method: /blog/the-site-redrawn#what-it-costs
-environment: "curl against the production site, one request per URL with Accept-Encoding: br"
+environment: "macOS 27.2.1, curl 8.7.1, against the production site; each file requested once with Accept-Encoding: br"
 stat:
   value: "+6.4%"
   label: bytes sent for /docs/browser/get-started, before and after
 ---
 
-turno browser gives a coding agent a browser that is already signed in to your accounts. It began as a part of turno, the toolkit that keeps a session and its context when you switch between your own accounts, and until this week the two shared one site. They no longer do: turno.wimo.dev is the site of turno browser, drawn with an identity of its own, and turno has its site at [turno-cli.wimo.dev](https://turno-cli.wimo.dev) with the look it had before. This post says what moved, what each part of the new identity means and what it costs: the docs page measured below sends 6.4% more bytes than it did before the redesign.
+turno browser gives a coding agent a browser that is already signed in to your accounts. It began as a part of turno, the toolkit that keeps a session and its context when you switch between your own accounts, and until 2026-12-21 the two shared one site. They no longer do: turno.wimo.dev is the site of turno browser, drawn with a look of its own, and turno has its site at [turno-cli.wimo.dev](https://turno-cli.wimo.dev) with the look it had before. This post says what moved, what each part of the new look means and what it costs: the docs page measured below sends 6.4% more bytes than it did before the redesign, and the blog about 31% fewer.
 
 ## Two sites
 
@@ -23,20 +24,20 @@ turno browser gives a coding agent a browser that is already signed in to your a
 | Blog feed | [`/blog/feed.xml`](/blog/feed.xml) | [`/blog/feed.xml`](https://turno-cli.wimo.dev/blog/feed.xml) |
 | Releases feed | [`/releases/browser/feed.xml`](/releases/browser/feed.xml) | [`/releases/cli/feed.xml`](https://turno-cli.wimo.dev/releases/cli/feed.xml) |
 
-The landing of turno browser, which was at `/browser`, is the home of this site now. Its docs, its release pages and the posts about it stay at the addresses they had. The findings of `turno-browser doctor` and the browser's benchmarks, which sat among turno's pages, moved under `/docs/browser`.
+The landing of turno browser, which was at `/browser`, is the home of this site now. Its docs, its release pages and the posts about it stay at the addresses they had. Two sets of its pages sat among turno's and moved. The findings of `turno-browser doctor` are under [`/docs/browser/troubleshooting`](/docs/browser/troubleshooting), and each old address redirects to its new one. The browser's benchmarks are at [`/docs/browser/benchmarks`](/docs/browser/benchmarks); turno's benchmarks page keeps a pointer for each section that left.
 
-turno's home, its docs, its release pages and the posts about it moved to the other site, and every address they had here answers with one permanent redirect to its page there. The old addresses of the pages that moved under `/docs/browser` redirect the same way. So a link in an old post, a bookmark or a search result still lands on its page.
+turno's docs, its release pages and the posts about it moved to the other site, and every address they had here answers with a permanent redirect to its page there. So a link in an old post, a bookmark or a search result still lands on its page. The one address of turno that does not redirect is `/`: it was turno's home and is the home of turno browser now.
 
 Two things do not carry over by themselves:
 
-- **Feeds.** A feed reader keeps the address it was given. This blog's feed now holds the posts about turno browser only; the posts about turno are in the feed of its own blog. The feed of all releases, `/releases/feed.xml`, now answers with the browser's releases, so following turno's versions takes the feed of the other site.
+- **Feeds.** A feed reader keeps the address it was given. This blog's feed now holds the posts about turno browser, with the two release notes that cover both tools; the other posts about turno are in the feed of its own blog. The feed of all releases, `/releases/feed.xml`, now redirects to the browser's feed, while the list of all releases, `/releases`, redirects to turno's list. So following turno's versions takes the feed of the other site.
 - **Search.** The search box of each site finds that site's pages only.
 
 The footer of every page here links to turno's site.
 
-## The mark is an identity
+## The mark stands for an identity
 
-In turno browser an identity is one Chrome profile on your machine, with the sign-ins you made by hand. The agent works inside that profile. The new mark draws exactly that: a lit sphere in the colors of the identity, a dial around it and the agent's cursor inside.
+In turno browser an identity is one Chrome profile on your machine, with the sign-ins you made by hand. The agent works inside that profile. The new mark draws that: a lit sphere in the colors of the identity, a dial around it and the agent's cursor inside.
 
 <Figure caption="The mark in the three sample identities of the docs: school, work and personal.">
   <div className="b-orbs" role="img" aria-label="Three marks side by side, each a lit sphere with a dial around it and a cursor inside, in the colors of the identities school, work and personal.">
@@ -50,7 +51,7 @@ The mark it replaces here, three dots over a bar, is turno's own and stays on tu
 
 ## Color means an identity
 
-Each identity has three colors. A page takes its accent, its glows and the fill of its marks from one identity: school, unless the page or a part of it names another. The values, in the light theme:
+The docs use three sample identities, school, work and personal, and each has a palette of three colors. A page takes its accent, its glows and the fill of its marks from one identity: school, unless the page or a part of it names another. The values, in the light theme:
 
 | Identity | Main | Second | Third |
 |---|---|---|---|
@@ -70,7 +71,7 @@ This blog used to set its text in a reading serif of its own, loaded only on the
 
 Every chart in a post follows the same rule now. It has one scale, said in its header. The baseline is drawn in a neutral tone and the result in the accent. When a measurement has a range, it is drawn as a whisker, and the minimum and maximum are in the table under the chart. Under the chart, one line says how and when it was measured.
 
-A post with a headline number gets that number as its cover; a post without one gets a drawing for its first tag. It draws two bars only when the number says by itself how two things compare, such as a change in percent or a multiple: "-19.4%" is one bar at full length and one at 80.6% of it. A number that does not carry a ratio, such as a size in megabytes, gets no bars, because the cover would have to invent the other length.
+A post with a headline number gets that number as its cover; a post without one gets a drawing for its first tag. The cover draws two bars only when the number says by itself how two things compare, such as a change in percent or a multiple: "-19.4%" is one bar at full length and one at 80.6% of it. A number that does not carry a ratio, such as a size in megabytes, gets no bars, because the cover would have to invent the other length.
 
 The eleven diagrams of the browser docs were redrawn with the same tokens, and each one now has a title over it. Their labels and numbers did not change.
 
@@ -78,22 +79,22 @@ The eleven diagrams of the browser docs were redrawn with the same tokens, and e
 
 A [release page](/releases/browser) ends with the people who made that version: the authors of the commits between the previous tag of that product and this one that touch its package, with the number of commits, and a mark on a first contribution. The accounts of bots are left out. A person is drawn as the mark with the initial of their GitHub login, next to the login; the site stores no photo of anyone.
 
-The site is built from a shallow clone, so git history is not there at build time. A script reads the tags once per release and writes a small file that is committed with the page: GitHub logins and counts, never a name or an address. A version the script has not read yet has no such block.
+The site is built from a shallow clone, so git history is not there at build time. A script run after each release reads the git tags and writes one small file, committed to the repository: GitHub logins and counts, never a name or an address. A version the script has not read yet has no such block.
 
 Above the list of versions, a strip shows when each one came out, a lit orb for a minor version and a small dot for a patch, so the rhythm of releases can be read at a glance.
 
 ## Logos name the products
 
-The landing names the agents turno browser works with, the driver under it, the browsers it drives and the projects its comparison lists, and it shows a product's own logo next to its name where the site has one. A logo there does one job: it says which product the row or the tile is about. Each is a trademark of its owner and is not covered by this project's license. [`THIRD_PARTY_NOTICES.md`](https://github.com/wimo-dev/turno/blob/f03362383e776d7395d746534c8bfa6a6c3d5418/THIRD_PARTY_NOTICES.md) lists every one, with the file it is in and who owns it.
+The landing names the agents turno browser works with, the driver under it, the browsers it drives and the projects its comparison lists. The landing, and three diagrams of the docs, show a product's own logo next to its name where the site has one. A logo there does one job: it says which product the row or the tile is about. Each is a trademark of its owner and is not covered by this project's license. [`THIRD_PARTY_NOTICES.md`](https://github.com/wimo-dev/turno/blob/f03362383e776d7395d746534c8bfa6a6c3d5418/THIRD_PARTY_NOTICES.md) lists every one, with the file it is in and who owns it.
 
 ## Motion without a library
 
-The prototype of the landing moved with an animation library that is free to use but whose license is not open source. The site did not take it, and took no other library in its place: the dependencies in its `package.json` are the same as before the redesign.
+The prototype of the landing moved with an animation library. The site did not take it, and took no other library in its place: the dependencies in its `package.json` are the same as before the redesign.
 
 The motion is written with what the browser has:
 
-- CSS transitions and keyframes for reveals, the drifting light and the opening of the landing;
-- the Web Animations API where a step depends on state, such as the window flying to a small one and back when the moment changes;
+- CSS transitions and keyframes for the drifting light and the opening of the landing;
+- the Web Animations API where a step depends on state or on the scroll, such as the window flying to a small one and back when the moment changes, or a block rising when it enters the view;
 - IntersectionObserver to start a reveal, a counter or a set of bars when it enters the view;
 - requestAnimationFrame for what changes on every frame, such as a counter on its way to its number and the slow sway of the globe in the wordmark.
 
@@ -111,7 +112,7 @@ Five pages were fetched from the production site three times: on 2026-12-20 at 1
 | `/blog/work-moved-out-of-the-call` | 764,981 | 541,245 | 529,260 | -30.8% |
 | `/releases/browser/0-21-0` | 489,920 | 545,616 | 521,486 | +6.4% |
 
-The docs page and the release page are 6.4% heavier than before the redesign. The blog is lighter by about 31%, and the landing stayed about where it was, 1.5% heavier. From the first run to the third, split by kind of file, in bytes:
+The docs page and the release page are 6.4% heavier than before the redesign. The blog is lighter by about 31%, and the landing stayed about where it was, 1.5% heavier. Each page also names two to five more files than before. From the first run to the third, split by kind of file, in bytes:
 
 | Page | HTML | Scripts | Stylesheets | Fonts |
 |---|---:|---:|---:|---:|
@@ -121,11 +122,11 @@ The docs page and the release page are 6.4% heavier than before the redesign. Th
 | `/blog/work-moved-out-of-the-call` | +2,521 | -879 | +10,821 | -248,184 |
 | `/releases/browser/0-21-0` | -9,603 | -2,115 | +12,560 | +30,724 |
 
-- **The serif.** Instrument Serif adds 30,724 bytes of font to each of the five pages, the two blog pages included. The three pages outside the blog had no serif before. On the docs page and the release page it is nearly the whole increase: everything else they gained and lost comes to 1,042 and 842 bytes.
+- **The serif.** Instrument Serif is 30,724 bytes of font, and every page loads it now. On the three pages outside the blog it is added, because they had no serif before; on the two blog pages it replaces the reading serif, as the next point says. On the docs page and the release page it is nearly the whole increase: everything else they gained and lost comes to 1,042 and 842 bytes.
 - **The blog's reading serif.** The font of a blog page went from 419,608 to 171,424 bytes: the reading face is gone, and the display serif that replaces it is a fraction of its size. That is the whole of the blog's drop, and it is larger than everything the blog gained.
-- **Stylesheets.** They grew on every page: by 9,372 bytes on the landing, by 10,821 on the blog and by 12,560 on the docs page and the release page. Each page also names two to five more files than before.
+- **Stylesheets.** They grew on every page: by 9,372 bytes on the landing, by 10,821 on the blog and by 12,560 on the docs page and the release page.
 - **The landing's scripts.** The landing sends 30,578 bytes less script than the page it replaced, which pays for most of its new font and stylesheets.
-- **The split.** Right after the redesign the docs page and the release page were about 11% heavier than before, and the split brought that down to 6.4%. Their HTML had grown by 1,884 and 2,482 bytes with the redesign and is now 9,403 and 9,603 bytes smaller than before it. Their navigation lists the pages of one product now.
+- **The split.** Right after the redesign the docs page and the release page were about 11% heavier than before, and the split brought that down to 6.4%. Their HTML had grown by 1,884 and 2,482 bytes with the redesign and is now 9,403 and 9,603 bytes smaller than before it. Their navigation lists the pages of one product now, the likely reason for the smaller HTML.
 
 turno's home was redrawn with the rest and weighed 556,997 bytes in the second run, against 504,133 before. On its own site it has its earlier look again: fetched from there at the time of the third run, it weighed 496,260 bytes.
 
@@ -140,8 +141,8 @@ For each page it fetches the HTML, collects every distinct path under `/_next/st
 - It is not the transfer size a browser reports. Response headers are not counted, and nothing comes from a cache, so a file that two pages share counts on both.
 - It counts the files the HTML names, not the files a browser ends up loading. A script, stylesheet or font that is requested only later, by a click or by a stylesheet, is not in it.
 - Images are not counted at all. The landing now shows eleven logo images that it did not have in the first run, 48,025 bytes together as curl downloads them, and they are in none of the numbers above.
-- Each URL was fetched once, so the numbers carry no range.
-- The first and the third run are about nineteen hours apart, and 25 commits were merged to `main` between them. The redesign and the split are among them; so are the logos, a new troubleshooting section and changes to the text of docs pages. The script cannot say which commit moved which byte.
+- Each page was measured once, and each file once, so the numbers carry no range.
+- The first and the third run are about nineteen hours apart, and 29 commits were merged to `main` between them. The redesign and the split are among them; so are the logos, a troubleshooting section for turno browser and changes to the text of docs pages. The script cannot say which commit moved which byte.
 
 Three more costs, none of them in bytes:
 
@@ -153,6 +154,7 @@ Three more costs, none of them in bytes:
 
 - The redesign, with every file: [pull request 696](https://github.com/wimo-dev/turno/pull/696).
 - The split: turno's site as a second app in [pull request 712](https://github.com/wimo-dev/turno/pull/712), the landing at the root in [pull request 721](https://github.com/wimo-dev/turno/pull/721), the browser's troubleshooting and benchmarks pages in [pull request 725](https://github.com/wimo-dev/turno/pull/725), and the move of turno's pages with their redirects in [pull request 728](https://github.com/wimo-dev/turno/pull/728). The redirects are in [`apps/docs/next.config.mjs`](https://github.com/wimo-dev/turno/blob/f03362383e776d7395d746534c8bfa6a6c3d5418/apps/docs/next.config.mjs).
+- The logos: [pull request 713](https://github.com/wimo-dev/turno/pull/713).
 - The landing: [turno browser](/). The comparison it carries is the data of [Browser tools compared](/docs/browser/alternatives).
 - The palettes: [`apps/docs/app/global.css`](https://github.com/wimo-dev/turno/blob/f03362383e776d7395d746534c8bfa6a6c3d5418/apps/docs/app/global.css); the mark, the wordmark and the motion helpers: [`apps/docs/app/brand.css`](https://github.com/wimo-dev/turno/blob/f03362383e776d7395d746534c8bfa6a6c3d5418/apps/docs/app/brand.css); the palette of each tag: [`apps/docs/components/blog/tags.tsx`](https://github.com/wimo-dev/turno/blob/f03362383e776d7395d746534c8bfa6a6c3d5418/apps/docs/components/blog/tags.tsx).
 - How a post, its figures and its cover are written: [`docs/BLOG.md`](https://github.com/wimo-dev/turno/blob/f03362383e776d7395d746534c8bfa6a6c3d5418/docs/BLOG.md) and [`apps/docs/components/blog/cover.tsx`](https://github.com/wimo-dev/turno/blob/f03362383e776d7395d746534c8bfa6a6c3d5418/apps/docs/components/blog/cover.tsx).
