@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { quarantineProblems, readQuarantine } from "./flake-quarantine.mjs";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { postWarnings } from "./flake-quarantine-warn.mjs";
+import { expiringSoon, quarantineProblems, readQuarantine } from "./flake-quarantine.mjs";
 
 const entry = {
   file: "packages/browser/test/call-watchdog.test.ts",
@@ -52,4 +55,89 @@ test("refuses a malformed entry", () => {
   }
   const pr = "https://github.com/wimo-dev/turno/pull/2";
   assert.deepEqual(quarantineProblems([{ ...entry, tracking: pr, pr }], today), []);
+});
+
+const warning = { file: entry.file, name: entry.name, tracking: entry.tracking, expiry: "2026-12-21", daysLeft: 2 };
+
+test("warnings count UTC days until the first invalid day", () => {
+  for (const [day, daysLeft] of [
+    [18, 0],
+    [19, 2],
+    [20, 1],
+    [21, 0],
+  ]) {
+    const today = on(`2026-12-${day}`);
+    assert.deepEqual(expiringSoon([entry], 2, today), daysLeft ? [{ ...warning, daysLeft }] : []);
+    assert.equal(expiringSoon([entry], 1, today).length, Number(daysLeft === 1));
+  }
+  const midnight = Date.parse("2026-12-19T00:00:00Z");
+  assert.deepEqual(expiringSoon([entry], 2, new Date(midnight - 1)), []);
+  assert.deepEqual(expiringSoon([entry], 2, new Date(midnight)), [warning]);
+});
+
+test("only valid unlinked entries appear in file order", (t) => {
+  const today = on("2026-12-19");
+  const errors = t.mock.method(console, "error", () => {});
+  assert.deepEqual(expiringSoon([], 2, today), []);
+  const mixed = [
+    entry,
+    { ...entry, added: "2026-02-30" },
+    { ...entry, added: "2026-12-20" },
+    { ...entry, pr: "https://github.com/wimo-dev/turno/pull/1" },
+    { ...entry, name: "last" },
+  ];
+  assert.deepEqual(expiringSoon(mixed, 2, today), [warning, { ...warning, name: "last" }]);
+  assert.equal(errors.mock.callCount(), 2);
+});
+
+test("the warning CLI prints JSON and rejects invalid windows", () => {
+  const script = fileURLToPath(new URL("./flake-quarantine.mjs", import.meta.url));
+  const run = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
+  for (const days of [1, 2, 7]) {
+    const result = run("--warn-days", String(days));
+    assert.equal(result.status, 0);
+    assert.deepEqual(JSON.parse(result.stdout), expiringSoon(readQuarantine(), days));
+  }
+  for (const args of [[], ["0"], ["8"], ["1.5"], ["2", "extra"]]) {
+    assert.equal(run("--warn-days", ...args).status, 1);
+  }
+  assert.equal(run("--unknown").status, 1);
+});
+
+test("only bot markers count and a failed history read prevents posting", () => {
+  const comments = [];
+  const posts = [];
+  const gh = (args) => {
+    if (args.includes("--paginate")) return JSON.stringify([comments, []]);
+    posts.push(args.at(-1));
+  };
+  postWarnings([warning, warning], gh);
+  assert.equal(posts[0].split("<!-- quarantine:").length, 2);
+  const key = Buffer.from(JSON.stringify([entry.file, entry.name, warning.expiry])).toString("base64url");
+  assert.ok(posts[0].includes(`<!-- quarantine:${key} -->`));
+  comments.push({ user: { login: "alice" }, body: posts[0] });
+  postWarnings([warning], gh);
+  assert.equal(posts.length, 2);
+  comments.push({ user: { login: "github-actions[bot]" }, body: posts[0] });
+  const next = [
+    { ...warning, daysLeft: 1 },
+    { ...warning, name: "second" },
+    { ...warning, name: "third" },
+  ];
+  postWarnings(next, gh);
+  assert.ok(!posts[2].includes(entry.name));
+  assert.match(posts[2], /second.*third/s);
+  comments.push({ user: comments[1].user, body: posts[2] });
+  postWarnings(next, gh);
+  assert.equal(posts.length, 3);
+  let calls = 0;
+  assert.throws(
+    () =>
+      postWarnings(next, () => {
+        calls++;
+        throw new Error("read failed");
+      }),
+    /read failed/,
+  );
+  assert.equal(calls, 1);
 });

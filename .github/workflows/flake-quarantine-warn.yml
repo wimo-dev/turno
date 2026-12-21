@@ -1,0 +1,29 @@
+name: Flake quarantine warning
+on:
+  schedule:
+    - cron: '17 0 * * *'
+  workflow_dispatch:
+
+permissions: {}
+concurrency: flake-quarantine-warn
+
+jobs:
+  warn:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Read quarantine
+        run: node scripts/flake-quarantine.mjs --warn-days 2 > "$RUNNER_TEMP/expiring.json"
+      - name: Post new warnings
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/flake-quarantine-warn.mjs < "$RUNNER_TEMP/expiring.json"
+      - if: failure()
+        run: echo "::warning::Could not read quarantine or issue history, or post warnings to issue 665."

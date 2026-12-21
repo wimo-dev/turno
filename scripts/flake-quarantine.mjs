@@ -24,9 +24,22 @@ export function readQuarantine(path = LIST) {
 
 /** One line per problem, each naming its entry; empty when the list is fine on `today`. */
 export function quarantineProblems(entries, today = new Date(), root = ROOT) {
+  return inspect(entries, today, root, 0).problems;
+}
+
+export function expiringSoon(entries, days, today = new Date(), root = ROOT) {
+  if (!Number.isInteger(days) || days < 1 || days > MAX_DAYS) throw new Error("Expected a window of 1 to 7 days");
+  const { problems, soon } = inspect(entries, today, root, days);
+  for (const p of problems) console.error(`flake quarantine: ${p}`);
+  return soon;
+}
+
+function inspect(entries, today, root, days) {
   const problems = [];
+  const soon = [];
   const day = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
   for (const [i, e] of entries.entries()) {
+    const before = problems.length;
     const name = `entry ${i + 1} (${e?.file} > ${e?.name})`;
     const file = typeof e?.file === "string" ? e.file : "";
     if (!TEST_FILE.test(file) || posix.normalize(file) !== file || !existsSync(join(root, file))) {
@@ -42,21 +55,36 @@ export function quarantineProblems(entries, today = new Date(), root = ROOT) {
     const added = /^\d{4}-\d{2}-\d{2}$/.test(e?.added ?? "") ? Date.parse(`${e.added}T00:00:00Z`) : Number.NaN;
     if (Number.isNaN(added) || new Date(added).toISOString().slice(0, 10) !== e.added || added > day) {
       problems.push(`${name}: "added" must be a past or present date, YYYY-MM-DD`);
-    } else if (e.pr === null && (day - added) / DAY_MS > MAX_DAYS) {
+    } else if (e.pr === null) {
       const age = (day - added) / DAY_MS;
-      problems.push(`${name}: quarantined ${age} days ago (${e.added}) and no pull request fixes it yet`);
+      const daysLeft = MAX_DAYS + 1 - age;
+      if (!days && age > MAX_DAYS) {
+        problems.push(`${name}: quarantined ${age} days ago (${e.added}) and no pull request fixes it yet`);
+      } else if (before === problems.length && daysLeft >= 1 && daysLeft <= days) {
+        const expiry = new Date(day + daysLeft * DAY_MS).toISOString().slice(0, 10);
+        soon.push({ file, name: e.name, tracking: e.tracking, expiry, daysLeft });
+      }
     }
   }
-  return problems;
+  return { problems, soon };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const problems = quarantineProblems(readQuarantine());
-  for (const p of problems) console.error(`flake quarantine: ${p}`);
-  if (problems.length > 0) {
-    console.error(
-      `Fix the test, link its pull request in "pr", or remove the entry (${MAX_DAYS} days at most without one).`,
-    );
-    process.exit(1);
+  const args = process.argv.slice(2);
+  if (args.length) {
+    if (args.length !== 2 || args[0] !== "--warn-days" || !/^[1-7]$/.test(args[1])) {
+      console.error("Usage: flake-quarantine.mjs [--warn-days 1-7]");
+      process.exit(1);
+    }
+    console.log(JSON.stringify(expiringSoon(readQuarantine(), Number(args[1]))));
+  } else {
+    const problems = quarantineProblems(readQuarantine());
+    for (const p of problems) console.error(`flake quarantine: ${p}`);
+    if (problems.length > 0) {
+      console.error(
+        `Fix the test, link its pull request in "pr", or remove the entry (${MAX_DAYS} days at most without one).`,
+      );
+      process.exit(1);
+    }
   }
 }
