@@ -1,5 +1,8 @@
+import { chmodSync, writeFileSync } from "node:fs";
+import { PaceGate } from "../src/pace-gate.js";
+import { sandbox } from "./helpers/sandbox.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PaceRoute, skewFor, tagSource } from "../src/pace-route.js";
+import { PaceRoute, paceLines, skewFor, tagSource } from "../src/pace-route.js";
 
 // How the route pairs Chrome's news of a fetch with the request it saw, with both clocks and the
 // order the two arrive in set by the test (pace-route-chrome.test.ts runs the route on a real Chrome).
@@ -109,4 +112,192 @@ describe("the pace's route pairing Chrome's news with a request", () => {
     expect([skewFor("win32"), skewFor("darwin"), skewFor("linux")]).toEqual([20, 2, 2]);
     expect(pairing().route.skewMs).toBe(skewFor(process.platform));
   });
+});
+
+function paced(home: string) {
+  const gate = new PaceGate({ budgets: [{ match: "site.test/x/e", limit: 1, window: "3s" }] }, `${home}/pace.json`);
+  const route = new PaceRoute({ once() {}, on() {}, off() {} } as never, gate, () => undefined);
+  const times: number[] = [];
+  const send = async () => {
+    const request = { isNavigationRequest: () => false } as never;
+    const { charged } = route as unknown as { charged: WeakMap<object, object> };
+    charged.set(request, { agent: false, paid: [`${URL}/c`] });
+    const go = () => void times.push(Date.now());
+    expect(await route.charge(request, `${URL}/e`, go)).toBeUndefined();
+  };
+  return { gate, send, times };
+}
+
+it("spaces rewritten releases after a late first dispatch", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { gate, send, times } = paced(sb.home);
+  const reserve = gate.reserve.bind(gate);
+  vi.spyOn(gate, "reserve").mockImplementationOnce((...args) => {
+    const slot = reserve(...args);
+    vi.advanceTimersByTime(524);
+    return slot;
+  });
+  await send();
+  const second = send();
+  await vi.advanceTimersByTimeAsync(3000);
+  await second;
+  expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(3000);
+});
+
+it("sleeps again when the timer wakes one millisecond early", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { send, times } = paced(sb.home);
+  await send();
+  const second = send();
+  vi.setSystemTime(Date.now() - 1);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(times).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+  await second;
+  expect(times[1]! - times[0]!).toBe(3000);
+});
+
+it("charges an early wake against the original deadline", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { gate } = paced(sb.home);
+  const route = new PaceRoute({ once() {}, on() {}, off() {} } as never, gate, () => undefined);
+  const url = `${URL}/e`;
+  gate.release(gate.reserve(url, false)!);
+  const request = { isNavigationRequest: () => false } as never;
+  const { charged } = route as unknown as { charged: WeakMap<object, object> };
+  charged.set(request, { agent: false, paid: [], maxWaitMs: 3000 });
+  const go = vi.fn();
+  const second = route.charge(request, url, go);
+  vi.setSystemTime(Date.now() - 1);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(await second).toMatch(/^PACE_LIMIT/);
+  expect(go).not.toHaveBeenCalled();
+});
+
+function traffic(home: string) {
+  const gate = new PaceGate(
+    {
+      budgets: [
+        { match: "site.test/*", limit: 1, window: "3s" },
+        { match: "site.test/x/e", limit: 1, window: "10s" },
+      ],
+    },
+    `${home}/pace.json`,
+  );
+  const route = new PaceRoute({ once() {}, on() {}, off() {} } as never, gate, () => undefined);
+  const go = vi.fn();
+  const navigate = (path: string, rewrite = false) => {
+    const request = { url: () => URL + path, isNavigationRequest: () => true } as never;
+    const fallback = async () => (rewrite ? route.charge(request, URL + "/e", go) : go());
+    return (route as unknown as { route(input: object): Promise<void> }).route({
+      request: () => request,
+      fallback,
+      abort: async () => {},
+    } as never);
+  };
+  return { gate, route, go, navigate };
+}
+
+it("lets a timer wake two milliseconds past its deadline", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { gate, route, go } = traffic(sb.home);
+  gate.release(gate.reserve(URL, false)!);
+  const request = { isNavigationRequest: () => false } as never;
+  const { charged } = route as unknown as { charged: WeakMap<object, object> };
+  charged.set(request, { agent: false, paid: [], maxWaitMs: 3000 });
+  const result = route.charge(request, URL, go);
+  vi.advanceTimersByTime(3002);
+  expect(await result).toBeUndefined();
+  expect(go).toHaveBeenCalledOnce();
+});
+
+it("counts the shared budget when the rewrite leaves at ten seconds", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { navigate, go } = traffic(sb.home);
+  await navigate("/e");
+  const rewritten = navigate("/c", true);
+  await vi.advanceTimersByTimeAsync(9999);
+  expect(go).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1);
+  await rewritten;
+  vi.advanceTimersByTime(100);
+  const last = navigate("/z");
+  await vi.advanceTimersByTimeAsync(2899);
+  expect(go).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(1);
+  await last;
+  expect(go).toHaveBeenCalledTimes(3);
+});
+
+it("counts a prepaid navigation when Chrome requests it", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { navigate, route, gate } = traffic(sb.home);
+  await route.before(URL, "s");
+  vi.advanceTimersByTime(500);
+  await navigate("");
+  expect(gate.reserve(URL, false)?.at).toBe(Date.now() + 3000);
+});
+
+it("returns the ticket if checking a hold throws", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { navigate, gate } = traffic(sb.home);
+  vi.spyOn(gate, "required").mockImplementationOnce(() => {
+    throw new Error("clock");
+  });
+  await navigate("");
+  expect(gate.reserve(URL, false)?.at).toBe(Date.now());
+});
+
+it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  "stops before dispatch when the log's folder is read-only",
+  async ({ onTestFinished }) => {
+    const sb = sandbox();
+    onTestFinished(() => {
+      chmodSync(sb.home, 0o700);
+      sb.cleanup();
+    });
+    const { navigate, go, route } = traffic(sb.home);
+    writeFileSync(`${sb.home}/pace.json`, "{}");
+    chmodSync(sb.home, 0o500);
+    await navigate("");
+    expect(go).not.toHaveBeenCalled();
+    expect(route.take("s")[0]?.error).toMatch(/^PACE_ERROR/);
+  },
+);
+
+it("reports a late save failure without failing the call", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { navigate, go, gate, route } = traffic(sb.home);
+  vi.spyOn(gate as unknown as { save(): void }, "save").mockImplementationOnce(() => {
+    throw Object.assign(new Error(), { code: "ENOSPC" });
+  });
+  await navigate("");
+  expect(go).toHaveBeenCalledOnce();
+  expect(gate.reserve(URL, false)?.at).toBe(Date.now() + 3000);
+  const [event] = route.take("s");
+  expect(event?.error).toBeUndefined();
+  expect(event?.text).toBe("could not save the pace log (ENOSPC): a server started later will not count this request");
+});
+
+it("folds repeated save failures into one line per code, with the count of requests", () => {
+  const unsaved = (code: string, at: number) => ({
+    at,
+    text: `could not save the pace log (${code}): a server started later will not count this request`,
+  });
+  const held = { at: 5, text: "held a request to site.test/x 1.0s: budget site.test/* allows 1 per 3s" };
+  const events = [unsaved("ENOSPC", 5), held, unsaved("ENOSPC", 6), unsaved("EACCES", 7), unsaved("ENOSPC", 8), held];
+  expect(paceLines(events, 0)).toEqual([
+    "could not save the pace log (ENOSPC): a server started later will not count this request (3 requests)",
+    held.text,
+    "could not save the pace log (EACCES): a server started later will not count this request",
+    held.text,
+  ]);
 });

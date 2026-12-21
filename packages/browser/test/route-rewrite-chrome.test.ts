@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -68,6 +68,9 @@ describe.skipIf(reason !== undefined)(reason ? `route rewrite (skipped: ${reason
     await vaultAdd("rw", "local", entry, { env: sb.env });
     vaultSetSubmit("rw", "confirm", { env: sb.env });
     const [args, env] = [[bin, "--identity", "rw", "--headless"], sb.env as Record<string, string>];
+    const trace = join(sb.home, "releases");
+    env.TURNO_TEST_RELEASES = trace;
+    args.unshift("--import", new URL("./helpers/trace-releases.mjs", import.meta.url).href);
     const transport = new StdioClientTransport({ command: process.execPath, args, env, cwd: sb.home });
     const client = new Client({ name: "route-rewrite-chrome", version: "0.0.0" });
     onTestFinished(async () => {
@@ -141,7 +144,9 @@ describe.skipIf(reason !== undefined)(reason ? `route rewrite (skipped: ${reason
     const n = seen.length;
     for (const _ of [1, 2]) await call("browser_navigate", { url: `${base}/sendc` });
     await expect.poll(() => seen.slice(n).map((s) => s.path), { timeout: 15_000 }).toEqual(["/x/e", "/x/e"]);
-    expect(seen[n + 1]!.at - seen[n]!.at).toBeGreaterThanOrEqual(2_500);
+    const releases = readFileSync(trace, "utf8").trim().split("\n").map(Number);
+    expect(releases).toHaveLength(2);
+    expect(releases[1]! - releases[0]!).toBeGreaterThanOrEqual(3000 - 1);
     // Two rules in a row (the rule added last runs first): /x/p/3 does not pay again the /x/p/* budget /x/p/1 paid.
     for (const [from, to] of [
       ["r/2", "p/3"],

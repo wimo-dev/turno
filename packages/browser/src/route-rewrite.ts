@@ -23,7 +23,7 @@ export interface RewriteAccess {
   admit(pattern: string): Promise<string | undefined>;
   added(): Promise<void>;
   /** The pace's budgets of `to` no URL the request paid for matched: why it may not go, if so (`PaceRoute.charge`). */
-  charge(request: Request, to: string): Promise<string | undefined>;
+  charge(request: Request, to: string, go: () => void): Promise<string | undefined>;
 }
 
 /** Every rule's handler, on any context and of any session. */
@@ -149,13 +149,17 @@ export function routeRewriteTool(): TurnoTool {
         const request = route.request();
         // The URL the request leaves with pays its budgets (paced by its own URL first), unless a rule
         // after this one takes it on: a URL it only passes through between rules is never charged.
-        const go = async (to?: { url: string; headers: Record<string, string>; postData?: string }) => {
+        const go = async (to?: { url: string; headers: Record<string, string>; postData?: string }, failed = false) => {
           const out = to?.url ?? request.url();
-          if (!takenOn(a.context, handler, out) && (await a.charge(request, out)) !== undefined) {
+          let sent: Promise<void> | undefined;
+          const send = () => {
+            sent = route.fallback(to);
+          };
+          if ((failed || !takenOn(a.context, handler, out)) && (await a.charge(request, out, send)) !== undefined) {
             await route.abort("aborted").catch(() => {});
             return false;
           }
-          await route.fallback(to);
+          await (sent ?? route.fallback(to));
           return true;
         };
         try {
@@ -188,10 +192,7 @@ export function routeRewriteTool(): TurnoTool {
         } catch {
           // A rule before this one may have left the URL it sent the request to for this one to
           // charge: it pays now, unchanged, or the request does not go (a charge that fails too).
-          const stopped = await a.charge(request, request.url()).catch(() => "PACE_ERROR");
-          if (stopped !== undefined) return await route.abort("aborted").catch(() => {});
-          count(WHY.failed);
-          await route.fallback().catch(() => {});
+          if (await go(undefined, true).catch(() => false)) count(WHY.failed);
         }
       };
       const what = [

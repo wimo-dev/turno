@@ -16,6 +16,7 @@ afterEach(() => sb.cleanup());
 const gate = (pace: PaceSettings, random = () => 0.5) => new PaceGate(pace, file, () => now, random);
 const at = (g: PaceGate, url: string, agent = false) => {
   const slot = g.reserve(url, agent);
+  if (slot?.taken && slot.at === now) g.release(slot);
   return slot && { wait: slot.at - now, taken: slot.taken, why: slot.why };
 };
 
@@ -167,4 +168,34 @@ describe("the pace gate", () => {
     now += 4_001;
     expect(at(jitter, "https://example.com/", true)!.wait).toBeGreaterThan(0);
   });
+});
+
+it("returns only the page reservation when its time equals the agent's", () => {
+  const g = gate({ budgets: [{ match: "example.com", limit: 2, window: "3s" }], default: { interval: "4s" } });
+  const url = "https://example.com/";
+  const page = g.reserve(url, false)!;
+  const agent = g.reserve(url, true)!;
+  expect(page.at).toBe(agent.at);
+  g.unreserve(url, page);
+  expect(g.reserve(url, true)!.at - now).toBe(4000);
+});
+
+it("checks the released site gap and each budget again for queued tickets", () => {
+  const g = gate({
+    budgets: [
+      { match: "example.com/*", limit: 2, window: "10s" },
+      { match: "example.com/a", limit: 1, window: "3s" },
+    ],
+    default: { interval: "4s" },
+  });
+  const url = "https://example.com/a";
+  const first = g.reserve(url, true)!;
+  const second = g.reserve(url, true)!;
+  const third = g.reserve(url, false)!;
+  now += 524;
+  g.release(first);
+  expect(g.required(second)).toBe(now + 4000);
+  now += 4000;
+  g.release(second);
+  expect(g.required(third)).toBe(now + 6000);
 });
