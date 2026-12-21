@@ -126,9 +126,21 @@ export function releaseDay(now = new Date(), timeZone = process.env.TURNO_RELEAS
 }
 
 /**
- * The draft page of one product version. `shared` holds the commits of entries that belong to
- * the sibling page (`sibling`: { title, product, version }), released together: a changeset that
- * names both packages lands in both CHANGELOGs, and only the sibling's page lists it.
+ * The key of an entry for telling a shared changeset from two that only share a commit: its
+ * commit and its text. A changeset that names both packages lands in both CHANGELOGs with the
+ * same hash and the same text, but one commit can also add a changeset per package, each with
+ * its own text.
+ */
+export function sharedKey({ hash, text }) {
+  return `${hash}\n${text}`;
+}
+
+/**
+ * The draft page of one product version. `shared` holds the `sharedKey` of the entries that
+ * belong to the sibling page (`sibling`: { title, product, version }), released together: a
+ * changeset that names both packages lands in both CHANGELOGs with the same hash and text, and
+ * only the sibling's page lists it. An entry that has the sibling's hash but its own text is
+ * the page's own.
  */
 export function renderPage({
   product,
@@ -143,7 +155,7 @@ export function renderPage({
   sibling,
 }) {
   const all = parseSection(section);
-  const own = (entries) => entries.filter((e) => !e.hash || !shared.has(e.hash));
+  const own = (entries) => entries.filter((e) => !e.hash || !shared.has(sharedKey(e)));
   const major = own(all.major);
   const minor = own(all.minor);
   const patch = own(all.patch);
@@ -251,14 +263,16 @@ function main() {
       continue;
     }
     const withTags = moved.filter((tag) => !tag.startsWith(`${p.package}@`));
-    // The CLI page leaves a changeset it shares with turno-browser to the browser page.
+    // The CLI page leaves a changeset it shares with turno-browser to the browser page. An entry
+    // is shared when the browser section has one with the same hash and text: a commit can also
+    // add one changeset per package, and each of those stays on its own package's page.
     const sibling = p.product === "cli" && browser ? { ...browser, version: versionAt(browser.dir) } : undefined;
     const shared = new Set(
       sibling
         ? Object.values(parseSection(sectionOf(browser)))
             .flat()
-            .map((e) => e.hash)
-            .filter(Boolean)
+            .filter((e) => e.hash)
+            .map(sharedKey)
         : [],
     );
     const page = renderPage({ ...p, version, date, section: sectionOf(p), withTags, shared, sibling });

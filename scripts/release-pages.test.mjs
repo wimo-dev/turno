@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mdxText, parseSection, plainSentence, releaseDay, renderPage, sitePaths } from "./release-pages.mjs";
+import {
+  mdxText,
+  parseSection,
+  plainSentence,
+  releaseDay,
+  renderPage,
+  sharedKey,
+  sitePaths,
+} from "./release-pages.mjs";
 
 const BROWSER = `### Minor Changes
 
@@ -65,7 +73,7 @@ test("the CLI page leaves shared changesets to the browser page and links it", (
     date: "2026-12-01",
     section: CLI,
     withTags: ["turno-browser@0.12.0"],
-    shared: new Set(parseSection(BROWSER).minor.map((e) => e.hash)),
+    shared: new Set(parseSection(BROWSER).minor.map(sharedKey)),
     sibling: { title: "turno-browser", product: "browser", version: "0.12.0" },
   });
   assert.doesNotMatch(page, /Shared feature/);
@@ -78,6 +86,63 @@ test("the CLI page leaves shared changesets to the browser page and links it", (
   // Only patch entries: they are the version's changes, with links to turno's site as paths.
   assert.match(page, /<Upgrade>/);
   assert.match(page, /## Changes\n\n- `turno help` lists \[the docs\]\(\/docs\/cli\)\.\n\n## Links/);
+});
+
+/** The CLI page of a release that goes with a turno-browser release, from the two sections. */
+function cliPage(cliSection, browserSection) {
+  const shared = new Set(
+    Object.values(parseSection(browserSection))
+      .flat()
+      .filter((e) => e.hash)
+      .map(sharedKey),
+  );
+  return renderPage({
+    product: "cli",
+    title: "turno",
+    package: "turno-cli",
+    dir: "turno",
+    version: "0.14.0",
+    date: "2026-12-20",
+    section: cliSection,
+    withTags: ["turno-browser@0.14.0"],
+    shared,
+    sibling: { title: "turno-browser", product: "browser", version: "0.14.0" },
+  });
+}
+
+test("the CLI page keeps its own entry when its commit also has a different browser entry", () => {
+  // One commit adds a changeset per package: same hash, each with its own text.
+  const browser = "### Minor Changes\n\n- 7c84f63: Browser gets the pace log.";
+  const cli =
+    "### Minor Changes\n\n- 7c84f63: `turno pace` shows the pace log.\n\n### Patch Changes\n\n- c00f201: Fix the update check.";
+  const page = cliPage(cli, browser);
+  assert.doesNotMatch(page, /Browser gets the pace log/);
+  assert.match(page, /## Changes\n\n- `turno pace` shows the pace log\.\n/);
+  assert.match(page, /## Fixes\n\n- Fix the update check\.\n/);
+  // The page still links the browser page and takes its description from its own entry.
+  assert.match(page, /description: "turno pace shows the pace log\."/);
+  assert.match(page, /It goes with \[turno-browser 0\.14\.0\]/);
+  // A patch entry that shares the browser's commit but not its text is kept as well.
+  const patch = cliPage(
+    "### Patch Changes\n\n- c00f201: Fix the update check.",
+    "### Patch Changes\n\n- c00f201: Fix the browser start.",
+  );
+  assert.match(patch, /## Changes\n\n- Fix the update check\.\n/);
+  assert.doesNotMatch(patch, /Fix the browser start/);
+});
+
+test("the CLI page does not list an entry that has the same commit and text in the browser section", () => {
+  const text = "- 7c84f63: Both packages get the pace log.";
+  const page = cliPage(
+    `### Minor Changes\n\n${text}\n\n### Patch Changes\n\n- c00f201: Fix the update check.`,
+    `### Minor Changes\n\n${text}`,
+  );
+  assert.doesNotMatch(page, /Both packages get the pace log/);
+  // Only the CLI's own entry is left, and the page still goes with the browser page.
+  assert.match(page, /## Changes\n\n- Fix the update check\.\n\n## Links/);
+  assert.match(page, /It goes with \[turno-browser 0\.14\.0\]/);
+  // The key tells the hash apart from the text: the same hash with other text is not shared.
+  assert.notEqual(sharedKey({ hash: "7c84f63", text: "a" }), sharedKey({ hash: "7c84f63", text: "b" }));
 });
 
 test("only a turno-cli page asks to update turno-cli and turno-browser together", () => {
