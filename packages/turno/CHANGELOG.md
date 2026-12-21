@@ -1,5 +1,17 @@
 # turno-cli
 
+## 0.14.0
+
+### Minor Changes
+
+- 7c84f63: `turno mcp config --agent antigravity` prints the gateway entries for Antigravity CLI (`serverUrl` and `headers`, for `~/.gemini/config/mcp_config.json`). Antigravity CLI documents no variable expansion in headers, so the entry asks for the token to be pasted.
+
+### Patch Changes
+
+- c00f201: With only Grok Build's `grok` installed, a `cursor-agent-<profile>` launcher stops and says why it does not run it (grok documents no sign-in per profile) and what to run instead. `turno doctor` reports `grok` in place of `cursor-agent`, and warns when `[compat.cursor] mcps = false` in `~/.grok/config.toml` keeps Grok Build from reading `~/.cursor/mcp.json`.
+- Updated dependencies [4d5e0f5]
+  - turno-core@0.7.3
+
 ## 0.13.4
 
 ### Patch Changes
