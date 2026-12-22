@@ -1,0 +1,80 @@
+/**
+ * `turno-browser/challenge`: the challenge detector alone, for a program that drives its own
+ * Playwright or patchright page and wants to know what stopped it. Nothing here starts a browser,
+ * a server or an identity, and nothing loads the MCP server's dependencies.
+ *
+ * - `classifyChallenge(html)`: the kind of stop page some HTML shows, and the markers that said so.
+ * - `classifyPage(page)`: the same for a live page, reading its frames too.
+ *
+ * The names and shapes here follow semver with the package.
+ */
+import { BLOCK_VENDORS } from "./challenge-markers.js";
+import { type ChallengeKind, RANK, classifyChallenge } from "./detectors.js";
+
+export { CHALLENGE_MARKERS, type ChallengeKind, classifyChallenge } from "./detectors.js";
+
+/** The frame methods `classifyPage` reads. A Playwright or patchright `Frame` is one as it is. */
+export type ChallengeFrame = { url(): string; content(): Promise<string> };
+/** The page methods `classifyPage` reads. A Playwright or patchright `Page` is one as it is. */
+export type ChallengePage = { mainFrame(): ChallengeFrame; frames(): ChallengeFrame[] };
+/** A verdict, with the raw URL of the frame it came from. */
+export type PageChallenge = { kind: ChallengeKind; markers: string[]; frame: string };
+
+/** Child frames read past the main one: a page with ads can hold dozens. */
+const MAX_CHILDREN = 20;
+const VENDOR_MARKERS = new Set(BLOCK_VENDORS.map((v) => v.marker));
+
+/** One frame's verdict, or undefined when it shows none, detaches, or does not answer in time. */
+async function read(frame: ChallengeFrame, frameMs: number): Promise<PageChallenge | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const url = frame.url();
+    const html = await Promise.race([
+      frame.content(),
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), frameMs);
+      }),
+    ]);
+    const found = html?.trim() ? classifyChallenge(html) : undefined;
+    return found && { ...found, frame: url };
+  } catch {
+    // A frame can detach or navigate while it is read.
+    return undefined;
+  } finally {
+    // A frame that never answers must not keep the caller's process alive.
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * The challenge a live page shows: the main frame's verdict, unless it rests on a bot protection
+ * vendor's marks alone (a "request unsuccessful" wrapper whose challenge sits in a frame). Then
+ * the highest-ranked verdict of a child frame replaces it, except a session that ended. A captcha
+ * widget on an ordinary page leaves the main verdict as it is. Reads the main frame and the first
+ * 20 other frames in `page.frames()` order at once, each for at most `frameMs` (a positive number
+ * of milliseconds, or it throws); a child that fails or does not answer is skipped, and a main
+ * frame that does gives undefined, whatever the children show. `frame` in the result is the raw URL
+ * of the frame the verdict came from.
+ */
+export async function classifyPage(
+  page: ChallengePage,
+  { frameMs = 5000 }: { frameMs?: number } = {},
+): Promise<PageChallenge | undefined> {
+  // A wait that is not a positive number would end every read at once and hide the challenge.
+  if (!(Number.isFinite(frameMs) && frameMs > 0 && frameMs <= 2 ** 31 - 1))
+    throw new RangeError(`frameMs must be a positive number of milliseconds, got ${frameMs}`);
+  const main = page.mainFrame();
+  const children = page
+    .frames()
+    .filter((f) => f !== main)
+    .slice(0, MAX_CHILDREN);
+  const [top, ...rest] = await Promise.all([main, ...children].map((f) => read(f, frameMs)));
+  if (!top?.markers.every((m) => VENDOR_MARKERS.has(m))) return top;
+  let best: PageChallenge | undefined;
+  for (const child of rest) {
+    // A sign-in frame on a vendor's block page does not make the block a session that ended.
+    if (!child || child.kind === "signed-out") continue;
+    if (!best || RANK[child.kind] > RANK[best.kind]) best = child;
+  }
+  return best ?? top;
+}

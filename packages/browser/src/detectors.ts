@@ -167,7 +167,14 @@ const KIND_OF = new Map<string, ChallengeKind>(
  * A locked account outranks a block, which outranks a request to prove it is you, which outranks
  * a captcha; a session that ended ranks last (a sign-in page can show any of the others).
  */
-const RANK: Record<ChallengeKind, number> = { locked: 6, block: 5, code: 4, verify: 3, captcha: 2, "signed-out": 1 };
+export const RANK: Record<ChallengeKind, number> = {
+  locked: 6,
+  block: 5,
+  code: 4,
+  verify: 3,
+  captcha: 2,
+  "signed-out": 1,
+};
 
 /** The marker of a page whose only sign is the browser's one-time-code field. */
 const CODE_FIELD_MARKER = "one-time code field";
