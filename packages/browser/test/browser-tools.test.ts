@@ -59,8 +59,24 @@ function textOf(res: unknown): string {
   return ((res as { content: { text?: string }[] }).content ?? []).map((c) => c.text ?? "").join("\n");
 }
 
-async function call(client: Client, name: string, args: Record<string, unknown> = {}): Promise<string> {
-  const res = await client.callTool({ name, arguments: args });
+// On Windows a call gets 100 s, so the server's own watchdog (50 s here, plus up to 30 s while the
+// browser starts) answers first and names the step that stalled. A running script has its own,
+// longer limit: then the 100 s ends the call and names its tool. The tests get 150 s.
+function callSlow(client: Client, name: string, args: Record<string, unknown>) {
+  return call(client, name, args, process.platform === "win32" ? 100_000 : undefined);
+}
+
+async function call(
+  client: Client,
+  name: string,
+  args: Record<string, unknown> = {},
+  timeout?: number,
+): Promise<string> {
+  const res = await client
+    .callTool({ name, arguments: args }, undefined, timeout ? { timeout } : undefined)
+    .catch((cause) => {
+      throw new Error(`${name} failed`, { cause });
+    });
   expect(res.isError ?? false, textOf(res)).toBe(false);
   return textOf(res);
 }
@@ -863,7 +879,7 @@ describe.skipIf(reason !== undefined)(
       const css = (id: string) =>
         join(identityStateDir(id, sb.env), "resource-cache", `${ResourceCache.key(`${web.url}/static/app.css`)}.json`);
       const load = async (client: Client, id = "res-a") => {
-        await call(client, "browser_navigate", { url: `${web.url}/res` });
+        await callSlow(client, "browser_navigate", { url: `${web.url}/res` });
         // The body is stored after its request finishes: the next load is served from it only then.
         await vi.waitUntil(() => existsSync(css(id)), { timeout: 10_000, interval: 20 });
       };
@@ -878,7 +894,7 @@ describe.skipIf(reason !== undefined)(
       expect(n("/promo/ad.js")).toBe(0);
       // The cached stylesheet still applies.
       expect(
-        await call(client, "browser_evaluate", {
+        await callSlow(client, "browser_evaluate", {
           function: "() => getComputedStyle(document.querySelector('h1')).color",
         }),
       ).toContain("rgb(0, 128, 0)");
@@ -899,7 +915,7 @@ describe.skipIf(reason !== undefined)(
       expect(n("/static/app.css")).toBe(2);
       expect(n("/static/logo.svg")).toBe(1);
       expect(n("/promo/ad.js")).toBe(1);
-    }, 90_000);
+    }, 150_000);
 
     it("blocks without a route, so Chrome keeps its HTTP cache, and blocks in a cross-site iframe too", async () => {
       const web = await site();
@@ -908,7 +924,7 @@ describe.skipIf(reason !== undefined)(
       writeIdentitySettings("res-c", { block: { types: ["image"], patterns: ["*/promo/*"] } }, sb.env);
       const client = await start("res-c");
       for (let i = 0; i < 2; i++) {
-        await call(client, "browser_navigate", { url: `${web.url}/res` });
+        await callSlow(client, "browser_navigate", { url: `${web.url}/res` });
         await sleep(300);
       }
       expect(n("/res")).toBe(2);
@@ -919,14 +935,14 @@ describe.skipIf(reason !== undefined)(
       expect(n("/static/logo.svg")).toBe(0);
       expect(n("/promo/ad.js")).toBe(0);
       // The same page in an iframe of another site (localhost against 127.0.0.1: its own process).
-      await call(client, "browser_evaluate", {
+      await callSlow(client, "browser_evaluate", {
         function: `() => new Promise((done) => { const f = document.createElement("iframe"); f.onload = () => done(true); f.src = location.href.replace("127.0.0.1", "localhost"); document.body.append(f); })`,
       });
       await sleep(300);
       expect(n("/res")).toBe(3);
       expect(n("/static/logo.svg")).toBe(0);
       expect(n("/promo/ad.js")).toBe(0);
-    }, 90_000);
+    }, 150_000);
 
     it("blocks a dedicated and a shared worker's requests too, by type and by pattern", async () => {
       const web = await site();
