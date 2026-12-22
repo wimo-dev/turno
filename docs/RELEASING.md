@@ -14,8 +14,10 @@ and the workflow run that built it. What users can check is in
   agent adapter interface are stable. From then on, breaking changes need a major version.
 - **Node**: every line that is LTS (active or maintenance) when a release ships. Today that is
   22, 24 and 26; `engines` says `>=22.11` (the floor of Changesets 3). CI on main tests all
-  three on macOS and Linux; a pull request runs macOS on Node 24 only. A Node line leaves the
-  matrix, and `engines`, in the first minor release after its end of life.
+  three on macOS and Linux, and Windows on Node 22 and 24. A pull request splits the browser
+  suite across the three Linux lines, as a merge group does, and runs the full browser suite on
+  Windows and, when its scope needs it, the full check on macOS, both on Node 24 only. A Node
+  line leaves the matrix, and `engines`, in the first minor release after its end of life.
 
 ## Every change
 

@@ -1,0 +1,18 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { failedTests } from "./main-watch.mjs";
+
+test("keeps distinct Vitest names through runner and workspace prefixes, and a file that failed with no test named", () => {
+  const name = "test/x.test.ts > describe > it";
+  const stamp = new Date(0).toISOString();
+  const log = [
+    " FAIL  test/y.test.ts > other",
+    `${stamp} packages/browser test:  \x1b[31mFAIL\x1b[0m  ${name}`,
+    ` FAIL  ${name}`,
+    " FAIL  test/x.test.ts",
+    " FAIL  test/z.test.ts [ test/z.test.ts ]",
+    "stdout: FAIL  test/y.test.ts > output",
+    "AssertionError: expected something else",
+  ];
+  assert.deepEqual(failedTests(log.join("\r\n")), ["test/y.test.ts > other", name, "test/z.test.ts"]);
+});

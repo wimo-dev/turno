@@ -1,0 +1,45 @@
+name: main-watch
+
+# When ci fails on a push to main, a comment on one tracking issue says which run, which jobs and
+# which tests, so a red main is seen at once. Test names only: never a test's output.
+# It runs on workflow_run, with what the default branch holds: it reads the failed run through the
+# API only, never checking out its code or downloading its artifacts.
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+# One report at a time for a run.
+concurrency:
+  group: main-watch-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: report main failure
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read # read the failed run's jobs and logs
+      contents: read # check out the script, from the default branch
+      issues: write # comment on the tracking issue
+    steps:
+      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          # The API, and the storage a job's log is served from.
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+            *.blob.core.windows.net:443
+      # A workflow_run checks out the default branch, never the code of the run it reports on.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node scripts/main-watch.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAIN_WATCH_ISSUE: ${{ vars.MAIN_WATCH_ISSUE }}

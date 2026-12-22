@@ -95,6 +95,9 @@ jobs:
       contents: read # check out the code
     env:
       NODE_LINE: ${{ matrix.node }}
+      # Share the browser suite across Linux lines before merge (packages/browser/vitest.config.ts).
+      # Main tests every line in full.
+      TURNO_BROWSER_SHARD: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && (matrix.node == 22 && '1/3' || matrix.node == 24 && '2/3' || matrix.node == 26 && '3/3') || '' }}
     steps: &check-steps
       - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
         if: runner.os == 'Linux'
@@ -180,13 +183,14 @@ jobs:
   windows:
     # turno-browser and the turno-core parts it uses on Windows. turno-cli (mcpd, launchd) is
     # not supported there, so only these two packages build and test here. Not a required check:
-    # it runs on the pull request and on main, not again on a merge group.
+    # it runs on the pull request (Node 24) and on main (Node 22 and 24), not again on a merge group.
     name: browser on windows (node ${{ matrix.node }})
     if: github.event_name != 'merge_group'
     strategy:
       fail-fast: false
       matrix:
         node: [22, 24]
+        exclude: ${{ github.event_name == 'pull_request' && fromJSON('[{"node":22}]') || fromJSON('[]') }}
     runs-on: windows-latest
     permissions:
       contents: read # check out the code
