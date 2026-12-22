@@ -2,24 +2,11 @@ import { type Server, createServer } from "node:http";
 import { join } from "node:path";
 import type { BrowserContext } from "patchright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { skipInjectRoute } from "../src/patchright.js";
 import { chromeEnv } from "../src/settings.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
-/**
- * How init scripts (a user's `--init-script`) reach pages, on a real Chrome with the
- * patchright-core this package pins. The host marks the context as routed (`skipInjectRoute`), so
- * patchright skips its catch-all route and the scripts go in through
- * `Page.addScriptToEvaluateOnNewDocument`. A
- * patchright update that changes that internal shows up here: documents served by the
- * automation (an empty `nextHopProtocol`, which bot detectors read), Chrome's HTTP cache turned
- * off, a cross-site iframe that no longer loads, or an init script that stops reaching a frame.
- * Measured with patchright-core 1.64.3: without the mark, documents come back with an empty
- * `nextHopProtocol` and the cross-site iframe never loads. In a cross-site iframe the script runs
- * after the frame's first inline script, so only the top document checks the order.
- */
-
+/** Init scripts must reach frames without intercepting requests or disabling the HTTP cache. */
 const reason = chromeUnavailable();
 
 const REPORT = `<script>
@@ -71,7 +58,6 @@ describe.skipIf(reason)(`turno's init scripts on a real Chrome${reason ? ` (skip
       headless: true,
       env: chromeEnv(sb.env),
     });
-    skipInjectRoute(ctx);
     await ctx.addInitScript('window.order = (window.order || []).concat("init");');
   }, 60_000);
 
@@ -88,11 +74,11 @@ describe.skipIf(reason)(`turno's init scripts on a real Chrome${reason ? ` (skip
     const page = await ctx.newPage();
     await page.goto(`http://127.0.0.1:${port}/`);
     // The page's own world (false): what its scripts and a detector see.
-    const top = (await page.evaluate("window.report", undefined, undefined, false)) as {
+    const top = (await page.evaluate("window.report", undefined, { isolatedContext: false })) as {
       order: string[];
       nextHopProtocol: string;
     };
-    const frame = (await page.evaluate("window.frameReport", undefined, undefined, false)) as typeof top & {
+    const frame = (await page.evaluate("window.frameReport", undefined, { isolatedContext: false })) as typeof top & {
       loaded?: false;
     };
     expect(frame.loaded, "the cross-site iframe did not load").toBeUndefined();
@@ -101,7 +87,7 @@ describe.skipIf(reason)(`turno's init scripts on a real Chrome${reason ? ` (skip
     for (const r of [top, frame]) expect(r.nextHopProtocol, "a document served by the automation").not.toBe("");
     expect(scriptHits).toBe(1);
     await page.reload();
-    expect(await page.evaluate("window.appLoaded", undefined, undefined, false)).toBe(true);
+    expect(await page.evaluate("window.appLoaded", undefined, { isolatedContext: false })).toBe(true);
     expect(scriptHits, "the cacheable script was fetched again on reload").toBe(1);
   });
 });

@@ -118,6 +118,9 @@ describe("AgentCode.routeRefusal", () => {
     expect(code.routeRefusal(body("*.js"), "filled")).toBeUndefined();
     expect(code.routeRefusal(body("https://{x"), undefined)).toMatch(/could not be read the way Playwright matches it/);
     expect(new AgentCode().routeRefusal(body("https://{x"), "step")).toMatch(/counts as matching every address/);
+    for (const source of [{ bodyFile: "reply.html" }, { upstream: "https://example.org/" }, { allowOrigin: "*" }]) {
+      expect(code.routeRefusal({ pattern: "**/*", ...source }, "filled")).toContain("Nothing was added");
+    }
     // A status alone blocks the request, and headers alone pass it on: neither has a body.
     for (const args of [
       { pattern: "**/*", status: 404 },

@@ -108,7 +108,10 @@ describe.skipIf(reason !== undefined)(reason ? `route rewrite (skipped: ${reason
     expect(seen[1]!.at - seen[0]!.at).toBeGreaterThanOrEqual(2_500);
     expect(seen.map((s) => s.sent)).toEqual(["yes x=2", "yes x=2"]);
     // A request that carries a vault value goes on unchanged; a binary body is never edited.
-    for (const page of ["carry", "bin"]) await call("browser_navigate", { url: `${base}/${page}` });
+    // A second navigation can cancel the first document's paced fetch before it reaches the server.
+    await call("browser_navigate", { url: `${base}/carry` });
+    await expect.poll(() => seen.length, { timeout: 15_000 }).toBe(3);
+    await call("browser_navigate", { url: `${base}/bin` });
     await expect
       .poll(() => seen.slice(2).map((s) => [s.path, s.sent]), { timeout: 15_000 })
       .toEqual([
@@ -167,20 +170,25 @@ describe.skipIf(reason !== undefined)(reason ? `route rewrite (skipped: ${reason
     for (const [from, to] of [
       ["m/1", "q/1"],
       ["n/1", "m/1"],
-    ])
+    ]) {
       expect(await rewrite(`${base}/x/${from}`, `${base}/x/${to}`)).not.toMatch(/^error/);
+      if (from === "m/1")
+        expect(await call("browser_route", { pattern: `${base}/x/m/1`, headers: ["x-rw: intermediate"] })).not.toMatch(
+          /^error/,
+        );
+    }
     const told: string[] = [];
     for (const _ of [1, 2]) told.push(await call("browser_navigate", { url: `${base}/sendn` }));
     const qs = () => seen.filter((s) => s.path === "/x/q/1").map((s) => s.at);
     await expect.poll(() => qs().length, { timeout: 15_000 }).toBe(2);
     told.push(await call("browser_navigate", { url: `${base}/blank` }));
     expect([qs()[1]! - qs()[0]! < 2_000, told.join("\n").includes("/x/m/")]).toEqual([true, false]);
-    // A route between two rules that sends the request out (an agent's, headers only): the URL it leaves with pays.
+    // A headers-only route falls through to the next rule. The final URL pays and keeps the header.
     expect(await rewrite(`${base}/x/g/1`, `${base}/x/g/2`)).not.toMatch(/^error/);
     expect(await call("browser_route", { pattern: `${base}/x/g/1`, headers: ["x-rw: route"] })).not.toMatch(/^error/);
     expect(await rewrite(`${base}/x/s/1`, `${base}/x/g/1`)).not.toMatch(/^error/);
     for (const _ of [1, 2]) await call("browser_navigate", { url: `${base}/sends` });
-    const gs = () => seen.filter((s) => s.path === "/x/g/1");
+    const gs = () => seen.filter((s) => s.path === "/x/g/2");
     await expect.poll(() => gs().map((s) => s.sent), { timeout: 15_000 }).toEqual(["route ", "route "]);
     expect(gs()[1]!.at - gs()[0]!.at).toBeGreaterThanOrEqual(2_500);
     // Last, as the gate cannot save its times after it: a charge that fails stops the request, and says why.

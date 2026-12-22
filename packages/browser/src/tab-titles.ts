@@ -22,10 +22,10 @@ export function installFamilyTitleRace(tab: UpstreamTab, familyDialog: (page: Pa
   const marked = tab as unknown as Record<symbol, boolean>;
   if (marked[INSTALLED]) return;
   marked[INSTALLED] = true;
-  const race = tab._raceAgainstModalStates.bind(tab);
+  const race = tab.raceAgainstModalStates.bind(tab);
   const header = tab.headerSnapshot.bind(tab);
   let reading = 0;
-  tab._raceAgainstModalStates = (action) => {
+  tab.raceAgainstModalStates = (action) => {
     if (!reading) return race(action);
     return race(async () => {
       const wait = familyDialog(tab.page);

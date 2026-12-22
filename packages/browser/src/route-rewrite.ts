@@ -20,6 +20,7 @@ export interface RewriteAccess {
   carries(text: string): boolean;
   /** True for a page of the session (any page when tabs are not shared). */
   owns(page: Page | undefined): boolean;
+  fallsThrough?(handler: unknown, request: Request): boolean;
   admit(pattern: string): Promise<string | undefined>;
   added(): Promise<void>;
   /** The pace's budgets of `to` no URL the request paid for matched: why it may not go, if so (`PaceRoute.charge`). */
@@ -42,14 +43,16 @@ function routesOf(context: BrowserContext): Listed[] | undefined {
 /**
  * Whether the first route after `handler` that matches `url` is a rule, which takes the request on
  * and charges it: Playwright runs a context's routes in that order (the one added last first), each
- * matched against the URL as the routes before it left it. Any other route (an agent's route that
- * continues it) sends it out, so `handler` charges. Not covered: a rule removed after this check
+ * matched against the URL as the routes before it left it. Skip header-only routes and routes
+ * for a different resource type, which forward the request to the next match.
+ * Not covered: a rule removed after this check
  * and before its turn, which Playwright then skips, lets the request go uncharged by its new URL.
  */
-function takenOn(context: BrowserContext, handler: RewriteHandler, url: string): boolean {
-  const routes = routesOf(context) ?? [];
+function takenOn(access: RewriteAccess, handler: RewriteHandler, url: string, request: Request): boolean {
+  const routes = routesOf(access.context) ?? [];
   const at = routes.findIndex((r) => r.handler === handler);
-  const next = at < 0 ? undefined : routes.slice(at + 1).find((r) => r.matches(url));
+  const next =
+    at < 0 ? undefined : routes.slice(at + 1).find((r) => r.matches(url) && !access.fallsThrough?.(r.handler, request));
   return next !== undefined && rewriting.has(next.handler as RewriteHandler);
 }
 
@@ -155,7 +158,7 @@ export function routeRewriteTool(): TurnoTool {
           const send = () => {
             sent = route.fallback(to);
           };
-          if ((failed || !takenOn(a.context, handler, out)) && (await a.charge(request, out, send)) !== undefined) {
+          if ((failed || !takenOn(a, handler, out, request)) && (await a.charge(request, out, send)) !== undefined) {
             await route.abort("aborted").catch(() => {});
             return false;
           }

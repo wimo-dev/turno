@@ -119,7 +119,6 @@ import {
   PasskeyWatch,
   createPasskeyProbe,
 } from "./passkey.js";
-import { skipInjectRoute } from "./patchright.js";
 import {
   type IdentityPolicy,
   blockedMessage,
@@ -1281,7 +1280,6 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         await launched.close().catch(() => {});
         throw new Error(clash);
       }
-      skipInjectRoute(launched.context);
       // The side panel in the agent's window (on by default with one, `side-panel.ts`): it opens
       // while the rest of the launch goes on, and before the agent's first call runs.
       const liveServer = this.host.live;
@@ -3424,6 +3422,21 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           ...(refused ? { refused } : {}),
           context: launched.context,
           rules,
+          fallsThrough: (handler, request) => {
+            const entry = backendContext(backend)
+              ?.routes()
+              .find((r) => r.handler === handler);
+            if (!entry) return false;
+            if (entry.resourceType && entry.resourceType !== request.resourceType()) return true;
+            return (
+              entry.abort === undefined &&
+              entry.status === undefined &&
+              entry.body === undefined &&
+              entry.bodyFile === undefined &&
+              entry.upstream === undefined &&
+              entry.allowOrigin === undefined
+            );
+          },
           carries: (text) => this.host.redactor.covers(text),
           owns: (page) => !sharing || (!!page && sharing.tabInfo(page).session === key),
           admit: (pattern) =>

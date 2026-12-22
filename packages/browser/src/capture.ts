@@ -34,7 +34,7 @@ const ENDS = /[\s"'&;,<>{}[\]()]/;
  */
 const siteOf = (frame: Frame): string | Promise<string> =>
   /^about:(blank|srcdoc)([?#]|$)/.test(frame.url())
-    ? frame.evaluate(() => self.origin, undefined, undefined, true).then(String, () => "null")
+    ? frame.evaluate(() => self.origin, undefined, { isolatedContext: true }).then(String, () => "null")
     : frame.url();
 
 // A sign-in's request body is withheld whole: one a tab sends once the vault guard held it (browser_login

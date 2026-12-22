@@ -74,8 +74,7 @@ async function evaluate(page: Page, source: string, locator: Locator | undefined
         return { result: await (typeof value === "function" ? (value as (e: Element) => unknown)(element) : value) };
       },
       source,
-      { timeout: TARGET_MS },
-      false,
+      { timeout: TARGET_MS, isolatedContext: false },
     );
   return await page.evaluate(
     async (expr) => {
@@ -84,8 +83,7 @@ async function evaluate(page: Page, source: string, locator: Locator | undefined
       return { result: await (typeof value === "function" ? (value as () => unknown)() : value) };
     },
     source,
-    undefined,
-    false,
+    { isolatedContext: false },
   );
 }
 

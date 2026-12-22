@@ -159,14 +159,10 @@ describe("the low-resource preset", () => {
 });
 
 describe("launchTuning", () => {
-  it("adds nothing by default, and drops Playwright's three switches plus focus emulation with backgroundThrottling", () => {
-    expect(launchTuning(resolveTuning(undefined))).toEqual({ ignoreDefaultArgs: [], contextOptions: {} });
+  it("keeps background tabs active unless throttling is enabled", () => {
+    expect(launchTuning(resolveTuning(undefined))).toEqual({ args: [...BACKGROUND_SWITCHES], contextOptions: {} });
     expect(launchTuning(resolveTuning(undefined, { backgroundThrottling: true }))).toEqual({
-      ignoreDefaultArgs: [
-        "--disable-background-timer-throttling",
-        "--disable-backgrounding-occluded-windows",
-        "--disable-renderer-backgrounding",
-      ],
+      args: [],
       contextOptions: { focusControl: true },
     });
     expect(BACKGROUND_SWITCHES).toHaveLength(3);

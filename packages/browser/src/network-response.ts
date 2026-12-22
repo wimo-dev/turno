@@ -8,14 +8,14 @@ import type { UpstreamTab } from "./upstream.js";
  * other part, and for an index upstream does not know (upstream reports that one itself).
  */
 export async function missingResponse(
-  tab: Pick<UpstreamTab, "requests"> | undefined,
+  tab: Pick<UpstreamTab, "request" | "requests"> | undefined,
   args: Record<string, unknown>,
 ): Promise<string | undefined> {
   const part = args.part;
   if (part !== "response-body" && part !== "response-headers") return undefined;
   const index = args.index;
   if (!tab || typeof index !== "number" || !Number.isInteger(index) || index < 1) return undefined;
-  const request = (await tab.requests())[index - 1];
+  const request = await tab.request(index);
   if (!request || request.existingResponse()) return undefined;
   const what = `${part === "response-body" ? "is no response body" : "are no response headers"} to ${typeof args.filename === "string" ? "save" : "return"}`;
   const failure = request.failure();
@@ -41,23 +41,22 @@ export async function missingResponse(
  * that reads.
  */
 export async function unreadableBody(
-  tab: Pick<UpstreamTab, "requests"> | undefined,
+  tab: Pick<UpstreamTab, "request" | "requests"> | undefined,
   args: Record<string, unknown>,
   finished: { has(request: object): boolean },
 ): Promise<string | undefined> {
   if (args.part !== "response-body") return undefined;
   const index = args.index;
   if (!tab || typeof index !== "number" || !Number.isInteger(index) || index < 1) return undefined;
-  const requests = await tab.requests();
-  const request = requests[index - 1];
+  const request = await tab.request(index);
   const response = request?.existingResponse();
   if (!request || !response) return undefined;
   const verb = typeof args.filename === "string" ? "save" : "return";
   const status = response.status();
   const next = request.redirectedTo();
   if (next) {
-    const at = requests.indexOf(next);
-    return `Request #${index} was answered with a redirect (${status}), which has no body, so there is no response body to ${verb}. ${at >= 0 ? `The request it led to is #${at + 1}.` : "The request it led to is not in the list."}`;
+    const at = (await tab.requests(true)).find((entry) => entry.request === next)?.index;
+    return `Request #${index} was answered with a redirect (${status}), which has no body, so there is no response body to ${verb}. ${at !== undefined ? `The request it led to is #${at}.` : "The request it led to is not in the list."}`;
   }
   // No body to read for these (upstream's own rule): its empty result is right.
   if (status === 204 || status === 304 || (status >= 100 && status < 200)) return undefined;

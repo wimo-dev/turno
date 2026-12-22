@@ -1,5 +1,5 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,6 +8,13 @@ import { readProcTable } from "turno-core/process";
 /** Shared by the tests that start a real Google Chrome (chrome-lifecycle, browser-tools). */
 
 const pkg = fileURLToPath(new URL("../..", import.meta.url));
+
+/** Isolated evaluations no longer carry user activation. Allow scripted windows in popup fixtures only. */
+export function popupConfig(home: string): string[] {
+  const config = join(home, "popup-config.json");
+  writeFileSync(config, JSON.stringify({ browser: { launchOptions: { args: ["--disable-popup-blocking"] } } }));
+  return ["--config", config];
+}
 
 const CHROME_PATHS: Partial<Record<NodeJS.Platform, string[]>> = {
   darwin: ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"],

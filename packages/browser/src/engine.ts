@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContext, Page } from "patchright-core";
-import { storagePartitioningArgs } from "./chrome-features.js";
+import { UNSAFE_SWIFTSHADER, storagePartitioningArgs } from "./chrome-features.js";
 import { headlessDisplayArgs, primaryDisplay } from "./display.js";
 import { type AttachTarget, createAttachEngine, parseAttachTarget } from "./engine-attach.js";
 import { createCamoufoxEngine } from "./engine-camoufox.js";
@@ -289,9 +289,9 @@ function userSetViewport(config: McpConfig, cliOptions: Record<string, unknown>,
  * For an identity it also takes the identity's runtime lock before Chrome starts,
  * records Chrome's PID and process group in it, gives it back when Chrome closes, and applies
  * identity.json: languages and locale as Chrome flags, the time zone in Chrome's environment
- * (`launchSettings`). With `backgroundThrottling` it drops Playwright's three anti-throttling
+ * (`launchSettings`). With `backgroundThrottling` it omits the three anti-throttling
  * switches and turns off its focus emulation (`launchTuning`). Third-party storage partitioning,
- * which Playwright turns off, stays on (`chrome-features.ts`).
+ * stays on (`chrome-features.ts`).
  *
  * What a page reads about the screen and the user's preferences is Chrome's own, as in a person's
  * Chrome on this computer (`systemLook`): Playwright's emulated light color scheme and its other
@@ -339,7 +339,7 @@ const chromeEngine: Engine = {
       const geo = identity
         ? await launchGeolocation(identity, settings?.geolocation, proxy, settings?.permissions)
         : { permissions: settings?.permissions };
-      const tuned = tuning ? launchTuning(tuning) : { ignoreDefaultArgs: [], contextOptions: {} };
+      const tuned = launchTuning(tuning ?? { backgroundThrottling: false });
       // Chrome's third-party storage partitioning stays on, as in a person's Chrome (`chrome-features.ts`).
       // The low-resource preset's features go in the same list: Chrome reads only the last one.
       const chromium = config.browser.browserName === "chromium";
@@ -359,6 +359,7 @@ const chromeEngine: Engine = {
         ...look.viewport,
         args: [
           ...(partitioning?.args ?? []),
+          ...(chromium && ignore !== true ? tuned.args.filter((flag) => !ignore || !ignore.includes(flag)) : []),
           ...userArgs,
           ...look.args,
           ...applied.args,
@@ -381,8 +382,10 @@ const chromeEngine: Engine = {
             ? true
             : [
                 "--disable-extensions",
+                // Patchright adds software WebGL on every platform. Outside macOS a Chrome with no GPU
+                // then draws WebGL with SwiftShader where the same Chrome on its own has none.
+                ...(process.platform === "darwin" ? [] : [UNSAFE_SWIFTSHADER]),
                 ...(partitioning?.ignoreDefaultArgs ?? []),
-                ...tuned.ignoreDefaultArgs,
                 ...(keychainArgs(settings).ignoreDefaultArgs ?? []),
                 ...(Array.isArray(ignore) ? ignore : []),
               ],
@@ -498,89 +501,65 @@ const chromeEngine: Engine = {
   },
 };
 
-function remoteConnectOptions(config: McpConfig): Record<string, unknown> {
-  const remote = config.browser.remoteEndpoint;
-  const headers = config.browser.remoteHeaders;
-  if (remote === undefined) return {};
-  if (typeof remote === "string") return { headers };
-  const { endpoint: _endpoint, ...options } = remote;
-  return { ...options, headers: { ...headers, ...remote.headers } };
-}
-
 /**
  * Every mode turno does not launch itself goes through upstream's `createBrowserWithInfo`,
  * with the session handling of upstream's MCP program (`program.ts`): sessions share one
  * browser for `--shared-browser-context` and `--isolated`, and the last one to leave closes it.
  */
 function createUpstreamEngine(): Engine {
-  let shared: Promise<Awaited<ReturnType<ReturnType<typeof upstream>["tools"]["createBrowserWithInfo"]>>> | undefined;
-  let clients = 0;
+  type Info = Awaited<ReturnType<ReturnType<typeof upstream>["tools"]["createBrowserWithInfo"]>>;
+  let shared: { promise: Promise<Info>; clients: number } | undefined;
   return {
     id: "upstream",
     async launch({ config, clientInfo, cliOptions, title }) {
       const { tools } = upstream();
       const useShared = config.sharedBrowserContext || config.browser.isolated;
-      const bind = { title: clientInfo.clientName, workspaceDir: clientInfo.cwd };
+      const start = () =>
+        tools.createBrowserWithInfo(config, clientInfo, cliOptions, {
+          title: useShared ? clientInfo.clientName : title,
+          workspaceDir: clientInfo.cwd,
+        });
+      // Each browser owns its client count. A late close must not release its replacement.
       if (useShared && !shared) {
-        const promise = tools.createBrowserWithInfo(config, clientInfo, cliOptions, bind).then(
-          (info) => {
-            info.browser.once("disconnected", () => {
-              if (shared === promise) shared = undefined;
-            });
-            return info;
-          },
-          (error: unknown) => {
-            if (shared === promise) shared = undefined;
-            throw error;
-          },
-        );
-        shared = promise;
+        const group = { promise: start(), clients: 0 };
+        shared = group;
+        const forget = () => {
+          if (shared === group) shared = undefined;
+        };
+        void group.promise.then((info) => info.browser.once("disconnected", forget), forget);
       }
-      clients++;
-      const sharedPromise = shared;
-      let sharedInfo: Awaited<NonNullable<typeof shared>> | undefined;
-      let info: Awaited<NonNullable<typeof shared>>;
-      let browser: Browser;
-      try {
-        sharedInfo = await sharedPromise;
-        if (sharedInfo) {
-          info = sharedInfo;
-          browser = await sharedInfo.browser.browserType().connect(sharedInfo.endpoint, remoteConnectOptions(config));
-        } else {
-          info = await tools.createBrowserWithInfo(config, clientInfo, cliOptions, { ...bind, title });
-          browser = info.browser;
-        }
-      } catch (error) {
-        clients--;
-        throw error;
-      }
+      const group = useShared ? shared : undefined;
+      if (group) group.clients++;
+      const release = () => {
+        if (group && --group.clients) return false;
+        if (shared === group) shared = undefined;
+        return true;
+      };
+      let info: Info | undefined;
       let context: BrowserContext;
       try {
+        info = await (group?.promise ?? start());
+        const browser = info.browser;
         context = config.browser.isolated
           ? await browser.newContext(config.browser.contextOptions)
           : (browser.contexts()[0] ?? (await browser.newContext(config.browser.contextOptions)));
       } catch (error) {
-        clients--;
-        await browser.close().catch(() => {});
+        if (release()) await info?.browser.close().catch(() => {});
         throw error;
       }
+      const { browser, idleTimer } = info;
+      let closed = false;
       return {
         engine: "upstream",
         context,
-        isOpen: () => browser.isConnected(),
-        ...(info.idleTimer ? { idleTimer: info.idleTimer } : {}),
+        isOpen: () => !closed && browser.isConnected(),
+        ...(idleTimer ? { idleTimer } : {}),
         async close() {
-          clients--;
-          const last = !sharedInfo || !clients;
-          if (last && shared === sharedPromise) shared = undefined;
-          if (!last) {
-            if (config.browser.isolated) await context.close().catch(() => {});
-            await browser.close().catch(() => {});
-            return;
-          }
-          await context.close().catch(() => {});
-          await browser.close().catch(() => {});
-          await sharedInfo?.browser.close().catch(() => {});
+          if (closed) return;
+          closed = true;
+          const last = release();
+          if (last || config.browser.isolated) await context.close().catch(() => {});
+          if (last) await browser.close().catch(() => {});
         },
       };
     },

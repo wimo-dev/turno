@@ -46,8 +46,7 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
     const seen = await page.evaluate(
       "({ added: window.added, children: [...document.documentElement.children].map((e) => e.tagName) })",
       undefined,
-      undefined,
-      false,
+      { isolatedContext: false },
     );
     expect(seen).toEqual({ added: 0, children: ["HEAD", "BODY"] });
     await page.close();

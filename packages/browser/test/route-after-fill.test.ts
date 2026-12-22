@@ -11,7 +11,7 @@ import { liveLink, liveStatus } from "../src/live-client.js";
 import { SESSION_META_KEY } from "../src/session.js";
 import { writeIdentitySettings } from "../src/settings.js";
 import { vaultAdd, vaultSetSubmit } from "../src/vault.js";
-import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
+import { chromeUnavailable, popupConfig, stopSandboxProcesses } from "./helpers/chrome.js";
 import { type FakeSecretStore, fakeSecretStore } from "./helpers/fake-secret-store.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
@@ -506,7 +506,7 @@ describe.skipIf(reason !== undefined)(
       const web = await site();
       onTestFinished(() => web.close());
       addIdentity("blank", sb.env);
-      const client = await start("blank", ["--live"]);
+      const client = await start("blank", ["--live", ...popupConfig(sb.home)]);
       const view = await openView("blank");
       await call(client, "browser_navigate", { url: `${web.url}/login` });
       const opened = await call(client, "browser_evaluate", {

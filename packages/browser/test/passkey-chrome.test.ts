@@ -163,14 +163,13 @@ describe.skipIf(reason)(`a page's passkey prompt on a real Chrome${reason ? ` (s
       .contexts()[0]!
       .pages()
       .find((p) => p.url().startsWith(origin)) as Page;
-    const log = () => tab.evaluate("window.log.join(',')", undefined, undefined, false) as Promise<string>;
+    const log = () => tab.evaluate("window.log.join(',')", undefined, { isolatedContext: false }) as Promise<string>;
 
     const native = () =>
       tab.evaluate(
         "['get', 'create'].map((m) => Function.prototype.toString.call(CredentialsContainer.prototype[m])).join(' ')",
         undefined,
-        undefined,
-        false,
+        { isolatedContext: false },
       ) as Promise<string>;
     const NATIVE = "function get() { [native code] } function create() { [native code] }";
     // What a page reads at load: Chrome's own methods.
@@ -204,7 +203,9 @@ describe.skipIf(reason)(`a page's passkey prompt on a real Chrome${reason ? ` (s
     await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId, enabled: false });
     const left = clickForPasskey("#signin", "Sign in with a passkey");
     const banner = () =>
-      tab.evaluate("!!document.querySelector('turno-human-step')", undefined, undefined, false).catch(() => false);
+      tab
+        .evaluate("!!document.querySelector('turno-human-step')", undefined, { isolatedContext: false })
+        .catch(() => false);
     const until = Date.now() + 20_000;
     while (!(await banner()) && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
     expect(await banner()).toBe(true);

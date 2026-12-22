@@ -339,8 +339,7 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
         return found ? { input: found.input ?? false, frames: found.frames ?? 0 } : null;
       },
       undefined,
-      undefined,
-      true,
+      { isolatedContext: true },
     );
     expect(sample, `the sample before the click; the wait: ${JSON.stringify(reports[0])}`).toMatchObject({
       input: true,
@@ -404,12 +403,9 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     const reports: SettleReport[] = [];
     await settleAfter(page, () => page.click("button"), { settle: 3_000, onReport: (r) => reports.push(r) });
     expect(await page.getAttribute("#r", "data-state")).toBe("done");
-    const added = await page.evaluate(
-      () => (window as unknown as { added: number }).added,
-      undefined,
-      undefined,
-      false,
-    );
+    const added = await page.evaluate(() => (window as unknown as { added: number }).added, undefined, {
+      isolatedContext: false,
+    });
     expect(await page.locator("#r .added").count()).toBe(added);
     expect(reports[0]).toMatchObject({ outcome: "settled" });
     await page.close();
@@ -462,8 +458,7 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
       page.evaluate(
         () => (window as unknown as { clicks: number[] }).clicks.map((t) => performance.timeOrigin + t),
         undefined,
-        undefined,
-        false,
+        { isolatedContext: false },
       );
     // The round proves its point only when A waited its loop out and B was cut at its ceiling. A
     // starved runner can break either (the page runs a click's handler after the wait ended): such
@@ -508,7 +503,7 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     });
     await page.goto("https://app.test/");
     await page.evaluate(() => 0);
-    const inPage = <R>(fn: () => R) => page.evaluate(fn, undefined, undefined, false);
+    const inPage = <R>(fn: () => R) => page.evaluate(fn, undefined, { isolatedContext: false });
     // A calls the page's script with no input event: its sample does not count, so its checks
     // count every change. Cut at its ceiling, it leaves its loop running into B's sample.
     const first: SettleReport[] = [];
@@ -556,12 +551,19 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     await page.close();
   });
 
-  it("patchright's evaluate takes the fourth argument the sample runs in", async () => {
+  it("recognizes the frame evaluator used for isolated samples", async () => {
     const page = await browser.newPage();
     // Read from how they are declared (`isolates`): an upgrade that changes it fails here, rather
     // than turning the sample off.
     expect(isolates(page.mainFrame())).toBe(true);
-    expect(isolates(page as unknown as SettleFrame)).toBe(true);
+    await page.setContent("<script>window.pageMarker = true</script>");
+    const frame = page.mainFrame();
+    const markers = () => ["pageMarker" in globalThis, "sampleMarker" in globalThis];
+    await frame.evaluate(() => Object.assign(globalThis, { sampleMarker: true }) && true, undefined, {
+      isolatedContext: true,
+    });
+    expect(await frame.evaluate(markers, undefined, { isolatedContext: false })).toEqual([true, false]);
+    expect(await frame.evaluate(markers)).toEqual([false, true]);
     await page.close();
   });
 
@@ -569,10 +571,10 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     const page = await browser.newPage();
     await busySite(page, { "/": `<button>Go</button>${BUSY}` });
     await page.goto("https://app.test/");
-    // The names on each world's global object: patchright's fourth argument picks the page's own
+    // The names on each world's global object: the isolatedContext option picks the page's own
     // world (false) or the utility world (true).
     const names = (main: boolean) =>
-      page.evaluate(() => Object.getOwnPropertyNames(globalThis).sort(), undefined, undefined, !main);
+      page.evaluate(() => Object.getOwnPropertyNames(globalThis).sort(), undefined, { isolatedContext: !main });
     const mainBefore = await names(true);
     const utilityBefore = await names(false);
     let mainDuring: string[] = [];
@@ -764,8 +766,7 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     const clickedAt = await page.evaluate(
       () => performance.timeOrigin + (window as unknown as { startedAt: number }).startedAt,
       undefined,
-      undefined,
-      false,
+      { isolatedContext: false },
     );
     expect(reports[0]).toMatchObject({ outcome: "settled" });
     expect(returnedAt - clickedAt).toBeGreaterThanOrEqual(900);
@@ -781,7 +782,7 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     const main = page.mainFrame();
     // Declared as stock Playwright's `evaluate(pageFunction, arg, options)`: the check runs in the
     // page's world (`isolates`).
-    const frame = { evaluate: (fn: never, arg?: unknown) => main.evaluate(fn, arg, undefined, false) };
+    const frame = { evaluate: (fn: never, arg?: unknown) => main.evaluate(fn, arg, { isolatedContext: false }) };
     expect(isolates(frame as unknown as SettleFrame)).toBe(false);
     const stock = new Proxy(page, {
       get: (target, key) => {
@@ -796,8 +797,7 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     const live = await main.evaluate(
       () => (window as unknown as { liveObservers(): number }).liveObservers(),
       undefined,
-      undefined,
-      false,
+      { isolatedContext: false },
     );
     expect(live).toBe(0);
     expect(await page.textContent("button")).toBe("Done");
@@ -819,7 +819,7 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
         `<button onclick="this.textContent = 'Done'">Go</button><script>window.closes = []; window.MessageChannel = function () { const i = closes.push(0) - 1; const port2 = { postMessage() {}, close() { closes[i]++; } }; ${first} return { port2 }; };</script>`,
       );
       const main = page.mainFrame();
-      const frame = { evaluate: (fn: never, arg?: unknown) => main.evaluate(fn, arg, undefined, false) };
+      const frame = { evaluate: (fn: never, arg?: unknown) => main.evaluate(fn, arg, { isolatedContext: false }) };
       const stock = new Proxy(page, {
         get: (target, key) => {
           if (key === "mainFrame") return () => frame;
@@ -830,12 +830,9 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
       });
       const reports: SettleReport[] = [];
       await settleAfter(stock, () => page.click("button"), { onReport: (r) => reports.push(r) });
-      const closes = await main.evaluate(
-        () => (window as unknown as { closes: number[] }).closes,
-        undefined,
-        undefined,
-        false,
-      );
+      const closes = await main.evaluate(() => (window as unknown as { closes: number[] }).closes, undefined, {
+        isolatedContext: false,
+      });
       expect(closes.length, kind).toBeGreaterThan(0);
       expect(
         closes.every((n) => n === 1),
@@ -1058,7 +1055,7 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
       context: { config: {} },
       modalStates: () => [],
       _initializedPromise: Promise.resolve(),
-      _raceAgainstModalStates: (action: () => Promise<unknown>) => action(),
+      raceAgainstModalStates: (action: () => Promise<unknown>) => action(),
       waitForCompletion: async () => {},
     } as unknown as UpstreamTab;
     const reports: SettleReport[] = [];

@@ -6,7 +6,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { writeIdentitySettings } from "../src/settings.js";
-import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
+import { chromeUnavailable, popupConfig, stopSandboxProcesses } from "./helpers/chrome.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 import { startXvfb, xvfbMissing } from "./helpers/xvfb.js";
 
@@ -32,10 +32,10 @@ afterEach(async () => {
   sb.cleanup();
 });
 
-async function start(env: Record<string, string> = {}, headed = false): Promise<Client> {
+async function start(env: Record<string, string> = {}, headed = false, flags: string[] = []): Promise<Client> {
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [bin, "--identity", "work", ...(headed ? [] : ["--headless"])],
+    args: [bin, "--identity", "work", ...(headed ? [] : ["--headless"]), ...flags],
     env: { ...sb.env, ...env } as Record<string, string>,
     cwd: sb.home,
     stderr: "pipe",
@@ -530,7 +530,7 @@ describe.skipIf(reason !== undefined)(
     it("lets a batch's wait run to its end when a popup alerts during it, as a call of its own does", async () => {
       const web = await site();
       onTestFinished(() => web.close());
-      const client = await start();
+      const client = await start({}, false, popupConfig(sb.home));
       await timed(client, "browser_navigate", { url: `${web.url}/prompt-opener` });
       const batch = await timed(client, "browser_batch", {
         snapshot: false,
