@@ -1,5 +1,15 @@
 # turno-browser
 
+## 0.22.1
+
+### Patch Changes
+
+- cd8a09f: The acceptable-use notes and help now cover accounts whose owners authorized you, including an operator that runs turno-browser for its customers with their authorization.
+- 95ca583: The npm page has a new README.
+- 6cd1267: A masked value is now marked in more places of a URL.
+- dfe05d7: A masked value is now also marked in a parameter's name and in the path's matrix parameters.
+- cac1e2a: The Pace line for a request turno could not write to the pace log now says that the next save writes it, at the latest as the browser closes, and a failed try at close has its own line.
+
 ## 0.22.0
 
 ### Minor Changes
