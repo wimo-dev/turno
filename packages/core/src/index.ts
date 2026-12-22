@@ -15,6 +15,7 @@ export {
   findOnPath,
   isPrivatePath,
   pathsFor,
+  pathWithin,
   privateRoots,
   replaceFileSync,
   resetPrivateDirCache,

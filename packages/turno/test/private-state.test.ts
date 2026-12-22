@@ -7,6 +7,7 @@ import {
   readFileSync,
   readdirSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -22,7 +23,7 @@ import {
   pruneJournals,
   undoJournal,
 } from "../src/core/journal.js";
-import { ensurePrivateDir, findOnPath, paths, resetPrivateDirCache } from "../src/core/paths.js";
+import { ensurePrivateDir, findOnPath, isPrivatePath, paths, resetPrivateDirCache } from "../src/core/paths.js";
 import { fakeCommand, fakeIo } from "./helpers/cli.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
@@ -44,7 +45,7 @@ describe("private folders and files", () => {
     ensurePrivateDir(p.config, sb.env);
     ensurePrivateDir(p.serversDir, sb.env);
     for (const dir of [p.state, p.logsDir, p.config, p.data, p.serversDir]) expect(mode(dir), dir).toBe(0o700);
-    expect(mode(join(sb.home, ".local", "state"))).toBe(0o755 & ~process.umask());
+    expect(mode(join(sb.home, ".local", "state"))).toBe(0o777 & ~process.umask());
   });
 
   it("narrows an existing root the first time it is used", () => {
@@ -73,6 +74,42 @@ describe("private folders and files", () => {
     const file = saveRegistry({ accounts: {}, prefer: [] }, sb.env);
     expect(mode(file)).toBe(0o600);
     expect(mode(paths(sb.env).config)).toBe(0o700);
+  });
+
+  it.runIf(process.platform === "linux")("keeps journal modes distinct before and after creating the root", () => {
+    const root = join(sb.home, "private");
+    const env = { ...sb.env, TURNO_CONFIG_DIR: root };
+    const file = join(root, "settings");
+    const sibling = sb.write("PRIVATE/settings", "old");
+    chmodSync(sibling, 0o644);
+    const journal = new Journal(env, "test");
+    expect(existsSync(root)).toBe(false);
+    expect(isPrivatePath(file, env)).toBe(true);
+    expect(isPrivatePath(sibling, env)).toBe(false);
+    journal.write(file, "first");
+    expect(mode(root)).toBe(0o700);
+    expect(mode(file)).toBe(0o600);
+    expect(isPrivatePath(file, env)).toBe(true);
+    expect(isPrivatePath(sibling, env)).toBe(false);
+    chmodSync(file, 0o644);
+    journal.write(file, "second");
+    journal.write(sibling, "new");
+    expect(mode(file)).toBe(0o600);
+    expect(mode(sibling)).toBe(0o644);
+  });
+
+  it.runIf(process.platform === "linux")("keeps private modes for a missing folder under a linked subdirectory", () => {
+    const root = join(sb.home, "private");
+    const env = { ...sb.env, TURNO_CONFIG_DIR: root };
+    mkdirSync(root);
+    mkdirSync(join(sb.home, "other"));
+    symlinkSync(join(sb.home, "other"), join(root, "link"));
+    const dir = join(root, "link", "new");
+    const file = join(dir, "settings");
+    new Journal(env, "test").write(file, "data");
+    expect(mode(dir)).toBe(0o700);
+    expect(mode(file)).toBe(0o600);
+    expect(isPrivatePath(file, env)).toBe(true);
   });
 
   it("journaled writes of turno's own files are 0600, other files keep their mode", () => {
