@@ -1,6 +1,6 @@
 import { lstatSync, readlinkSync } from "node:fs";
-import { dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
-import { privateRoots } from "turno-core/paths";
+import { dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
+import { pathWithin, privateRoots } from "turno-core/paths";
 
 /**
  * The `policy` key of identity.json (format 13): what an identity may do, set from the command
@@ -327,14 +327,6 @@ export function policyEngineClash(engine: string, policy: IdentityPolicy | undef
   return undefined;
 }
 
-/** Whether file names on this system are compared without case, as macOS and Windows do by default. */
-const CASELESS = process.platform === "darwin" || process.platform === "win32";
-
-function within(file: string, root: string): boolean {
-  const rel = CASELESS ? relative(root.toLowerCase(), file.toLowerCase()) : relative(root, file);
-  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
-}
-
 /**
  * A path with its symbolic links resolved as far as it exists, one name at a time, as the system
  * does when it opens the path: a link is followed where it stands, so a `..` after a linked folder
@@ -448,10 +440,10 @@ export function privateFileRefusal(
   let own: string[] | undefined;
   for (const f of files) {
     const path = realPath(resolve(base, f));
-    if (roots.some((r) => within(path, r)))
+    if (roots.some((r) => pathWithin(path, r)))
       return `${name} cannot use ${f}: a tool's file arguments never reach inside turno's own folders, where identities and their settings and state are kept.`;
     own ??= extensions().map((e) => realPath(e));
-    if (own.some((e) => within(path, e)))
+    if (own.some((e) => pathWithin(path, e)))
       return `${name} cannot use ${f}: a tool's file arguments never reach inside an identity's own extensions, which load at its next start.`;
   }
   return undefined;

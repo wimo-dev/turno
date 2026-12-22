@@ -1,5 +1,5 @@
 import { registerRefusal } from "../src/passkey-register.js";
-import { existsSync, symlinkSync } from "node:fs";
+import { existsSync, readFileSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { addIdentity } from "../src/identities.js";
@@ -219,4 +219,34 @@ describe("the vault under a policy", () => {
     );
     expect(registerRefusal("shop", "github", { passkey: { register: "agent" } })).toBeUndefined();
   });
+});
+
+it("checks file arguments against the configured folder", () => {
+  const env = { ...sb.env, TURNO_CONFIG_DIR: join(sb.home, "privé") };
+  sb.write("privé/settings", "");
+  const refused = (filename: string) => privateFileRefusal("browser_snapshot", { filename }, sb.home, env);
+  expect(refused("privé/settings")).toContain("turno's own folders");
+  expect(refused("privé2/settings")).toBeUndefined();
+  if (process.platform === "darwin" || process.platform === "win32") {
+    for (const file of ["PRIVÉ/settings", "PrIvÉ/settings", "PRIVÉ/new/settings"])
+      expect(refused(file)).toContain("turno's own folders");
+  }
+});
+
+it("checks an absolute NFD file name against an NFC config folder on disk", () => {
+  const env = { ...sb.env, TURNO_CONFIG_DIR: join(sb.home, "café", "private") };
+  const original = sb.write("café/private/settings", "original");
+  const filename = join(sb.home, "cafe\u0301", "private", "settings");
+  const refusal = () => privateFileRefusal("browser_snapshot", { filename }, sb.home, env);
+  if (process.platform === "darwin") {
+    expect(readFileSync(filename, "utf8")).toBe("original");
+    expect(refusal()).toContain("turno's own folders");
+  } else {
+    // Linux compares exactly. Windows folds case, but NTFS also keeps NFC and NFD separate.
+    expect(existsSync(filename)).toBe(false);
+    sb.write("cafe\u0301/private/settings", "other");
+    expect(readFileSync(filename, "utf8")).toBe("other");
+    expect(readFileSync(original, "utf8")).toBe("original");
+    expect(refusal()).toBeUndefined();
+  }
 });

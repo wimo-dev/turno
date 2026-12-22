@@ -12,7 +12,7 @@ import {
   writeSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, posix, relative, sep, win32 } from "node:path";
+import { dirname, posix, win32 } from "node:path";
 
 /** The path functions of a platform, so a result never depends on the OS the tests run on. */
 export function pathsFor(platform: NodeJS.Platform = process.platform): typeof posix {
@@ -167,19 +167,32 @@ export function privateRoots(env: NodeJS.ProcessEnv): string[] {
   return [r.config, r.state, r.data];
 }
 
-function within(file: string, root: string): boolean {
-  const rel = relative(root, file);
+/**
+ * Whether `file` is `root` or lies inside it, by name. Both must already be resolved as far as the
+ * caller needs (links and `..`): this compares names only. They are compared the way the platform's
+ * disks compare them by default: macOS ignores case and Unicode form (APFS opens an NFD name as its
+ * NFC twin), Windows ignores case, Linux compares exactly. `platform` picks the path rules too.
+ */
+export function pathWithin(file: string, root: string, platform: NodeJS.Platform = process.platform): boolean {
+  const { relative, resolve, sep, isAbsolute } = pathsFor(platform);
+  const key = (path: string) => {
+    const value = resolve(path);
+    // Upper then lower case folds a few letters plain lowercasing misses (ß, ſ, final sigma): stricter, never looser.
+    if (platform === "darwin") return value.normalize("NFC").toUpperCase().toLowerCase().normalize("NFC");
+    return platform === "win32" ? value.toLowerCase() : value;
+  };
+  const rel = relative(key(root), key(file));
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 /** The turno root (config, state or data) that holds `file`, if any. */
-function rootOf(file: string, env: NodeJS.ProcessEnv): string | undefined {
-  return privateRoots(env).find((root) => within(file, root));
+function rootOf(file: string, env: NodeJS.ProcessEnv, platform?: NodeJS.Platform): string | undefined {
+  return privateRoots(env).find((root) => pathWithin(file, root, platform));
 }
 
 /** True when `file` is one of turno's roots or lies inside one. */
-export function isPrivatePath(file: string, env: NodeJS.ProcessEnv): boolean {
-  return rootOf(file, env) !== undefined;
+export function isPrivatePath(file: string, env: NodeJS.ProcessEnv, platform?: NodeJS.Platform): boolean {
+  return rootOf(file, env, platform) !== undefined;
 }
 
 /** Roots already checked by this process (tests switch HOME, so the key is the path). */

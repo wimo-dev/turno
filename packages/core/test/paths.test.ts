@@ -7,6 +7,7 @@ import {
   envValue,
   findOnPath,
   isPrivatePath,
+  pathWithin,
   resetPrivateDirCache,
   tildify,
   turnoRoots,
@@ -127,4 +128,30 @@ describe("findOnPath", () => {
       expect(findOnPath("data", env, "win32")).toBeUndefined();
     },
   );
+});
+
+describe("private path comparisons", () => {
+  // Literal paths per platform: pathWithin compares names only, with the platform's own path rules.
+  it("compares names as each platform's disks do", () => {
+    const nfd = "prive\u0301";
+    expect(pathWithin("/h/PRIVATE/new/settings", "/h/private", "darwin")).toBe(true);
+    expect(pathWithin("/h/PrIvAtE/settings", "/h/private", "darwin")).toBe(true);
+    expect(pathWithin(`/h/${nfd}/settings`, "/h/priv\u00e9", "darwin")).toBe(true);
+    expect(pathWithin("/h/STRASSE/x", "/h/stra\u00dfe", "darwin")).toBe(true);
+    expect(pathWithin("/h/private2/settings", "/h/private", "darwin")).toBe(false);
+    expect(pathWithin("C:\\h\\PRIVATE\\new\\settings", "C:\\h\\private", "win32")).toBe(true);
+    expect(pathWithin("c:\\H\\private\\x", "C:\\h\\private", "win32")).toBe(true);
+    expect(pathWithin("C:\\h\\private2\\x", "C:\\h\\private", "win32")).toBe(false);
+    expect(pathWithin(`C:\\h\\${nfd}\\x`, "C:\\h\\priv\u00e9", "win32")).toBe(false);
+    expect(pathWithin("/h/PRIVATE/settings", "/h/private", "linux")).toBe(false);
+    expect(pathWithin(`/h/${nfd}/settings`, "/h/priv\u00e9", "linux")).toBe(false);
+    expect(pathWithin("/h/private", "/h/private", "linux")).toBe(true);
+    expect(pathWithin("/h/private/../other", "/h/private", "linux")).toBe(false);
+  });
+
+  it.runIf(process.platform === "linux")("keeps distinct existing folders separate", () => {
+    sb.write("private/settings", "");
+    const file = sb.write("PRIVATE/settings", "");
+    expect(isPrivatePath(file, { ...sb.env, TURNO_CONFIG_DIR: join(sb.home, "private") })).toBe(false);
+  });
 });
