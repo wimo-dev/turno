@@ -486,8 +486,7 @@ async function applyToken(
           return true;
         },
         { path: widget.callback, token },
-        undefined,
-        false,
+        { isolatedContext: false },
       )
       .catch(() => false);
   }

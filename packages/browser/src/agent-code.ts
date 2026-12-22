@@ -293,7 +293,7 @@ export class AgentCode {
         continue;
       }
       void Promise.resolve()
-        .then(() => frame.evaluate(() => self.origin, undefined, undefined, true))
+        .then(() => frame.evaluate(() => self.origin, undefined, { isolatedContext: true }))
         .then(
           (origin) => {
             const read = typeof origin === "string" && origin !== "null" ? scopeSiteKey(origin) : undefined;
@@ -327,6 +327,10 @@ export class AgentCode {
     now: "filled" | "step" | undefined,
     baseURL?: string,
   ): string | undefined {
+    // Left out of the schema the agent sees (`withoutRefusedRouteFields`); a client that sends them anyway is refused here.
+    for (const field of ["upstream", "allowOrigin"]) {
+      if (args[field] !== undefined) return `browser_route does not support the "${field}" field.`;
+    }
     if (!ownBody(args) || (!now && this.filledSites.size === 0)) return undefined;
     const pattern = args.pattern;
     const keep =
@@ -623,13 +627,9 @@ function tabUrl(page: Page | undefined): string {
   }
 }
 
-/**
- * Whether a `browser_route` call answers with a body of its own: a `body` that is not empty. With
- * only a `status` it answers with an empty body, which blocks the request; with neither it passes
- * the request on to the site, its request headers changed or not.
- */
+/** A route can supply content directly, or from a file. */
 export function ownBody(args: Record<string, unknown>): boolean {
-  return args.body !== undefined && args.body !== "";
+  return (args.body !== undefined && args.body !== "") || args.bodyFile !== undefined;
 }
 
 /** The site (`scopeSiteKey`) of a URL with an origin of its own. */
@@ -685,7 +685,7 @@ async function securityOrigins(page: Page, detached: "gone" | "unreadable"): Pro
     let timer: NodeJS.Timeout | undefined;
     try {
       const answer = await Promise.race([
-        frame.evaluate(() => self.origin, undefined, undefined, true),
+        frame.evaluate(() => self.origin, undefined, { isolatedContext: true }),
         new Promise<"no answer">((resolve) => {
           timer = setTimeout(() => resolve("no answer"), ORIGIN_READ_MS);
         }),

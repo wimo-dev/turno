@@ -21,7 +21,7 @@ import { isMainFrameNavigation } from "./policy-guard.js";
  * Order (Playwright runs the route registered last first): installed after the routes set at
  * launch and before the policy's NavigationGuard, so the guard aborts a host the policy does not
  * allow before it takes a slot, and upstream's routes see a held request only once it goes on. A
- * route the agent adds later (`browser_route`) answers without falling back, so `install()` registers
+ * route the agent adds later (`browser_route`) can answer without falling back, so `install()` registers
  * this one again after it: the pace still counts and holds a request the agent's route answers
  * (never with the guard: a policy with allowedDomains turns browser_route off).
  */

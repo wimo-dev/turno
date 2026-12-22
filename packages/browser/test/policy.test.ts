@@ -159,6 +159,7 @@ describe("policyRefusal", () => {
     ).toContain("turno's own folders");
     // A file in the state folder that does not exist yet, under a folder that does not either.
     const state = join(dirname(identityStateDir("plain", sb.env)), "new", "script-origins.json");
+    expect(privateFileRefusal("browser_route", { bodyFile: state }, sb.home, sb.env)).toContain("turno's own folders");
     expect(refused({ filename: state })).toContain("turno's own folders");
     expect(refused({ filename: "share/turno/x.md" }, `${sb.home}/.local`)).toContain("turno's own folders");
     expect(refused({ filename: "page.md" })).toBeUndefined();

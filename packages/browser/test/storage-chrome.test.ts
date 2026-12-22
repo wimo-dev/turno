@@ -8,7 +8,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { addIdentity } from "../src/identities.js";
-import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
+import { chromeUnavailable, popupConfig, stopSandboxProcesses } from "./helpers/chrome.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 /**
@@ -96,7 +96,7 @@ async function site() {
 async function start(id: string): Promise<Client> {
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [bin, "--identity", id, "--headless"],
+    args: [bin, "--identity", id, "--headless", ...popupConfig(sb.home)],
     env: sb.env as Record<string, string>,
     cwd: sb.home,
     stderr: "pipe",

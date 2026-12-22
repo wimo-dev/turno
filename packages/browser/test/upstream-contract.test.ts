@@ -6,8 +6,12 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TUNING_FLAGS, buildArgv } from "../src/argv.js";
+import { UNSAFE_SWIFTSHADER } from "../src/chrome-features.js";
+import { createEngine } from "../src/engine.js";
+import { chromeEnv } from "../src/settings.js";
+import { chromeUnavailable } from "./helpers/chrome.js";
 import { LATER_CHANGE } from "../src/click-follow.js";
 import { mcpEntryPath } from "../src/patchright.js";
 import { TURNO_TOOLS, checkTurnoTools } from "../src/tools.js";
@@ -84,12 +88,15 @@ let sb: Sandbox;
 beforeEach(() => {
   sb = sandbox();
 });
-afterEach(() => sb.cleanup());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  sb.cleanup();
+});
 
-describe("upstream contract (patchright-core 1.64.3)", () => {
+describe("upstream contract (patchright-core 1.66.1)", () => {
   it("pins the version this contract was written against", () => {
     const version = JSON.parse(readFileSync(join(dirname(bundlePath), "..", "package.json"), "utf8")).version;
-    expect(version).toBe("1.64.3");
+    expect(version).toBe("1.66.1");
   });
 
   it("serves exactly these tools", async () => {
@@ -125,9 +132,12 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
 
   it("starts the idle timer from timeouts.idle whatever the headless setting", () => {
     // Headless gets a one hour default; headed gets none unless the config sets one.
-    const src = tools.createBrowserWithInfo.toString();
+    expect(tools.createBrowserWithInfo.toString()).toContain(
+      "createIdleTimer(config, info.ownership, () => info.browser.close()",
+    );
+    const src = bundleFunction("createIdleTimer");
     expect(src).toMatch(/const idleTimeout = config\.timeouts\?\.idle \?\? \(/);
-    expect(src).toMatch(/new IdleTimer\(idleTimeout, \(\) => info\.browser\.close\(\)/);
+    expect(src).toContain("new IdleTimer(idleTimeout, onIdle)");
   });
 
   it("closes the browser when stdin closes or on SIGINT and SIGTERM, within 15 seconds", () => {
@@ -170,6 +180,18 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
       expect(follow).toBeDefined();
       expect(closePrevious).toBeDefined();
       click.inputSchema.properties = clickStock;
+      // browser_route leaves out the two fields turno refuses (`withoutRefusedRouteFields`).
+      const stockRoute = (stock as typeof tools).find((t) => t.name === "browser_route");
+      if (!caps!.length) expect(stockRoute).toBeDefined();
+      if (stockRoute) {
+        const { upstream, allowOrigin, ...routeKept } = stockRoute.inputSchema.properties as Record<string, unknown>;
+        expect(upstream).toBeDefined();
+        expect(allowOrigin).toBeDefined();
+        expect(Object.keys(tools.find((t) => t.name === "browser_route")!.inputSchema.properties)).toEqual(
+          Object.keys(routeKept),
+        );
+        stockRoute.inputSchema.properties = routeKept;
+      }
       expect(host.slice(0, host.length - turnoNames.length)).toEqual(stock);
       expect(host.slice(-turnoNames.length).map((t) => (t as { name: string }).name)).toEqual(turnoNames);
     }
@@ -256,6 +278,25 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
     expect(src).toMatch(/onWebMCPToolsChanged: \(\) => this\.emit\("dynamictoolschange"\)/);
   });
 
+  it("pins the browser_route decisions used by fallsThrough", () => {
+    const route = bundleSource.slice(bundleSource.indexOf('name: "browser_route"'));
+    const respond = route.slice(
+      route.indexOf("const respond = async"),
+      route.indexOf("const entry = {", route.indexOf("const respond = async")),
+    );
+    expect(respond.match(/^          if .*/gm)?.map((line) => line.trim())).toEqual([
+      "if (params2.abort) {",
+      "if (params2.upstream === void 0 && (params2.status !== void 0 || params2.body !== void 0 || bodyFile !== void 0)) {",
+      "if (addHeaders) {",
+      "if (removeHeaders) {",
+      "if (params2.upstream !== void 0 || corsHeaders && context.isOriginAllowed(route2.request().url())) {",
+    ]);
+    expect(respond).toMatch(/await route2\.fallback\(\{ headers \}\);\s*\};\s*$/);
+    expect(route).toMatch(
+      /if \(params2\.resourceType && route2\.request\(\)\.resourceType\(\) !== params2\.resourceType\) \{\s*await route2\.fallback\(\);\s*return;\s*\}\s*\+\+entry\.hits;/,
+    );
+  });
+
   it("launches a persistent browser the way the chrome engine copies (createPersistentBrowser)", () => {
     const src = bundleFunction("createPersistentBrowser");
     expect(src).toContain("if (await isProfileLocked5Times(userDataDir))");
@@ -264,13 +305,41 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
     );
     expect(src).toMatch(/ignoreDefaultArgs: configIgnoreDefaultArgs === true \? true : \[\s*"--disable-extensions",/);
     expect(src).toContain("await browserType.launchPersistentContext(userDataDir, launchOptions)");
+    // The default switch the chrome engine drops outside macOS (`engine.ts`).
+    expect(bundleSource).toContain(`"${UNSAFE_SWIFTSHADER}",`);
     expect(bundleFunction("computeTracesDir")).toContain('outputDir({ config, cwd: clientInfo.cwd }), "traces")');
     expect(bundleFunction("createBrowser")).toContain(
       "await browser.bind(bindOptions.title, { workspaceDir: bindOptions.workspaceDir })",
     );
-    expect(bundleFunction("createBrowserWithInfo")).toContain(
-      'info.ownership === "own" && config.browser.launchOptions.headless ? defaultIdleTimeout : void 0',
+    expect(bundleFunction("createIdleTimer")).toContain(
+      'ownership === "own" && config.browser.launchOptions.headless ? defaultIdleTimeout : void 0',
     );
+  });
+
+  it.skipIf(chromeUnavailable())("keeps the second isolated session alive after the first closes", async () => {
+    const config = await lib().resolveCLIConfigForMCP({ browser: "chrome", headless: true, isolated: true }, {});
+    // The browser registry runs in this process, outside the launched browser.
+    vi.stubEnv("HOME", sb.home);
+    vi.stubEnv("XDG_CACHE_HOME", join(sb.home, ".cache"));
+    config.browser.launchOptions.env = chromeEnv(sb.env);
+    const engine = createEngine(config);
+    const clientInfo = { cwd: sb.home, clientName: "shared" };
+    const launch = () => engine.launch({ config, clientInfo, cliOptions: {}, title: clientInfo.clientName });
+    const first = await launch();
+    try {
+      const second = await launch();
+      try {
+        expect(second.context).not.toBe(first.context);
+        expect(second.context.browser()).toBe(first.context.browser());
+        await first.close();
+        expect(await (await second.context.newPage()).title()).toBe("");
+      } finally {
+        await second.close();
+      }
+      expect(second.isOpen()).toBe(false);
+    } finally {
+      await first.close();
+    }
   });
 
   it("serves sessions the way the host copies (program.ts, server.ts)", () => {
@@ -279,6 +348,10 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
     expect(program).toContain("const config = await resolveCLIConfigForMCP(options);");
     expect(program).toContain("const useSharedBrowser = config.sharedBrowserContext || config.browser.isolated;");
     expect(program).toContain("return new BrowserBackend(config, browserContext, tools, {");
+    expect(program).toContain(
+      "const { shared, browser, ownership, idleTimer } = await acquireSharedBrowser(clientInfo);",
+    );
+    expect(program).toContain("const browserContext = await browser.newContext(config.browser.contextOptions);");
     expect(program).toContain("await start(factory, config.server);");
     const server = bundleFunction("createServer");
     expect(server).toContain("capabilities: {\n      tools: { listChanged: true }");
@@ -326,8 +399,10 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
   it("leaves the person's tabs in attach mode where attach-tabs.ts and noDefaults reach them", () => {
     // Each tab's listeners are kept in `_disposables`; the file chooser one is a plain page listener.
     expect(bundleSource).toContain(
-      'eventsHelper.addEventListener(p, "console", (event) => this._handleConsoleMessage(messageToConsoleMessage(event))),',
+      'eventsHelper.addEventListener(p, "console", (message) => this._handlePageConsoleMessage(message)),',
     );
+    expect(bundleSource).toContain("this._handleConsoleMessage(consoleMessage);");
+    expect(bundleSource).toContain("const consoleMessage = messageToConsoleMessage(message);");
     expect(bundleSource).toContain(
       'eventsHelper.addEventListener(p, "pageerror", (error) => this._handleConsoleMessage(pageErrorToConsoleMessage(error))),',
     );
@@ -363,9 +438,7 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
 
   it("lets the host mask sensitive fields and redact what a tool writes, where it hooks in", () => {
     // Every text result, written file and session log line passes the context's redactSecrets.
-    expect(bundleSource).toContain(
-      '{ type: "text", text: sanitizeUnicode(this._context.redactSecrets(serializedText)) }',
-    );
+    expect(bundleSource).toContain("const text2 = sanitizeUnicode(this._context.redactSecrets(serializedText));");
     expect(bundleSource).toMatch(
       /await import_fs\d+\.default\.promises\.writeFile\(resolvedFile\.fileName, this\._context\.redactSecrets\(data\), "utf-8"\);/,
     );
@@ -391,12 +464,13 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
     );
   });
 
-  it("launches Chromium with the anti-throttling switches and focus emulation that backgroundThrottling turns off", () => {
+  it("leaves background switches to the host and honors focusControl", () => {
     const switches = bundleSource.slice(
       bundleSource.indexOf("chromiumSwitches = (options) => ["),
       bundleSource.indexOf("chromiumSwitches = (options) => [") + 3000,
     );
-    for (const flag of BACKGROUND_SWITCHES) expect(switches).toContain(`"${flag}"`);
+    expect(switches).toContain("--disable-background-networking");
+    for (const flag of BACKGROUND_SWITCHES) expect(switches).not.toContain(`"${flag}"`);
     expect(bundleSource).toContain(
       'if (this._isMainFrame() && !this._crPage._browserContext._options.focusControl)\n            promises2.push(this._client.send("Emulation.setFocusEmulationEnabled", { enabled: true }));',
     );
@@ -413,7 +487,7 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
   it("lets the host replace a tab's wait after an action (action-wait.ts)", () => {
     // The method the adaptive wait replaces on each tab, with what it keeps of it.
     expect(bundleSource).toContain(
-      "      async waitForCompletion(callback) {\n        await this._initializedPromise;\n        await this._raceAgainstModalStates(() => waitForCompletion(this, callback));\n      }",
+      "      async waitForCompletion(callback) {\n        await this._initializedPromise;\n        await waitForCompletion(this, callback);\n      }",
     );
     expect(bundleSource).toContain("      modalStates() {\n        return this._modalStates;");
     // Upstream's own wait, which stays the ceiling: settle, 5 s for requests, 10 s for load.
@@ -421,17 +495,19 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
     expect(wait).toContain("const settleMs = tab2.context.config.timeouts?.settle ?? 500;");
     expect(wait).toContain('await tab2.page.mainFrame().waitForLoadState("load", { timeout: 1e4 })');
     expect(wait).toContain("const timeout = new Promise((resolve) => setTimeout(resolve, 5e3));");
-    // The DOM check runs in the utility world: patchright's fourth evaluate argument.
-    expect(bundleSource).toContain("async evaluate(pageFunction, arg2, options, isolatedContext = true) {");
+    // The DOM check runs in the utility world: the frame defaults to isolation.
+    expect(bundleSource).toContain("async raceAgainstModalStates(action) {");
+    expect(bundleSource).toMatch(
+      /async evaluate\(pageFunction, arg2, options\) \{[^}]*this\._page[^}]*isolatedContext: options\?\.isolatedContext \?\? true/,
+    );
   });
 
   it("numbers browser_network_request's index in the tab's own request list, and returns nothing for a part of a response that has not come, or for a body it cannot read (network-response.ts)", () => {
+    expect(bundleSource).toContain("const request2 = await tab2.request(params2.index);");
     expect(bundleSource).toContain(
-      "const allRequests = await tab2.requests();\n        const request2 = allRequests[params2.index - 1];",
+      "async request(index) {\n        await this._initializedPromise;\n        return this._requests.find((entry) => entry.index === index)?.request;",
     );
-    expect(bundleSource).toContain(
-      "      async requests() {\n        await this._initializedPromise;\n        return this._requests;",
-    );
+    expect(bundleSource).toContain("if (all)\n          return this._requests;");
     const part = bundleFunction("renderRequestPart");
     expect(part).toContain("const httpResponse = request2.existingResponse();\n  if (!httpResponse)\n    return;");
     // A body it cannot read is dropped without a word (`network-response.ts` unreadableBody).
@@ -443,12 +519,19 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
 
   it("reports a failed action the way the click diagnosis reads it", () => {
     expect(bundleSource).toContain(
-      'content: [{ type: "text", text: json ? JSON.stringify({ isError: true, error: message }, null, 2) : `### Error\n${message}` }],',
+      "const text2 = json ? JSON.stringify({ isError: true, error: message }, null, 2) : `### Error\n${message}`;",
     );
     expect(bundleSource).toContain(
       "throw new Error(`Ref ${param.target} not found in the current page snapshot. Try capturing new snapshot.`);",
     );
     expect(bundleSource).toMatch(/getByRef\(ref\) \{\n\s+return this\.locator\(`aria-ref=\$\{ref\}`\);/);
+  });
+
+  it("keeps header routes in the chain and exposes their handlers to the pace", () => {
+    expect(bundleSource).toContain("routes() {\n        return this._routes;");
+    expect(bundleSource).toContain("await browserContext.route(entry.pattern, entry.handler);");
+    expect(bundleSource).toContain("await route2.fallback({ headers });");
+    expect(bundleSource).toContain("await response2.resolveClientFilename(params2.bodyFile)");
   });
 
   it("turns Chrome's HTTP cache off while a route intercepts, which is why the resource cache exists", () => {
@@ -457,12 +540,9 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
     );
   });
 
-  it("skips patchright's catch-all route for init scripts on a context marked as routed, and never fills it", () => {
-    // The host sets routeInjecting (`skipInjectRoute`): the route only turns the HTTP cache off, since the scripts it
-    // would put into HTML are a list nothing adds to.
-    expect(bundleSource).toContain("if (this.routeInjecting || this.context().routeInjecting) return;");
-    expect(bundleSource).toMatch(/async installInjectRoute\(\) \{\n\s+if \(this\.routeInjecting\) return;/);
-    expect(bundleSource.match(/_evaluateOnNewDocumentScripts\.push/g)).toBeNull();
+  it("registers init scripts without installing a catch-all route", () => {
+    expect(bundleSource).not.toContain("installInjectRoute");
+    expect(bundleSource).not.toContain("routeInjecting");
     expect(bundleSource).toContain(
       'this._client.send("Page.addScriptToEvaluateOnNewDocument", {\n          source: initScript.source,',
     );

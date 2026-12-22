@@ -23,7 +23,11 @@ it("says a browser that is not Chromium makes no PDF", async () => {
   const pdf = pdfOptionTools(upstream().tools.browserTools).find((t) => t.schema.name === "browser_pdf_save");
   const page = { pdf: () => Promise.reject(new Error("PDF generation is only supported for Headless Chromium")) };
   const { handle } = pdf as unknown as { handle(context: object, params: object, response: object): Promise<unknown> };
-  const tab = async () => ({ page, modalStates: () => [] });
+  const tab = async () => ({
+    page,
+    modalStates: () => [],
+    raceAgainstNewModalState: (action: () => Promise<void>) => action(),
+  });
   await expect(handle({ ensureTab: tab }, {}, {})).rejects.toThrow("makes a PDF only in a Chromium browser");
 });
 

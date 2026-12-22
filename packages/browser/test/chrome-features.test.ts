@@ -19,19 +19,19 @@ function installedList(): string[] {
   const bundle = readFileSync(createRequire(import.meta.url).resolve("patchright-core/lib/coreBundle"), "utf8");
   const block = /disabledFeatures = \[([\s\S]*?)\]\.filter/.exec(bundle)?.[1];
   if (!block) throw new Error("patchright-core no longer has a disabledFeatures list where this test looks");
-  // Playwright filters "MediaRouter" out of its own list (`.filter(... !== "MediaRouter")`).
+  expect(bundle).toContain('feature !== "MediaRouter" && feature !== "ThirdPartyStoragePartitioning"');
   return [...block.replace(/\/\/.*$/gm, "").matchAll(/"([^"]+)"/g)]
     .map((m) => m[1]!)
-    .filter((f) => f !== "MediaRouter");
+    .filter((f) => f !== "MediaRouter" && f !== KEPT_FEATURE);
 }
 
 describe("storage partitioning", () => {
   it("copies Playwright's disabled features exactly, so the list it drops is the one Chrome gets", () => {
     expect([...PLAYWRIGHT_DISABLED_FEATURES]).toEqual(installedList());
-    expect(PLAYWRIGHT_DISABLED_FEATURES).toContain(KEPT_FEATURE);
+    expect(PLAYWRIGHT_DISABLED_FEATURES).not.toContain(KEPT_FEATURE);
   });
 
-  it("drops Playwright's list and passes it again without third-party storage partitioning", () => {
+  it("keeps storage partitioning enabled", () => {
     const { ignoreDefaultArgs, args } = storagePartitioningArgs();
     expect(ignoreDefaultArgs).toEqual([`--disable-features=${installedList().join(",")}`]);
     expect(args).toHaveLength(1);

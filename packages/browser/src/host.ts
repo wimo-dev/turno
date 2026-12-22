@@ -119,7 +119,6 @@ import {
   PasskeyWatch,
   createPasskeyProbe,
 } from "./passkey.js";
-import { skipInjectRoute } from "./patchright.js";
 import {
   type IdentityPolicy,
   blockedMessage,
@@ -236,7 +235,7 @@ import {
 } from "./upstream.js";
 import { type BrowserWatch, PlainWatch } from "./watch.js";
 import { BatchHints } from "./batch-hint.js";
-import { pdfOptionTools } from "./pdf-tool.js";
+import { pdfOptionTools, withoutRefusedRouteFields } from "./pdf-tool.js";
 import { CLOSE_PREVIOUS_ATTACH, CLOSE_PREVIOUS_SHARED, clickFollowTools } from "./click-follow.js";
 import { scopeWorkspaceFile, workspaceArgs, workspaceRefusal, workspaceRoot } from "./session-workspace.js";
 import { checkWrite, guardedWrites, writeNoFollow } from "./workspace-files.js";
@@ -1281,7 +1280,6 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         await launched.close().catch(() => {});
         throw new Error(clash);
       }
-      skipInjectRoute(launched.context);
       // The side panel in the agent's window (on by default with one, `side-panel.ts`): it opens
       // while the rest of the launch goes on, and before the agent's first call runs.
       const liveServer = this.host.live;
@@ -3424,6 +3422,16 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           ...(refused ? { refused } : {}),
           context: launched.context,
           rules,
+          fallsThrough: (handler, request) => {
+            const entry = backendContext(backend)
+              ?.routes()
+              .find((r) => r.handler === handler);
+            if (!entry) return false;
+            if (entry.resourceType && entry.resourceType !== request.resourceType()) return true;
+            return (
+              !entry.abort && entry.status === undefined && entry.body === undefined && entry.bodyFile === undefined
+            );
+          },
           carries: (text) => this.host.redactor.covers(text),
           owns: (page) => !sharing || (!!page && sharing.tabInfo(page).session === key),
           admit: (pattern) =>
@@ -5272,9 +5280,9 @@ function hostTools(options: HostOptions) {
     throw new Error(
       `engine "lightpanda" does not go with the identity's pace: read mode is not paced. Drop --engine lightpanda, or the pace (turno-browser set ${options.identity?.id} --no-pace)`,
     );
-  const stock = guardedWrites(clickFollowTools(pdfOptionTools(tools.filteredTools(config)))).filter(
-    (t) => !disabled.has(t.schema.name),
-  );
+  const stock = guardedWrites(
+    clickFollowTools(withoutRefusedRouteFields(pdfOptionTools(tools.filteredTools(config)))),
+  ).filter((t) => !disabled.has(t.schema.name));
   // The model for natural language actions and the captcha solver, from identity.json and the
   // server's environment; the client's sampling is added per connection in `listTools`.
   const identityEnv = options.identity?.env;

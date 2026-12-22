@@ -82,7 +82,7 @@ describe.skipIf(reason)(
       const proto = Object.getPrototypeOf(page.locator("#mine")) as { click: Locator["click"] };
       const click = proto.click;
       proto.click = async function (this: Locator, options) {
-        await page.evaluate("window.go()", undefined, undefined, false);
+        await page.evaluate("window.go()", undefined, { isolatedContext: false });
         return click.call(this, options);
       };
       try {

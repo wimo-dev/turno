@@ -49,8 +49,8 @@ An empty value removes one key (`--tabs-park ""`) and `--no-tabs` the whole grou
 `"0"` turns a stage off and `max: 0` removes the cap. What turno closed or parked is listed at
 the end of the next tool result. In a headless Chrome without the live view, background tabs are
 throttled by default: Chrome slows them down, and turno brings the agent's tab to the front before
-each call. With a window or the live view on, they run at full speed, as Playwright launches
-Chrome, because a covered headed window stops rendering and the live view needs frames.
+each call. With a window or the live view on, turno adds three Chrome switches to keep background tabs
+running at full speed. A covered window can stop rendering, and the live view needs frames.
 `"backgroundThrottling": true` or `false` (`turno-browser set school --background-throttling
 false`, or the server's `--background-throttling`) decides it for good.
 

@@ -772,7 +772,7 @@ async function clickMoving(
     }
     // Bounded: a page that still holds its main thread answers no script until it lets go.
     const seen = await within(
-      frame.evaluate(landing, undefined, undefined, true).catch(() => ({ armed: false }) as const),
+      frame.evaluate(landing, undefined, { isolatedContext: true }).catch(() => ({ armed: false }) as const),
       MOVING_CLICK_MS,
       { armed: false } as const,
     );

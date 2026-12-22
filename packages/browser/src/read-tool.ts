@@ -72,9 +72,9 @@ async function camoufoxText(page: Page, target: string): Promise<string> {
 /** The text of the page or of `target` on it, read without a script of the agent. */
 async function readText(page: Page, target: string, engine: string | undefined): Promise<string> {
   if (engine === "camoufox") return await camoufoxText(page, target);
-  if (!target) return await page.evaluate(pageText, undefined, undefined, true);
+  if (!target) return await page.evaluate(pageText, undefined, { isolatedContext: true });
   const locator = page.getByRef(target).first();
-  return await locator.evaluate(pageText, undefined, { timeout: TARGET_MS }, true);
+  return await locator.evaluate(pageText, undefined, { timeout: TARGET_MS, isolatedContext: true });
 }
 
 function readSchema(): ToolSchema {

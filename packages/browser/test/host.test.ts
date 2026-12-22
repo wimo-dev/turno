@@ -108,6 +108,16 @@ describe("host", () => {
     expect((res.content as { text: string }[])[0]!.text).toMatch(/not available: the network capability is off/);
   });
 
+  it("does not offer browser_route fields turno refuses", async () => {
+    const client = await connect({ ...(await config()), capabilities: ["network"] }, [], failingEngine());
+    const route = (await client.listTools()).tools.find((t) => t.name === "browser_route");
+    const fields = Object.keys((route?.inputSchema.properties ?? {}) as object);
+    expect(fields).toEqual(expect.arrayContaining(["pattern", "status", "body", "bodyFile", "resourceType", "abort"]));
+    expect(fields).not.toContain("upstream");
+    expect(fields).not.toContain("allowOrigin");
+    await client.close();
+  });
+
   it("lists the stock tools first, then the turno tools, rendered like stock tools", async () => {
     // No default capabilities, so the list is upstream's core tools (the contract test pins the defaults).
     const client = await connect({ ...(await config()), capabilities: [] }, [echoTool()], failingEngine());

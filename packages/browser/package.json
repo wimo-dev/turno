@@ -56,7 +56,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
-    "patchright-core": "1.64.3",
+    "patchright-core": "1.66.1",
     "tldts": "7.6.7",
     "turno-core": "workspace:*"
   },
