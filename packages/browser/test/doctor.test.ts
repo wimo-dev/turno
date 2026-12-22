@@ -579,7 +579,8 @@ describe("browser doctor: identities", () => {
   it("treats a profile lock of a Chrome that is gone as free", async () => {
     addIdentity("school", sb.env);
     // A lock left by a Chrome that is gone: Chrome clears it on the next start, nothing to do.
-    symlinkSync(`${hostname()}-999999`, join(identityDir("school", sb.env), "SingletonLock"));
+    // A pid no process can have (Linux pids stay below 4,194,304).
+    symlinkSync(`${hostname()}-99999999`, join(identityDir("school", sb.env), "SingletonLock"));
     expect(find((await doctor()).checks, "identity school", /not in use/)).toMatchObject({ level: "ok" });
   });
 

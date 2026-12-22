@@ -171,7 +171,8 @@ describe("turno demo", () => {
   it("removes the HOME of a demo whose process died", async () => {
     const stale = join(tmp, "turno-demo-old");
     mkdirSync(join(stale, ".config"), { recursive: true });
-    writeFileSync(join(stale, ".turno-demo"), "999999\n");
+    // A pid no process can have (Linux pids stay below 4,194,304).
+    writeFileSync(join(stale, ".turno-demo"), "99999999\n");
     const kept = join(tmp, "turno-demo-alive");
     mkdirSync(kept);
     writeFileSync(join(kept, ".turno-demo"), `${process.pid}\n`);
