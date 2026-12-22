@@ -195,8 +195,9 @@ jobs:
     permissions:
       contents: read # check out the code
     env:
-      # The package scripts (rm -rf, chmod) are POSIX; pnpm runs them with Git Bash here.
-      npm_config_script_shell: C:\Program Files\Git\bin\bash.exe
+      # The package scripts (rm -rf, chmod) are POSIX; pnpm runs them with Git Bash here. pnpm reads
+      # its own pnpm_config_ variables only: an npm_config_script_shell would leave them to cmd.
+      pnpm_config_script_shell: C:\Program Files\Git\bin\bash.exe
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

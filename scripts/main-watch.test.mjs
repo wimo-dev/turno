@@ -16,3 +16,15 @@ test("keeps distinct Vitest names through runner and workspace prefixes, and a f
   ];
   assert.deepEqual(failedTests(log.join("\r\n")), ["test/y.test.ts > other", name, "test/z.test.ts"]);
 });
+
+test("names a retried test once, without the attempts Vitest lists after it", () => {
+  const name = "test/q.test.ts > retried > twice";
+  const log = [
+    ` FAIL  ${name} (initial run, 1st retry)`,
+    ` FAIL  ${name} (initial run)`,
+    ` FAIL  ${name} (1st retry)`,
+    ` FAIL  ${name} (2 times in 2nd retry of 1st repeat)`,
+    " FAIL  test/q.test.ts > keeps (its own) brackets",
+  ];
+  assert.deepEqual(failedTests(log.join("\n")), [name, "test/q.test.ts > keeps (its own) brackets"]);
+});

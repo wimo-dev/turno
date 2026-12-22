@@ -4,13 +4,21 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 
+// After a test's name Vitest may say which attempts failed ("(initial run, 1st retry)", "(2 times
+// in 1st repeat)"), and after a file that failed as a whole, the file's path in brackets.
+const ORDINAL = String.raw`\d+(?:st|nd|rd|th)`;
+const RUN = String.raw`(?:initial run|${ORDINAL} retry(?: of ${ORDINAL} repeat)?|${ORDINAL} repeat)`;
+const ATTEMPT = String.raw`(?:\d+ times in ${RUN}|\d+ times|${RUN})`;
+const FAIL_LINE = new RegExp(
+  String.raw`^\s*FAIL\s+(\S+\.test\.[cm]?[jt]sx?)( > .+?)?(?: \(${ATTEMPT}(?:, ${ATTEMPT})*\))?(?: \[ \S+ \])?$`,
+);
+
 export function failedTests(log) {
   const names = new Set();
   const files = new Set();
   for (const line of stripVTControlCharacters(log).split(/\r?\n/)) {
     const text = line.replace(/^\d{4}-\S+Z /, "").replace(/^packages\/\S+ test: /, "");
-    // Vitest ends the line with the file's path in brackets when the whole file failed.
-    const match = /^\s*FAIL\s+(\S+\.test\.[cm]?[jt]sx?)( > .+?)?(?: \[ \S+ \])?$/.exec(text);
+    const match = FAIL_LINE.exec(text);
     if (match?.[2]) names.add(match[1] + match[2]);
     else if (match) files.add(match[1]);
   }
