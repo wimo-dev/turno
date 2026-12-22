@@ -79,12 +79,15 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read # check out the code
+      actions: read # check that ci passed on this commit (scripts/ci-green.mjs)
     outputs:
       count: ${{ steps.plan.outputs.count }}
+      ci-run: ${{ steps.ci.outputs.ci-run }}
+      ci-attempt: ${{ steps.ci.outputs.ci-attempt }}
     steps:
       # Block mode: checkout (github.com), pnpm, the install and release-plan's
-      # `npm view` (registry.npmjs.org), and tool downloads as in the version job. Tests use only
-      # 127.0.0.1; a real Chrome's own calls to Google are blocked, which the tests do not need.
+      # `npm view` (registry.npmjs.org), tool downloads as in the version job, and the ci check
+      # (api.github.com).
       - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
         with:
           egress-policy: block
@@ -107,12 +110,24 @@ jobs:
       # turno-core resolves through its dist/ exports, so the packages are built before the
       # type check, as in ci.yml.
       - run: pnpm build
-      - run: pnpm check
-        env:
-          TURNO_SKIP_E2E: "1"
+      # The checks that read the code, not the test suites: ci ran those on this same push, and
+      # a step below waits for it to pass.
+      - run: pnpm check:static
       - run: pnpm pack:check
       - id: plan
         run: node scripts/release-plan.mjs release
+      # Every job of ci on the push of this commit passed, in its current attempt. It waits for ci
+      # to finish, for up to 150 minutes: a push's ci on main has taken from about half an hour to
+      # over two, most of it waiting for macOS runners, and waiting longer costs nothing, since a
+      # ci that failed fails this step at once. It comes before the upload, so a run whose ci
+      # failed leaves no artifact, and "Re-run failed jobs" after a green ci rerun starts from
+      # here. The approval stays a person's: this only makes the check that comes before it
+      # mechanical.
+      - id: ci
+        if: steps.plan.outputs.count != '0'
+        run: node scripts/ci-green.mjs release --wait 150
+        env:
+          GH_TOKEN: ${{ github.token }}
       - if: steps.plan.outputs.count != '0'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -131,6 +146,7 @@ jobs:
       id-token: write # npm trusted publishing and provenance
       attestations: write # build provenance attestation of the tarballs
       contents: read # read the artifact
+      actions: read # check again that ci passed on this commit
     steps:
       # Block mode: only the hosts this job uses (from the Harden-Runner log of the 0.1.1
       # release). Harden-Runner itself allows the Actions service hosts
@@ -151,6 +167,27 @@ jobs:
             release-assets.githubusercontent.com:443
             raw.githubusercontent.com:443
             nodejs.org:443
+      # ci on this commit is still the run and attempt that passed before the approval. A ci rerun
+      # during the wait fails this step: re-run the release once that rerun passes. It comes first,
+      # so a release that stops here has attested and published nothing. The run is
+      # checked to be the push of this very commit, since the build job that named it ran project
+      # code. No checkout here, so no script.
+      - name: ci still passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ needs.build.outputs.ci-run }}
+          ATTEMPT: ${{ needs.build.outputs.ci-attempt }}
+        run: |
+          for n in "$RUN" "$ATTEMPT"; do
+            case "$n" in ''|*[!0-9]*) echo "no ci run and attempt from the build job: '$RUN' '$ATTEMPT'" >&2; exit 1 ;; esac
+          done
+          now=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '"\(.head_sha) \(.event) \(.path) \(.head_repository.full_name) \(.run_attempt) \(.status) \(.conclusion)"')
+          want="$GITHUB_SHA push .github/workflows/ci.yml $GITHUB_REPOSITORY $ATTEMPT completed success"
+          if [ "$now" != "$want" ]; then
+            echo "ci run $RUN should be: $want" >&2
+            echo "it is now:              $now" >&2
+            exit 1
+          fi
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24

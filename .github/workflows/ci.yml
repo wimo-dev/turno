@@ -157,11 +157,10 @@ jobs:
           node scripts/changeset-names.mjs
 
 
-  # The pull request's macOS check, named as the required check, on the steps above.
-  # No matrix: GitHub adds a matrix's values to a job's name, and the required check has to find
-  # this name as written, whether the job runs or is skipped.
+  # The pull request's macOS check, on the steps above, when macos-scope asks for it. Its name is
+  # not one of the matrix's, so every job of a run has a name of its own.
   check-macos:
-    name: check (macos-latest, node 24)
+    name: check (macos-latest, node 24, scoped)
     needs: macos-scope
     # Fails closed: when the scope job did not succeed, the check runs.
     if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && !cancelled() && (needs.macos-scope.result != 'success' || needs.macos-scope.outputs.run == 'true') }}
@@ -369,3 +368,25 @@ jobs:
         with:
           fail-on-severity: moderate
           deny-licenses: GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, SSPL-1.0
+
+  # One job that says every job this run needed passed: the release reads it (scripts/ci-green.mjs)
+  # rather than a list of job names, and GitHub expands the matrices. Its needs are every job a
+  # push runs; scripts/ci-green.test.mjs fails when a job is missing. On a push each one must
+  # succeed; on a pull request or a merge group a job or line left out there may be skipped.
+  ci-passed:
+    name: ci passed
+    needs: [check, windows, turno-input]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # check out the script
+    steps:
+      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node scripts/ci-green.mjs needs
+        env:
+          NEEDS: ${{ toJSON(needs) }}
