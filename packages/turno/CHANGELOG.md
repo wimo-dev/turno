@@ -1,5 +1,11 @@
 # turno-cli
 
+## 0.14.1
+
+### Patch Changes
+
+- 95ca583: The npm page has a new README.
+
 ## 0.14.0
 
 ### Minor Changes

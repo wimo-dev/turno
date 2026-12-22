@@ -1,0 +1,25 @@
+---
+title: turno-browser 0.22.1
+description: "The acceptable-use notes now speak of accounts you are authorized to use, a masked value is marked in more parts of a URL, and the Pace line says when a request it missed is written."
+product: browser
+version: 0.22.1
+date: 2026-12-22
+with: ["turno-cli@0.14.1"]
+---
+
+**[Acceptable use](/docs/browser/natural-language-and-captchas#acceptable-use)** now speaks of accounts you are authorized to use. A masked value is marked in more parts of a URL, and the **[Pace](/docs/browser/network#a-pace-for-your-own-sessions-on-a-site)** line says when a request the pace log missed is written. It came out with [turno 0.14.1](https://turno-cli.wimo.dev/releases/cli/0-14-1).
+
+## Upgrade
+
+Update turno-browser on its own with `npm install --global turno-browser`, or with the tool that installed it. `turno upgrade` brings it too.
+
+## Fixes
+
+- **Acceptable use**: the notes and the help now speak of accounts you are authorized to use.
+- **Masked values**: a masked value is now marked in more parts of a URL.
+- **The Pace line**: for a request turno could not write to the pace log, it now says that the next save writes it, at the latest as the browser closes. A failed try at close has its own line.
+- **The npm page** has a new README.
+
+## Links
+
+- Full changelog: [turno-browser](https://github.com/wimo-dev/turno/blob/turno-browser%400.22.1/packages/browser/CHANGELOG.md).
