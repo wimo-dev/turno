@@ -1,19 +1,29 @@
 ---
 title: turno-browser 0.23.1
-description: "Fix uploads, drops and named output files in background do sessions."
+description: "A background do session now uploads and drops files from, and saves named files in, the folder where it was started, and a clock that steps back no longer leaves a pace log the next start refuses."
 product: browser
 version: 0.23.1
 date: 2026-12-22
 with: ["turno-core@0.7.4","turno-cli@0.14.2"]
 ---
 
-Fix uploads, drops and named output files in background do sessions.
+A background `turno-browser do` session now **[uploads and drops files from, and saves named files in, the folder where it was started](/docs/browser/actions#files-playwright-writes)**. A clock that steps back no longer leaves a **[pace](/docs/browser/network#a-pace-for-your-own-sessions-on-a-site)** log that the next start refuses. It came out with [turno 0.14.2](https://turno-cli.wimo.dev/releases/cli/0-14-2).
+
+## Upgrade
+
+Update turno-browser on its own with `npm install --global turno-browser`, or with the tool that installed it. `turno upgrade` brings it too.
 
 ## Fixes
 
-- Fix uploads, drops and named output files in background `do` sessions. Each session keeps the folder where it started. Use a different session name to work from another folder.
-- File arguments are compared with turno's own folders the way the disk compares names, including the Unicode form of a name on macOS.
-- When the system clock moves back, the browser no longer saves a pace log that its next start refuses. It also starts with an older pace log whose request times are out of order.
+- **Files in background `do` sessions**: `browser_file_upload`, `browser_drop` and a `filename` you name now resolve from the folder where you started the session. Before, they resolved from the background server's folder, so they were refused or the file was written elsewhere. File arguments must stay inside that folder: `..` and symbolic links that point outside it are refused. The local `--out` option for screenshots and PDFs still accepts a path outside it. `--connect` sessions still refuse file arguments.
+- **File arguments and turno's own folders** are compared the way the disk compares names, including the Unicode form of a name on macOS.
+- **The pace log**: when the system clock moves back, the browser no longer saves a pace log that its next start refuses. It also starts with an older pace log whose request times are out of order.
+
+## Changed behavior
+
+- **Starting folder**: a `do` session started from your home folder, a folder above it, a filesystem root, or a folder that holds or sits inside turno's own folders refuses file arguments. Other calls keep working. Run it from a folder that holds the files, such as `~/Downloads`.
+- **Changing folders**: running an existing session from another folder now fails and names `--session <new name>`. Start a session with a new name there, or go back to the first folder. `do close` and `do end` work from any folder.
+- **Named output files**: a file you name is now written in the folder where the session started, not in the background server's folder.
 
 ## Links
 
