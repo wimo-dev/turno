@@ -47,5 +47,19 @@
     "tracking": "https://github.com/wimo-dev/turno/issues/751",
     "pr": null,
     "added": "2026-12-21"
+  },
+  {
+    "file": "packages/browser/test/background-chrome.test.ts",
+    "name": "background server with a real Chrome > do open --wait-server waits for a server that starts after the first try",
+    "tracking": "https://github.com/wimo-dev/turno/issues/758",
+    "pr": null,
+    "added": "2026-12-21"
+  },
+  {
+    "file": "packages/browser/test/page-api.test.ts",
+    "name": "turno-browser/page on a real Chrome > still waits for nodes the action adds while the page rotates its animated nodes",
+    "tracking": "https://github.com/wimo-dev/turno/issues/759",
+    "pr": null,
+    "added": "2026-12-21"
   }
 ]

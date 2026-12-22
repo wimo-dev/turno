@@ -76,6 +76,11 @@ type Call = (
   session?: string,
 ) => Promise<{ text: string; ms: number; error: boolean }>;
 
+/** A call that must succeed; on a failure the test prints what the call answered. */
+function opened(res: { error: boolean; text: string }): void {
+  expect(res.error, res.text).toBe(false);
+}
+
 async function start(sharing: "tabs" | "session"): Promise<Call> {
   const config = await upstream().tools.resolveCLIConfigForMCP(
     { browser: "chrome", userDataDir: join(sb.home, "profile"), headless: true, outputDir: join(sb.home, "output") },
@@ -274,7 +279,7 @@ describe.skipIf(reason)("the first call's limit leaves its opening out", () => {
   it("counts from a second session's own tab in a browser already open", async () => {
     const call = await start("tabs");
     const url = await site();
-    expect((await call("browser_navigate", { url: `${url}/` })).error).toBe(false);
+    opened(await call("browser_navigate", { url: `${url}/` }));
     slowNext(TabSharing.prototype, "before");
     hungAfterPage(await call("browser_navigate", { url: `${url}/hang` }, "bbbbbbbb-2222-4222-8222-222222222222"));
   }, 60_000);
@@ -282,7 +287,7 @@ describe.skipIf(reason)("the first call's limit leaves its opening out", () => {
   it("counts from the new tab of a browser started again", async () => {
     const call = await start("tabs");
     const url = await site();
-    expect((await call("browser_navigate", { url: `${url}/` })).error).toBe(false);
+    opened(await call("browser_navigate", { url: `${url}/` }));
     const first = backend.launched;
     const slot = backend.launchWait;
     await first.close();
