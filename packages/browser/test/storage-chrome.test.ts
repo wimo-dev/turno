@@ -49,6 +49,11 @@ async function site() {
   const short = "k9x2";
   const seen: string[] = [];
   const server = createServer((req, res) => {
+    // A late icon request must not set the initial cookies again.
+    if (req.url === "/favicon.ico") {
+      res.writeHead(204).end();
+      return;
+    }
     const cookies = req.headers.cookie ?? "";
     if (req.url === "/api") {
       res.setHeader("content-type", "application/json");
@@ -102,8 +107,19 @@ async function start(id: string): Promise<Client> {
   return client;
 }
 
-async function call(client: Client, name: string, args: Record<string, unknown> = {}) {
-  const res = await client.callTool({ name, arguments: args });
+// On Windows a call gets 100 s, so the server's own watchdog (50 s here, plus up to 30 s while the
+// browser starts) answers first and names the step that stalled. A running script has its own,
+// longer limit: then the 100 s ends the call and names its tool. The tests get 150 s.
+function callSlow(client: Client, name: string, args: Record<string, unknown>) {
+  return call(client, name, args, process.platform === "win32" ? 100_000 : undefined);
+}
+
+async function call(client: Client, name: string, args: Record<string, unknown> = {}, timeout?: number) {
+  const res = await client
+    .callTool({ name, arguments: args }, undefined, timeout ? { timeout } : undefined)
+    .catch((cause) => {
+      throw new Error(`${name} failed`, { cause });
+    });
   const text = ((res as { content: { text?: string }[] }).content ?? []).map((c) => c.text ?? "").join("\n");
   return { name, text, error: Boolean(res.isError) };
 }
@@ -217,6 +233,7 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
     expect((await call(client, "browser_cookie_set", { name: "copy", value: "[masked]" })).error).toBe(true);
     // A plain write and a delete work as before.
     expect((await call(client, "browser_cookie_set", { name: "theme", value: "light" })).error).toBe(false);
+    expect((await call(client, "browser_cookie_list")).text).toContain("theme=light");
     expect((await call(client, "browser_cookie_delete", { name: "theme" })).error).toBe(false);
     expect((await call(client, "browser_cookie_list")).text).not.toContain("theme=");
   }, 120_000);
@@ -371,14 +388,15 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
       const s = await pages();
       addIdentity("script", sb.env);
       const client = await start("script");
-      await call(client, "browser_navigate", { url: `${s.url}/` });
+      const nav = await callSlow(client, "browser_navigate", { url: `${s.url}/` });
+      expect(nav.error, nav.text).toBe(false);
       const t = token();
-      const closed = await call(client, "browser_evaluate", {
+      const closed = await callSlow(client, "browser_evaluate", {
         function: `() => { const w = window.open(""); w.sessionStorage.setItem("session", ${JSON.stringify(t)}); w.close(); return "value:" + ${JSON.stringify(t)}; }`,
       });
       expect(closed.text).not.toContain(t);
       expectWithheld(closed, true);
-    }, 120_000);
+    }, 150_000);
 
     it.each([
       [1_000, "shows"],
