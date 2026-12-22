@@ -1,5 +1,15 @@
 # turno-browser
 
+## 0.23.0
+
+### Minor Changes
+
+- 78501d8: New entry `turno-browser/challenge` with `classifyChallenge` and `classifyPage`, which also reads a page's frames. It loads without the server.
+
+### Patch Changes
+
+- b6e7fa3: Key presses read the focus through nested frames more reliably.
+
 ## 0.22.1
 
 ### Patch Changes
