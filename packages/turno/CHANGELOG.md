@@ -1,5 +1,12 @@
 # turno-cli
 
+## 0.14.2
+
+### Patch Changes
+
+- Updated dependencies [9add323]
+  - turno-core@0.7.4
+
 ## 0.14.1
 
 ### Patch Changes

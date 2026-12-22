@@ -1,5 +1,15 @@
 # turno-browser
 
+## 0.23.1
+
+### Patch Changes
+
+- c8bef1f: Fix uploads, drops and named output files in background `do` sessions. Each session keeps the folder where it started. Use a different session name to work from another folder.
+- 9add323: File arguments are compared with turno's own folders the way the disk compares names, including the Unicode form of a name on macOS.
+- e5b0341: When the system clock moves back, the browser no longer saves a pace log that its next start refuses. It also starts with an older pace log whose request times are out of order.
+- Updated dependencies [9add323]
+  - turno-core@0.7.4
+
 ## 0.23.0
 
 ### Minor Changes
