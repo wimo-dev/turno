@@ -238,6 +238,7 @@ import { type BrowserWatch, PlainWatch } from "./watch.js";
 import { BatchHints } from "./batch-hint.js";
 import { pdfOptionTools } from "./pdf-tool.js";
 import { CLOSE_PREVIOUS_ATTACH, CLOSE_PREVIOUS_SHARED, clickFollowTools } from "./click-follow.js";
+import { scopeWorkspaceFile, workspaceArgs, workspaceRefusal, workspaceRoot } from "./session-workspace.js";
 import { checkWrite, guardedWrites, writeNoFollow } from "./workspace-files.js";
 import { CpuMeter } from "./cpu-metrics.js";
 import type { TurnoNote } from "./notes.js";
@@ -1813,6 +1814,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     progress?: Progress,
   ): Promise<ToolResult> {
     const json = !!(args._meta as { json?: boolean } | undefined)?.json;
+    args = workspaceArgs(args);
     // A level in the call's `_meta.humanize` holds for everything the call does (`human-input.ts`).
     const asked = callHumanizeLevel(args);
     if (asked.error) return this.host.redactor.result(errorResult(asked.error, json));
@@ -2533,7 +2535,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // Every identity's extension folders, as turno's own folders are kept for every identity.
     const extensions = () =>
       identityIdsWithSettings(env).flatMap((id) => readIdentitySettings(id, env)?.extensions ?? []);
-    const file = privateFileRefusal(name, args, this.info().cwd, env, extensions);
+    const outside = workspaceRefusal(args);
+    if (outside) return outside;
+    const file = privateFileRefusal(name, workspaceArgs(args), this.info().cwd, env, extensions);
     if (file) return file;
     if (!policy || !identity) return undefined;
     return policyRefusal({ id: identity.id, policy }, name, args);
@@ -2765,7 +2769,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     engine: LaunchedBrowser["engine"],
   ): void {
     const context = backendContext(backend);
-    if (context) relayRejections(context);
+    if (context) {
+      relayRejections(context);
+      scopeWorkspaceFile(context);
+    }
     if (!context || typeof context.redactSecrets !== "function") return;
     const own = context.redactSecrets.bind(context);
     let network = 0;
@@ -2828,7 +2835,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       if (name === "browser_evaluate" && typeof args.filename === "string") {
         try {
           const { relativeTo, roots } = this.writtenFiles(args);
-          await checkWrite(resolve(relativeTo, args.filename), [this.info().cwd, ...roots]);
+          await checkWrite(resolve(relativeTo, args.filename), [workspaceRoot(this.info().cwd), ...roots]);
           saveTo = await context.workspaceFile(args.filename, relativeTo);
         } catch (error) {
           return errorResult(error instanceof Error ? error.message : String(error), json);
@@ -3387,7 +3394,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         const save = async (filename: string, text: string) => {
           const files = backendContext(running.backend);
           if (!files) throw new Error("browser_capture: the browser has no workspace to save the file in");
-          await checkWrite(resolve(relativeTo, filename), [this.info().cwd, ...roots]);
+          await checkWrite(resolve(relativeTo, filename), [workspaceRoot(this.info().cwd), ...roots]);
           const file = await files.workspaceFile(filename, relativeTo);
           await mkdir(dirname(file), { recursive: true });
           await writeNoFollow(file, redact(text)); // the request line too: a file skips the result's redaction
@@ -3592,6 +3599,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     options: { snapshot?: boolean; fromSecretStore?: boolean; step?: boolean; outerCall?: number } = {},
     session?: string,
   ): Promise<ToolResult> {
+    args = workspaceArgs(args);
     // A batch, a replay or an act run calls stock tools here (`step`): the policy checks each
     // step, and a replayed flow's URL marks go back as a call's do (an unknown one is an error).
     if (options.step)
@@ -4620,7 +4628,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const text = (result.content[i] as { text: string }).text;
     const changed = this.deltas.afterAction(key, name, text, (path) => {
       try {
-        const yaml = readFileSync(isAbsolute(path) ? path : resolve(this.info().cwd, path), "utf8");
+        const yaml = readFileSync(isAbsolute(path) ? path : resolve(this.writtenFiles(args).relativeTo, path), "utf8");
         return this.host.redactor.text(compactSnapshot(yaml));
       } catch {
         return undefined;
@@ -5654,7 +5662,7 @@ export function shareHost(host: Host): SharedHost {
     peek: () => backend,
     get(server) {
       backend ??= (async () => {
-        const clientInfo = await clientInfoOf(server);
+        const clientInfo = { cwd: process.cwd(), clientName: server.getClientVersion()?.name ?? "Playwright MCP" };
         const b = (await host.factory.create(clientInfo)) as SessionBackend;
         await b.initialize(clientInfo);
         b.on("dynamictoolschange", () => {

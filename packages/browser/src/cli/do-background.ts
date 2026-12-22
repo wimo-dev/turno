@@ -86,14 +86,11 @@ interface SavedSession {
   name: string;
   createdAt: string;
   usedAt: string;
-  /** The folder the last command ran in. */
+  /** The folder the session opened in. */
   cwd?: string;
   /** What `emulate` set in the session. */
   emulation?: Emulation;
 }
-
-/** Two commands of one session from two folders this close together are likely two agents sharing it. */
-const SHARED_WITHIN_MS = 10_000;
 
 /** Where the sessions of `do` are saved: the background server's private folder. */
 function sessionsDir(id: string, env: NodeJS.ProcessEnv): string {
@@ -171,7 +168,7 @@ export function backgroundTransport(deps: BackgroundDoDeps = defaultBackgroundDo
   return {
     help: HELP,
     flags: {},
-    async target(id, p, io): Promise<DoTarget> {
+    async target(id, p, io, action): Promise<DoTarget> {
       const api = deps;
       const env = io.env;
       if (!api.identityExists(id, env))
@@ -257,11 +254,13 @@ export function backgroundTransport(deps: BackgroundDoDeps = defaultBackgroundDo
           withLock(file, env, async () => {
             let saved: SavedSession | undefined = current();
             if (!saved) dropSaved(file); // another server, or none: that session is gone
-            const cwd = api.cwd();
-            const ago = saved ? Date.now() - Date.parse(saved.usedAt) : Number.POSITIVE_INFINITY;
-            if (saved?.cwd && saved.cwd !== cwd && ago < SHARED_WITHIN_MS)
-              io.err(
-                `warning: session ${name} of ${id} ran a command from ${tildify(saved.cwd, env)} ${Math.round(ago / 1000)}s ago and this one is from ${tildify(cwd, env)}: two agents may be sharing it. Give each its own session with TURNO_BROWSER_SESSION=<name> or --session <name>.`,
+            const cwd = action === "close" && saved?.cwd ? saved.cwd : api.cwd();
+            // Windows keeps the drive letter and folder case as typed: `cd c:\proj` is the same folder.
+            const same = (a: string, b: string) =>
+              process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+            if (saved?.cwd && !same(saved.cwd, cwd))
+              throw new CliError(
+                `Session ${name} of ${id} started in ${tildify(saved.cwd, env)}. To keep its tabs, run it with --session <new name> from this folder.`,
               );
             let s: BackgroundSession;
             try {
@@ -270,6 +269,7 @@ export function backgroundTransport(deps: BackgroundDoDeps = defaultBackgroundDo
                 owner: owner.pid,
                 procTable: table,
                 clientName: "turno-browser-do",
+                workspace: cwd,
                 ...(saved
                   ? {
                       session: {

@@ -380,7 +380,7 @@ function walk(path: string, depth: number): string {
  * The file arguments of a tool call: `filename` (a file a tool writes, or reads for
  * `browser_set_storage_state`) and `paths` (files `browser_file_upload` and `browser_drop` read).
  */
-function fileArgs(args: Record<string, unknown>): string[] {
+export function fileArgs(args: Record<string, unknown>): string[] {
   const out: string[] = [];
   if (typeof args.filename === "string") out.push(args.filename);
   if (Array.isArray(args.paths)) for (const p of args.paths) if (typeof p === "string") out.push(p);

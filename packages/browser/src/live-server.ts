@@ -366,6 +366,7 @@ export class LiveServer implements BrowserWatch {
   }
 
   async close(): Promise<void> {
+    await this.starting?.catch(() => {});
     await this.teaching?.session.stop().catch(() => {});
     this.teaching = undefined;
     if (this.closed) return;

@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import { lstat, open, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { sessionWorkspace } from "./session-workspace.js";
 import { type McpConfig, type UpstreamTool, upstream } from "./upstream.js";
 
 /**
@@ -86,7 +87,7 @@ export function guardedWrites<T extends UpstreamTool>(tools: readonly T[]): T[] 
 
 function guard(response: FileResponse): void {
   const options = response._context.options;
-  const roots = [options.cwd, upstream().tools.outputDir(options)];
+  const roots = [sessionWorkspace.getStore()?.cwd ?? options.cwd, upstream().tools.outputDir(options)];
   const resolveOutput = response.resolveClientOutputFile.bind(response);
   response.resolveClientOutputFile = async (template, title) => {
     if (template.suggestedFilename)

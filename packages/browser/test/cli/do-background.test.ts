@@ -145,7 +145,7 @@ describe("the background transport of do", () => {
     expect(await second.end()).toBe(false);
   });
 
-  it("warns when one session gets commands from two folders within seconds, and not otherwise", async () => {
+  it("keeps a session in its first folder even after a pause", async () => {
     const f = fake();
     f.version = PACKAGE_VERSION;
     const run = async (cwd: string) => {
@@ -157,15 +157,23 @@ describe("the background transport of do", () => {
     };
     expect(await run("/work/a")).toEqual([]);
     expect(await run("/work/a")).toEqual([]);
-    const [warning, ...rest] = await run("/work/b");
-    expect(rest).toEqual([]);
-    expect(warning).toMatch(
-      /^warning: session default of school ran a command from \/work\/a \d+s ago and this one is from \/work\/b: two agents may be sharing it\. Give each its own session with TURNO_BROWSER_SESSION=<name> or --session <name>\.$/,
-    );
-    // Long enough apart, a change of folder is one agent moving on.
+    const hint = "run it with --session <new name> from this folder";
+    await expect(run("/work/b")).rejects.toThrow(hint);
     const saved = JSON.parse(readFileSync(savedFile(), "utf8"));
     writeFileSync(savedFile(), JSON.stringify({ ...saved, usedAt: new Date(Date.now() - 11_000).toISOString() }));
+    await expect(run("/work/b")).rejects.toThrow(hint);
     expect(await run("/work/a")).toEqual([]);
+    f.cwd = "/work/b";
+    const transport = backgroundTransport(f.deps);
+    const close = await transport.target("school", p(), fakeIo(sb.env), "close");
+    await close.session(async (s) => {
+      await s.call("browser_close", {}, 1000);
+      await s.end();
+    });
+    expect(existsSync(savedFile())).toBe(false);
+    await run("/work/a");
+    f.cwd = "/work/b";
+    expect(await (await transport.target("school", p(), fakeIo(sb.env), "end")).end()).toBe(true);
   });
 
   it("tells the owner lookup whether the session is named", async () => {

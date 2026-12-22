@@ -1,9 +1,26 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, parse } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  containsPath,
+  scopeWorkspaceFile,
+  sessionWorkspace,
+  workspaceOf,
+  workspaceRoot,
+} from "../src/session-workspace.js";
+import { liveFilePath } from "../src/live.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_BACKGROUND_IDLE_MS } from "../src/background-protocol.js";
 import { type BackgroundServer, extractBackground, serveBackground } from "../src/background.js";
@@ -30,9 +47,10 @@ import { createHost, serve } from "../src/host.js";
 import { runtimeLockPath, stopCommand } from "../src/runtime-lock.js";
 import type { SharingMode } from "../src/sharing.js";
 import { type TurnoTool, turnoZod } from "../src/tools.js";
-import { upstream } from "../src/upstream.js";
+import { type UpstreamContext, upstream } from "../src/upstream.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { ProcTable } from "turno-core/process";
+import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/sdk/types.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { alive, waitFor } from "./helpers/chrome.js";
 import { type Sandbox, sandbox, expectMode } from "./helpers/sandbox.js";
@@ -126,6 +144,7 @@ async function startInProcess(
 ): Promise<BackgroundServer & { reasons: string[] }> {
   const reasons: string[] = [];
   const served = Object.assign(await host(options.tools ?? [sessionTool()]), { holding: options.holding });
+  await served.live?.start();
   const server = await serveBackground(served, {
     identity: { id: ID, env },
     idleMs: options.idleMs ?? 0,
@@ -187,6 +206,18 @@ describe("--background flags", () => {
 });
 
 describe("the background server in process", () => {
+  it("removes the exit listener on close", async () => {
+    const before = process.listenerCount("exit");
+    const file = liveFilePath(ID, env);
+    for (let i = 0; i < 3; i++) {
+      const server = await startInProcess();
+      expect(existsSync(file)).toBe(true);
+      await server.close("test end");
+    }
+    expect(process.listenerCount("exit")).toBe(before);
+    expect(existsSync(file)).toBe(false);
+  });
+
   it("is ready on a Unix socket in a private folder, and serves a tool call", async () => {
     const server = await startInProcess();
     expect(server.state).toMatchObject({ v: 1, pid: process.pid, identity: ID, transport: "socket" });
@@ -315,6 +346,106 @@ describe("the background server in process", () => {
     await a.close();
   });
 
+  it("compares folder names according to the platform", () => {
+    expect(containsPath("/private", "/PRIVATE/settings", "darwin")).toBe(true);
+    expect(containsPath("/private", "/PRIVATE/settings", "linux")).toBe(false);
+    expect(containsPath("C:/Private", "c:/PRIVATE/settings", "win32")).toBe(true);
+    expect(containsPath("/proj", "/proj2", "darwin")).toBe(false);
+  });
+
+  it("leaves a file upstream names in its own output folder to upstream, and refuses other files outside the session's folder", async () => {
+    const work = join(sb.home, "work");
+    mkdirSync(work, { recursive: true });
+    const options = { config: {}, cwd: sb.home };
+    // Where a video stopped without a name is saved.
+    const video = join(upstream().tools.outputDir(options as never), "video.webm");
+    const seen: string[] = [];
+    const context = {
+      options,
+      workspaceFile: async (file: string) => {
+        seen.push(file);
+        return file;
+      },
+    } as unknown as UpstreamContext;
+    scopeWorkspaceFile(context);
+    await sessionWorkspace.run({ cwd: work }, async () => {
+      expect(await context.workspaceFile(video)).toBe(video);
+      await expect(context.workspaceFile(join(sb.home, "other.txt"))).rejects.toThrow("outside the workspace");
+    });
+    await sessionWorkspace.run({ reason: "the session has no workspace" }, async () => {
+      expect(await context.workspaceFile(video)).toBe(video);
+      await expect(context.workspaceFile("in.txt")).rejects.toThrow("Cannot use file arguments");
+    });
+    expect(seen).toEqual([video, video]);
+  });
+
+  it("writes into the server's folder only outside a background session, never for a refused one", () => {
+    expect(workspaceRoot("/server")).toBe("/server");
+    expect(sessionWorkspace.run({ cwd: "/work" }, () => workspaceRoot("/server"))).toBe("/work");
+    expect(() =>
+      sessionWorkspace.run({ reason: "the session has no workspace" }, () => workspaceRoot("/server")),
+    ).toThrow("Cannot use file arguments because the session has no workspace");
+  });
+
+  it("refuses ancestors of home and both sides of a turno root through a link", () => {
+    expect(workspaceOf(dirname(sb.home), env).reason).toContain("cd ~/Downloads");
+    const project = join(sb.home, "proj");
+    const child = join(project, "private", "settings");
+    mkdirSync(child, { recursive: true });
+    const alias = join(sb.home, "alias");
+    symlinkSync(project, alias, "junction");
+    env.TURNO_CONFIG_DIR = join(alias, "private");
+    env.TURNO_DATA_DIR = join(sb.home, "proj2", "pending");
+    for (const folder of [project, dirname(child), child])
+      expect(workspaceOf(folder, env).reason).toContain("turno's own folders");
+    mkdirSync(join(sb.home, "proj2"));
+    expect(workspaceOf(join(sb.home, "proj2"), env).reason).toContain("turno's own folders");
+  });
+
+  it("checks every file against the original workspace before starting a browser", async () => {
+    const root = join(sb.home, "Downloads");
+    mkdirSync(root);
+    const neighbor = sb.write("Downloads2/file", "outside");
+    const other = sb.write("other/file", "outside");
+    await startInProcess({ sharing: "tabs" });
+    const open = (workspace?: string) => openBackgroundSession(ID, { env, start: false, workspace });
+    for (const workspace of [
+      undefined,
+      "relative",
+      other,
+      join(root, "missing"),
+      parse(root).root,
+      stateRoot,
+      sb.home,
+    ]) {
+      const s = await open(workspace);
+      expect(textOf(await s.callTool("turno_test_session"))).toContain("session:");
+      const result = await s.callTool("browser_snapshot", { filename: "out", _meta: { cwd: root } });
+      expect(textOf(result)).toContain(workspace === sb.home ? "cd ~/Downloads" : "workspace");
+      await s.end();
+    }
+    const first = await open(root);
+    await first.close();
+    const s = await openBackgroundSession(ID, { env, start: false, workspace: sb.home, session: { id: first.id } });
+    expect(s.resumed).toBe(true);
+    symlinkSync(dirname(other), join(root, "link"), "junction");
+    // Upstream's output folder too: only a path upstream made itself (a video with no name) skips the
+    // workspace check, never one the agent names, which could be another session's recording.
+    const output = join(upstream().tools.outputDir({ config: {}, cwd: process.cwd() } as never), "video.webm");
+    for (const path of [other, neighbor, "../other/file", "link/file", output]) {
+      const result = await s.callTool("browser_file_upload", { paths: ["ok", path], _meta: { cwd: dirname(other) } });
+      expect(textOf(result)).toContain("outside the workspace");
+    }
+    expect(textOf(await s.callTool("browser_snapshot", { filename: output }))).toContain("outside the workspace");
+    expect(textOf(await s.callTool("browser_network_requests", { filename: "requests.txt" }))).toContain(
+      "no browser in this test",
+    );
+    expect(textOf(await s.callTool("browser_snapshot", { filename: "out", _meta: { cwd: stateRoot } }))).toContain(
+      "no browser in this test",
+    );
+    await s.end();
+  });
+
   it("on loopback, asks for the token in a 0600 file and checks the Host header", async () => {
     const server = await startInProcess({ transport: "tcp" });
     expect(server.state).toMatchObject({ transport: "tcp", tokenFile: backgroundTokenPath(ID, env) });
@@ -324,11 +455,17 @@ describe("the background server in process", () => {
     expect(JSON.stringify(readBackgroundState(ID, env))).not.toContain(token);
 
     const url = `http://127.0.0.1:${server.state.port}/mcp`;
+    const cwd = join(sb.home, "project");
+    mkdirSync(cwd);
     const init = {
       jsonrpc: "2.0",
       id: 1,
       method: "initialize",
-      params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } },
+      params: {
+        protocolVersion: LATEST_PROTOCOL_VERSION,
+        capabilities: { experimental: { "io.turno/workspace": { cwd } } },
+        clientInfo: { name: "t", version: "0" },
+      },
     };
     const post = (headers: Record<string, string>) =>
       fetch(url, {
@@ -336,7 +473,9 @@ describe("the background server in process", () => {
         headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers },
         body: JSON.stringify(init),
       });
-    expect((await post({})).status).toBe(401);
+    const denied = await post({});
+    expect(denied.status).toBe(401);
+    expect(denied.headers.has("mcp-session-id")).toBe(false);
     expect((await post({ authorization: "Bearer wrong" })).status).toBe(401);
 
     const s = await openBackgroundSession(ID, { env, start: false });

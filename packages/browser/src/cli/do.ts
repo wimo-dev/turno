@@ -131,7 +131,7 @@ export interface DoTransport {
   /** Flags of its own (turno's `--profile`), parsed with the action's. */
   flags: FlagSpec;
   /** The server that serves identity `id`, and this caller's session; throws when there is none. */
-  target(id: string, p: Parsed, io: Io): Promise<DoTarget>;
+  target(id: string, p: Parsed, io: Io, action?: string): Promise<DoTarget>;
 }
 
 /** The generic paragraph about output and flags, for a transport without flags of its own. */
@@ -500,7 +500,7 @@ const ACTIONS: Record<string, Action> = {
   call: {
     synopsis: "<tool> [--args <json>] [--arg key=value]... [--result-only [--out <file>]]",
     summary:
-      "any tool of the identity's server, in this session (browser_batch, browser_fill_form...); --result-only prints only what it returned, and --out <file> saves its image, or its text in UTF-8 (how to save what browser_network_requests and browser_network_request return: the background server refuses their filename); call <tool> --help prints the tool's parameters",
+      "any tool of the identity's server, in this session (browser_batch, browser_fill_form...); --result-only prints only what it returned, and --out <file> saves its image, or its text in UTF-8 (how to save what browser_network_requests and browser_network_request return); call <tool> --help prints the tool's parameters",
     flags: {
       args: { type: "string" },
       arg: { type: "string", multiple: true },
@@ -1077,7 +1077,7 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
   const call = act ? await act.build(p.positionals, p, c.deps.stdin ?? readStdin) : undefined;
   if (action === "emulate") emulateUnderFull(c, id, p, humanize, io);
 
-  const t = await transport.target(id, p, io);
+  const t = await transport.target(id, p, io, action);
   const head = t.head;
   const blank = { tool: null, ok: true, page: null, snapshot: null, file: null, notes: [], error: null };
 

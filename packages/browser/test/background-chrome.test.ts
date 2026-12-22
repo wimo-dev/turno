@@ -2,7 +2,16 @@ import { execFile, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  rmdirSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -236,6 +245,60 @@ describe.skipIf(reason !== undefined)(
       expect(startedChromePid(profileDir())).toBe(chrome);
       expect(alive(chrome!)).toBe(true);
     }, 90_000);
+
+    it("do uploads, drops and writes files in each session's own folder", async () => {
+      const cli = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli", "main.js");
+      const run = async (cwd: string, ...args: string[]) =>
+        (
+          await promisify(execFile)(process.execPath, [cli, ...args], {
+            cwd,
+            env: { ...env, TURNO_NO_INPUT: "1", TURNO_SESSION_PID: String(process.pid) },
+            timeout: 30000,
+          })
+        ).stdout;
+      await run(sb.home, "add", ID);
+      writeIdentitySettings(ID, { sharing: "tabs" }, env);
+      await run(sb.home, "background", "start", ID, "--headless");
+      const url = pages.url(`<input type=file onchange="this.files[0].text().then(t=>document.title=t)">
+        <button ondragover="event.preventDefault()" ondrop="event.preventDefault();event.dataTransfer.files[0].text().then(t=>document.title='drop'+t)">Drop</button>`);
+      const folders = ["Downloads", "project"];
+      const call = (folder: string, tool: string, args: object = {}) =>
+        run(
+          join(sb.home, folder),
+          "do",
+          ID,
+          "call",
+          tool,
+          "--session",
+          folder.toLowerCase(),
+          "--args",
+          JSON.stringify(args),
+        );
+      for (const folder of folders) {
+        sb.write(join(folder, "in.txt"), folder);
+        await call(folder, "browser_navigate", { url });
+      }
+      for (const folder of folders) {
+        await call(folder, "browser_snapshot");
+        expect(await call(folder, "browser_hover", { target: "button" })).toContain("did not change since");
+        await call(folder, "browser_click", { target: "input" });
+        await call(folder, "browser_file_upload", { paths: ["in.txt"] });
+        expect(await call(folder, "browser_snapshot")).toContain("Page Title: " + folder);
+        await call(folder, "browser_drop", { target: "button", paths: ["in.txt"] });
+        expect(await call(folder, "browser_snapshot")).toContain("drop" + folder);
+        await call(folder, "browser_network_requests", { filename: "requests.txt" });
+        expect(existsSync(join(sb.home, folder, "requests.txt"))).toBe(true);
+        await call(folder, "browser_pdf_save", { filename: "out.pdf" });
+        expect(
+          readFileSync(join(sb.home, folder, "out.pdf"))
+            .subarray(0, 4)
+            .toString(),
+        ).toBe("%PDF");
+      }
+      await run(sb.home, "do", ID, "open", url);
+      await run(sb.home, "do", ID, "pdf", "--out", "local.pdf");
+      expect(readFileSync(join(sb.home, "local.pdf")).subarray(0, 4).toString()).toBe("%PDF");
+    }, 90000);
 
     it("do open --wait-server waits for a server that starts after the first try", async () => {
       const cli = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli", "main.js");
