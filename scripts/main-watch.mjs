@@ -1,0 +1,86 @@
+/** Comments on the tracking issue when ci fails on main: the run, the failed jobs and their failing tests, by name only (`main-watch.yml`). */
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { stripVTControlCharacters } from "node:util";
+
+export function failedTests(log) {
+  const names = new Set();
+  const files = new Set();
+  for (const line of stripVTControlCharacters(log).split(/\r?\n/)) {
+    const text = line.replace(/^\d{4}-\S+Z /, "").replace(/^packages\/\S+ test: /, "");
+    // Vitest ends the line with the file's path in brackets when the whole file failed.
+    const match = /^\s*FAIL\s+(\S+\.test\.[cm]?[jt]sx?)( > .+?)?(?: \[ \S+ \])?$/.exec(text);
+    if (match?.[2]) names.add(match[1] + match[2]);
+    else if (match) files.add(match[1]);
+  }
+  // A file that failed as a whole (it did not load, or a hook threw) has no test to name.
+  const named = new Set([...names].map((name) => name.slice(0, name.indexOf(" > "))));
+  return [...names, ...[...files].filter((file) => !named.has(file))];
+}
+
+function api(path, args = [], input = undefined) {
+  return execFileSync("gh", ["api", `repos/${process.env.GITHUB_REPOSITORY}/${path}`, ...args], {
+    encoding: "utf8",
+    input,
+    maxBuffer: 100 * 1024 * 1024,
+  });
+}
+
+/** At most this many test names per job, so one comment stays readable and under GitHub's limit. */
+const PER_JOB = 20;
+
+function trackingIssue() {
+  const number = process.env.MAIN_WATCH_ISSUE;
+  if (number && !/^[1-9]\d*$/.test(number)) throw new Error("MAIN_WATCH_ISSUE must be an issue number.");
+  let issues;
+  if (number) {
+    try {
+      issues = [JSON.parse(api(`issues/${number}`))];
+    } catch (cause) {
+      throw new Error(`Cannot read MAIN_WATCH_ISSUE #${number}. Check that it exists.`, { cause });
+    }
+  } else {
+    issues = JSON.parse(api("issues?labels=main-red&state=open", ["--paginate", "--slurp"])).flat();
+  }
+  const open = issues.filter((issue) => !issue.pull_request && issue.state === "open");
+  if (open.length !== 1) throw new Error("Set MAIN_WATCH_ISSUE to an open issue or label one open issue main-red.");
+  return open[0].number;
+}
+
+function report(run) {
+  const issue = trackingIssue();
+  const pages = JSON.parse(api(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`, ["--paginate", "--slurp"]));
+  const lines = [`[CI run](${run.html_url}) failed on main at \`${run.head_sha.slice(0, 7)}\`.`];
+  let unread = 0;
+  for (const { id, name, conclusion, steps } of pages.flatMap((page) => page.jobs)) {
+    if (conclusion === "cancelled") {
+      lines.push("", `- ${name}: cancelled${steps?.length ? "" : " (no logs)"}`);
+    } else if (conclusion === "failure") {
+      lines.push("", `- ${name}: failed`);
+      if (!steps?.length) continue;
+      let tests;
+      try {
+        // Vitest colours its FAIL lines, and gh refuses to print escape codes unless told to.
+        tests = failedTests(api(`actions/jobs/${id}/logs`, ["--allow-escape-sequences"]));
+      } catch (error) {
+        unread++;
+        console.error(`Cannot read the log of ${name}: ${error.message}`);
+        lines.push("", "  its log could not be read");
+        continue;
+      }
+      // Indented code keeps names literal, including mentions and links.
+      const shown = tests.slice(0, PER_JOB).map((test) => `        ${test}`);
+      if (tests.length > PER_JOB) shown.push(`        and ${tests.length - PER_JOB} more`);
+      if (shown.length) lines.push("", ...shown);
+    }
+  }
+  // The body goes on stdin: a long one would not fit in one command-line argument.
+  api(`issues/${issue}/comments`, ["--input", "-", "--silent"], JSON.stringify({ body: lines.join("\n") }));
+  // The comment is posted all the same; the job still fails so that a missing log is seen.
+  if (unread) process.exitCode = 1;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  report(JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8")).workflow_run);
+}
