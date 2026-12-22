@@ -63,10 +63,15 @@ to `main`, in four jobs:
    per-task table. If the extra tokens are in the tasks the change touched and nothing else
    moved, merge the version pull request anyway and say in it which change accounts for the
    difference. The next version is then measured against the new baseline on npm.
-2. **build** (after that pull request is merged): `pnpm check`, `pnpm pack:check`, then
+2. **build** (after that pull request is merged): `pnpm check:static` (types, lint and the
+   repository checks; the test suites ran in `ci` on the same push), `pnpm pack:check`, then
    `scripts/release-plan.mjs` packs every public package whose version is not on npm yet and
-   writes a CycloneDX SBOM per package. The tarballs go up as a workflow artifact. This job
-   has no `id-token` and no secrets.
+   writes a CycloneDX SBOM per package. Before the tarballs go up as a workflow artifact,
+   `scripts/ci-green.mjs` waits, for up to 150 minutes, until the `ci` run of the push of the
+   same commit has passed in its current attempt, with its `ci passed` job, which needs every job
+   a push runs. A ci that failed fails this job at once: rerun ci's failed jobs, and once that
+   passes, use "Re-run failed jobs" on the release run. This job has no `id-token` and no
+   secrets.
 3. **publish**: in the protected `npm` environment, downloads the tarballs, attests them
    (`actions/attest-build-provenance`) and runs `npm publish <tarball> --provenance` for each,
    dependencies first: `release-plan.mjs` lists a package after the workspace packages it
@@ -158,11 +163,14 @@ in a small pull request. Until then the page simply has no such block. A new aut
 line in the script's `LOGINS` first.
 
 The gate is the `npm` environment: the publish job waits until a required reviewer approves the
-deployment on GitHub. Approve it only once the `ci` run of the same commit on main is green
-(not cancelled) on every Node line and both systems, since pull requests run macOS on Node 24
-only. The trusted publishers allow `npm publish`, so an approved run publishes directly (with
-provenance). Unticking "Allow npm publish" on npmjs.com would make every version wait as a
-staged version for a second approval there, with 2FA.
+deployment on GitHub. Approve it only once the `ci` run of the same commit on main is green (not
+cancelled) on every Node line and both systems, since pull requests run macOS on Node 24 only.
+The build job has already checked this by the API, and the publish job checks again that it is
+the same run and attempt, of this commit, and that it still passed; a ci rerun started while the
+approval waits fails that check, and the release run is then re-run once the rerun passes. The
+approval stays a person's check of that run. The trusted publishers allow `npm publish`, so an
+approved run publishes directly (with provenance). Unticking "Allow npm publish" on npmjs.com
+would make every version wait as a staged version for a second approval there, with 2FA.
 
 After a `turno-browser` release, the `registry` job publishes its MCP Registry entry
 (`registry.yml`), signed in with GitHub Actions OIDC, which the registry accepts for the

@@ -1,0 +1,161 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { look, NotGreen, needsProblems, PASSED_JOB, waitForGreen } from "./ci-green.mjs";
+
+const repo = "owner/repo";
+const sha = "a".repeat(40);
+
+/** A fake API over a list of runs and the jobs of each run's attempt. */
+function fakeApi(runs, jobsOf = () => [[{ name: PASSED_JOB, conclusion: "success" }]]) {
+  return (path) => {
+    if (path.endsWith("/workflows/ci.yml")) return { id: 7, path: ".github/workflows/ci.yml" };
+    if (path.includes("/runs?")) return { workflow_runs: runs() };
+    const attempt = /runs\/(\d+)\/attempts\/(\d+)\/jobs/.exec(path);
+    return jobsOf(Number(attempt[1]), Number(attempt[2])).map((jobs) => ({ jobs }));
+  };
+}
+const run = (fields) => ({
+  id: 1,
+  run_attempt: 1,
+  head_sha: sha,
+  event: "push",
+  head_repository: { full_name: repo },
+  status: "completed",
+  conclusion: "success",
+  created_at: new Date(0).toISOString(),
+  html_url: "https://example.test/run",
+  ...fields,
+});
+
+test("the ci passed job: every result a success on a push, skipped also allowed on a pull request", () => {
+  const needs = { check: { result: "success" }, windows: { result: "skipped" } };
+  assert.deepEqual(needsProblems(needs, "push"), ["windows: skipped"]);
+  assert.deepEqual(needsProblems(needs, "pull_request"), []);
+  assert.deepEqual(needsProblems(needs, "merge_group"), []);
+  for (const result of ["failure", "cancelled"])
+    assert.deepEqual(needsProblems({ check: { result } }, "pull_request"), [`check: ${result}`]);
+  assert.deepEqual(needsProblems({}, "push"), ["no job results to check"]);
+  assert.deepEqual(needsProblems(needs, undefined), ["windows: skipped"]);
+});
+
+test("passes on a green run whose ci passed job succeeded, across pages of jobs", () => {
+  const api = fakeApi(
+    () => [run({ run_attempt: 3 })],
+    () => [[{ name: "check", conclusion: "success" }], [{ name: PASSED_JOB, conclusion: "success" }]],
+  );
+  assert.deepEqual(look({ repo, sha, api }).pass, { id: 1, attempt: 3, url: "https://example.test/run" });
+});
+
+test("fails on a run that did not succeed, or whose ci passed job is missing or not a success", () => {
+  assert.throws(() => look({ repo, sha, api: fakeApi(() => [run({ conclusion: "failure" })]) }), /ended with failure/);
+  assert.throws(
+    () =>
+      look({
+        repo,
+        sha,
+        api: fakeApi(
+          () => [run()],
+          () => [[]],
+        ),
+      }),
+    /0 "ci passed" job/,
+  );
+  const skipped = () => [[{ name: PASSED_JOB, conclusion: "skipped" }]];
+  assert.throws(() => look({ repo, sha, api: fakeApi(() => [run()], skipped) }), /skipped/);
+});
+
+test("the newest run counts: a newer failure is not hidden by an older success", () => {
+  const runs = () => [run({ id: 1 }), run({ id: 2, created_at: new Date(1000).toISOString(), conclusion: "failure" })];
+  assert.throws(() => look({ repo, sha, api: fakeApi(runs) }), /ended with failure/);
+});
+
+test("a run of another commit, event or repository never counts", () => {
+  const runs = () => [
+    run({ head_sha: "b".repeat(40) }),
+    run({ event: "pull_request" }),
+    run({ head_repository: { full_name: "fork/repo" } }),
+  ];
+  assert.match(look({ repo, sha, api: fakeApi(runs) }).wait, /no ci run/);
+});
+
+test("waits while ci runs, then passes; gives up with the reason when the wait is over", async () => {
+  let clock = 0;
+  let calls = 0;
+  const runs = () => [run(++calls < 3 ? { status: "in_progress", conclusion: null } : {})];
+  const options = {
+    repo,
+    sha,
+    pause: async (ms) => {
+      clock += ms;
+    },
+    now: () => clock,
+    log: () => {},
+  };
+  const green = await waitForGreen({ ...options, waitMs: 90 * 60_000, api: fakeApi(runs) });
+  assert.equal(green.id, 1);
+  assert.equal(clock, 2 * 120_000);
+  await assert.rejects(
+    waitForGreen({ ...options, waitMs: 0, api: fakeApi(() => []) }),
+    /gave up after the wait: no ci run/,
+  );
+});
+
+// Jobs that run only for a pull request or a merge group, and so are skipped on a push. Every
+// other job of ci.yml must be one the ci passed job needs, or the release would not wait for it.
+const PULL_REQUEST_ONLY = ["macos-scope", "check-macos", "pull-request"];
+
+test("ci.yml: the ci passed job needs every job a push runs", () => {
+  const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const ids = [...yml.slice(yml.indexOf("\njobs:\n")).matchAll(/^ {2}([A-Za-z0-9_-]+):\s*$/gm)].map((m) => m[1]);
+  const block = (id) => {
+    const header = `\n  ${id}:\n`;
+    return yml.slice(yml.indexOf(header) + header.length).split(/\n {2}[A-Za-z0-9_-]+:\s*\n/)[0];
+  };
+  const needs = /needs: \[([^\]]*)\]/
+    .exec(block("ci-passed"))?.[1]
+    .split(",")
+    .map((s) => s.trim());
+  assert.ok(needs, "the ci-passed job lists its needs as [a, b]");
+  assert.match(block("ci-passed"), new RegExp(`name: ${PASSED_JOB}\\n`));
+  for (const id of ids.filter((id) => id !== "ci-passed")) {
+    if (PULL_REQUEST_ONLY.includes(id)) {
+      const when = /^ {4}if: (.*)$/m.exec(block(id))?.[1] ?? "";
+      assert.match(when, /github\.event_name == 'pull_request'/, `${id} runs only on a pull request`);
+      assert.doesNotMatch(when, /'push'|github\.event_name != /, `${id} runs only on a pull request, never on a push`);
+      assert.ok(!needs.includes(id), `${id} runs only on a pull request, so ci-passed must not need it`);
+    } else assert.ok(needs.includes(id), `ci-passed does not need the job "${id}": add it to its needs`);
+  }
+});
+
+test("an API call that fails is asked again; a clear failure is not", async () => {
+  let clock = 0;
+  let calls = 0;
+  const flaky = fakeApi(() => {
+    if (++calls === 1) throw new Error("HTTP 502");
+    return [run()];
+  });
+  const options = { repo, sha, waitMs: 60 * 60_000, now: () => clock, log: () => {} };
+  const pause = async (ms) => {
+    clock += ms;
+  };
+  assert.equal((await waitForGreen({ ...options, pause, api: flaky })).id, 1);
+  assert.equal(clock, 120_000);
+  const failed = fakeApi(() => [run({ conclusion: "failure" })]);
+  await assert.rejects(waitForGreen({ ...options, pause, api: failed }), NotGreen);
+  // A call that will fail every time ends the wait at once; a rate limit is asked again.
+  const missing = fakeApi(() => {
+    throw new Error("gh: Not Found (HTTP 404)");
+  });
+  clock = 0;
+  await assert.rejects(waitForGreen({ ...options, pause, api: missing }), /^(?!gave up).*HTTP 404/s);
+  assert.equal(clock, 0);
+  clock = 0;
+  calls = 0;
+  const limited = fakeApi(() => {
+    if (++calls === 1) throw new Error("gh: API rate limit exceeded (HTTP 403)");
+    return [run()];
+  });
+  assert.equal((await waitForGreen({ ...options, pause, api: limited })).id, 1);
+  assert.equal(clock, 120_000);
+});
