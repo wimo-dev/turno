@@ -252,3 +252,13 @@ it("refuses to hold a rewritten request whose first one was never counted", () =
   const g = gate({ budgets: [{ match: "site.test", limit: 3, window: "1m" }] });
   expect(() => g.requeue(g.reserve("https://site.test/c", false)!, now)).toThrow(/before its first one was counted/);
 });
+
+it("loads unordered times and waits for the oldest request to expire", () => {
+  const pace = { budgets: [{ match: "example.com", limit: 2, window: "3s" }] };
+  sb.write("state/pace.json", JSON.stringify({ budgets: { "example.com": [now, now - 1000] } }));
+  expect(at(gate(pace), "https://example.com/")).toMatchObject({ wait: 2000, taken: true });
+  sb.write("state/pace.json", '{"budgets":{"example.com":[1,"2"]}}');
+  expect(() => gate(pace)).toThrow(
+    file + " cannot be read (it is not { budgets: { <match>: [<times>] } }); remove it to start the pace over",
+  );
+});

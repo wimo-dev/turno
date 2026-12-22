@@ -140,3 +140,21 @@ it("counts a ticket once when released twice in one call", () => {
   expect(slot.released).toBe(100);
   expect([...released.log.values()]).toStrictEqual([[100], [100]]);
 });
+
+it("keeps budget and agent times from moving back on release", () => {
+  const plan = compile(settings);
+  const state: PaceState = {
+    log: new Map(plan.rules.map((r) => [r.match, []])),
+    lastAgent: new Map(),
+    pending: new Set(),
+  };
+  const input = { url: item, agent: true, plan, random: () => 0.5, deadline: 60_000 };
+  const first = decide(state, { ...input, now: 10_000 });
+  const sent = release(first.state, 10_000, [first.ticket!]);
+  sent.lastAgent.set("example.com", 10_500);
+  const next = decide(sent, { ...input, now: 10_500 });
+  const result = release(next.state, 9_000, [next.ticket!]);
+  expect(result.log.get("example.com")).toEqual([10_000, 10_000]);
+  expect(result.lastAgent.get("example.com")).toBe(10_500);
+  expect(next.ticket!.released).toBe(10_000);
+});

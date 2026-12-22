@@ -148,15 +148,18 @@ export function release(state: PaceState, at: number, slots: Reservation[]): Pac
   const lastAgent = new Map(state.lastAgent);
   for (const slot of slots) {
     const held = pending.delete(slot);
+    // A rewrite uses one release time to find the request in every matching budget.
+    let counted = Math.max(at, slot.released ?? at);
+    for (const r of slot.hits) counted = Math.max(counted, log.get(r.match)!.at(-1) ?? at);
     for (const r of slot.hits) {
       const times = log.get(r.match)!.slice();
       log.set(r.match, times);
       const old = held || slot.released === undefined ? -1 : times.indexOf(slot.released);
       if (old >= 0) times.splice(old, 1);
-      times.push(at);
+      times.push(counted);
     }
-    slot.released = at;
-    if (slot.site) lastAgent.set(slot.site, at);
+    slot.released = counted;
+    if (slot.site) lastAgent.set(slot.site, Math.max(counted, lastAgent.get(slot.site) ?? at));
   }
   return { pending, log, lastAgent };
 }
