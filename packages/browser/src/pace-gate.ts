@@ -79,9 +79,9 @@ export class PaceGate {
         const data = JSON.parse(readFileSync(this.file, "utf8"));
         const b = data?.budgets;
         const agent = data?.agent;
-        const sorted = (v: unknown) => Array.isArray(v) && v.every((t, i) => Number.isFinite(t) && !(t < v[i - 1]));
-        if (typeof b !== "object" || !b || Array.isArray(b) || !Object.values(b).every(sorted))
-          throw new Error("it is not { budgets: { <match>: [<times, ascending>] } }");
+        const validTimes = (v: unknown) => Array.isArray(v) && v.every(Number.isFinite);
+        if (typeof b !== "object" || !b || Array.isArray(b) || !Object.values(b).every(validTimes))
+          throw new Error("it is not { budgets: { <match>: [<times>] } }");
         if (agent !== undefined) {
           if (
             !agent ||
@@ -113,6 +113,7 @@ export class PaceGate {
         if (left) counts.set(t, left - 1);
         else times.push(t);
       }
+      // Older logs can be out of order after the clock moved back. Sort the merged times once.
       this.log.set(
         r.match,
         times.filter((t) => t > now - r.windowMs).sort((a, b) => a - b),
