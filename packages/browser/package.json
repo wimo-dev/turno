@@ -24,6 +24,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./engine": {
+      "types": "./dist/engine-api.d.ts",
+      "default": "./dist/engine-api.js"
+    },
     "./challenge": {
       "types": "./dist/challenge.d.ts",
       "default": "./dist/challenge.js"

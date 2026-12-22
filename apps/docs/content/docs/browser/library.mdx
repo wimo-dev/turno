@@ -184,3 +184,30 @@ a sign-in frame on a block page leaves the block. A captcha widget on an ordinar
 form leaves the main result unchanged.
 
 For HTML you already have, use `classifyChallenge(html)` to get the kind and markers.
+
+## Share a pace across workers
+
+```ts
+import { createPace, memoryStore } from "turno-browser/engine";
+const budgets = { budgets: [{ match: "example.com", limit: 4, window: "1s" }] };
+const pace = createPace({ store: memoryStore(), identity: "work", budgets });
+await pace.admit(url, { signal }); // Send immediately on success. Never send on rejection.
+```
+
+Use the same [pace settings](/docs/browser/network#a-pace-for-your-own-sessions-on-a-site)
+on every worker. Traffic defaults to page requests. An explicit `agent` flag overrides
+`isAgent({ url, method, resourceType })`, which receives GET and fetch for direct calls.
+Only agents get the default gap and stop immediately if they would wait.
+`PaceError.code` is STORE, CONFLICT after eight conflicts, TIMEOUT for a stop or the
+60 s bound, or CLOSED on abort. `events()` keeps the last 100 holds, stops and errors
+with the local start time in epoch milliseconds. Keep clocks within ±100 ms of a common
+reference. Each budget window grows by 200 ms to cover the difference.
+
+Share one Map store per process or supply a shared `StateStore`. Async `get(key)` returns `{ value, version }`
+or `undefined`. Atomic `put(key, value, { ifVersion })` matches an opaque string version
+(null creates only) and returns `{ version }` or `{ conflict: true }`. Throw on uncertainty.
+`list(prefix)` yields keys asynchronously for inspection. Examples include GCS generation
+match and a Postgres row version. Each counted admission rewrites the whole JSON string
+(up to 8 MiB) on one key per identity, `identity/<id>/pace` (256 bytes max). Write latency
+and contention limit throughput. Up to 50 rules allow 1 to 10,000 requests per 1 s to 24 h.
+The operator is responsible for each customer's authorization. See [Acceptable use](/docs/browser/natural-language-and-captchas#acceptable-use).
