@@ -52,7 +52,14 @@ function textOf(res: unknown): string {
 
 async function timed(client: Client, name: string, args: Record<string, unknown> = {}) {
   const t0 = performance.now();
-  const res = await client.callTool({ name, arguments: args }, undefined, { timeout: 60_000 });
+  let res: Awaited<ReturnType<Client["callTool"]>>;
+  try {
+    res = await client.callTool({ name, arguments: args }, undefined, { timeout: 60_000 });
+  } catch (error) {
+    // The client's own timeout names no call: say which one gave no answer, and after how long.
+    const ms = Math.round(performance.now() - t0);
+    throw new Error(`${name} gave no answer after ${ms} ms: ${(error as Error).message}`, { cause: error });
+  }
   return { text: textOf(res), ms: performance.now() - t0, isError: res.isError === true };
 }
 
@@ -461,7 +468,8 @@ describe.skipIf(reason !== undefined)(
         const web = await site();
         onTestFinished(() => web.close());
         const client = await start();
-        await timed(client, "browser_navigate", { url: `${web.url}/opener?after=${after}` });
+        const opened = await timed(client, "browser_navigate", { url: `${web.url}/opener?after=${after}` });
+        expect(opened.isError, opened.text).toBe(false);
         const batch = await timed(client, "browser_batch", {
           snapshot,
           actions: [{ tool: "browser_click", arguments: { target: "#pop", element: "Open quote" } }],
