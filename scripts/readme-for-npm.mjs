@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Copies the root README into a package for npm, turning relative links into GitHub URLs,
-// because npmjs.com cannot resolve paths inside the repository.
+// Copies the root README (turno browser's) into a package for npm, turning relative links into
+// GitHub URLs, because npmjs.com cannot resolve paths inside the repository. packages/browser runs
+// it at prepack; packages/turno commits its own README with absolute links already.
 //   node scripts/readme-for-npm.mjs <out-file>
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

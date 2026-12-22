@@ -48,7 +48,7 @@
     "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/bin/mcp.js dist/cli/main.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "prepack": "pnpm run build && node ../../scripts/shrinkwrap.mjs . && cp ../../LICENSE ../../NOTICE ."
+    "prepack": "pnpm run build && node ../../scripts/shrinkwrap.mjs . && node ../../scripts/readme-for-npm.mjs README.md && cp ../../LICENSE ../../NOTICE ."
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

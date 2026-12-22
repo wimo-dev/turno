@@ -7,7 +7,8 @@ for what it stores and how releases are built.
 ## Hard rules
 
 - English everywhere in the repository: code, comments, CLI output, docs, commits. The
-  only Spanish is `README.es.md` and the `*.es.mdx` pages of the two sites.
+  only Spanish is the two `README.es.md` files (root and `packages/turno`) and the `*.es.mdx`
+  pages of the two sites.
 - Never use the em dash character (U+2014). `pnpm check` fails if one appears.
 - Conventional Commits (`feat(mcpd): ...`, `fix(cli): ...`). No `Co-Authored-By`, no
   `Generated with`, no attribution trailers of any kind. The only author is the owner.

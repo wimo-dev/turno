@@ -6,7 +6,7 @@ coverage/
 .env
 
 # Copied in by prepack for the npm tarball
-packages/turno/README.md
+packages/browser/README.md
 packages/turno/LICENSE
 packages/turno/NOTICE
 packages/browser/LICENSE
