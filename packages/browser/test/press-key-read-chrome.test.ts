@@ -468,13 +468,55 @@ describe.skipIf(reason !== undefined)(
         );
         return states.join("; ");
       };
-      /** The inner frame once its field has the focus. */
-      const inner = async (step: string, ms = 4_000) => {
+      /** Whether a frame's document has the focus, read past the spies below. */
+      const focused = (f: Frame | undefined) =>
+        f
+          ? bounded(
+              frameEvaluate.call(f, () => String(document.hasFocus())),
+              1_000,
+              "",
+            ).then(
+              (got) => got === "true",
+              () => false,
+            )
+          : Promise.resolve(false);
+      /**
+       * Puts the focus down the frame chain to the inner field: after the outer frame is replaced,
+       * Chrome does not always move the focus into the new frames, and the field's autofocus alone
+       * does not reach a frame that is not focused.
+       */
+      const focusChain = async () => {
+        const chain: [RegExp | undefined, string][] = [
+          [undefined, "outer"],
+          [/\/outer(\?|$)/, "inner"],
+          [/\/inner$/, "pw"],
+        ];
+        for (const [path, id] of chain) {
+          const f = path ? page.frames().find((x) => path.test(x.url()) && !x.isDetached()) : page.mainFrame();
+          if (!f) return;
+          await bounded(
+            f.evaluate((el) => {
+              (document.getElementById(el) as HTMLElement | null)?.focus();
+            }, id),
+            1_000,
+            "",
+          ).catch(() => {});
+        }
+      };
+      /**
+       * The inner frame once its field has the focus. With `refocus`, the focus is put down the chain
+       * on each try, and the frame counts only once the nest, outer and inner documents all have it.
+       */
+      const inner = async (step: string, ms = 4_000, refocus = false) => {
         const until = Date.now() + ms;
         for (;;) {
+          if (refocus) await focusChain();
           const frame = page.frames().find((f) => /\/inner$/.test(f.url()));
+          const outer = page.frames().find((f) => /\/outer(\?|$)/.test(f.url()) && !f.isDetached());
           const read = frame?.evaluate(() => document.activeElement?.id === "pw").catch(() => false);
-          if (frame && (await bounded(read!, 1_000, "").catch(() => false))) return frame;
+          const chained =
+            !refocus || ((await focused(page.mainFrame())) && (await focused(outer)) && (await focused(frame)));
+          if (frame && chained && (await bounded(read!, 1_000, "").catch(() => false))) return frame;
           if (Date.now() >= until)
             throw new Error(`the inner frame's field had no focus within ${ms} ms ${step} [${await focusSnapshot()}]`);
           await new Promise((resolve) => setTimeout(resolve, 50));
@@ -511,7 +553,7 @@ describe.skipIf(reason !== undefined)(
         if (!String(args[0]).includes("document.hasFocus") || new Error().stack?.includes("focusedField"))
           return await ownEvaluate.apply(this, args);
         if (restartedNone && this === page.mainFrame() && !reads.includes("focus confirmed"))
-          reads.push((await inner("before the read after the pause", 10_000)) && "focus confirmed");
+          reads.push((await inner("before the read after the pause", 10_000, true)) && "focus confirmed");
         const got = await ownEvaluate.apply(this, args);
         reads.push(`${new URL(this.url()).pathname}:${typeof got === "string" ? got : "field"}`);
         if (replaced && !restartedNone && this === page.mainFrame() && got === "none") {
