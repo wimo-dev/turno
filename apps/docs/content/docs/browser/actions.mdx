@@ -98,6 +98,14 @@ gets):
 
 ### Files Playwright writes
 
+File arguments such as upload and drop `paths` and output `filename` resolve from the folder
+where you started a background `turno-browser do` session, or from the agent's workspace in a
+direct session. Background file arguments must stay in that folder, even through symbolic links.
+They can never reach turno's own folders. Start in the folder that holds the file, such as
+`~/Downloads`, and use `--session <new name>` when you change folders. The local `--out` option
+for screenshots and PDFs still accepts a path outside that folder.
+For now, `--connect` sessions still refuse file arguments.
+
 Playwright writes a file for many calls into its output folder: `.playwright-mcp` in the agent's
 folder (the background server's folder for `do`), or the folder `--output-dir` names. They are the
 snapshot after an action, the console and network logs, and a screenshot or PDF saved without a
@@ -106,7 +114,7 @@ snapshot after an action, the console and network logs, and a screenshot or PDF 
 hour, so a console log a session still writes to stays; the others are removed. A folder is
 checked after a call, at most once a minute. A file the agent named, a download, the `traces`
 folder and any other file stay. An agent that needs an older snapshot takes a new one.
-A file the agent names is written in the agent's folder or the output folder: a name that is a link,
+In a direct session, a file the agent names is written in the agent's folder or the output folder: a name that is a link,
 or whose folder leads elsewhere through one, is refused. On Windows the check runs, but opening the
 file follows links.
 
@@ -637,8 +645,7 @@ challenge page and tabs. An error prints `error:` on stderr, nothing on stdout, 
 result with an image fails unless `--out <file>` is given, which saves exactly one image there,
 before anything is printed. A result with no image goes to `--out` instead of stdout, as UTF-8
 text. That is how to save what `browser_network_requests` and `browser_network_request` return
-(`call browser_network_requests --result-only --out requests.log`): the background server refuses
-their `filename` argument, since the folders it may write to are turno's own.
+(`call browser_network_requests --result-only --out requests.log`).
 `--result-only` does not go with `--json`. What it prints comes from the page, masked as every
 output is, and no more trustworthy than the page: a script that hands it to a model should pass it
 as data, not as instructions.

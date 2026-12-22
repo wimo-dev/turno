@@ -10,6 +10,8 @@ export const DEFAULT_BACKGROUND_IDLE_MS = 15 * 60_000;
 /** The request header a client names the process its session belongs to with (as mcpd's). */
 export const OWNER_HEADER = "x-turno-pid";
 
+export const WORKSPACE_CAPABILITY = "io.turno/workspace";
+
 export class BackgroundError extends Error {
   constructor(message: string) {
     super(message);

@@ -9,7 +9,7 @@ import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { ensurePrivateDir } from "turno-core/paths";
 import { type ProcTable, pidAlive } from "turno-core/process";
-import { BackgroundError, OWNER_HEADER } from "./background-protocol.js";
+import { BackgroundError, OWNER_HEADER, WORKSPACE_CAPABILITY } from "./background-protocol.js";
 import {
   type BackgroundState,
   backgroundDir,
@@ -72,6 +72,8 @@ export interface OpenSessionOptions extends BackgroundClientOptions {
   start?: boolean | StartBackgroundOptions;
   /** The client name the server sees (default "turno-browser"). */
   clientName?: string;
+  /** Folder offered on initialize only. */
+  workspace?: string;
 }
 
 export interface CallOptions {
@@ -429,7 +431,9 @@ async function connect(
     }
   }
   const transport = transportFor(state, options.owner);
-  const client = new Client({ name, version: state.version }, { capabilities: {} });
+  const capabilities =
+    options.workspace === undefined ? {} : { experimental: { [WORKSPACE_CAPABILITY]: { cwd: options.workspace } } };
+  const client = new Client({ name, version: state.version }, { capabilities });
   await client.connect(transport);
   return { client, transport, resumed: false };
 }

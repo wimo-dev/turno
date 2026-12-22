@@ -22,12 +22,18 @@ import {
   isPipePath,
   readBackgroundState,
 } from "./background-state.js";
-import { BackgroundError, DEFAULT_BACKGROUND_IDLE_MS, OWNER_HEADER } from "./background-protocol.js";
+import {
+  BackgroundError,
+  DEFAULT_BACKGROUND_IDLE_MS,
+  OWNER_HEADER,
+  WORKSPACE_CAPABILITY,
+} from "./background-protocol.js";
 import type { IdentityRef } from "./engine.js";
 import { type Host, type SharedHost, shareHost } from "./host.js";
 import { touchLastUsed } from "./last-used.js";
 import { inUseMessage, readRuntimeLock, runtimeLockAlive } from "./runtime-lock.js";
 import { PACKAGE_VERSION } from "./runtime-stats.js";
+import { sessionWorkspace, workspaceOf } from "./session-workspace.js";
 import { SESSION_META_KEY } from "./session.js";
 import type { SharingMode } from "./sharing.js";
 import { parseDuration } from "./units.js";
@@ -340,7 +346,10 @@ export async function serveBackground(host: Host, options: BackgroundOptions): P
    * Connects a new session: its calls carry its own client session in `_meta` (whatever the
    * client put there), pass the lease, and count as in flight until their response leaves.
    */
-  const openSession = async (owner: number | undefined): Promise<StreamableHTTPServerTransport> => {
+  const openSession = async (
+    owner: number | undefined,
+    workspace: ReturnType<typeof workspaceOf>,
+  ): Promise<StreamableHTTPServerTransport> => {
     let session: Session | undefined;
     const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
@@ -381,7 +390,7 @@ export async function serveBackground(host: Host, options: BackgroundOptions): P
         const params = (message.params ?? {}) as { _meta?: Record<string, unknown> };
         message.params = { ...params, _meta: { ...(params._meta ?? {}), [SESSION_META_KEY]: s.key } };
       }
-      deliver(message, extra);
+      sessionWorkspace.run(workspace, () => deliver(message, extra));
     };
     const send = transport.send.bind(transport);
     transport.send = async (message, opts) => {
@@ -464,7 +473,8 @@ export async function serveBackground(host: Host, options: BackgroundOptions): P
     }
     const raw = req.headers[OWNER_HEADER];
     const owner = typeof raw === "string" && /^\d{1,10}$/.test(raw) && Number(raw) > 1 ? Number(raw) : undefined;
-    const transport = await openSession(owner);
+    const offered = body.params.capabilities.experimental?.[WORKSPACE_CAPABILITY] as { cwd?: unknown } | undefined;
+    const transport = await openSession(owner, workspaceOf(offered?.cwd, env));
     await transport.handleRequest(req, res, body);
   };
 
@@ -531,6 +541,7 @@ export async function serveBackground(host: Host, options: BackgroundOptions): P
         }),
       );
       await shared.dispose().catch(() => {});
+      await host.live?.close().catch((error) => log(String(error)));
       removeFiles();
       process.off("exit", removeFiles);
       resolveClosed();
