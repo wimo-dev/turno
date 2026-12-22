@@ -191,7 +191,8 @@ describe("accounts builtin through mcpd", () => {
   });
 
   it("asks the client for roots when there is no cwd header", async () => {
-    const c = await connect({ profile: "personal", pid: 2_000_001, roots: [join(sb.home, "code", "acme")] });
+    // No process can have this pid (Linux pids stay below 4,194,304), so its folder is unknown.
+    const c = await connect({ profile: "personal", pid: 99_999_999, roots: [join(sb.home, "code", "acme")] });
     const body = JSON.parse((await call(c, "accounts_list")).text);
     expect(body.folder).toBe(join(sb.home, "code", "acme"));
     expect(body.preferred).toEqual({ linear: "linear:work" });
