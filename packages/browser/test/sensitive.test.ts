@@ -536,3 +536,74 @@ describe("the focus read of a key press, around its second read", () => {
     }
   });
 });
+
+describe("the focus read of a key press, through nested frames", () => {
+  type FakeEl = { tagName: string; id: string; type?: string; child?: FakeFrame | null };
+  type FakeFrame = {
+    evaluate: (...a: unknown[]) => Promise<unknown>;
+    evaluateHandle: (fn: unknown) => Promise<unknown>;
+  };
+  /** A frame whose evaluated functions run against a document with `hasFocus` and `active`. */
+  function frameOf(hasFocus: boolean, active: FakeEl | null, fail?: Error): FakeFrame {
+    const el =
+      active &&
+      Object.assign({}, active, {
+        getAttribute: (name: string) => (name === "id" ? active.id : null),
+      });
+    const run = <T>(fn: (...a: unknown[]) => T, ...args: unknown[]): T => {
+      if (fail) throw fail;
+      const scope = globalThis as { document?: unknown };
+      const had = "document" in scope;
+      const own = scope.document;
+      scope.document = { hasFocus: () => hasFocus, activeElement: el };
+      try {
+        return fn(...args);
+      } finally {
+        if (had) scope.document = own;
+        else delete scope.document;
+      }
+    };
+    return {
+      evaluate: async (fn, arg) => run(fn as (...a: unknown[]) => unknown, arg),
+      evaluateHandle: async (fn) => {
+        const got = run(fn as () => FakeEl | null);
+        return {
+          asElement: () => got && { contentFrame: async () => active?.child ?? null },
+          evaluate: async (f: (e: unknown) => unknown) => f(got),
+          dispose: async () => {},
+        };
+      },
+    };
+  }
+  const pageOf = (main: FakeFrame) => ({ mainFrame: () => main, isClosed: () => false }) as unknown as Page;
+  const by = (): Deadline => ({ showBy: Date.now() + 5_000, until: Date.now() + 5_000, ms: 5_000 });
+  const press = (page: Page) => typesIntoSensitive(page, "browser_press_key", { key: "a" }, by());
+
+  it("finds a password field under a frame whose document says it has no focus", async () => {
+    const inner = frameOf(true, { tagName: "INPUT", id: "pw", type: "password" });
+    const outer = frameOf(false, { tagName: "IFRAME", id: "inner", child: inner });
+    const nest = frameOf(true, { tagName: "IFRAME", id: "outer", child: outer });
+    expect(await press(pageOf(nest))).toBe("password");
+  });
+
+  it("reads the focused field of a page whose window has no focus", async () => {
+    const main = frameOf(false, { tagName: "INPUT", id: "pw", type: "password" });
+    expect(await press(pageOf(main))).toBe("password");
+  });
+
+  it("refuses as unread when the focused frame cannot be read", async () => {
+    const lost = frameOf(true, null, new Error("frame.evaluate: Execution context is not available"));
+    const nest = frameOf(true, { tagName: "IFRAME", id: "outer", child: lost });
+    const got = await press(pageOf(nest));
+    expect(got).toEqual({ unread: "Execution context is not available" });
+  });
+
+  it("refuses as unread when the focused frame element has no document", async () => {
+    const nest = frameOf(true, { tagName: "IFRAME", id: "outer", child: null });
+    expect(await press(pageOf(nest))).toEqual({ unread: "the frame that has the focus has no document" });
+  });
+
+  it("finds no field when the page's focus is on its body", async () => {
+    expect(await focusedField(pageOf(frameOf(false, { tagName: "BODY", id: "" })), by())).toBe("none");
+  });
+});

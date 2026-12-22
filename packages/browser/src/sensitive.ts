@@ -384,9 +384,13 @@ export const TYPING_TOOLS: ReadonlySet<string> = new Set([
   "browser_keydown",
 ]);
 
-/** The focused element of a document, through open shadow roots, when the document has the focus. */
+/**
+ * The focused element of a document, through open shadow roots. `document.hasFocus()` is not read:
+ * it is false whenever the window is not focused (headless, or in the background), and a frame can
+ * say false while a frame inside it holds the focus, yet a key press goes down the chain of focused
+ * elements all the same.
+ */
 function deepFocus(): Element | null {
-  if (!document.hasFocus()) return null;
   let el: Element | null = document.activeElement;
   while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
   return el;
@@ -394,11 +398,11 @@ function deepFocus(): Element | null {
 
 /**
  * Where a frame's focus is: a text field, `"frame"` when it is on a frame element (the keys go into
- * that frame), or `"none"`.
+ * that frame), or `"none"`. Like `deepFocus`, it follows the focused element whatever
+ * `document.hasFocus()` says.
  */
 function focusIn(frame: Frame): Promise<FieldInfo | "frame" | "none"> {
   return frame.evaluate(() => {
-    if (!document.hasFocus()) return "none" as const;
     let el: Element | null = document.activeElement;
     while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
     if (el && (el.tagName === "IFRAME" || el.tagName === "FRAME")) return "frame" as const;

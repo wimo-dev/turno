@@ -28,6 +28,9 @@ const secret = (kind: string) =>
     ? `<title>code</title><label>Code <input id="pw" autocomplete="one-time-code" inputmode="numeric" autofocus></label>`
     : `<title>password</title><label>Password <input id="pw" type="password" autofocus></label>`;
 
+/** A line of the key press's focus read (`focusIn` in sensitive.ts) that tells it from other reads. */
+const FOCUS_READ = 'return "frame"';
+
 /** A page whose frame, from another origin, holds a frame of the first origin with a password field. */
 const NEST = (other: string) => `<title>nest</title><iframe id="outer" src="${other}/outer"></iframe>`;
 const OUTER = (first: string) => `<title>outer</title><iframe id="inner" src="${first}/inner"></iframe>`;
@@ -179,7 +182,7 @@ function countFocusReads(page: Page): { reads: () => number } {
   const own = proto.evaluate as (...a: unknown[]) => Promise<unknown>;
   let reads = 0;
   vi.spyOn(proto, "evaluate").mockImplementation(async function (this: Frame, ...args: unknown[]) {
-    if (String(args[0]).includes("document.hasFocus")) reads++;
+    if (String(args[0]).includes(FOCUS_READ)) reads++;
     return await own.apply(this, args);
   });
   return { reads: () => reads };
@@ -216,7 +219,7 @@ describe.skipIf(reason !== undefined)(
         const own = proto.evaluate as (...a: unknown[]) => Promise<unknown>;
         let cut: string | undefined;
         vi.spyOn(proto, "evaluate").mockImplementation(async function (this: Frame, ...args: unknown[]) {
-          if (cut !== undefined || !String(args[0]).includes("document.hasFocus")) return await own.apply(this, args);
+          if (cut !== undefined || !String(args[0]).includes(FOCUS_READ)) return await own.apply(this, args);
           try {
             await own.call(
               this,
@@ -253,7 +256,7 @@ describe.skipIf(reason !== undefined)(
       const own = proto.evaluate as (...a: unknown[]) => Promise<unknown>;
       let reads = 0;
       vi.spyOn(proto, "evaluate").mockImplementation(async function (this: Frame, ...args: unknown[]) {
-        if (String(args[0]).includes("document.hasFocus")) {
+        if (String(args[0]).includes(FOCUS_READ)) {
           reads++;
           throw new Error(
             "frame.evaluate: Protocol error (Runtime.callFunctionOn): Cannot find context with specified id",
@@ -360,7 +363,7 @@ describe.skipIf(reason !== undefined)(
       let cut: string | undefined;
       let lost: string | undefined;
       vi.spyOn(proto, "evaluate").mockImplementation(async function (this: Frame, ...args: unknown[]) {
-        if (!String(args[0]).includes("document.hasFocus")) return await own.apply(this, args);
+        if (!String(args[0]).includes(FOCUS_READ)) return await own.apply(this, args);
         walked.push(new URL(this.url()).pathname);
         if (cut !== undefined || !this.url().endsWith("/inner")) return await own.apply(this, args);
         try {
@@ -468,10 +471,38 @@ describe.skipIf(reason !== undefined)(
         );
         return states.join("; ");
       };
-      /** The inner frame once its field has the focus. */
-      const inner = async (step: string, ms = 4_000) => {
+      /**
+       * Puts the focus down the frame chain to the inner field: after the outer frame is replaced,
+       * Chrome does not always move the focus into the new frames, and the field's own focus call
+       * does not reach a frame that is not focused.
+       */
+      const focusChain = async () => {
+        const chain: [RegExp | undefined, string][] = [
+          [undefined, "outer"],
+          [/\/outer(\?|$)/, "inner"],
+          [/\/inner$/, "pw"],
+        ];
+        for (const [path, id] of chain) {
+          const f = path ? page.frames().find((x) => path.test(x.url()) && !x.isDetached()) : page.mainFrame();
+          if (!f) return;
+          await bounded(
+            f.evaluate((el) => {
+              (document.getElementById(el) as HTMLElement | null)?.focus();
+            }, id),
+            1_000,
+            "",
+          ).catch(() => {});
+        }
+      };
+      /**
+       * The inner frame once its field has the focus. With `refocus`, the focus is put down the chain
+       * on each try first. A frame's `document.hasFocus()` is not waited for: the key press does not
+       * read it either, and a frame can say false while the keys still go to the field.
+       */
+      const inner = async (step: string, ms = 4_000, refocus = false) => {
         const until = Date.now() + ms;
         for (;;) {
+          if (refocus) await focusChain();
           const frame = page.frames().find((f) => /\/inner$/.test(f.url()));
           const read = frame?.evaluate(() => document.activeElement?.id === "pw").catch(() => false);
           if (frame && (await bounded(read!, 1_000, "").catch(() => false))) return frame;
@@ -508,10 +539,10 @@ describe.skipIf(reason !== undefined)(
       const reads: string[] = [];
       let restartedNone = false;
       vi.spyOn(proto, "evaluate").mockImplementation(async function (this: Frame, ...args: unknown[]) {
-        if (!String(args[0]).includes("document.hasFocus") || new Error().stack?.includes("focusedField"))
+        if (!String(args[0]).includes(FOCUS_READ) || new Error().stack?.includes("focusedField"))
           return await ownEvaluate.apply(this, args);
         if (restartedNone && this === page.mainFrame() && !reads.includes("focus confirmed"))
-          reads.push((await inner("before the read after the pause", 10_000)) && "focus confirmed");
+          reads.push((await inner("before the read after the pause", 10_000, true)) && "focus confirmed");
         const got = await ownEvaluate.apply(this, args);
         reads.push(`${new URL(this.url()).pathname}:${typeof got === "string" ? got : "field"}`);
         if (replaced && !restartedNone && this === page.mainFrame() && got === "none") {
