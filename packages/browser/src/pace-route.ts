@@ -199,7 +199,7 @@ export class PaceRoute {
         this.gate.retrySave();
       } catch (e) {
         // Nothing may read this route's events after its browser closed: stderr says it too.
-        process.stderr.write(`turno-browser-mcp: ${this.unsaved(e)}\n`);
+        process.stderr.write(`turno-browser-mcp: ${this.unsaved(e, undefined, true)}\n`);
       }
       clearTimeout(this.ends);
       this.handler = undefined;
@@ -350,9 +350,12 @@ export class PaceRoute {
     }
   }
 
-  private unsaved(e: unknown, session?: string): string {
+  /** The line for a failed save; `closing` when it was the last try, as the browser closed. */
+  private unsaved(e: unknown, session?: string, closing = false): string {
     const code = (e as NodeJS.ErrnoException).code ?? "unknown";
-    const text = `${UNSAVED} (${code}): a server started later will not count this request`;
+    const text = closing
+      ? `${UNSAVED} (${code}) as the browser closed: until this server saves again, a server started now will not count the requests it could not save`
+      : `${UNSAVED} (${code}): the next save writes this request, at the latest as the browser closes; a later server misses it only if that fails too`;
     this.events.push({ at: performance.now(), text, session });
     return text;
   }
