@@ -1,0 +1,40 @@
+---
+title: turno-browser 0.23.0
+description: "A new turno-browser/challenge entry tells a challenge page from your own Playwright code, frames included, without loading the server."
+product: browser
+version: 0.23.0
+date: 2026-12-22
+---
+
+**[`turno-browser/challenge`](/docs/browser/library#tell-a-challenge-page-from-your-own-code)** is a new entry for code that drives its own Playwright or patchright page. It tells a captcha, a verification step, a block or a signed-out page apart, reading the page's frames too, and it loads without the server. Key presses also read the focus through nested frames more reliably.
+
+## Upgrade
+
+Update turno-browser on its own with `npm install --global turno-browser`, or with the tool that installed it. `turno upgrade` brings it too. turno-cli has no new version this time.
+
+## Highlights
+
+<Highlight area="Library" title="Tell a challenge page from your own code" href="/docs/browser/library#tell-a-challenge-page-from-your-own-code" more="Read the library page">
+
+`classifyPage(page)` reads the main frame and up to 20 other frames, each within a time you can set, and returns the kind (`captcha`, `verify`, `code`, `block`, `locked` or `signed-out`), the markers it matched and the frame they came from. `classifyChallenge(html)` does the same for HTML you already have.
+
+```ts
+import { classifyPage } from "turno-browser/challenge";
+
+const result = await classifyPage(page);
+if (result) console.log(result.kind, result.markers);
+```
+
+</Highlight>
+
+## Changes
+
+- **`turno-browser/challenge`**: a new entry with `classifyChallenge` and `classifyPage`. It loads neither the server nor the browser driver, and it takes any page with Playwright's `frames()` and `content()`. A child frame's result replaces the main one only when the main page is identified by vendor marks alone, and never with `signed-out`.
+
+## Fixes
+
+- **Key presses**: the check before a key press reads the focus through nested frames more reliably.
+
+## Links
+
+- Full changelog: [turno-browser](https://github.com/wimo-dev/turno/blob/turno-browser%400.23.0/packages/browser/CHANGELOG.md).
