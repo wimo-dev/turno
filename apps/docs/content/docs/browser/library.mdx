@@ -185,7 +185,9 @@ to shorten that wait. A `frameMs` that is not a positive number of milliseconds 
 itself cannot be read, the result is `undefined`. Only a main page identified by
 vendor marks alone can take the highest-ranked child result, and never a child's `signed-out` or
 `unavailable`: a sign-in frame on a block page leaves the block, and so does a frame whose own
-server is down. A captcha widget on an ordinary
-form leaves the main result unchanged.
+server is down. A captcha widget on an ordinary form leaves the main result unchanged. A main page
+that says the site is unavailable gives `undefined` when one of its frames offers a field a person
+sees and fills in, whatever it is for (a sign-in form, a chat box): at worst an outage goes
+unreported, never a block.
 
 For HTML you already have, use `classifyChallenge(html)` to get the kind and markers.

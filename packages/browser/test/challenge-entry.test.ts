@@ -78,6 +78,20 @@ describe("classifyPage without a browser", () => {
     expect((await classifyPage(page(wrapper, frame(down))))?.kind).toBe("block");
   });
 
+  it("reads no unavailable site when one of the page's frames asks for input", async () => {
+    const outage =
+      "<html><head><title>Connection timed out</title></head><body><h1>Connection timed out</h1></body></html>";
+    expect((await classifyPage(page(outage, frame("<p>News</p>"))))?.kind).toBe("unavailable");
+    // A sign-in form in a frame beside the heading: the page works, whatever its heading says.
+    const form = '<form><input name="user"><input type="password" name="pass"></form>';
+    expect(await classifyPage(page(outage, frame(form)))).toBeUndefined();
+    expect(await classifyPage(page(outage, frame('<div contenteditable="true"></div>')))).toBeUndefined();
+    // A field nobody sees (a captcha's hidden response, a not-editable element) is not one.
+    const hidden =
+      '<textarea name="g-recaptcha-response" style="display: none"></textarea><p contenteditable="false">x</p>';
+    expect((await classifyPage(page(outage, frame(hidden))))?.kind).toBe("unavailable");
+  });
+
   it("refuses a wait that is not a positive number of milliseconds", async () => {
     for (const frameMs of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 31])
       await expect(classifyPage(page(wrapper), { frameMs })).rejects.toThrow(RangeError);

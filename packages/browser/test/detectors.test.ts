@@ -123,6 +123,7 @@ describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
     ["vendor-cloudflare-521.html", "unavailable", "web server is down"],
     ["vendor-imperva-origin.html", "unavailable", "tcp rst from origin"],
     ["vendor-imperva-15.html", "block", "imperva: incident id"],
+    ["vendor-imperva-powered.html", "block", "imperva: incident id"],
     ["es-unavailable.html", "unavailable", "en mantenimiento"],
     ["pt-unavailable.html", "unavailable", "servico indisponivel"],
     ["en-unavailable-rate-limit.html", "block", "too many requests"],
@@ -211,6 +212,30 @@ describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
     const banner = '<div class="alert alert-warning">Aviso: el portal estara en mantenimiento el domingo.</div>';
     expect(classifyChallenge(login(banner))).toBeUndefined();
     expect(classifyChallenge(login('<div role="alert">Service unavailable. Try again later.</div>'))).toBeUndefined();
+  });
+
+  it("keeps a help page that mentions an incident ID apart from Imperva's own page", () => {
+    expect(classifyChallenge(fixture("challenges/en-incident-id-help.html"))).toBeUndefined();
+  });
+
+  it("reads no unavailable site on a page with a field, whatever vendor mark it carries", () => {
+    // A sign-in that failed: its footer's phrase next to a reference number is not the site going down.
+    const login =
+      '<html><head><title>Sign in</title></head><body><form><input name="u"><input type="password" name="p"></form>' +
+      "<footer>Connection timed out? Reference #18.abcd.1234567890.abcdef</footer></body></html>";
+    expect(classifyChallenge(login)).toBeUndefined();
+    // A vendor's page in the site's own template keeps its search box and stays the vendor's.
+    const search = '<form><input type="search" name="q"></form>';
+    expect(
+      classifyChallenge(fixture("challenges/vendor-imperva-15.html").replace("</body>", `${search}</body>`))?.kind,
+    ).toBe("block");
+    expect(
+      classifyChallenge(fixture("challenges/vendor-imperva-origin.html").replace("</body>", `${search}</body>`))?.kind,
+    ).toBe("unavailable");
+    // An element that is not editable is not a field: the outage page stays one.
+    const down =
+      '<html><head><title>Down</title></head><body><h1>Down for maintenance</h1><div contenteditable="false">x</div><p title="set contenteditable to edit">y</p></body></html>';
+    expect(classifyChallenge(down)?.kind).toBe("unavailable");
   });
 
   it("reads an unavailable site only in a short page's title, the h1 of a page with no field, or a vendor's page", () => {

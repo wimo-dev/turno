@@ -304,7 +304,12 @@ export const CHALLENGE_PHRASES: readonly { kind: ChallengeKind; lang: Lang; phra
 export const BLOCK_VENDORS: readonly { marker: string; pattern: RegExp; markup?: true }[] = [
   { marker: "cloudflare: ray id", pattern: /\bray id:? ?[0-9a-f]{16}\b/ },
   { marker: "akamai: reference number", pattern: /\breference ?# ?\d+\.[0-9a-f]+\.\d+\.[0-9a-f]+/ },
-  { marker: "imperva: incident id", pattern: /\b(incapsula|imperva)\b.{0,200}\bincident id\b/ },
+  // The name before "incident ID", or after the ID's own number ("Incident ID: 1234...  Powered by Imperva").
+  {
+    marker: "imperva: incident id",
+    pattern:
+      /\b(?:incapsula|imperva)\b.{0,200}\bincident id\b|\bincident id:? ?\d[\d-]{8,}(?![\d-]).{0,300}\b(?:incapsula|imperva)\b/,
+  },
   { marker: "f5: requested url was rejected", pattern: /\bthe requested url was rejected\b/ },
   // The name alone is a "protected by" footer on normal pages; the block page also has an incident ID.
   { marker: "radware", pattern: /\bradware\b.{0,300}\bincident id\b|\bincident id\b.{0,300}\bradware\b/ },
