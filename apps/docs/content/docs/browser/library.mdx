@@ -100,8 +100,10 @@ the server's, in [Actions](/docs/browser/actions#actions); `settle`
 still comes back. An action that throws is rethrown at once.
 
 The DOM check, and the sample of the page it takes before the action to tell the page's own
-changes apart, run in patchright's isolated world, so the page sees nothing of them. A page of
-stock Playwright (Camoufox's included) gets no sample, as its `evaluate` cannot pick that world:
+changes apart, run in patchright's isolated world, so the page sees nothing of them. The sample needs
+patchright-core 1.65 or newer, whose `evaluate` takes the world in its options: on an older
+patchright-core the check still runs in the isolated world, but with no sample. A page of stock
+Playwright (Camoufox's included) gets no sample either, as its `evaluate` cannot pick that world:
 the check runs in the page's own world and leaves nothing behind. A change the page makes
 later on a timer, with no request, may land after the wait ends.
 

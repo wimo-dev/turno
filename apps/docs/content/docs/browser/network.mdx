@@ -41,7 +41,7 @@ cache stands in for it. Camoufox blocks through a route too.
 ## Matching requests
 
 `browser_route` can match a specific `resourceType`, stop a request with `abort` or serve a response from `bodyFile`.
-A route that only changes headers passes the request to later routes and rewrite rules.
+A route that only changes headers passes the request on to the routes and rewrite rules added before it that match.
 `browser_route` does not offer Playwright's `upstream` and `allowOrigin`: both fetch the request from Node, outside the browser and its pace.
 
 ## Rewriting requests
