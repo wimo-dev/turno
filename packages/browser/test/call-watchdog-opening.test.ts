@@ -81,6 +81,21 @@ function opened(res: { error: boolean; text: string }): void {
   expect(res.error, res.text).toBe(false);
 }
 
+/**
+ * Opens the first browser of a case with the site's front page. Only this setup call gets a
+ * 10 s limit: a cold Chrome on a slow runner can take more than 2 s to load it, and the case
+ * measures the 2 s limit on the calls that follow, which get it back before they run.
+ */
+async function openFirstBrowser(call: Call, url: string): Promise<void> {
+  const previous = sb.env.TURNO_BROWSER_CALL_TIMEOUT;
+  sb.env.TURNO_BROWSER_CALL_TIMEOUT = "10s";
+  try {
+    opened(await call("browser_navigate", { url: `${url}/` }));
+  } finally {
+    sb.env.TURNO_BROWSER_CALL_TIMEOUT = previous;
+  }
+}
+
 async function start(sharing: "tabs" | "session"): Promise<Call> {
   const config = await upstream().tools.resolveCLIConfigForMCP(
     { browser: "chrome", userDataDir: join(sb.home, "profile"), headless: true, outputDir: join(sb.home, "output") },
@@ -279,7 +294,7 @@ describe.skipIf(reason)("the first call's limit leaves its opening out", () => {
   it("counts from a second session's own tab in a browser already open", async () => {
     const call = await start("tabs");
     const url = await site();
-    opened(await call("browser_navigate", { url: `${url}/` }));
+    await openFirstBrowser(call, url);
     slowNext(TabSharing.prototype, "before");
     hungAfterPage(await call("browser_navigate", { url: `${url}/hang` }, "bbbbbbbb-2222-4222-8222-222222222222"));
   }, 60_000);
@@ -287,7 +302,7 @@ describe.skipIf(reason)("the first call's limit leaves its opening out", () => {
   it("counts from the new tab of a browser started again", async () => {
     const call = await start("tabs");
     const url = await site();
-    opened(await call("browser_navigate", { url: `${url}/` }));
+    await openFirstBrowser(call, url);
     const first = backend.launched;
     const slot = backend.launchWait;
     await first.close();
