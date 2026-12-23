@@ -120,6 +120,12 @@ describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
     ["vendor-cloudflare-1020.html", "block", "cloudflare: ray id"],
     ["vendor-datadome.html", "block", "datadome: captcha-delivery"],
     ["vendor-perimeterx.html", "block", "perimeterx: px-captcha"],
+    ["vendor-cloudflare-521.html", "unavailable", "web server is down"],
+    ["vendor-imperva-origin.html", "unavailable", "tcp rst from origin"],
+    ["vendor-imperva-15.html", "block", "imperva: incident id"],
+    ["es-unavailable.html", "unavailable", "en mantenimiento"],
+    ["pt-unavailable.html", "unavailable", "servico indisponivel"],
+    ["en-unavailable-rate-limit.html", "block", "too many requests"],
   ];
 
   it.each(cases)("%s is %s (%s)", (file, kind, marker) => {
@@ -151,6 +157,46 @@ describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
       "access denied",
       "akamai: reference number",
     ]);
+  });
+
+  it("says a site is unavailable when its origin error page carries a vendor's mark, and keeps the mark", () => {
+    expect(classifyChallenge(fixture("challenges/vendor-cloudflare-521.html"))).toEqual({
+      kind: "unavailable",
+      markers: ["web server is down", "cloudflare: ray id"],
+    });
+    expect(classifyChallenge(fixture("challenges/vendor-imperva-origin.html"))).toEqual({
+      kind: "unavailable",
+      markers: ["tcp rst from origin", "imperva: incident id"],
+    });
+    // The vendor's own block (its error 15) has no unavailable phrase: the mark alone is a block.
+    expect(classifyChallenge(fixture("challenges/vendor-imperva-15.html"))).toEqual({
+      kind: "block",
+      markers: ["imperva: incident id"],
+    });
+  });
+
+  it("ranks every other kind above an unavailable site, except a session that ended", () => {
+    const page = (body: string) => `<html><head><title>Portal</title></head><body>${body}</body></html>`;
+    expect(classifyChallenge(fixture("challenges/en-unavailable-rate-limit.html"))).toEqual({
+      kind: "block",
+      markers: ["too many requests", "temporarily unavailable"],
+    });
+    expect(classifyChallenge(page("<p>Service unavailable. Verify you are human.</p>"))?.kind).toBe("captcha");
+    expect(classifyChallenge(page("<p>Tu cuenta ha sido bloqueada. Servicio no disponible.</p>"))?.kind).toBe("locked");
+    expect(classifyChallenge(page("<p>Session expired. Service unavailable.</p>"))?.kind).toBe("unavailable");
+    expect(classifyChallenge("<title>504 Gateway Time-out</title><h1>504 Gateway Time-out</h1>")?.kind).toBe(
+      "unavailable",
+    );
+  });
+
+  it("leaves an article that mentions an unavailable service, and a sign-in form's notice, alone", () => {
+    expect(classifyChallenge(fixture("challenges/en-unavailable-article.html"))).toBeUndefined();
+    const login = (extra: string) =>
+      `<html><head><title>Sign in</title></head><body><form><input name="u"><input type="password" name="p"></form>${extra}</body></html>`;
+    expect(classifyChallenge(login("<p>The portal is down for maintenance on Sunday night.</p>"))).toBeUndefined();
+    expect(classifyChallenge(login('<div role="alert">Service unavailable. Try again later.</div>'))?.kind).toBe(
+      "unavailable",
+    );
   });
 
   it("ranks a locked account above the rate limit that caused it", () => {

@@ -711,6 +711,7 @@ const CHALLENGE_SHOWS: Record<ChallengeKind, string> = {
   block: "blocks this browser",
   locked: "says the account is locked",
   "signed-out": "says the session ended",
+  unavailable: "says the site is unavailable",
 };
 
 /**
@@ -755,6 +756,8 @@ function challengeNote(
   }
   if (event.kind === "signed-out")
     return `This page (${event.site}) says the session ended. Sign in again with browser_login if the vault has this site; otherwise ask the person (with browser_request_human, if this server offers it).`;
+  if (event.kind === "unavailable")
+    return `This page (${event.site}) says the site cannot serve it right now (its server is down, a gateway timed out, or maintenance). Nothing on it needs an answer and it does not refuse this browser, so another browser or address does not help: try again later.`;
   if (event.kind === "locked")
     return `This page (${event.site}) says the account is locked or suspended. Do not try to sign in again: more tries can keep it locked. Tell the person (with browser_request_human, if this server offers it) and stop work on this site.`;
   const what =
@@ -2641,7 +2644,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (!event) return blockNote();
     // A session that ended is the agent's to sign in again: no person step cue, no notification.
     // A code page is a sign-in step, not a captcha: the person step that answers it is a plain one.
-    if (event.kind !== "signed-out" && event.kind !== "code") this.challengeUrls.set(page, page.url());
+    // A site that cannot serve the page is the agent's to try again later: nothing for a person.
+    if (event.kind !== "signed-out" && event.kind !== "code" && event.kind !== "unavailable")
+      this.challengeUrls.set(page, page.url());
     const identity = this.host.identity;
     const codeInVault =
       event.kind === "code" &&

@@ -19,8 +19,11 @@
  * `code`: the sign-in asks for a one-time code, sent by email or SMS or shown by an authenticator
  * app; a phrase counts only on a page with a field to type the code into. It is a step of the
  * account's sign-in, not the site stopping the browser, so it is not logged either.
+ * `unavailable`: the site cannot serve the page right now (its server is down, a gateway timed
+ * out, maintenance); nothing to answer, the browser is not refused, and another browser or address
+ * does not help: try again later. It is not the site stopping the browser, so it is not logged.
  */
-export type ChallengeKind = "captcha" | "verify" | "code" | "block" | "locked" | "signed-out";
+export type ChallengeKind = "captcha" | "verify" | "code" | "block" | "locked" | "signed-out" | "unavailable";
 
 type Lang = "en" | "es" | "pt";
 
@@ -216,6 +219,38 @@ export const CHALLENGE_PHRASES: readonly { kind: ChallengeKind; lang: Lang; phra
     ],
   },
   {
+    kind: "unavailable",
+    lang: "en",
+    phrases: [
+      // Cloudflare's origin-side 5xx titles (520 to 526):
+      // https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/
+      "web server returns an unknown error",
+      "web server is down",
+      "connection timed out",
+      "origin is unreachable",
+      "ssl handshake failed",
+      "invalid ssl certificate",
+      // Imperva's origin-server errors 8, 20 and 26 (its 14 to 18 are blocks):
+      // https://docs.imperva.com/en-US/bundle/cloud-application-security/page/error-codes.htm
+      "tcp rst from origin",
+      "tcp timeout to origin",
+      "ssl failure to origin",
+      "bad gateway",
+      "gateway timeout",
+      "gateway time-out",
+      "service unavailable",
+      "temporarily unavailable",
+      "under maintenance",
+      "down for maintenance",
+    ],
+  },
+  {
+    kind: "unavailable",
+    lang: "es",
+    phrases: ["en mantenimiento", "servicio no disponible", "temporalmente fuera de servicio"],
+  },
+  { kind: "unavailable", lang: "pt", phrases: ["em manutencao", "servico indisponivel"] },
+  {
     kind: "locked",
     lang: "en",
     phrases: [
@@ -259,8 +294,8 @@ export const CHALLENGE_PHRASES: readonly { kind: ChallengeKind; lang: Lang; phra
  * Marks a vendor's block page carries in any language: its reference number or its fixed
  * English sentence, or (`markup`) its challenge's frame, script or button element in the shown
  * markup of a short page. Only the vendor's label goes to the reputation log, never the number. A page
- * with a phrase above takes that phrase's kind (Cloudflare's captcha page has a Ray ID too); a
- * page with only a vendor mark is a block.
+ * with a phrase above takes that phrase's kind (Cloudflare's captcha page has a Ray ID too, its
+ * origin error page says the site is unavailable); a page with only a vendor mark is a block.
  */
 export const BLOCK_VENDORS: readonly { marker: string; pattern: RegExp; markup?: true }[] = [
   { marker: "cloudflare: ray id", pattern: /\bray id:? ?[0-9a-f]{16}\b/ },

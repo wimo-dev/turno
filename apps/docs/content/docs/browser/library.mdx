@@ -174,7 +174,9 @@ if (result) console.log(result.kind, result.markers);
 
 A `captcha` asks for a puzzle, `verify` asks for proof of identity and `code` asks for a one-time
 code. A `block` means the request was refused, `locked` means the account is locked and
-`signed-out` means the session ended. The result includes the matching markers and the raw URL
+`signed-out` means the session ended. `unavailable` means the site cannot serve the page right
+now (its server is down, a gateway timed out, maintenance): another browser or address does not
+help, so try again later. A `switch` over the kinds needs a case for each. The result includes the matching markers and the raw URL
 of the matching frame in `frame`. With no match on the main page, the result is `undefined`.
 
 The detector reads the main frame and the first 20 other frames in `page.frames()` order

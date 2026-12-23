@@ -165,14 +165,17 @@ const KIND_OF = new Map<string, ChallengeKind>(
 
 /**
  * A locked account outranks a block, which outranks a request to prove it is you, which outranks
- * a captcha; a session that ended ranks last (a sign-in page can show any of the others).
+ * a captcha. A site that cannot serve the page ranks below them all: any of them says more (a
+ * rate limit is a block, whatever else the page says). A session that ended ranks last (a sign-in
+ * page can show any of the others).
  */
 export const RANK: Record<ChallengeKind, number> = {
-  locked: 6,
-  block: 5,
-  code: 4,
-  verify: 3,
-  captcha: 2,
+  locked: 7,
+  block: 6,
+  code: 5,
+  verify: 4,
+  captcha: 3,
+  unavailable: 2,
   "signed-out": 1,
 };
 
@@ -345,16 +348,17 @@ function onlyAsked(text: string, phrase: string): boolean {
 
 /**
  * Whether a phrase found in the body counts. A locked account or an ended session asked about
- * in a question is a hint, not a state. On a page that still offers a password field, a lock or a
- * block counts only in an alert or error message: next to a sign-in form the same words are a
- * warning ("too many failed attempts will lock it") until the site shows them as the result.
+ * in a question is a hint, not a state. On a page that still offers a password field, a lock, a
+ * block or an unavailable site counts only in an alert or error message: next to a sign-in form the
+ * same words are a warning ("too many failed attempts will lock it", "down for maintenance on
+ * Sunday") until the site shows them as the result.
  */
 function counts(phrase: string, body: string, alerts: string, form: boolean): boolean {
   const kind = KIND_OF.get(phrase);
   if (kind === undefined) return true;
   const asked = kind === "locked" || kind === "signed-out";
   if (asked && onlyAsked(body, phrase)) return false;
-  if (form && (kind === "locked" || kind === "block") && !BLOCK_ANYWHERE.has(phrase))
+  if (form && (kind === "locked" || kind === "block" || kind === "unavailable") && !BLOCK_ANYWHERE.has(phrase))
     return alerts.includes(phrase) && !(asked && onlyAsked(alerts, phrase));
   return true;
 }
@@ -363,7 +367,8 @@ function counts(phrase: string, body: string, alerts: string, form: boolean): bo
  * The challenge a page shows, for the reputation log and the agent: its kind and the phrases
  * and vendor marks that matched. Undefined for a normal page. A phrase counts in the title, or
  * in the visible text of a short page, so an article that mentions a captcha is not one. A page
- * with only a vendor's mark is a block.
+ * with only a vendor's mark is a block; one that also says the site is unavailable (a CDN's or a
+ * WAF's origin error page) is unavailable.
  */
 export function classifyChallenge(html: string): { kind: ChallengeKind; markers: string[] } | undefined {
   const title = plain(titleOf(html));

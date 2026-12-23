@@ -69,10 +69,10 @@ export interface PageChallenge {
 }
 
 /**
- * The kinds the log keeps: a session that ended, or a sign-in that asks for its one-time code,
- * is not the site stopping the browser.
+ * The kinds the log keeps: a session that ended, a sign-in that asks for its one-time code, or a
+ * site that cannot serve the page right now, is not the site stopping the browser.
  */
-type LoggedKind = Exclude<ChallengeKind, "signed-out" | "code">;
+type LoggedKind = Exclude<ChallengeKind, "signed-out" | "code" | "unavailable">;
 
 export interface ChallengeEvent extends PageChallenge, SeenBy {
   ts: string;
@@ -419,12 +419,13 @@ function sameSite(site: string, hosts: readonly string[]): boolean {
 
 /**
  * Whether a challenge page needs the person (a notification, and the page kept for a person
- * step): not a captcha a configured solver answers, and not a session that ended, which the
- * agent signs in to again with browser_login (it asks the person itself when the vault has no
- * credentials for the site).
+ * step): not a captcha a configured solver answers, not a session that ended, which the agent
+ * signs in to again with browser_login (it asks the person itself when the vault has no
+ * credentials for the site), and not a site that cannot serve the page, which a person cannot
+ * answer either: the agent tries again later.
  */
 export function needsPerson(kind: ChallengeKind, solver: boolean, codeByLogin = false): boolean {
-  if (kind === "signed-out") return false;
+  if (kind === "signed-out" || kind === "unavailable") return false;
   // A one-time code the vault keeps (TOTP), or one the person's helper finds, is browser_login's to type.
   if (kind === "code") return !codeByLogin;
   return kind !== "captcha" || !solver;
@@ -432,8 +433,9 @@ export function needsPerson(kind: ChallengeKind, solver: boolean, codeByLogin = 
 
 /**
  * Looks at every page the context loads (each main frame `load`, popups included) and reports
- * a challenge page: its host name, kind and matched phrases. A page that says the session ended
- * goes to `onCheck` only: it is not the site stopping the browser. Returns a function that stops.
+ * a challenge page: its host name, kind and matched phrases. A page that says the session ended,
+ * or that the site is unavailable, goes to `onCheck` only: it is not the site stopping the
+ * browser. Returns a function that stops.
  */
 export function watchChallenges(
   context: WatchedContext,
@@ -458,7 +460,8 @@ export function watchChallenges(
     if (stopped || html === undefined) return undefined;
     const found = classifyChallenge(html);
     if (!found) return undefined;
-    if (found.kind === "signed-out" || found.kind === "code") return { site, kind: found.kind, markers: found.markers };
+    if (found.kind === "signed-out" || found.kind === "code" || found.kind === "unavailable")
+      return { site, kind: found.kind, markers: found.markers };
     const event = { site, kind: found.kind, markers: found.markers };
     const key = `${site}\n${found.kind}`;
     const t = now();
