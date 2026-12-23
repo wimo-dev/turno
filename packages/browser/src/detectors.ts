@@ -42,7 +42,9 @@ export function decodeEntities(text: string): string {
       // A reference past the last code point stays as written: String.fromCodePoint would throw.
       return n <= 0x10ffff ? String.fromCodePoint(n) : whole;
     }
-    return ENTITIES[code.toLowerCase()] ?? whole;
+    // Only the table's own names: "&constructor;" is not an entity, whatever an object inherits.
+    const name = code.toLowerCase();
+    return Object.hasOwn(ENTITIES, name) ? ENTITIES[name]! : whole;
   });
 }
 

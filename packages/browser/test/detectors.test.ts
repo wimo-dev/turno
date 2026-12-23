@@ -439,6 +439,13 @@ describe("html helpers", () => {
     expect(textOf("<p> one\n <b>two</b></p><!-- hidden -->")).toBe("one two");
   });
 
+  it("keeps a name that is not in the entity table as written, an object's own names included", () => {
+    expect(decodeEntities("a &constructor; b &__proto__; c &tostring; d &amp; e &AMP;")).toBe(
+      "a &constructor; b &__proto__; c &tostring; d & e &",
+    );
+    expect(detectChallenge("<title>Shop &constructor;</title><p>Welcome</p>").title).toBe("Shop &constructor;");
+  });
+
   it("keeps a numeric reference past the last code point as written", () => {
     expect(decodeEntities("a &#x10FFFF; b &#x110000; c &#1114111; d &#1114112; e &#99999999999999999999;")).toBe(
       "a \u{10FFFF} b &#x110000; c \u{10FFFF} d &#1114112; e &#99999999999999999999;",
