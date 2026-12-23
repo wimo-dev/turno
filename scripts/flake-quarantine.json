@@ -68,5 +68,12 @@
     "tracking": "https://github.com/wimo-dev/turno/issues/789",
     "pr": null,
     "added": "2026-12-22"
+  },
+  {
+    "file": "packages/browser/test/route-rewrite-chrome.test.ts",
+    "name": "route rewrite > rewrites in the same site behind the pace, and keeps the route guards of a route with a body",
+    "tracking": "https://github.com/wimo-dev/turno/issues/801",
+    "pr": null,
+    "added": "2026-12-23"
   }
 ]
