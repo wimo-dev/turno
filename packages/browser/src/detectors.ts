@@ -153,7 +153,12 @@ function markersIn(text: string): string[] {
 /** Looks for challenge phrases and vendor marks in the page's visible text and title (not in scripts). */
 export function detectChallenge(html: string): ChallengeResult {
   const title = titleOf(html);
-  return { title, markers: markersIn(plain(`${title} ${bodyText(html)}`)) };
+  const own = plain(title);
+  // A page that mentions an outage is not one: only its title says the site is unavailable.
+  const markers = markersIn(plain(`${title} ${bodyText(html)}`)).filter(
+    (m) => KIND_OF.get(m) !== "unavailable" || own.includes(m),
+  );
+  return { title, markers };
 }
 
 export type { ChallengeKind };
@@ -351,24 +356,32 @@ function onlyAsked(text: string, phrase: string): boolean {
  * in a question is a hint, not a state. On a page that still offers a password field, a lock, a
  * block or an unavailable site counts only in an alert or error message: next to a sign-in form the
  * same words are a warning ("too many failed attempts will lock it", "down for maintenance on
- * Sunday") until the site shows them as the result.
+ * Sunday") until the site shows them as the result. Anywhere else a site that is unavailable says so
+ * in an alert or a main heading, or the page is a CDN's or a WAF's own: a status page's schedule or a
+ * footer's "chat is temporarily unavailable" is not the page's state.
  */
-function counts(phrase: string, body: string, alerts: string, form: boolean): boolean {
+function counts(
+  phrase: string,
+  where: { body: string; alerts: string; heads: string; form: boolean; vendor: boolean },
+) {
+  const { body, alerts, heads, form, vendor } = where;
   const kind = KIND_OF.get(phrase);
   if (kind === undefined) return true;
   const asked = kind === "locked" || kind === "signed-out";
   if (asked && onlyAsked(body, phrase)) return false;
   if (form && (kind === "locked" || kind === "block" || kind === "unavailable") && !BLOCK_ANYWHERE.has(phrase))
     return alerts.includes(phrase) && !(asked && onlyAsked(alerts, phrase));
+  if (kind === "unavailable") return vendor || alerts.includes(phrase) || heads.includes(phrase);
   return true;
 }
 
 /**
  * The challenge a page shows, for the reputation log and the agent: its kind and the phrases
  * and vendor marks that matched. Undefined for a normal page. A phrase counts in the title, or
- * in the visible text of a short page, so an article that mentions a captcha is not one. A page
- * with only a vendor's mark is a block; one that also says the site is unavailable (a CDN's or a
- * WAF's origin error page) is unavailable.
+ * in the visible text of a short page, so an article that mentions a captcha is not one; a title
+ * that says the site is unavailable counts only on a short page too ("503 Service Unavailable" is
+ * also a reference page's title). A page with only a vendor's mark is a block; one that also says
+ * the site is unavailable (a CDN's or a WAF's origin error page) is unavailable.
  */
 export function classifyChallenge(html: string): { kind: ChallengeKind; markers: string[] } | undefined {
   const title = plain(titleOf(html));
@@ -389,14 +402,23 @@ export function classifyChallenge(html: string): { kind: ChallengeKind; markers:
       .map((e) => textOf(shown.slice(e.from, e.to)))
       .join(" . "),
   );
+  const heads = plain(
+    elementsWhere(shown, (tag) => tag === "h1" || tag === "h2")
+      .map((e) => textOf(shown.slice(e.from, e.to)))
+      .join(" . "),
+  );
   const form = PASSWORD_FIELD.test(shown);
   const short = body.length <= SHORT_PAGE;
+  const vendors = short ? BLOCK_VENDORS.filter((v) => v.markup && v.pattern.test(shown)).map((v) => v.marker) : [];
   // A code is asked for only where a field takes it: next to a password, only the browser's own
   // one-time-code field (the password comes first otherwise, and the code on the next page).
   const asksCode = codeField(shown) && (!form || ONE_TIME_CODE_FIELD.test(shown));
-  const inBody = short ? markersIn(body).filter((m) => counts(m, body, alerts, form)) : [];
-  let markers = [...new Set([...markersIn(title), ...inBody])].filter((m) => asksCode || KIND_OF.get(m) !== "code");
-  if (short) markers.push(...BLOCK_VENDORS.filter((v) => v.markup && v.pattern.test(shown)).map((v) => v.marker));
+  const vendor = vendors.length > 0 || (short && BLOCK_VENDORS.some((v) => !v.markup && v.pattern.test(body)));
+  const where = { body, alerts, heads, form, vendor };
+  const inBody = short ? markersIn(body).filter((m) => counts(m, where)) : [];
+  const inTitle = markersIn(title).filter((m) => short || KIND_OF.get(m) !== "unavailable");
+  let markers = [...new Set([...inTitle, ...inBody])].filter((m) => asksCode || KIND_OF.get(m) !== "code");
+  markers.push(...vendors);
   // The field alone says it only on a page of its own: next to a password a phrase must say it too.
   if (asksCode && !form && ONE_TIME_CODE_FIELD.test(shown) && !markers.some((m) => KIND_OF.get(m) === "code"))
     markers.push(CODE_FIELD_MARKER);
@@ -414,6 +436,13 @@ export function classifyChallenge(html: string): { kind: ChallengeKind; markers:
     markers = markers.filter(
       (m) => m !== CODE_FIELD_MARKER && KIND_OF.get(m) !== "code" && !CODE_CHANNELS.some((c) => c.marker === m),
     );
+    if (!markers.some((m) => KIND_OF.get(m) === "captcha")) markers.push(CAPTCHA_IMAGE_MARKER);
+  }
+  // A captcha a person sees is the page's question, whatever its text says about the site.
+  if (kinds.includes("unavailable") && captchaShown(shown)) {
+    kinds = kinds.filter((k) => k !== "unavailable");
+    if (!kinds.includes("captcha")) kinds.push("captcha");
+    markers = markers.filter((m) => KIND_OF.get(m) !== "unavailable");
     if (!markers.some((m) => KIND_OF.get(m) === "captcha")) markers.push(CAPTCHA_IMAGE_MARKER);
   }
   const kind = kinds.reduce<ChallengeKind>((best, k) => (RANK[k] > RANK[best] ? k : best), kinds[0] ?? "block");

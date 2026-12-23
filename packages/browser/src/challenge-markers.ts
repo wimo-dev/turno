@@ -225,6 +225,10 @@ export const CHALLENGE_PHRASES: readonly { kind: ChallengeKind; lang: Lang; phra
       // Cloudflare's origin-side 5xx titles (520 to 526):
       // https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/
       "web server returns an unknown error",
+      // 520 in both wordings, and 524 by its title's code: "a timeout occurred" alone is also how
+      // a site says a session ended.
+      "web server is returning an unknown error",
+      "524: a timeout occurred",
       "web server is down",
       "connection timed out",
       "origin is unreachable",
