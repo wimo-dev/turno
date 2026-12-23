@@ -1,5 +1,21 @@
 # turno-browser
 
+## 0.24.0
+
+### Minor Changes
+
+- ae59142: Update patchright-core to 1.66.1. `browser_route` now accepts `resourceType`, `abort` and `bodyFile`.
+  
+  Behavior change: a script in the page's isolated world no longer counts as a user gesture, so `window.open`, clipboard access and fullscreen fail there. To keep them working, run that script in the page's own world: `browser_evaluate_page`, or `{ isolatedContext: false }` in agent code.
+  
+  Behavior change: in agent code, every evaluate method takes the world in its options argument, as in `page.evaluate(fn, arg, { isolatedContext: false })`. The world as a separate last argument, as in `page.evaluate(fn, arg, undefined, false)`, now fails with "Too many arguments" on a page, frame or worker and on `locator.evaluateAll`, and is ignored without an error on `evaluate` and `evaluateHandle` of a locator or element handle, where the script then runs in the isolated world. Move the world into the options argument.
+  
+  Behavior change: in agent code, `$eval` and `waitForFunction` now run in the isolated world, where the page's own globals are not visible. To keep reading them, pass `{ isolatedContext: false }`.
+  
+  Behavior change: a `browser_route` that only changes request headers now passes the request on to the routes and rewrite rules added before it that match instead of sending it to the site at once. Check the routes that match the same requests as a header route.
+  
+  Behavior change: Chrome for Testing moves to a new build, and the one installed before is no longer found. To keep using it, run `turno-browser install-browser` again.
+
 ## 0.23.1
 
 ### Patch Changes

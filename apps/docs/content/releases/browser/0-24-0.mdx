@@ -1,0 +1,43 @@
+---
+title: turno-browser 0.24.0
+description: "turno-browser moves to patchright-core 1.66.1, which changes how isolated-world scripts, agent code and header routes behave, and browser_route can match a resource type, stop a request or answer it from a file."
+product: browser
+version: 0.24.0
+date: 2026-12-23
+---
+
+turno-browser moves to patchright-core 1.66.1. It changes how scripts in the page's isolated world, agent code (the code `browser_run_code_unsafe` runs) and routes that only change headers behave: read [Changed behavior](#changed-behavior) before you upgrade. [`browser_route`](/docs/browser/network#matching-requests) can also match a `resourceType`, stop a request with `abort` or answer it from a `bodyFile`.
+
+## Upgrade
+
+Update turno-browser on its own with `npm install --global turno-browser`, or with the tool that installed it. `turno upgrade` brings it too. turno-cli has no new version this time. A background server started before the upgrade picks up the new version with:
+
+```sh
+turno-browser background restart <id> --when-idle
+```
+
+An agent's `turno-browser-mcp` keeps its version until the agent session that started it ends. An identity that uses Chrome for Testing needs it downloaded again:
+
+```sh
+turno-browser install-browser
+```
+
+Read [Changed behavior](#changed-behavior) if a script the agent runs opens windows, reads the clipboard or goes fullscreen, if agent code passes the world to `evaluate` or reads the page's globals with `$eval` or `waitForFunction`, if a route that only changes headers shares its requests with another route, if an identity uses Chrome for Testing, or if your own code calls `settleAfter` from `turno-browser/page` or types a frame as `SettleFrame`.
+
+## Changes
+
+- **patchright-core 1.66.1**: turno-browser runs on patchright-core 1.66.1, up from 1.64.3.
+- **[`browser_route`](/docs/browser/network#matching-requests)**: accepts `resourceType` to match one kind of request, `abort` to stop the request, and `bodyFile` to answer it with a file. A `bodyFile` inside turno's own folders is refused, as a `filename` is, and in a background `do` session it must stay inside the folder where the session started. A route with a `bodyFile` counts as a route with a body of its own where [a vault value went in](/docs/browser/vault). `upstream` and `allowOrigin` are not offered, because both fetch the request from Node, outside the browser and its pace.
+
+## Changed behavior
+
+- **Scripts in the isolated world no longer count as a user gesture**: `window.open`, clipboard access and fullscreen now fail in a script that runs in the page's isolated world, which is where `browser_evaluate` runs. Run that script in the page's own world instead, with [`browser_evaluate_page`](/docs/browser/actions#scripts-in-the-pages-own-context) (listed with [consent](/docs/browser/policy#consent) or `TURNO_BROWSER_PAGE_SCRIPTS=on`), or with `{ isolatedContext: false }` in agent code.
+- **The world goes in the options argument**: in agent code, every evaluate method takes the world in its options argument, as in `page.evaluate(fn, arg, { isolatedContext: false })`. The world as a separate last argument, as in `page.evaluate(fn, arg, undefined, false)`, now fails with "Too many arguments" on a page, frame or worker, and on `locator.evaluateAll`. On `evaluate` and `evaluateHandle` of a locator or element handle it is ignored without an error, and the script runs in the isolated world. Move the world into the options argument.
+- **`$eval`, `waitForFunction` and an element handle's `$$eval` run in the isolated world**: in agent code they no longer see the page's own globals. To read them, pass `{ isolatedContext: false }` as the last argument, after `arg`.
+- **Routes that only change headers pass the request on**: such a `browser_route` now passes the request on to the routes and rewrite rules added before it that match, instead of sending it to the site at once. Check the routes and rules that match the same requests as a header route.
+- **Chrome for Testing**: turno-browser now looks for a new Chrome for Testing build, and the one installed before is no longer found. Run `turno-browser install-browser` again.
+- **[`turno-browser/page`](/docs/browser/library#the-wait-after-an-action)**: `settleAfter` takes its isolated-world sample only from a page of patchright-core 1.65 or newer. With an older patchright-core it takes no sample, so every change the page makes counts, and its checks still run in the isolated world. With Playwright's own page its checks run in the page's world, as before. `SettleFrame.evaluate` takes the world in its options argument (`{ isolatedContext: true }`) instead of a fourth argument.
+
+## Links
+
+- Full changelog: [turno-browser](https://github.com/wimo-dev/turno/blob/turno-browser%400.24.0/packages/browser/CHANGELOG.md).
