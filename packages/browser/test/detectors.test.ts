@@ -347,6 +347,13 @@ describe("html helpers", () => {
     expect(decodeEntities("a &amp; b &#39;c&#x27; &lt;d&gt;")).toBe("a & b 'c' <d>");
     expect(textOf("<p> one\n <b>two</b></p><!-- hidden -->")).toBe("one two");
   });
+
+  it("keeps a numeric reference past the last code point as written", () => {
+    expect(decodeEntities("a &#x10FFFF; b &#x110000; c &#1114111; d &#1114112; e &#99999999999999999999;")).toBe(
+      "a \u{10FFFF} b &#x110000; c \u{10FFFF} d &#1114112; e &#99999999999999999999;",
+    );
+    expect(detectChallenge("<title>Shop &#x110000;</title><p>Welcome</p>").title).toBe("Shop &#x110000;");
+  });
 });
 
 describe("formatBenchTable", () => {
