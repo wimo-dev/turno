@@ -366,9 +366,10 @@ async function localClick(
 ): Promise<ToolResult | string> {
   const where = CHECKBOXES[widget.kind];
   if (!where) return `${WIDGETS[widget.kind].label} has no checkbox this browser clicks`;
+  // A block or a locked account refuses the browser whatever the widget says. A site that says it
+  // is down does not: the click answers the widget the solver found on it.
   const found = classifyChallenge(await page.content().catch(() => ""));
-  if (found?.kind === "block" || found?.kind === "locked" || found?.kind === "unavailable")
-    return `a click does not answer ${found.kind === "unavailable" ? "an" : "a"} ${found.kind} page`;
+  if (found?.kind === "block" || found?.kind === "locked") return `a click does not answer a ${found.kind} page`;
   const names = await fieldNames(page, widget);
   // Friendly Captcha may start on the form's focus, or have finished on its own: no click then.
   const friendly = widget.kind === "friendlycaptcha";

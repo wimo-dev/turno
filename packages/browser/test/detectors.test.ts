@@ -187,6 +187,16 @@ describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
     // A captcha the page shows is its question, whatever its heading says about the site.
     const recaptcha = '<iframe src="https://www.google.com/recaptcha/api2/anchor?k=abc" title="reCAPTCHA"></iframe>';
     expect(classifyChallenge(page(`<h1>Service temporarily unavailable</h1>${recaptcha}`))?.kind).toBe("captcha");
+    // A captcha picture that replaces both a code and an unavailable site is named once.
+    const both = `<html><head><title>Service unavailable</title></head><body><input autocomplete="one-time-code"><img src="/captcha.png"></body></html>`;
+    expect(classifyChallenge(both)).toEqual({ kind: "captcha", markers: ["captcha image"] });
+    // Turnstile's markup does not say whether a person sees it: the page still says the site is down.
+    const turnstile =
+      '<div class="cf-turnstile" data-sitekey="0x4AAAAAAAAAAAAAAAAAAAAA"><input type="hidden" name="cf-turnstile-response"></div>';
+    expect(classifyChallenge(page(`<h1>Down for maintenance</h1>${turnstile}`))?.kind).toBe("unavailable");
+    // An unavailable site outranks a session that ended on purpose: signing in again meets the same down page.
+    const ended = "<h1>Connection timed out</h1><p>Your session has expired.</p>";
+    expect(classifyChallenge(page(ended))?.kind).toBe("unavailable");
     expect(classifyChallenge("<title>504 Gateway Time-out</title><h1>504 Gateway Time-out</h1>")?.kind).toBe(
       "unavailable",
     );

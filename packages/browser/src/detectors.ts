@@ -291,7 +291,11 @@ const CAPTCHA_ATTR = /\b(?:src|id|name|class|alt)\s*=\s*["']?[^"'>]*captcha/i;
  * A captcha a person sees: its picture, its field, or its widget's frame. The code such a page
  * asks for is the picture's, not a sign-in's. An invisible captcha (a hidden response field,
  * reCAPTCHA's or hCaptcha's invisible frame, a "protected by reCAPTCHA" notice) shows nothing to solve and
- * does not count: a sign-in's code page often carries one.
+ * does not count: a sign-in's code page often carries one. Turnstile cannot be told from the markup:
+ * measured on the vendor's public demo page, its frame sits in a closed shadow root (no iframe in
+ * `page.content()`), the frame's own content shows only "Checking your Browser…" as its UI is in a
+ * shadow root too, and whether a person sees the widget (managed, non-interactive or invisible) is
+ * set in the vendor's dashboard. Its `div.cf-turnstile` alone does not count.
  */
 function captchaShown(html: string): boolean {
   for (const [, tag = "", attrs = ""] of html.matchAll(CAPTCHA_ELEMENT)) {
@@ -460,5 +464,6 @@ export function classifyChallenge(html: string): { kind: ChallengeKind; markers:
     CAPTCHA_IMAGE_MARKER,
     ...CODE_CHANNELS.map((c) => c.marker),
   ];
-  return { kind, markers: markers.sort((a, b) => order.indexOf(a) - order.indexOf(b)) };
+  // A captcha that replaced both a code and an unavailable site is named once.
+  return { kind, markers: [...new Set(markers)].sort((a, b) => order.indexOf(a) - order.indexOf(b)) };
 }
