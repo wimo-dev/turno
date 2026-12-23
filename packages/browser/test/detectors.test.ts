@@ -120,6 +120,12 @@ describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
     ["vendor-cloudflare-1020.html", "block", "cloudflare: ray id"],
     ["vendor-datadome.html", "block", "datadome: captcha-delivery"],
     ["vendor-perimeterx.html", "block", "perimeterx: px-captcha"],
+    ["vendor-cloudflare-521.html", "unavailable", "web server is down"],
+    ["vendor-imperva-origin.html", "unavailable", "tcp rst from origin"],
+    ["vendor-imperva-15.html", "block", "imperva: incident id"],
+    ["es-unavailable.html", "unavailable", "en mantenimiento"],
+    ["pt-unavailable.html", "unavailable", "servico indisponivel"],
+    ["en-unavailable-rate-limit.html", "block", "too many requests"],
   ];
 
   it.each(cases)("%s is %s (%s)", (file, kind, marker) => {
@@ -151,6 +157,91 @@ describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
       "access denied",
       "akamai: reference number",
     ]);
+  });
+
+  it("says a site is unavailable when its origin error page carries a vendor's mark, and keeps the mark", () => {
+    expect(classifyChallenge(fixture("challenges/vendor-cloudflare-521.html"))).toEqual({
+      kind: "unavailable",
+      markers: ["web server is down", "cloudflare: ray id"],
+    });
+    expect(classifyChallenge(fixture("challenges/vendor-imperva-origin.html"))).toEqual({
+      kind: "unavailable",
+      markers: ["tcp rst from origin", "imperva: incident id"],
+    });
+    // The vendor's own block (its error 15) has no unavailable phrase: the mark alone is a block.
+    expect(classifyChallenge(fixture("challenges/vendor-imperva-15.html"))).toEqual({
+      kind: "block",
+      markers: ["imperva: incident id"],
+    });
+  });
+
+  it("ranks every other kind above an unavailable site, except a session that ended", () => {
+    const page = (body: string) => `<html><head><title>Portal</title></head><body>${body}</body></html>`;
+    expect(classifyChallenge(fixture("challenges/en-unavailable-rate-limit.html"))).toEqual({
+      kind: "block",
+      markers: ["too many requests"],
+    });
+    expect(classifyChallenge(page("<p>Service unavailable. Verify you are human.</p>"))?.kind).toBe("captcha");
+    expect(classifyChallenge(page("<p>Tu cuenta ha sido bloqueada. Servicio no disponible.</p>"))?.kind).toBe("locked");
+    expect(classifyChallenge(page("<h1>Service unavailable</h1><p>Session expired.</p>"))?.kind).toBe("unavailable");
+    // A captcha the page shows is its question, whatever its heading says about the site.
+    const recaptcha = '<iframe src="https://www.google.com/recaptcha/api2/anchor?k=abc" title="reCAPTCHA"></iframe>';
+    expect(classifyChallenge(page(`<h1>Service temporarily unavailable</h1>${recaptcha}`))?.kind).toBe("captcha");
+    expect(classifyChallenge("<title>504 Gateway Time-out</title><h1>504 Gateway Time-out</h1>")?.kind).toBe(
+      "unavailable",
+    );
+  });
+
+  it("leaves an article that mentions an unavailable service, and a sign-in form's notice, alone", () => {
+    expect(classifyChallenge(fixture("challenges/en-unavailable-article.html"))).toBeUndefined();
+    const login = (extra: string) =>
+      `<html><head><title>Sign in</title></head><body><form><input name="u"><input type="password" name="p"></form>${extra}</body></html>`;
+    expect(classifyChallenge(login("<p>The portal is down for maintenance on Sunday night.</p>"))).toBeUndefined();
+    // A banner or an alert on a page that works is a notice, whatever its markup.
+    const banner = '<div class="alert alert-warning">Aviso: el portal estara en mantenimiento el domingo.</div>';
+    expect(classifyChallenge(login(banner))).toBeUndefined();
+    expect(classifyChallenge(login('<div role="alert">Service unavailable. Try again later.</div>'))).toBeUndefined();
+  });
+
+  it("reads an unavailable site only in a short page's title, the h1 of a page with no field, or a vendor's page", () => {
+    const page = (title: string, body: string) =>
+      `<html><head><title>${title}</title></head><body>${body}</body></html>`;
+    // A status page's schedule, a sign-in step's footer, and a page whose alert says the session ended.
+    const status =
+      "<h1>All systems operational</h1><p>API: operational. Scheduled: down for maintenance Sunday 02:00.</p>";
+    expect(classifyChallenge(page("Acme Status", status))).toBeUndefined();
+    const step =
+      '<h1>Welcome</h1><input name="user"><button>Next</button><footer>Live chat is temporarily unavailable.</footer>';
+    expect(classifyChallenge(page("Acme Bank", step))).toBeUndefined();
+    const notice =
+      '<h1>Sign in</h1><input type="email"><div class="notice-message">Live chat is temporarily unavailable.</div>';
+    expect(classifyChallenge(page("Acme", notice))).toBeUndefined();
+    const dashboard =
+      '<h1>Welcome back</h1><div class="alert alert-warning">Payments are temporarily unavailable.</div>';
+    expect(classifyChallenge(page("Dashboard", dashboard))).toBeUndefined();
+    const resolved = "<h1>All systems operational</h1><h2>Resolved: API gateway timeout</h2><p>Fixed.</p>";
+    expect(classifyChallenge(page("Acme Status", resolved))).toBeUndefined();
+    // A heading that says it, on a page that asks for something, is that page's notice too.
+    expect(classifyChallenge(page("Portal", '<h1>Service unavailable</h1><input name="user">'))).toBeUndefined();
+    const ended =
+      '<div class="alert-danger">Your session has expired.</div><p>Some features are temporarily unavailable.</p>';
+    expect(classifyChallenge(page("Sign in", ended))?.kind).toBe("signed-out");
+    // A reference page titled for the status code is long: its title does not count.
+    const reference = `<p>${"The 503 status code means the server is not ready to handle the request. ".repeat(40)}</p>`;
+    expect(classifyChallenge(page("503 Service Unavailable - HTTP | MDN", reference))).toBeUndefined();
+    expect(detectChallenge(page("Docs", "<p>Our guide to a 502 bad gateway error.</p>")).markers).toEqual([]);
+    // Cloudflare's 520 in both wordings, and its 524 by the title's code.
+    const ray = "<p>Cloudflare Ray ID: 8a1b2c3d4e5f6a7b</p>";
+    const returning = "example.com | 520: Web server is returning an unknown error";
+    expect(classifyChallenge(page(returning, `<h1>Web server is returning an unknown error</h1>${ray}`))?.kind).toBe(
+      "unavailable",
+    );
+    expect(
+      classifyChallenge(page("example.com | 524: A timeout occurred", `<h1>A timeout occurred</h1>${ray}`)),
+    ).toEqual({
+      kind: "unavailable",
+      markers: ["524: a timeout occurred", "cloudflare: ray id"],
+    });
   });
 
   it("ranks a locked account above the rate limit that caused it", () => {

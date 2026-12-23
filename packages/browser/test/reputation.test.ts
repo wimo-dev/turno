@@ -247,6 +247,19 @@ describe("watchChallenges", () => {
     expect(seen).toEqual([]);
   });
 
+  it("hands a page that says the site is unavailable to onCheck only: the site does not refuse the browser", async () => {
+    const page = new FakePage("about:blank", "");
+    const ctx = new FakeContext([page]);
+    const seen: unknown[] = [];
+    const checks: Promise<unknown>[] = [];
+    watchChallenges(ctx, (c) => seen.push(c), { onCheck: (_p, found) => checks.push(found) });
+    page.load("https://portal.example.com/", "<title>502 Bad Gateway</title><body><h1>Bad Gateway</h1></body>");
+    expect(await Promise.all(checks)).toEqual([
+      { site: "portal.example.com", kind: "unavailable", markers: ["bad gateway"] },
+    ]);
+    expect(seen).toEqual([]);
+  });
+
   it("hands a page that asks for a one-time code to onCheck only: it is a step of the sign-in", async () => {
     const page = new FakePage("about:blank", "");
     const ctx = new FakeContext([page]);
@@ -293,6 +306,8 @@ describe("who answers a challenge page", () => {
     for (const kind of ["verify", "block", "locked"] as const) expect(needsPerson(kind, true)).toBe(true);
     // The agent signs in again with browser_login; the person is asked only if that fails.
     expect(needsPerson("signed-out", false)).toBe(false);
+    // A site that cannot serve the page has nothing to answer: the agent tries again later.
+    expect(needsPerson("unavailable", false)).toBe(false);
     // Only the account's owner has a one-time code, unless the vault keeps its secret (TOTP).
     expect(needsPerson("code", true)).toBe(true);
     expect(needsPerson("code", false, true)).toBe(false);

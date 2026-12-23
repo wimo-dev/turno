@@ -72,8 +72,9 @@ export async function classifyPage(
   if (!top?.markers.every((m) => VENDOR_MARKERS.has(m))) return top;
   let best: PageChallenge | undefined;
   for (const child of rest) {
-    // A sign-in frame on a vendor's block page does not make the block a session that ended.
-    if (!child || child.kind === "signed-out") continue;
+    // A sign-in frame on a vendor's block page does not make the block a session that ended, and
+    // a frame that cannot load does not make it a site that is down.
+    if (!child || child.kind === "signed-out" || child.kind === "unavailable") continue;
     if (!best || RANK[child.kind] > RANK[best.kind]) best = child;
   }
   return best ?? top;

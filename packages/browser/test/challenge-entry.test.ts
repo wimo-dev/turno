@@ -72,6 +72,12 @@ describe("classifyPage without a browser", () => {
     expect((await classifyPage(page(wrapper, frame(ended))))?.kind).toBe("block");
   });
 
+  it("keeps a vendor block when a child frame only says its own server is down", async () => {
+    const down = "<title>502 Bad Gateway</title><p>Bad Gateway</p>";
+    expect(classifyChallenge(down)?.kind).toBe("unavailable");
+    expect((await classifyPage(page(wrapper, frame(down))))?.kind).toBe("block");
+  });
+
   it("refuses a wait that is not a positive number of milliseconds", async () => {
     for (const frameMs of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 31])
       await expect(classifyPage(page(wrapper), { frameMs })).rejects.toThrow(RangeError);
