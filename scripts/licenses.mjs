@@ -38,7 +38,11 @@ const MARKS = [
   ["Vercel (for agent-browser)", `${LOGOS}/vercel-labs.png`, "Vercel, Inc."],
 ];
 
-const out = execFileSync("pnpm", ["licenses", "list", "--prod", "--json"], { cwd: root, encoding: "utf8" });
+// The workspace root has no production dependencies of its own: newer pnpm lists only the root without --recursive.
+const out = execFileSync("pnpm", ["licenses", "list", "--prod", "--json", "--recursive"], {
+  cwd: root,
+  encoding: "utf8",
+});
 const byLicense = JSON.parse(out.slice(out.indexOf("{")));
 const deps = [];
 for (const [license, list] of Object.entries(byLicense)) {
@@ -48,6 +52,8 @@ for (const [license, list] of Object.entries(byLicense)) {
   }
 }
 deps.sort((a, b) => a.name.localeCompare(b.name));
+if (!deps.length)
+  throw new Error("pnpm licenses list found no production dependencies: check how the workspace is listed");
 
 const denied = deps.filter((d) => !allowed(d.license));
 
