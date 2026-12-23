@@ -61,5 +61,12 @@
     "tracking": "https://github.com/wimo-dev/turno/issues/454",
     "pr": null,
     "added": "2026-12-22"
+  },
+  {
+    "file": "packages/browser/test/browser-tools.test.ts",
+    "name": "browser tools on real Chrome > says which dialog holds the tab or its popup when asked (_meta.dialog), masked, and refuses text for one that takes none",
+    "tracking": "https://github.com/wimo-dev/turno/issues/789",
+    "pr": null,
+    "added": "2026-12-22"
   }
 ]
