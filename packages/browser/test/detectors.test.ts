@@ -197,12 +197,13 @@ describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
     const login = (extra: string) =>
       `<html><head><title>Sign in</title></head><body><form><input name="u"><input type="password" name="p"></form>${extra}</body></html>`;
     expect(classifyChallenge(login("<p>The portal is down for maintenance on Sunday night.</p>"))).toBeUndefined();
-    expect(classifyChallenge(login('<div role="alert">Service unavailable. Try again later.</div>'))?.kind).toBe(
-      "unavailable",
-    );
+    // A banner or an alert on a page that works is a notice, whatever its markup.
+    const banner = '<div class="alert alert-warning">Aviso: el portal estara en mantenimiento el domingo.</div>';
+    expect(classifyChallenge(login(banner))).toBeUndefined();
+    expect(classifyChallenge(login('<div role="alert">Service unavailable. Try again later.</div>'))).toBeUndefined();
   });
 
-  it("reads an unavailable site only in an alert, a main heading, a vendor's page or a short page's title", () => {
+  it("reads an unavailable site only in a short page's title, the h1 of a page with no field, or a vendor's page", () => {
     const page = (title: string, body: string) =>
       `<html><head><title>${title}</title></head><body>${body}</body></html>`;
     // A status page's schedule, a sign-in step's footer, and a page whose alert says the session ended.
@@ -212,6 +213,16 @@ describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
     const step =
       '<h1>Welcome</h1><input name="user"><button>Next</button><footer>Live chat is temporarily unavailable.</footer>';
     expect(classifyChallenge(page("Acme Bank", step))).toBeUndefined();
+    const notice =
+      '<h1>Sign in</h1><input type="email"><div class="notice-message">Live chat is temporarily unavailable.</div>';
+    expect(classifyChallenge(page("Acme", notice))).toBeUndefined();
+    const dashboard =
+      '<h1>Welcome back</h1><div class="alert alert-warning">Payments are temporarily unavailable.</div>';
+    expect(classifyChallenge(page("Dashboard", dashboard))).toBeUndefined();
+    const resolved = "<h1>All systems operational</h1><h2>Resolved: API gateway timeout</h2><p>Fixed.</p>";
+    expect(classifyChallenge(page("Acme Status", resolved))).toBeUndefined();
+    // A heading that says it, on a page that asks for something, is that page's notice too.
+    expect(classifyChallenge(page("Portal", '<h1>Service unavailable</h1><input name="user">'))).toBeUndefined();
     const ended =
       '<div class="alert-danger">Your session has expired.</div><p>Some features are temporarily unavailable.</p>';
     expect(classifyChallenge(page("Sign in", ended))?.kind).toBe("signed-out");
