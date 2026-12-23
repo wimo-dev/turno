@@ -58,7 +58,7 @@ turno-browser drives the Google Chrome you installed, so Chrome's own services s
 The Chrome that turno starts for an identity gets Playwright's default switches, which turn off several background requests, and turno keeps them:
 
 - `--disable-background-networking`, `--disable-field-trial-config`, `--disable-breakpad` (crash reports), `--disable-sync`, `--no-default-browser-check` and `--no-first-run`.
-- The disabled features `OptimizationHints` (optimization hint downloads), `NetworkTimeServiceQuerying` (network time queries), `AimEnabled` (AI Mode eligibility requests) and `Translate`, among others.
+- The disabled features `OptimizationHints` (optimization hint downloads), `NetworkTimeServiceQuerying` (network time queries), `AimEnabled` (AI Mode eligibility requests) and `PreconnectToSearch` (preconnects to the default search engine), among others.
 
 turno changes two things in that launch, neither of which sends data: it leaves third-party storage partitioning on, as in a person's Chrome, and it lets extensions load, so an extension you install in an identity's profile runs there and may make requests of its own. With `"keychain": "system"`, Chrome encrypts the profile's cookies with a key from the macOS Keychain or the Linux Secret Service instead of a fixed one; that changes nothing on the network.
 

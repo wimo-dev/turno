@@ -213,8 +213,9 @@ turno-browser set school --browser chrome-for-testing
 `install-browser` downloads Chrome for Testing, the Chrome build Google publishes for automation,
 with the installer of the Playwright build turno-browser uses, into your user cache:
 `~/Library/Caches/ms-playwright` on macOS, `~/.cache/ms-playwright` on Linux,
-`%LOCALAPPDATA%\ms-playwright` on Windows, or `PLAYWRIGHT_BROWSERS_PATH`. On 2026-11-22 that was
-Chrome for Testing 156, a 186 MiB download ([#147](https://github.com/wimo-dev/turno/pull/147)).
+`%LOCALAPPDATA%\ms-playwright` on Windows, or `PLAYWRIGHT_BROWSERS_PATH`. Since turno-browser 0.24.0
+that is Chrome for Testing 161; on 2026-11-22 it was Chrome for Testing 156, a 186 MiB download
+([#147](https://github.com/wimo-dev/turno/pull/147)).
 It needs no admin password and changes nothing outside that folder.
 Its limits: it does not update itself (run the command again after you update turno-browser), it
 can be a version behind Chrome, and Google publishes it for testing, not as an everyday browser.
