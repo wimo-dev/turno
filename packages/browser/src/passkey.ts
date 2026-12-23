@@ -396,12 +396,16 @@ export function createPasskeyProbe(
       frames.delete(frame);
     }
     if (!only) step("signal");
-    if (only ? !only(frame) : !(await frame.evaluate(signInSignal, undefined, undefined, true).catch(() => false)))
+    if (
+      only
+        ? !only(frame)
+        : !(await frame.evaluate(signInSignal, undefined, { isolatedContext: true }).catch(() => false))
+    )
       return;
     step("wrap");
     // The main world (false): the page's own methods.
     const arg = { mark, ...(onlyAlgorithm !== undefined ? { alg: onlyAlgorithm } : {}) };
-    const handle = (await frame.evaluateHandle(armProbe, arg, undefined, false).catch(() => undefined)) as
+    const handle = (await frame.evaluateHandle(armProbe, arg, { isolatedContext: false }).catch(() => undefined)) as
       | JSHandle<ProbeState | undefined>
       | undefined;
     if (!handle) return;

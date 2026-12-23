@@ -163,8 +163,7 @@ async function frameItems(frame: Frame): Promise<{ origin: string; local?: Item[
         }
       },
       undefined,
-      undefined,
-      true,
+      { isolatedContext: true },
     )
     .catch(() => undefined);
 }
@@ -333,7 +332,7 @@ export class ScriptStart {
           await Promise.race([
             page
               .mainFrame()
-              .evaluate(() => 0, undefined, undefined, true)
+              .evaluate(() => 0, undefined, { isolatedContext: true })
               .catch(() => {}),
             cut,
           ]);
@@ -360,7 +359,7 @@ export class ScriptStart {
         : bounded(
             page
               .mainFrame()
-              .evaluate(() => self.origin, undefined, undefined, true)
+              .evaluate(() => self.origin, undefined, { isolatedContext: true })
               .catch(() => undefined),
           );
     for (const p of context.pages()) {

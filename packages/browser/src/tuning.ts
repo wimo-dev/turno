@@ -207,24 +207,18 @@ function resourcePolicy(settings: IdentitySettings | undefined): ResourcePolicy 
   return out;
 }
 
-/**
- * The three switches Playwright adds to every Chromium launch so that pages in the background
- * keep running at full speed (`chromiumSwitches`, pinned by the contract test).
- */
+/** Keep background pages running at full speed by default. */
 export const BACKGROUND_SWITCHES = [
   "--disable-background-timer-throttling",
   "--disable-backgrounding-occluded-windows",
   "--disable-renderer-backgrounding",
 ] as const;
 
-/**
- * Launch options for `backgroundThrottling`. Dropping the switches is not enough: Playwright
- * also turns on focus emulation for every page (`Emulation.setFocusEmulationEnabled`), which
- * makes a page in the background report itself visible and run at full speed. `focusControl`
- * turns that off, so Chrome sees which tab is really in front (measured with Chrome 157: a busy
- * background tab drops from about 200 timer ticks and 120 animation frames a second to 1 and 0).
- */
-export function launchTuning(tuning: Tuning): { ignoreDefaultArgs: string[]; contextOptions: Record<string, unknown> } {
-  if (!tuning.backgroundThrottling) return { ignoreDefaultArgs: [], contextOptions: {} };
-  return { ignoreDefaultArgs: [...BACKGROUND_SWITCHES], contextOptions: { focusControl: true } };
+/** Focus emulation also keeps background pages active. */
+export function launchTuning(tuning: Pick<Tuning, "backgroundThrottling">): {
+  args: string[];
+  contextOptions: Record<string, unknown>;
+} {
+  if (!tuning.backgroundThrottling) return { args: [...BACKGROUND_SWITCHES], contextOptions: {} };
+  return { args: [], contextOptions: { focusControl: true } };
 }

@@ -123,6 +123,7 @@ async function start(
     },
     {},
   );
+  config.browser.launchOptions.args = ["--disable-popup-blocking"];
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await serve(
     createHost({

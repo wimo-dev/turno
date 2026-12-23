@@ -59,6 +59,7 @@ export interface ZodObject extends ZodType {
   parse(value: unknown): Record<string, unknown>;
   safeParse(value: unknown): { success: true; data: Record<string, unknown> } | { success: false; error: unknown };
   extend(shape: Record<string, ZodType>): ZodObject;
+  omit(mask: Record<string, true>): ZodObject;
 }
 
 export interface UpstreamTool {
@@ -112,9 +113,10 @@ export interface UpstreamTab {
   /** Resolves once the tab has read the page's console messages and requests. */
   _initializedPromise: Promise<unknown>;
   /** The page's requests, in the order `browser_network_requests` numbers them. */
-  requests(): Promise<readonly UpstreamRequest[]>;
+  request(index: number): Promise<UpstreamRequest | undefined>;
+  requests(all: boolean): Promise<readonly { index: number; request: UpstreamRequest }[]>;
   /** Runs `action` until it ends or a dialog or file chooser opens. */
-  _raceAgainstModalStates(action: () => Promise<unknown>): Promise<unknown>;
+  raceAgainstModalStates(action: () => Promise<unknown>): Promise<unknown>;
   /** The tab's line in the tab list: its title (read racing its dialogs), address and state. */
   headerSnapshot(): Promise<unknown>;
   /** Takes each console message and page error: keeps it for results and writes the console log. */
@@ -127,6 +129,16 @@ export interface UpstreamTab {
 export interface UpstreamContext {
   /** Every tab, in the order `browser_tabs` numbers them. */
   tabs(): UpstreamTab[];
+  routes(): readonly {
+    handler: unknown;
+    resourceType?: string;
+    abort?: string;
+    status?: number;
+    body?: string;
+    bodyFile?: string;
+    upstream?: string;
+    allowOrigin?: string;
+  }[];
   /** The tab the stock tools act on. */
   currentTab(): UpstreamTab | undefined;
   /**
@@ -190,7 +202,6 @@ interface BrowserBackendCtor {
 /** What upstream's `createBrowserWithInfo` returns. */
 interface UpstreamBrowserInfo {
   browser: Browser;
-  endpoint: string;
   ownership: "own" | "attached";
   idleTimer?: IdleTimerLike;
 }

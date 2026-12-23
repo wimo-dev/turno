@@ -120,7 +120,7 @@ and is not covered by this project's license (`LicenseRef-Trademarks` in `REUSE.
 | on-finished | 2.4.2 | MIT | https://github.com/jshttp/on-finished#readme |
 | once | 1.4.0 | ISC | https://github.com/isaacs/once#readme |
 | parseurl | 1.3.3 | MIT | https://github.com/pillarjs/parseurl#readme |
-| patchright-core | 1.64.3 | Apache-2.0 | https://github.com/Kaliiiiiiiiii-Vinyzu/patchright |
+| patchright-core | 1.66.1 | Apache-2.0 | https://github.com/Kaliiiiiiiiii-Vinyzu/patchright |
 | path-key | 3.1.1 | MIT | https://github.com/sindresorhus/path-key#readme |
 | path-to-regexp | 8.4.2 | MIT | https://github.com/pillarjs/path-to-regexp#readme |
 | pkce-challenge | 5.0.1 | MIT | https://github.com/crouchcd/pkce-challenge#readme |

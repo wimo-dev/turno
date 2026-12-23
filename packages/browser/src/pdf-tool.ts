@@ -51,6 +51,18 @@ async function print(page: Page, params: Record<string, unknown>): Promise<Buffe
   }
 }
 
+/** browser_route without the fields turno refuses (`routeRefusal` in agent-code.ts): both fetch the request from Node, outside the browser and its pace. */
+export function withoutRefusedRouteFields<T extends UpstreamTool>(tools: readonly T[]): T[] {
+  return tools.map((tool) =>
+    tool.schema.name === "browser_route"
+      ? {
+          ...tool,
+          schema: { ...tool.schema, inputSchema: tool.schema.inputSchema.omit({ upstream: true, allowOrigin: true }) },
+        }
+      : tool,
+  );
+}
+
 /** The stock tools with browser_pdf_save's options, and browser_emulate_media noting the media type it sets. */
 export function pdfOptionTools<T extends UpstreamTool>(tools: readonly T[]): T[] {
   return tools.map((tool) => {

@@ -48,7 +48,7 @@ import type { UpstreamTab } from "./upstream.js";
  * (an isolated world), never in the page's own: the page sees no global, no element and no wrapped
  * function, and the observers are gone when the check returns (the sample's at the action's first
  * input or when the check starts, and 15 s after it started at the latest). A page of stock
- * Playwright (Camoufox's included), whose `evaluate` refuses the fourth argument that picks the
+ * Playwright (Camoufox's included), whose `evaluate` lacks the option that picks the
  * utility world (`isolates`), gets no sample: its check runs in the page's world, counts every
  * change, and leaves nothing there either.
  *
@@ -131,7 +131,7 @@ export interface SettleCDPSession {
 
 /** The parts of a frame the wait uses. */
 export interface SettleFrame {
-  evaluate<A, R>(fn: (arg: A) => R, arg: A, options?: undefined, isolatedContext?: boolean): Promise<Awaited<R>>;
+  evaluate<A, R>(fn: (arg: A) => R, arg: A, options?: { isolatedContext?: boolean }): Promise<Awaited<R>>;
 }
 
 /** The parts of a request the wait uses. */
@@ -296,7 +296,7 @@ export function installAdaptiveWait(
   windowOpens(tab.page);
   tab.waitForCompletion = async (callback) => {
     await tab._initializedPromise;
-    await tab._raceAgainstModalStates(() =>
+    await tab.raceAgainstModalStates(() =>
       settleWith(
         tab.page,
         timingsOf({}, Math.max(0, tab.context.config.timeouts?.settle ?? DEFAULT_SETTLE_MS)),
@@ -807,18 +807,15 @@ interface SampleRef {
 const ISOLATES = new WeakMap<object, boolean>();
 
 /**
- * Whether `frame.evaluate` is patchright's, whose fourth argument runs a script in the utility
- * world: `evaluate(pageFunction, arg, options, isolatedContext = true)`. Playwright's own
- * (`evaluate(pageFunction, arg, options)`, Camoufox's included) has as many declared parameters
- * and refuses a fourth argument, so the parameter's name tells them apart. A page of Playwright's
- * own gets no sample, and its checks run in the page's world (`inFrame`).
+ * Only the frame implementation reads isolatedContext. The page delegates its options
+ * to the main frame. Stock frames have no utility world for the sample.
  */
 export function isolates(frame: SettleFrame): boolean {
   const evaluate = frame.evaluate as unknown;
   if (typeof evaluate !== "function") return false;
   let known = ISOLATES.get(evaluate);
   if (known === undefined) {
-    known = Function.prototype.toString.call(evaluate).includes("isolatedContext");
+    known = Function.prototype.toString.call(evaluate).includes("options?.isolatedContext");
     ISOLATES.set(evaluate, known);
   }
   return known;
@@ -826,7 +823,7 @@ export function isolates(frame: SettleFrame): boolean {
 
 /** Runs `fn` in the frame's utility world, or in the page's world on a page of Playwright's own. */
 function inFrame<A, R>(frame: SettleFrame, fn: (arg: A) => R, arg: A): Promise<Awaited<R>> {
-  return isolates(frame) ? frame.evaluate(fn, arg, undefined, true) : frame.evaluate(fn, arg);
+  return isolates(frame) ? frame.evaluate(fn, arg, { isolatedContext: true }) : frame.evaluate(fn, arg);
 }
 
 /**
@@ -846,7 +843,7 @@ async function startSample(page: SettlePage, stop: () => boolean): Promise<Sampl
   const id = ++sampleIds;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const started = await Promise.race([
-    frame.evaluate(sampleStart, id, undefined, true).then(
+    frame.evaluate(sampleStart, id, { isolatedContext: true }).then(
       (ok) => ok === true,
       () => false,
     ),
@@ -864,7 +861,7 @@ function stopSample(page: SettlePage, sample: SampleRef | undefined): void {
   try {
     void page
       .mainFrame()
-      .evaluate(sampleStop, sample.id, undefined, true)
+      .evaluate(sampleStop, sample.id, { isolatedContext: true })
       .catch(() => {});
   } catch {}
 }

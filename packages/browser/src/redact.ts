@@ -558,7 +558,7 @@ export class VaultGuard {
     watch.tag();
     for (const frame of page.frames()) {
       void Promise.resolve()
-        .then(() => frame.evaluate(armClearOnCache, undefined, undefined, true))
+        .then(() => frame.evaluate(armClearOnCache, undefined, { isolatedContext: true }))
         .catch(() => undefined);
     }
     // Read now, while the page is idle: a busy page later answers slowly.
@@ -575,7 +575,7 @@ export class VaultGuard {
     await Promise.all(
       [...fields].map((field) =>
         Promise.resolve()
-          .then(() => field.evaluate(armClearOnCache, undefined, { timeout: 2_000 }, true))
+          .then(() => field.evaluate(armClearOnCache, undefined, { timeout: 2_000, isolatedContext: true }))
           .catch(() => undefined),
       ),
     );
@@ -602,8 +602,7 @@ export class VaultGuard {
                 (globalThis as Record<string, unknown>).__turnoVaultHeld = t;
               },
               token,
-              undefined,
-              true,
+              { isolatedContext: true },
             ),
           )
           .then(
@@ -616,7 +615,9 @@ export class VaultGuard {
       await tagging;
       if (!tokens.size || page.isClosed()) return "free";
       const seen = await withinMs(
-        main.evaluate(() => (globalThis as Record<string, unknown>).__turnoVaultHeld, undefined, undefined, true),
+        main.evaluate(() => (globalThis as Record<string, unknown>).__turnoVaultHeld, undefined, {
+          isolatedContext: true,
+        }),
         ORIGIN_READ_MS,
       ).catch(() => null);
       if (seen === null) return "unsure";
@@ -712,7 +713,7 @@ export class VaultGuard {
       // No time limit: this read blocks no call, and a frame whose dialog is open answers it once
       // the dialog is answered. Only the read of the frame's current document counts.
       void Promise.resolve()
-        .then(() => frame.evaluate(() => self.origin, undefined, undefined, true))
+        .then(() => frame.evaluate(() => self.origin, undefined, { isolatedContext: true }))
         .then(
           (origin) => {
             if (typeof origin === "string" && blankReads.get(frame) === generation) blankOrigins.set(frame, origin);
@@ -871,7 +872,7 @@ async function filledOrigin(frame: OriginFrame): Promise<Reach | undefined> {
   if (known !== undefined) return known;
   if (frame.isDetached()) return { origin: "null" };
   const read = await withinMs(
-    frame.evaluate(() => [self.origin, self.originAgentCluster] as const, undefined, undefined, true),
+    frame.evaluate(() => [self.origin, self.originAgentCluster] as const, undefined, { isolatedContext: true }),
     ORIGIN_READ_MS,
   ).catch(() => undefined);
   if (!read || typeof read[0] !== "string") return undefined;
@@ -932,7 +933,7 @@ export function scopeSiteKey(origin: string): string | undefined {
 async function securityOrigin(frame: OriginFrame): Promise<string | undefined> {
   if (frame.isDetached()) return "null";
   const origin = await withinMs(
-    frame.evaluate(() => self.origin, undefined, undefined, true),
+    frame.evaluate(() => self.origin, undefined, { isolatedContext: true }),
     ORIGIN_READ_MS,
   ).catch(() => undefined);
   return typeof origin === "string" ? origin : undefined;

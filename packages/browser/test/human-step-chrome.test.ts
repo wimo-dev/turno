@@ -110,7 +110,7 @@ describe.skipIf(reason)(`the person step's banner on a real Chrome${reason ? ` (
   /** The banner's report, read without changing it (the same step). */
   const report = (page: Page, v: StepView) =>
     page.evaluate(humanStepOverlay as unknown as (a: unknown) => StepReport, { cmd: { op: "banner", view: v } });
-  const inPage = (page: Page, fn: string) => page.evaluate(fn, undefined, undefined, false);
+  const inPage = (page: Page, fn: string) => page.evaluate(fn, undefined, { isolatedContext: false });
 
   it("counts Done only from a trusted click, and comes back on a new document", async () => {
     const page = await browser.newPage();

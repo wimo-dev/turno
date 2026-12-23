@@ -1,8 +1,8 @@
 import type { Frame, Page } from "patchright-core";
 
-/** What a probe needs of a frame: patchright's `evaluate`, whose fourth argument picks the isolated world. */
+/** What a probe needs of a frame: patchright's `evaluate`, whose isolatedContext option picks the isolated world. */
 export interface ProbeFrame {
-  evaluate(fn: () => number, arg: undefined, options: undefined, isolated: boolean): Promise<unknown>;
+  evaluate(fn: () => number, arg: undefined, options: { isolatedContext: boolean }): Promise<unknown>;
 }
 
 /**
@@ -29,7 +29,7 @@ function probe(frame: ProbeFrame): { asked: Promise<void>; since: number } {
   let entry = pending.get(frame);
   if (!entry) {
     const asked = frame
-      .evaluate(() => 1, undefined, undefined, true)
+      .evaluate(() => 1, undefined, { isolatedContext: true })
       .then(
         () => undefined,
         () => undefined,

@@ -38,6 +38,12 @@ cache, and any other route in the context (`--allowed-origins`, a policy's navig
 an identity's pace, `browser_route`), intercepts every request, and Chrome's cache is off while one is set: the disk
 cache stands in for it. Camoufox blocks through a route too.
 
+## Matching requests
+
+`browser_route` can match a specific `resourceType`, stop a request with `abort` or serve a response from `bodyFile`.
+A route that only changes headers passes the request to later routes and rewrite rules.
+`browser_route` does not offer Playwright's `upstream` and `allowOrigin`: both fetch the request from Node, outside the browser and its pace.
+
 ## Rewriting requests
 
 `browser_route_rewrite` sends the HTTP requests a pattern matches to another URL of the same site, with no user name or password in it,

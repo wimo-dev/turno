@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { replaceFileSync } from "turno-core/paths";
+import { droppedChromeDefaults } from "./chrome-features.js";
 import { identityBrowserLaunch } from "./browsers.js";
 import { clearHealth, readHealth } from "./health.js";
 import { signedInCheck, writeDetectedHealth } from "./health-detect.js";
@@ -180,7 +181,7 @@ export async function loginIdentity(id: string, options: LoginOptions = {}): Pro
         ...(geo.coordinates ? { geolocation: geo.coordinates } : {}),
         ...(applied.timezoneId ? { timezoneId: applied.timezoneId } : {}),
         ...SYSTEM_MEDIA,
-        ...keychainArgs(settings),
+        ignoreDefaultArgs: [...droppedChromeDefaults(), ...(keychainArgs(settings).ignoreDefaultArgs ?? [])],
         // Chrome gets the caller's environment (HOME, XDG dirs), not this process's, and the
         // identity's time zone and locale (`launchSettings`).
         env: { ...chromeEnv(env), ...applied.env },

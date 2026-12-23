@@ -18,7 +18,14 @@ import { writeIdentitySettings } from "../src/settings.js";
 import { type TurnoTool, turnoZod } from "../src/tools.js";
 import { upstream } from "../src/upstream.js";
 import { htmlPages } from "./helpers/html-pages.js";
-import { alive, chromeUnavailable, stopSandboxProcesses, sandboxProcesses, waitFor } from "./helpers/chrome.js";
+import {
+  alive,
+  chromeUnavailable,
+  popupConfig,
+  stopSandboxProcesses,
+  sandboxProcesses,
+  waitFor,
+} from "./helpers/chrome.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 // Pages with given markup, each on an origin of its own.
@@ -66,10 +73,10 @@ interface Running {
   stderr: () => string;
 }
 
-async function start(id: string, env: Record<string, string> = {}): Promise<Running> {
+async function start(id: string, env: Record<string, string> = {}, flags: string[] = []): Promise<Running> {
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [bin, "--identity", id, ...(HEADED ? [] : ["--headless"])],
+    args: [bin, ...flags, "--identity", id, ...(HEADED ? [] : ["--headless"])],
     env: { ...(sb.env as Record<string, string>), ...env },
     cwd: sb.home,
     stderr: "pipe",
@@ -418,7 +425,7 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
   it("logs a refused fetch of the page's own site, its worker's or its popup's, not another site's or a service worker's", async () => {
     const web = await site();
     onTestFinished(() => web.close());
-    const r = await start("rep");
+    const r = await start("rep", {}, popupConfig(sb.home));
     await r.client.callTool({ name: "browser_navigate", arguments: { url: `${web.url}/blank` } });
     const run = (fn: string) => r.client.callTool({ name: "browser_evaluate", arguments: { function: fn } });
     const other = web.url.replace("127.0.0.1", "localhost");

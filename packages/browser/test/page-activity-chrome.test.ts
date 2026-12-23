@@ -40,7 +40,7 @@ describe.skipIf(reason)(`page activity with a real Chrome${reason ? ` (skipped: 
     expect(await activity.since(page, after)).toBeUndefined();
 
     // A page script's events are not trusted, so they are not the person's.
-    await page.evaluate("window.fake()", undefined, undefined, false);
+    await page.evaluate("window.fake()", undefined, { isolatedContext: false });
     expect(await activity.since(page, after)).toBeUndefined();
 
     await page.mouse.click(20, 10);
@@ -62,12 +62,9 @@ describe.skipIf(reason)(`page activity with a real Chrome${reason ? ` (skipped: 
     expect(await activity.since(page, after)).toBeUndefined();
 
     // Nothing in the page's own world shows the listeners or their state.
-    const visible = await page.evaluate(
-      "Object.keys(window).filter((k) => /turno/i.test(k))",
-      undefined,
-      undefined,
-      false,
-    );
+    const visible = await page.evaluate("Object.keys(window).filter((k) => /turno/i.test(k))", undefined, {
+      isolatedContext: false,
+    });
     expect(visible).toEqual([]);
     await page.close();
   });
@@ -79,7 +76,7 @@ describe.skipIf(reason)(`page activity with a real Chrome${reason ? ` (skipped: 
     await activity.arm(page);
     // Nobody answers the dialog, as in the agent's window until the agent calls browser_handle_dialog.
     const shown = new Promise<void>((resolve) => page.once("dialog", () => resolve()));
-    void page.evaluate("setTimeout(() => alert('Wrong password'), 0)", undefined, undefined, false);
+    void page.evaluate("setTimeout(() => alert('Wrong password'), 0)", undefined, { isolatedContext: false });
     await shown;
     const t0 = performance.now();
     await activity.arm(page);

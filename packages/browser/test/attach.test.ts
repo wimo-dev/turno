@@ -82,7 +82,12 @@ async function startUserChrome(downloads?: string): Promise<string> {
     writeFileSync(join(dir, "Default", "Preferences"), JSON.stringify({ download }));
   }
   // The sandbox HOME and XDG dirs: Chrome writes crash reports and the font cache under them.
-  chrome = spawnChrome(exe, dir, ["--headless=new", "--remote-debugging-port=0", USER_PAGE], sandboxEnv());
+  chrome = spawnChrome(
+    exe,
+    dir,
+    ["--headless=new", "--disable-popup-blocking", "--remote-debugging-port=0", USER_PAGE],
+    sandboxEnv(),
+  );
   // Chrome creates the file before it writes the port and path into it: wait for both.
   await resolveAttachEndpoint({ kind: "dir", dir }, sandboxEnv(), process.platform, 20_000);
   return dir;

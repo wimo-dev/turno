@@ -30,7 +30,7 @@ import { startedChromePid } from "../src/lifecycle.js";
 import { serverViews } from "../src/runtime-stats.js";
 import { writeIdentitySettings } from "../src/settings.js";
 import { htmlPages } from "./helpers/html-pages.js";
-import { alive, chromeUnavailable, stopSandboxProcesses, waitFor } from "./helpers/chrome.js";
+import { alive, chromeUnavailable, popupConfig, stopSandboxProcesses, waitFor } from "./helpers/chrome.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 // Pages with given markup, each on an origin of its own.
@@ -646,12 +646,12 @@ describe.skipIf(reason !== undefined)(
       }
     }, 90_000);
 
-    it("do click --follow moves the session to the tab the click opened, and --close-previous closes the one it left", () => {
+    it("do click --follow moves the session to the tab the click opened, and --close-previous closes the one it left", async () => {
       const cli = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli", "main.js");
       const run = { env: { ...env, TURNO_NO_INPUT: "1" }, encoding: "utf8" as const, timeout: 60_000 };
       const tb = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], run);
       expect(tb("add", ID).status).toBe(0);
-      expect(tb("background", "start", ID, "--headless").status).toBe(0);
+      await startBackground(ID, { env, bin, args: ["--headless", ...popupConfig(sb.home)] });
       const target = (title: string, script = "") => pages.url(`<title>${title}</title><p>${title} page</p>${script}`);
       // The linked tab opens a tab of its own 400 ms after "stay" is clicked in another: not the click's.
       const stray = `<script>new BroadcastChannel("s").onmessage = () => setTimeout(() => window.open("${target("stray")}"), 400)</script>`;

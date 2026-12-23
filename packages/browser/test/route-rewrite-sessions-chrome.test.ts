@@ -8,7 +8,7 @@ import { addIdentity } from "../src/identities.js";
 import { SESSION_ENDED_METHOD, SESSION_META_KEY } from "../src/session.js";
 import { type IdentitySettings, writeIdentitySettings } from "../src/settings.js";
 import { vaultAdd } from "../src/vault.js";
-import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
+import { chromeUnavailable, popupConfig, stopSandboxProcesses } from "./helpers/chrome.js";
 import { fakeSecretStore } from "./helpers/fake-secret-store.js";
 import { sandbox } from "./helpers/sandbox.js";
 
@@ -46,7 +46,10 @@ async function start(settings: IdentitySettings) {
     { urls: [`${base}/login`], username: "rs@example.com", password: "Sess1on-pa55" },
     { env: sb.env },
   );
-  const [args, env] = [[bin, "--identity", "rws", "--headless"], sb.env as Record<string, string>];
+  const [args, env] = [
+    [bin, "--identity", "rws", "--headless", ...popupConfig(sb.home)],
+    sb.env as Record<string, string>,
+  ];
   const client = new Client({ name: "route-rewrite-sessions", version: "0.0.0" });
   onTestFinished(async () => {
     await client.close();

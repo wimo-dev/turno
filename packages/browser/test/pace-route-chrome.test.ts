@@ -22,7 +22,12 @@ let page: Page;
 beforeAll(async () => {
   if (reason) return;
   home = sandbox();
-  browser = await chromium.launch({ channel: "chrome", headless: true, env: chromeEnv(home.env) });
+  browser = await chromium.launch({
+    channel: "chrome",
+    headless: true,
+    args: ["--disable-popup-blocking"],
+    env: chromeEnv(home.env),
+  });
 });
 afterAll(async () => {
   await browser?.close();
@@ -332,7 +337,9 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     await page.goto("http://site.test/");
     // In the page's own world, or the agent's: whether it went or was stopped.
     const ask = (code: string) =>
-      page.evaluate(`(${code}).then(() => "went", () => "stopped")`, undefined, undefined, !code.includes("window."));
+      page.evaluate(`(${code}).then(() => "went", () => "stopped")`, undefined, {
+        isolatedContext: !code.includes("window."),
+      });
     expect(await ask("fetch('/mine')")).toBe("went");
     // The page's own two, told of past the wait, go as its own; each late news drops its own, oldest first.
     const twice =
@@ -366,12 +373,9 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
       agent.push(await fetches(at < 4_000 ? "/pp" : "/once"));
     }
     // The agent's are its own, inside the default's gap since the popup opened; the site's polls are never.
-    const site = await pop.evaluate(
-      () => (window as unknown as { stopped: number }).stopped,
-      undefined,
-      undefined,
-      false,
-    );
+    const site = await pop.evaluate(() => (window as unknown as { stopped: number }).stopped, undefined, {
+      isolatedContext: false,
+    });
     expect([agent, site, route.take("s").length]).toEqual([Array(4).fill("stopped"), 0, 4]);
   });
 
@@ -390,7 +394,7 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
         const poll = (window as unknown as { poll: () => Promise<number> }).poll;
         return Promise.all([...Array.from({ length: 300 }, () => after(fetch("/poll"))), after(poll())]);
       };
-      const [first, ...rest] = await page.evaluate(sent, undefined, undefined, false);
+      const [first, ...rest] = await page.evaluate(sent, undefined, { isolatedContext: false });
       const pollMs = rest.pop() as number;
       const timely = [typeof first === "number", pollMs >= late + 1_500];
       expect([rest.every((r) => r === "stopped"), ...timely]).toEqual(Array(3).fill(true));
@@ -481,7 +485,9 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     await page.goto("http://site.test/");
     // In the page's own world, or the agent's: whether it went or was stopped.
     const ask = (code: string, where: Page | Frame = page) =>
-      where.evaluate(`(${code}).then(() => "went", () => "stopped")`, undefined, undefined, !code.includes("window."));
+      where.evaluate(`(${code}).then(() => "went", () => "stopped")`, undefined, {
+        isolatedContext: !code.includes("window."),
+      });
     expect(await took(() => ask("window.worked"))).toBeLessThan(2_000);
     const frame = page.frames().find((f) => f.url() === "http://third.test/inner")!;
     expect([await ask("fetch('/x')", frame), await ask("fetch('/x')", frame)]).toEqual(["went", "stopped"]);
@@ -514,11 +520,13 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     // In either world, and through a handle: each runs under the tag, which `untag` takes out.
     const stacks = [
       await page.evaluate(() => new Error().stack!),
-      await page.evaluate(() => new Error().stack!, undefined, undefined, false),
+      await page.evaluate(() => new Error().stack!, undefined, { isolatedContext: false }),
       await (await page.evaluateHandle(() => new Error().stack!)).jsonValue(),
-      await page.$eval("title", () => new Error().stack!),
+      await page.$eval("title", () => new Error().stack!, undefined, { isolatedContext: false }),
       (await page.locator("title").evaluateAll(() => new Error().stack!)) as string,
-      (await (await page.waitForFunction(() => new Error().stack!)).jsonValue()) as string,
+      (await (
+        await page.waitForFunction(() => new Error().stack!, undefined, { isolatedContext: false })
+      ).jsonValue()) as string,
     ];
     expect(stacks.map((s) => [untag(s) !== s, untag(s).match(/<anonymous>:1:\d+\)/) !== null])).toEqual(
       Array(6).fill([true, true]),
