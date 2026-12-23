@@ -183,8 +183,9 @@ The detector reads the main frame and the first 20 other frames in `page.frames(
 together. It gives each frame up to 5 seconds by default; set `classifyPage(page, { frameMs: 1000 })`
 to shorten that wait. A `frameMs` that is not a positive number of milliseconds throws a `RangeError`. It skips a child frame that fails or does not answer, and when the main frame
 itself cannot be read, the result is `undefined`. Only a main page identified by
-vendor marks alone can take the highest-ranked child result, and never a child's `signed-out`:
-a sign-in frame on a block page leaves the block. A captcha widget on an ordinary
+vendor marks alone can take the highest-ranked child result, and never a child's `signed-out` or
+`unavailable`: a sign-in frame on a block page leaves the block, and so does a frame whose own
+server is down. A captcha widget on an ordinary
 form leaves the main result unchanged.
 
 For HTML you already have, use `classifyChallenge(html)` to get the kind and markers.

@@ -49,7 +49,8 @@ async function read(frame: ChallengeFrame, frameMs: number): Promise<PageChallen
 /**
  * The challenge a live page shows: the main frame's verdict, unless it rests on a bot protection
  * vendor's marks alone (a "request unsuccessful" wrapper whose challenge sits in a frame). Then
- * the highest-ranked verdict of a child frame replaces it, except a session that ended. A captcha
+ * the highest-ranked verdict of a child frame replaces it, except a session that ended or a site that
+ * is unavailable (a frame whose own server is down says nothing about the page). A captcha
  * widget on an ordinary page leaves the main verdict as it is. Reads the main frame and the first
  * 20 other frames in `page.frames()` order at once, each for at most `frameMs` (a positive number
  * of milliseconds, or it throws); a child that fails or does not answer is skipped, and a main

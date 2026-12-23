@@ -185,6 +185,14 @@ async function web(llmReply: (prompt: string) => string): Promise<Web> {
     if (path === "/friendly-click") return void res.end(friendlyClick(query));
     if (path === "/marker") return void res.end(box(other, TURNSTILE.replace("BOX", "BOX?say=marker")));
     if (path === "/blocked") return void res.end(`<h1>You have been blocked</h1>${box(other, TURNSTILE)}`);
+    // A page that says the site is down (its title), with the widget and nothing that asks for a captcha.
+    if (path === "/maintenance")
+      return void res.end(
+        box(other, TURNSTILE).replace(
+          "<title>Sign up</title><p>Verify you are human</p>",
+          "<title>Down for maintenance</title>",
+        ),
+      );
     if (path === "/own") {
       res.end(`<title>own</title><button onclick="setTimeout(() => alert('Left open'))">Open quote</button>`);
       return;
@@ -541,11 +549,18 @@ describe.skipIf(reason !== undefined)(
       expect((await call(client, "browser_solve_captcha")).text).toMatch(
         /no checkbox click \(2 checkbox clicks on x\.localhost in 30 minutes already; the next in (29|30) min\)/,
       );
+      // A site that says it is down does not refuse the browser: the click answers its widget.
+      await call(client, "browser_navigate", { url: `${site.url}/maintenance` });
+      const down = await call(client, "browser_solve_captcha");
+      expect(down.text).toContain("Clicked its checkbox with this browser's own input (consent)");
+      expect(down.text).toContain("The widget put its token into the page.");
       // Each click's line goes in as it clicks; a token adds the solved one.
       expect(readSolves("own", sb.env).map((s) => [s.site, s.widget, s.ok])).toEqual([
         ["a.x.localhost", "turnstile", false],
         ["a.x.localhost", "turnstile", true],
         ["b.x.localhost", "hcaptcha", false],
+        ["127.0.0.1", "turnstile", false],
+        ["127.0.0.1", "turnstile", true],
       ]);
     }, 90_000);
 
