@@ -60,8 +60,9 @@ async function read(
  * the highest-ranked verdict of a child frame replaces it, except a session that ended or a site that
  * is unavailable (a frame whose own server is down says nothing about the page). A captcha
  * widget on an ordinary page leaves the main verdict as it is, and a main frame that says the site
- * is unavailable gives undefined when a child frame offers any field a person sees (a sign-in, a
- * search or chat box): the cost is a missed outage, never a false block.
+ * is unavailable gives undefined when a child frame offers a field a person sees and types into
+ * (a sign-in, a search or chat box; not a consent's boxes to tick): the cost is a missed outage,
+ * never a false block.
  * Reads the main frame and the first
  * 20 other frames in `page.frames()` order at once, each for at most `frameMs` (a positive number
  * of milliseconds, or it throws); a child that fails or does not answer is skipped, and a main

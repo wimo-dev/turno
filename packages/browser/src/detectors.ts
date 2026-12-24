@@ -289,13 +289,17 @@ function openingRuns(html: string, names = "input"): { first: string; last: stri
 }
 
 /**
- * A field a person fills in: any input but a hidden one or a button, a text area or a select. Some
- * opening in a run lacks such a type exactly when its last one does.
+ * A field a person types into: a text area, or any input that takes text (an unknown type is a text
+ * field to the browser). A checkbox, radio, file, range or color input is not one, nor is a select or
+ * a button: a cookie-consent frame has them on any page. Some opening in a run lacks such a type
+ * exactly when its last one does.
  */
 function inputField(html: string): boolean {
   return (
-    /<(?:textarea|select)\b/i.test(html) ||
-    openingRuns(html).some((r) => !/\btype\s*=\s*["']?(?:hidden|submit|button|image|reset)\b/i.test(r.last))
+    /<textarea\b/i.test(html) ||
+    openingRuns(html).some(
+      (r) => !/\btype\s*=\s*["']?(?:hidden|submit|button|image|reset|checkbox|radio|file|range|color)\b/i.test(r.last),
+    )
   );
 }
 
@@ -315,7 +319,7 @@ function editable(html: string): boolean {
   return false;
 }
 
-/** Whether visible HTML has a field a person fills in (not a hidden one or a button). */
+/** Whether visible HTML has a field a person types into (not a hidden one, a box to tick or a button). */
 function hasField(shown: string): boolean {
   return inputField(shown) || editable(shown);
 }
@@ -525,9 +529,10 @@ function onlyAsked(text: string, phrase: string): boolean {
  * in a question is a hint, not a state. On a page that still offers a password field, a lock or a
  * block counts only in an alert or error message: next to a sign-in form the same words are a
  * warning ("too many failed attempts will lock it") until the site shows them as the result. A
- * site that is unavailable says so in the main heading of a page with nothing to fill in, or
- * anywhere when the page is a CDN's or a WAF's own (one that asks for no password). A working page's banner, alert or footer ("down for maintenance
- * on Sunday", "chat is temporarily unavailable") is not the page's state, whatever its markup.
+ * site that is unavailable says so in the main heading of a page with nothing to type into, or
+ * anywhere when the page is a CDN's or a WAF's own (one that asks for no password). A working
+ * page's banner, alert or footer ("down for maintenance on Sunday", "chat is temporarily
+ * unavailable") is not the page's state, whatever its markup.
  */
 function counts(
   phrase: string,
@@ -537,9 +542,10 @@ function counts(
   const kind = KIND_OF.get(phrase);
   // Any vendor mark found in the text (a reference number's shape, a name) is its own page's only
   // where no password is asked: a sign-in's footer can carry the same shape. A vendor's page
-  // drawn in the site's template keeps its search box and stays the vendor's.
+  // drawn in the site's template keeps its search box and stays the vendor's. A mark in the
+  // markup (DataDome's frame, the px-captcha element) is not read here and counts next to a password too.
   if (kind === undefined) return !form;
-  // On a vendor's page, or in the main heading of a page with nothing to fill in: a working
+  // On a vendor's page, or in the main heading of a page with nothing to type into: a working
   // page's banner or footer is not the page's state.
   if (kind === "unavailable") return vendor || (!fields && heading.includes(phrase));
   const asked = kind === "locked" || kind === "signed-out";
@@ -561,7 +567,7 @@ export function classifyChallenge(html: string): { kind: ChallengeKind; markers:
   return readChallenge(html).found;
 }
 
-/** `classifyChallenge`'s verdict, and whether the page offers a field a person sees and fills in. */
+/** `classifyChallenge`'s verdict, and whether the page offers a field a person sees and types into. */
 export function readChallenge(html: string): {
   found: { kind: ChallengeKind; markers: string[] } | undefined;
   fields: boolean;

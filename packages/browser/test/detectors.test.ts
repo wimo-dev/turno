@@ -126,6 +126,8 @@ describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
     ["vendor-imperva-powered.html", "block", "imperva: incident id"],
     ["es-unavailable.html", "unavailable", "en mantenimiento"],
     ["pt-unavailable.html", "unavailable", "servico indisponivel"],
+    // A cookie consent beside the heading asks nothing typed.
+    ["en-unavailable-consent.html", "unavailable", "down for maintenance"],
     ["en-unavailable-rate-limit.html", "block", "too many requests"],
   ];
 
@@ -236,6 +238,13 @@ describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
     const down =
       '<html><head><title>Down</title></head><body><h1>Down for maintenance</h1><div contenteditable="false">x</div><p title="set contenteditable to edit">y</p></body></html>';
     expect(classifyChallenge(down)?.kind).toBe("unavailable");
+    // A language picker and a consent box take nothing typed; a search box does.
+    const outage = (fields: string) =>
+      `<html><head><title>Sorry</title></head><body><h1>Down for maintenance</h1>${fields}<p>Back soon. We are updating our systems and will be back within the hour.</p>${"<p>More news.</p>".repeat(100)}</body></html>`;
+    expect(
+      classifyChallenge(outage('<select name="lang"><option>EN</option></select><input type="checkbox">'))?.kind,
+    ).toBe("unavailable");
+    expect(classifyChallenge(outage('<input type="search" name="q">'))).toBeUndefined();
   });
 
   it("reads an unavailable site only in a short page's title, the h1 of a page with no field, or a vendor's page", () => {
@@ -536,15 +545,16 @@ describe("pages of many unclosed tags", () => {
 
   // Openings that one end tag closes, and text after the last tag behind many elements.
   const table = '<table id="detections-table">';
+  const text = "x".repeat(200_000);
   it.each([
-    ["", "<script ", "</script>"],
-    ["", "<title ", "</title>"],
-    ["", "<body ", "</body>"],
-    [table, "<tr ", "</tr></table>"],
-    [`${table}<tr>`, "<td ", "</td></tr></table>"],
-    ["", "<a></a>", "x".repeat(200_000)],
-    ["", "<h1>x</h1>", "x".repeat(200_000)],
-  ])("reads 400 KB of %j then %j repeated, then %j, in one pass", (head, unit, end) => {
+    ["<script  runs closed by one </script>", "", "<script ", "</script>"],
+    ["<title  runs closed by one </title>", "", "<title ", "</title>"],
+    ["<body  runs closed by one </body>", "", "<body ", "</body>"],
+    ["table rows closed by one </tr>", table, "<tr ", "</tr></table>"],
+    ["table cells closed by one </td>", `${table}<tr>`, "<td ", "</td></tr></table>"],
+    ["links, then 200 KB of text", "", "<a></a>", text],
+    ["headings, then 200 KB of text", "", "<h1>x</h1>", text],
+  ])("reads 400 KB of %s in one pass", (_name, head, unit, end) => {
     const html = head + unit.repeat(Math.ceil((400_000 - end.length) / unit.length)) + end;
     const start = performance.now();
     classifyChallenge(html);

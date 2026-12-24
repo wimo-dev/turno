@@ -90,6 +90,11 @@ describe("classifyPage without a browser", () => {
     const hidden =
       '<textarea name="g-recaptcha-response" style="display: none"></textarea><p contenteditable="false">x</p>';
     expect((await classifyPage(page(outage, frame(hidden))))?.kind).toBe("unavailable");
+    // A cookie consent asks nothing typed: boxes to tick, a select, buttons.
+    const consent = readFileSync(new URL("./fixtures/challenges/frame-cookie-consent.html", import.meta.url), "utf8");
+    expect((await classifyPage(page(outage, frame(consent))))?.kind).toBe("unavailable");
+    // A field with a type the browser does not know is a text field.
+    expect(await classifyPage(page(outage, frame('<input type="pin">')))).toBeUndefined();
   });
 
   it("refuses a wait that is not a positive number of milliseconds", async () => {
