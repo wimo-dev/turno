@@ -48,24 +48,93 @@ export function decodeEntities(text: string): string {
   });
 }
 
+/**
+ * `html` through the end of the last match of `closer` (a global pattern). A pattern that must end
+ * on that closer cannot match past it, and none of its attempts rescans the rest of a page that
+ * never closes them: a page of many unclosed tags took time in the square of its length.
+ */
+function throughLast(html: string, closer: RegExp): string {
+  let end = 0;
+  for (const m of html.matchAll(closer)) end = m.index + m[0].length;
+  return html.slice(0, end);
+}
+
+/** `html` through its last `>`, where any tag a pattern closes with `>` ends. */
+function throughLastTag(html: string): string {
+  return html.slice(0, html.lastIndexOf(">") + 1);
+}
+
+/**
+ * The matches of `pattern` (sticky, opening with `<name\b` and reading the opening to its `>`), as
+ * `matchAll` finds them, but tried only at the first opening of each run of openings that share one
+ * `>`: from every later one the pattern reads the same `>` and the same rest, so it matches only where
+ * the first did, and a match from the first holds the others. Trying each one read the run again.
+ */
+function* runMatches(html: string, name: string, pattern: RegExp): Generator<RegExpExecArray> {
+  const open = new RegExp(`<${name}\\b`, "gi");
+  let gt = -1;
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    if (m.index < gt) continue;
+    gt = html.indexOf(">", m.index);
+    if (gt < 0) gt = html.length;
+    pattern.lastIndex = m.index;
+    const found = pattern.exec(html);
+    if (!found) continue;
+    yield found;
+    open.lastIndex = found.index + found[0].length;
+  }
+}
+
+/** `pattern` replaced in `html` where it can match (before the last `closer`), the rest kept. */
+function replaceClosed(html: string, closer: RegExp | undefined, pattern: RegExp, by: string): string {
+  const head = closer ? throughLast(html, closer) : throughLastTag(html);
+  return head.replace(pattern, by) + html.slice(head.length);
+}
+
 /** Drops comments, scripts, styles and templates: markup that is never shown as text. */
 function stripInvisible(html: string): string {
-  return html.replace(/<!--[\s\S]*?-->/g, " ").replace(/<(script|style|template|noscript)\b[\s\S]*?<\/\1\s*>/gi, " ");
+  const text = replaceClosed(html, /-->/g, /<!--[\s\S]*?-->/g, " ");
+  // Each element up to its first end tag, as `/<(script|...)\b[\s\S]*?<\/\1\s*>/gi` would; a tag
+  // with no end tag after one opening is not looked for again.
+  const open = /<(script|style|template|noscript)\b/gi;
+  const closers = new Map<string, RegExp>();
+  const unclosed = new Set<string>();
+  let out = "";
+  let from = 0;
+  for (let m = open.exec(text); m; m = open.exec(text)) {
+    const tag = m[1]!.toLowerCase();
+    if (unclosed.has(tag)) continue;
+    const close = closers.get(tag) ?? new RegExp(`<\\/${tag}\\s*>`, "gi");
+    closers.set(tag, close);
+    close.lastIndex = m.index + m[0].length;
+    const end = close.exec(text);
+    if (!end) {
+      unclosed.add(tag);
+      continue;
+    }
+    out += `${text.slice(from, m.index)} `;
+    from = end.index + end[0].length;
+    open.lastIndex = from;
+  }
+  return out + text.slice(from);
 }
 
 /** Visible-ish text of an HTML fragment, whitespace collapsed. */
 export function textOf(html: string): string {
-  return decodeEntities(stripInvisible(html).replace(/<[^>]*>/g, " "))
+  return decodeEntities(replaceClosed(stripInvisible(html), undefined, /<[^>]*>/g, " "))
     .replace(/\s+/g, " ")
     .trim();
 }
 
 function rowsOf(html: string): string[] {
-  return [...html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr\s*>/gi)].map((m) => m[1]!);
+  return [...runMatches(throughLast(html, /<\/tr\s*>/gi), "tr", /<tr\b[^>]*>([\s\S]*?)<\/tr\s*>/iy)].map((m) => m[1]!);
 }
 
 function cellsOf(rowHtml: string): { attrs: string; inner: string }[] {
-  return [...rowHtml.matchAll(/<td\b([^>]*)>([\s\S]*?)<\/td\s*>/gi)].map((m) => ({ attrs: m[1]!, inner: m[2]! }));
+  return [...runMatches(throughLast(rowHtml, /<\/td\s*>/gi), "td", /<td\b([^>]*)>([\s\S]*?)<\/td\s*>/iy)].map((m) => ({
+    attrs: m[1]!,
+    inner: m[2]!,
+  }));
 }
 
 const STATUS_BY_MARK: [string, TestStatus][] = [
@@ -89,7 +158,7 @@ export function parseRebrowser(html: string): RebrowserResult {
       const mark = STATUS_BY_MARK.find(([m]) => label.startsWith(m));
       if (!mark) continue;
       const name = label.slice(mark[0].length).replace(/^️/, "").trim();
-      const notesHtml = (cells[2]?.inner ?? "").replace(/<pre\b[\s\S]*?<\/pre\s*>/gi, " ");
+      const notesHtml = replaceClosed(cells[2]?.inner ?? "", /<\/pre\s*>/gi, /<pre\b[\s\S]*?<\/pre\s*>/gi, " ");
       const note = textOf(notesHtml).replace(/^[\u{1F534}\u{1F7E1}\u{1F7E2}⚪]️?\s*/u, "");
       tests.push({ name, status: mark[1], note: note.length > 200 ? `${note.slice(0, 197)}...` : note });
     }
@@ -137,12 +206,18 @@ function plain(text: string): string {
 }
 
 function titleOf(html: string): string {
-  const m = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html);
+  const [m] = runMatches(throughLast(html, /<\/title\s*>/gi), "title", /<title\b[^>]*>([\s\S]*?)<\/title\s*>/iy);
   return m ? textOf(m[1]!) : "";
 }
 
 function bodyText(html: string): string {
-  return textOf(/<body\b[^>]*>([\s\S]*)<\/body\s*>/i.exec(html)?.[1] ?? html);
+  return textOf(bodyOf(html) ?? html);
+}
+
+/** The inside of a page's body element, or undefined when it has none. */
+function bodyOf(html: string): string | undefined {
+  const [m] = runMatches(throughLast(html, /<\/body\s*>/gi), "body", /<body\b[^>]*>([\s\S]*)<\/body\s*>/iy);
+  return m?.[1];
 }
 
 /** The phrases and vendor marks in `text` (plain form), phrases first. */
@@ -196,8 +271,33 @@ const CAPTCHA_IMAGE_MARKER = "captcha image";
 /** Challenge pages are short: past this much visible text a phrase in the body is an article. */
 const SHORT_PAGE = 1500;
 
-/** A field a person fills in: any input but a hidden one or a button, a text area or a select. */
-const INPUT_FIELD = /<(?:textarea|select)\b|<input\b(?![^>]*\btype\s*=\s*["']?(?:hidden|submit|button|image|reset)\b)/i;
+/**
+ * The attributes of each run of `<input` openings, read as a pattern reads an opening's (up to the
+ * next `>` or the end) but in one pass: openings that share one run are read once.
+ * `first` is the first opening's, which holds every later one's; `last` is the last opening's,
+ * which every earlier one's holds. A page of many unclosed inputs took time in the square of its
+ * length when each opening was read on its own.
+ */
+function openingRuns(html: string, names = "input"): { first: string; last: string }[] {
+  return [...html.matchAll(new RegExp(`<(?:${names})\\b([^>]*>?)`, "gi"))].map((m) => {
+    const first = m[1]!;
+    let last = first;
+    for (const inner of first.matchAll(new RegExp(`<(?:${names})\\b`, "gi")))
+      last = first.slice(inner.index + inner[0].length);
+    return { first, last };
+  });
+}
+
+/**
+ * A field a person fills in: any input but a hidden one or a button, a text area or a select. Some
+ * opening in a run lacks such a type exactly when its last one does.
+ */
+function inputField(html: string): boolean {
+  return (
+    /<(?:textarea|select)\b/i.test(html) ||
+    openingRuns(html).some((r) => !/\btype\s*=\s*["']?(?:hidden|submit|button|image|reset)\b/i.test(r.last))
+  );
+}
 
 /**
  * Whether an element is editable: `contenteditable` bare, empty, "true" or "plaintext-only" among
@@ -217,16 +317,23 @@ function editable(html: string): boolean {
 
 /** Whether visible HTML has a field a person fills in (not a hidden one or a button). */
 function hasField(shown: string): boolean {
-  return INPUT_FIELD.test(shown) || editable(shown);
+  return inputField(shown) || editable(shown);
 }
 
 /** What a person reads of a page's body: no hidden element, no link, and a script's tag without its code. */
 function shownOf(html: string): string {
   // A link's text names where it goes. A vendor's script is known by its src.
-  const page = /<body\b[^>]*>([\s\S]*)<\/body\s*>/i.exec(html)?.[1] ?? html;
-  const whole = stripInvisible(page.replace(/<script\b([^>]*)>[\s\S]*?<\/script\s*>/gi, "<script$1>"));
-  let shown = "";
+  const page = bodyOf(html) ?? html;
+  const head = throughLast(page, /<\/script\s*>/gi);
+  let code = "";
   let from = 0;
+  for (const m of runMatches(head, "script", /<script\b([^>]*)>[\s\S]*?<\/script\s*>/iy)) {
+    code += `${head.slice(from, m.index)}<script${m[1]}>`;
+    from = m.index + m[0].length;
+  }
+  const whole = stripInvisible(code + page.slice(from));
+  let shown = "";
+  from = 0;
   for (const e of elementsWhere(whole, (tag, attrs) => tag === "a" || isHidden(attrs))) {
     shown += `${whole.slice(from, e.from)} `;
     from = e.to;
@@ -237,12 +344,15 @@ function shownOf(html: string): string {
 /** Elements with no end tag: dropping one drops the tag alone. */
 const VOID_TAGS = new Set(["area", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "wbr"]);
 
-/** Where the element that opens just before `start` ends: after its matching end tag. */
-function endOf(html: string, tag: string, start: number): number {
+/**
+ * Where the element that opens just before `start` ends: after its matching end tag. `closed` is
+ * `html` through its last `>`, read once by the caller for all its elements.
+ */
+function endOf(html: string, closed: string, tag: string, start: number): number {
   const re = new RegExp(`<(/?)${tag}\\b[^>]*>`, "gi");
   re.lastIndex = start;
   let depth = 1;
-  for (let m = re.exec(html); m; m = re.exec(html)) {
+  for (let m = re.exec(closed); m; m = re.exec(closed)) {
     depth += m[1] ? -1 : 1;
     if (depth === 0) return m.index + m[0].length;
   }
@@ -253,11 +363,12 @@ function endOf(html: string, tag: string, start: number): number {
 function elementsWhere(html: string, pick: (tag: string, attrs: string) => boolean): { from: number; to: number }[] {
   const out: { from: number; to: number }[] = [];
   const open = /<([a-z][a-z0-9-]*)\b([^>]*)>/gi;
-  for (let m = open.exec(html); m; m = open.exec(html)) {
+  const closed = throughLastTag(html);
+  for (let m = open.exec(closed); m; m = open.exec(closed)) {
     const tag = m[1]!.toLowerCase();
     if (!pick(tag, m[2]!)) continue;
     const after = m.index + m[0].length;
-    const to = VOID_TAGS.has(tag) || m[2]!.trim().endsWith("/") ? after : endOf(html, tag, after);
+    const to = VOID_TAGS.has(tag) || m[2]!.trim().endsWith("/") ? after : endOf(html, closed, tag, after);
     out.push({ from: m.index, to });
     open.lastIndex = to;
   }
@@ -303,10 +414,20 @@ const BLOCK_ANYWHERE: ReadonlySet<string> = new Set([
 ]);
 
 /** A password field the page still offers: a sign-in form, not a page that ended the sign-in. */
-const PASSWORD_FIELD = /<input\b[^>]*\btype\s*=\s*["']?password\b/i;
+const PASSWORD_TYPE = /\btype\s*=\s*["']?password\b/i;
 
 /** The field a browser fills a one-time code into: any language, any wording. */
-const ONE_TIME_CODE_FIELD = /<input\b[^>]*\bautocomplete\s*=\s*["']?[^"'>]*\bone-time-code\b/i;
+const ONE_TIME_CODE = /\bautocomplete\s*=\s*["']?[^"'>]*\bone-time-code\b/i;
+
+/** A password field, as `/<input\b[^>]*\btype\s*=\s*["']?password\b/i` finds it. */
+function passwordField(html: string): boolean {
+  return openingRuns(html).some((r) => PASSWORD_TYPE.test(r.first));
+}
+
+/** The browser's one-time-code field, as `/<input\b[^>]*\bautocomplete=...one-time-code/i` finds it. */
+function oneTimeCodeField(html: string): boolean {
+  return openingRuns(html).some((r) => ONE_TIME_CODE.test(r.first));
+}
 
 /** A field's name or id that says it takes a sign-in code (not "promo_code" or "postal_code"). */
 const CODE_NAME =
@@ -337,7 +458,7 @@ const CAPTCHA_ATTR = /\b(?:src|id|name|class|alt)\s*=\s*["']?[^"'>]*captcha/i;
  * roots (the camoufox engine's do not).
  */
 function captchaShown(html: string): boolean {
-  for (const [, tag = "", attrs = ""] of html.matchAll(CAPTCHA_ELEMENT)) {
+  for (const [, tag = "", attrs = ""] of throughLastTag(html).matchAll(CAPTCHA_ELEMENT)) {
     if (!CAPTCHA_ATTR.test(attrs)) continue;
     const t = tag.toLowerCase();
     if (t === "input" && (/\btype\s*=\s*["']?hidden/i.test(attrs) || /captcha[-_]?(?:response|token)/i.test(attrs)))
@@ -355,8 +476,8 @@ function captchaShown(html: string): boolean {
  * captcha's field is not one, nor a security code next to a card's number.
  */
 function codeField(html: string): boolean {
-  if (ONE_TIME_CODE_FIELD.test(html)) return true;
-  const inputs = [...html.matchAll(/<input\b([^>]*)>/gi)].map((m) => m[1]!);
+  if (oneTimeCodeField(html)) return true;
+  const inputs = [...throughLastTag(html).matchAll(/<input\b([^>]*)>/gi)].map((m) => m[1]!);
   const attr = (attrs: string, name: string) =>
     new RegExp(`\\s${name}\\s*=\\s*["']?([^"'\\s>]*)`, "i").exec(attrs)?.[1];
   const card = inputs.some((attrs) =>
@@ -458,12 +579,16 @@ export function readChallenge(html: string): {
       .map((e) => textOf(shown.slice(e.from, e.to)))
       .join(" . "),
   );
-  const form = PASSWORD_FIELD.test(shown);
+  const form = passwordField(shown);
   const short = body.length <= SHORT_PAGE;
-  const vendors = short ? BLOCK_VENDORS.filter((v) => v.markup && v.pattern.test(shown)).map((v) => v.marker) : [];
+  const vendors = short
+    ? BLOCK_VENDORS.filter((v) => v.markup && openingRuns(shown, v.markup).some((r) => v.pattern.test(r.first))).map(
+        (v) => v.marker,
+      )
+    : [];
   // A code is asked for only where a field takes it: next to a password, only the browser's own
   // one-time-code field (the password comes first otherwise, and the code on the next page).
-  const asksCode = codeField(shown) && (!form || ONE_TIME_CODE_FIELD.test(shown));
+  const asksCode = codeField(shown) && (!form || oneTimeCodeField(shown));
   const vendor = vendors.length > 0 || (short && !form && BLOCK_VENDORS.some((v) => !v.markup && v.pattern.test(body)));
   const fields = hasField(shown);
   const where = { body, alerts, heading, fields, form, vendor };
@@ -472,7 +597,7 @@ export function readChallenge(html: string): {
   let markers = [...new Set([...inTitle, ...inBody])].filter((m) => asksCode || KIND_OF.get(m) !== "code");
   markers.push(...vendors);
   // The field alone says it only on a page of its own: next to a password a phrase must say it too.
-  if (asksCode && !form && ONE_TIME_CODE_FIELD.test(shown) && !markers.some((m) => KIND_OF.get(m) === "code"))
+  if (asksCode && !form && oneTimeCodeField(shown) && !markers.some((m) => KIND_OF.get(m) === "code"))
     markers.push(CODE_FIELD_MARKER);
   if (markers.some((m) => m === CODE_FIELD_MARKER || KIND_OF.get(m) === "code"))
     markers = [...markers, ...CODE_CHANNELS.filter((c) => c.pattern.test(body)).map((c) => c.marker)];

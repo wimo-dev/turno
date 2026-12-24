@@ -301,7 +301,7 @@ export const CHALLENGE_PHRASES: readonly { kind: ChallengeKind; lang: Lang; phra
  * with a phrase above takes that phrase's kind (Cloudflare's captcha page has a Ray ID too, its
  * origin error page says the site is unavailable); a page with only a vendor mark is a block.
  */
-export const BLOCK_VENDORS: readonly { marker: string; pattern: RegExp; markup?: true }[] = [
+export const BLOCK_VENDORS: readonly { marker: string; pattern: RegExp; markup?: string }[] = [
   { marker: "cloudflare: ray id", pattern: /\bray id:? ?[0-9a-f]{16}\b/ },
   { marker: "akamai: reference number", pattern: /\breference ?# ?\d+\.[0-9a-f]+\.\d+\.[0-9a-f]+/ },
   // The name before "incident ID", or after the ID's own number ("Incident ID: 1234...  Powered by Imperva").
@@ -313,12 +313,13 @@ export const BLOCK_VENDORS: readonly { marker: string; pattern: RegExp; markup?:
   { marker: "f5: requested url was rejected", pattern: /\bthe requested url was rejected\b/ },
   // The name alone is a "protected by" footer on normal pages; the block page also has an incident ID.
   { marker: "radware", pattern: /\bradware\b.{0,300}\bincident id\b|\bincident id\b.{0,300}\bradware\b/ },
+  // `markup`: the tag names whose opening the pattern reads, its attributes and the `>` that ends it.
   {
     marker: "datadome: captcha-delivery",
-    pattern: /<(?:iframe|script)\b[^>]*\bsrc=["']?https:\/\/[a-z0-9.-]*\bcaptcha-delivery\.com\/(?:captcha\/|c\.js\b)/i,
-    markup: true,
+    pattern: /\bsrc=["']?https:\/\/[a-z0-9.-]*\bcaptcha-delivery\.com\/(?:captcha\/|c\.js\b)/i,
+    markup: "iframe|script",
   },
-  { marker: "perimeterx: px-captcha", pattern: /<[a-z]+\b[^>]*\bid=["']?px-captcha["'\s>]/i, markup: true },
+  { marker: "perimeterx: px-captcha", pattern: /\bid=["']?px-captcha["'\s>]/i, markup: "[a-z]+" },
 ];
 
 /**
