@@ -56,6 +56,10 @@ it("extends with a new since, never shortens, and ends only the cool-down a sinc
   expect(pace.events().map((e) => e.type)).toEqual(["cool", "cool", "cool", "end"]);
 });
 
+it("refuses a URL whose host names no site in admit too", async () => {
+  await expect(make().admit("http://./")).rejects.toThrow(TypeError);
+});
+
 it("throws synchronously on bad input", () => {
   const pace = make();
   for (const forMs of [999, 86_400_001, 1500.5])
@@ -63,7 +67,8 @@ it("throws synchronously on bad input", () => {
   expect(() => pace.coolDown("https://example.com/", { forMs: 1000, reason: "x".repeat(201) })).toThrow(TypeError);
   expect(() => pace.coolDown("wss://example.com/", { forMs: 1000, reason: "" })).toThrow(/got wss:/);
   expect(() => pace.cooling("not a url")).toThrow(/does not parse/);
-  expect(() => pace.coolDown("http://./", { forMs: 1000, reason: "" })).toThrow(/with a host/);
+  for (const host of [".", "0.."])
+    expect(() => pace.coolDown(`http://${host}/`, { forMs: 1000, reason: "" })).toThrow(/names a site/);
   expect(() => pace.endCoolDown("example.com", "yesterday")).toThrow(TypeError);
 });
 

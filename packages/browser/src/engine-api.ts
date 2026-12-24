@@ -133,7 +133,9 @@ function siteOfUrl(url: string, what: string): string {
       `${what} takes an http or https URL, got ${parsed ? parsed.protocol : "one that does not parse"}`,
     );
   const site = siteKey(parsed.hostname);
-  if (!site) throw new TypeError(`${what} takes a URL with a host, got ${JSON.stringify(parsed.hostname)}`);
+  // A site the stored form could not read back (".", "0.." and the like) is refused here.
+  if (URL.parse(`http://${site}`)?.hostname !== site)
+    throw new TypeError(`${what} takes a URL whose host names a site, got ${JSON.stringify(parsed.hostname)}`);
   return site;
 }
 export function createPace({ store, identity, settings, maxWriteMs = 500 }: PaceOptions) {
@@ -256,6 +258,8 @@ export function createPace({ store, identity, settings, maxWriteMs = 500 }: Pace
     if (typeof site !== "string" || !site || Number.isNaN(at))
       throw new TypeError("endCoolDown takes a site and the since of its cool-down, as cooling() gives them");
     const target = siteKey(site);
+    if (URL.parse(`http://${target}`)?.hostname !== target)
+      throw new TypeError(`endCoolDown takes a site, got ${JSON.stringify(site)}`);
     return writeCool((sites) => sites.get(target)?.since === at && sites.delete(target)).then((ended) => {
       if (ended) note("end", target);
       return ended;
