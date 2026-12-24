@@ -376,11 +376,11 @@ then npx runs it, with a warning in the server's log. Details: [docs/mcp.md](htt
 # separate package, not installed with turno
 npm install --global turno-browser
 # an identity; it prints its mcp.toml block
-turno identity add browser:school
+turno identity add browser:work
 # serve it to your agents: writes the block into mcp.toml and syncs
-turno browser serve school
+turno browser serve work
 # sign in by hand once; cookies persist
-turno identity login browser:school
+turno identity login browser:work
 ```
 
 `turno-browser` is its own MCP server. It drives Google Chrome, or Brave or Edge, headed, with a

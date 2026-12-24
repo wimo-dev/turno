@@ -10,14 +10,14 @@ ask for it:
 
 ```sh
 # status, and opens the view as an app window next to the agent's Chrome
-turno-browser live school
+turno-browser live work
 # the agent's next call waits for you
-turno-browser pause school
+turno-browser pause work
 # it goes on, and is told what changed
-turno-browser resume school
+turno-browser resume work
 ```
 
-`turno-browser set school --live false` turns it off from the next server start, and `--live-wait 5m`
+`turno-browser set work --live false` turns it off from the next server start, and `--live-wait 5m`
 changes how long a paused call waits (identity.json `"live": { "enabled": false, "wait": "2m" }`;
 from `"5s"` to `"30m"`, 2 minutes by default). `"enabled": "auto"` says the same as leaving it out.
 
@@ -66,10 +66,10 @@ keeps its own extensions), for the [engines](/docs/browser/engines) other than C
 live view is off. To turn it off for an identity:
 
 ```sh
-turno-browser set school --side-panel false
+turno-browser set work --side-panel false
 ```
 
-`turno-browser live school` still opens the full view below.
+`turno-browser live work` still opens the full view below.
 
 ## The live view
 

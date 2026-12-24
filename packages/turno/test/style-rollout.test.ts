@@ -400,7 +400,7 @@ describe("turno identity list", () => {
     );
     prev = setBrowserDeps({
       load: async () =>
-        ({ listIdentities: () => [{ id: "school", inUse: false, dir: join(sb.home, "chrome/school") }] }) as never,
+        ({ listIdentities: () => [{ id: "work", inUse: false, dir: join(sb.home, "chrome/work") }] }) as never,
     } as never);
   });
   afterEach(() => {
@@ -420,7 +420,7 @@ describe("turno identity list", () => {
       /^ {2}linear:work {2}work {2}mcp__linear__\*\n {15}confirm writes; reads: mcp__linear__get_\*\n {15}team tracker$/m,
     );
     expect(text).toMatch(/^Folder preferences\n {2}~\/code {2}linear=linear:work$/m);
-    expect(text).toMatch(/^Browser identities\n {2}browser:school {2}free {2}~\/chrome\/school$/m);
+    expect(text).toMatch(/^Browser identities\n {2}browser:work {2}free {2}~\/chrome\/work$/m);
   });
 
   it("on a terminal: headers, the profile pill and the free icon", async () => {

@@ -18,15 +18,15 @@ const T = new Date("2026-11-20T18:00:00.000Z");
 
 describe("last used", () => {
   it("is undefined before any call, then the time of the call, in a file only the user reads", () => {
-    expect(readLastUsed("school", sb.env)).toBeUndefined();
-    touchLastUsed("school", sb.env, T);
-    expect(readLastUsed("school", sb.env)).toBe(T.toISOString());
-    const file = join(identityStateDir("school", sb.env), "last-used.json");
+    expect(readLastUsed("work", sb.env)).toBeUndefined();
+    touchLastUsed("work", sb.env, T);
+    expect(readLastUsed("work", sb.env)).toBe(T.toISOString());
+    const file = join(identityStateDir("work", sb.env), "last-used.json");
     expectMode(file, 0o600);
     expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ at: T.toISOString() });
     // A file it cannot parse reads as never; a write it cannot make (the state folder is a file) is ignored.
     writeFileSync(file, "{not json");
-    expect(readLastUsed("school", sb.env)).toBeUndefined();
+    expect(readLastUsed("work", sb.env)).toBeUndefined();
     writeFileSync(identityStateDir("blocked", sb.env), "");
     expect(() => touchLastUsed("blocked", sb.env, T)).not.toThrow();
   });

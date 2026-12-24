@@ -55,7 +55,7 @@ describe("do pdf", () => {
     const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: transport });
     const io = fakeIo({});
     const flags = ["--format", "A4", "--landscape", "--margin", "1cm", "--scale", "0.5", "--page-ranges", "2-3"];
-    expect(await browserDo(c, ["school", "pdf", "--out", out, ...flags, "--media", "screen", "--background"], io)).toBe(
+    expect(await browserDo(c, ["work", "pdf", "--out", out, ...flags, "--media", "screen", "--background"], io)).toBe(
       0,
     );
     const margin = { top: "1cm", right: "1cm", bottom: "1cm", left: "1cm" };
@@ -70,7 +70,7 @@ describe("do pdf", () => {
       ["--scale", "3", "at most 2"],
       ["--page-ranges", "5-2", "a later one"],
     ])
-      await expect(browserDo(c, ["school", "pdf", flag!, value!], fakeIo({}))).rejects.toThrow(said);
+      await expect(browserDo(c, ["work", "pdf", flag!, value!], fakeIo({}))).rejects.toThrow(said);
     expect(calls).toHaveLength(1);
   });
 });
@@ -80,12 +80,12 @@ describe("do save", () => {
     const { transport, calls } = recording(undefined, () => "### Result\nFolder: /out/page-x-run1");
     const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: transport });
     const io = fakeIo({});
-    expect(await browserDo(c, ["school", "save", "--label", "run1", "--full"], io)).toBe(0);
+    expect(await browserDo(c, ["work", "save", "--label", "run1", "--full"], io)).toBe(0);
     expect(calls).toEqual([{ tool: "browser_save_page", args: { label: "run1", fullPage: true } }]);
     expect(io.lines.join("\n")).toContain("Folder: /out/page-x-run1");
     // The tool's schema refuses a bad label before anything connects.
     for (const label of ["", "a b"])
-      await expect(browserDo(c, ["school", "save", "--label", label], fakeIo({}))).rejects.toThrow("at most 40");
+      await expect(browserDo(c, ["work", "save", "--label", label], fakeIo({}))).rejects.toThrow("at most 40");
     expect(calls).toHaveLength(1);
   });
 });
@@ -95,10 +95,10 @@ describe("do --humanize", () => {
     const { transport, calls } = recording();
     const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: transport });
     const io = fakeIo({});
-    expect(await browserDo(c, ["school", "click", "e12", "--humanize", "off"], io)).toBe(0);
-    expect(await browserDo(c, ["school", "click", "e12"], io)).toBe(0);
+    expect(await browserDo(c, ["work", "click", "e12", "--humanize", "off"], io)).toBe(0);
+    expect(await browserDo(c, ["work", "click", "e12"], io)).toBe(0);
     expect(calls.map((x) => x.args._meta)).toEqual([{ humanize: "off" }, undefined]);
-    const err = await browserDo(c, ["school", "click", "e12", "--humanize", "slow"], io).catch((e: Error) => e.message);
+    const err = await browserDo(c, ["work", "click", "e12", "--humanize", "slow"], io).catch((e: Error) => e.message);
     expect(err).toMatch(/--humanize must be off, light, full, adaptive, auto, not "slow"/);
     expect(calls).toHaveLength(2);
   });
@@ -147,7 +147,7 @@ describe("do read", () => {
     const { transport, calls } = onEngine(engine);
     const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: transport });
     const io = fakeIo({});
-    expect(await browserDo(c, ["school", "read", "e7"], io)).toBe(1);
+    expect(await browserDo(c, ["work", "read", "e7"], io)).toBe(1);
     expect(io.errors.join("\n")).toMatch(/There is no page to read/);
     expect(calls).toEqual([{ tool: "browser_read", args: { text: true, target: "e7" } }]);
   });
@@ -185,10 +185,10 @@ describe("do read against a server from before browser_read's text", () => {
     };
     const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: transport });
     const io = fakeIo({});
-    expect(await browserDo(c, ["school", "read"], io)).toBe(1);
+    expect(await browserDo(c, ["work", "read"], io)).toBe(1);
     expect(io.lines).toEqual([]);
     expect(io.errors.join("\n")).toBe(
-      "error: the background server of school is from an older turno-browser: it answered browser_read with a snapshot, not the page's text. Restart it with `turno-browser background stop school`; the next command starts the current one",
+      "error: the background server of work is from an older turno-browser: it answered browser_read with a snapshot, not the page's text. Restart it with `turno-browser background stop work`; the next command starts the current one",
     );
     expect(calls).toEqual(["browser_read"]);
   });
@@ -215,9 +215,9 @@ describe("do read against a server from before browser_read's text", () => {
     const names = { ...STANDALONE_NAMES, browser: "turno browser", subject: "browser " };
     const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), names, doTransport: transport });
     const io = fakeIo({});
-    expect(await browserDo(c, ["school", "read"], io)).toBe(1);
+    expect(await browserDo(c, ["work", "read"], io)).toBe(1);
     expect(io.errors.join("\n")).toBe(
-      "error: the server of school is from an older turno-browser: it answered browser_read with a snapshot, not the page's text. Restart it",
+      "error: the server of work is from an older turno-browser: it answered browser_read with a snapshot, not the page's text. Restart it",
     );
   });
 
@@ -252,9 +252,9 @@ describe("do read against a server from before browser_read's text", () => {
     };
     const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: transport });
     const io = fakeIo({});
-    expect(await browserDo(c, ["school", "read"], io)).toBe(1);
+    expect(await browserDo(c, ["work", "read"], io)).toBe(1);
     expect(io.errors.join("\n")).toBe(
-      "error: the server of school is from an older turno-browser: it does not read the page's text on Camoufox. Restart it",
+      "error: the server of work is from an older turno-browser: it does not read the page's text on Camoufox. Restart it",
     );
     expect(calls).toEqual(["browser_read"]);
   });
@@ -280,7 +280,7 @@ describe("do read against a server from before browser_read's text", () => {
     };
     const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: transport });
     const io = fakeIo({});
-    expect(await browserDo(c, ["school", "call", "browser_read"], io)).toBe(0);
+    expect(await browserDo(c, ["work", "call", "browser_read"], io)).toBe(0);
     expect(io.errors).toEqual([]);
     expect(io.lines.join("\n")).toContain("- paragraph [ref=e2]: Hello");
   });
@@ -333,7 +333,7 @@ describe("do open --wait-server", () => {
     const { transport, at } = typeof n === "number" ? upAfter(n) : answers(n);
     const io = fakeIo({});
     const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: transport });
-    const code = await browserDo(c, ["school", "open", "http://localhost:5173/", ...flags], io).catch(
+    const code = await browserDo(c, ["work", "open", "http://localhost:5173/", ...flags], io).catch(
       (e: Error) => e.message,
     );
     return { code, io, gaps: at.slice(1).map((t, i) => t - at[i]!) };
@@ -435,7 +435,7 @@ describe("do call --result-only", () => {
   const run = async (result: { content: unknown[]; isError?: boolean }, ...flags: string[]) => {
     const io = fakeIo({});
     const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: answering(result) });
-    const code = await browserDo(c, ["school", "call", "browser_evaluate", "--result-only", ...flags], io).catch(
+    const code = await browserDo(c, ["work", "call", "browser_evaluate", "--result-only", ...flags], io).catch(
       (e: Error) => e.message,
     );
     return { code, out: io.lines, err: io.errors };
@@ -523,7 +523,7 @@ describe("do call --result-only", () => {
     expect((await run({ content: [] }, "--json")).code).toMatch(/drop --json/);
     const io = fakeIo({});
     const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: answering({ content: [] }) });
-    await expect(browserDo(c, ["school", "call", "x", "--out", file], io)).rejects.toThrow(/goes with --result-only/);
+    await expect(browserDo(c, ["work", "call", "x", "--out", file], io)).rejects.toThrow(/goes with --result-only/);
     rmSync(dirname(file), { recursive: true, force: true });
   });
 
@@ -555,7 +555,7 @@ describe("do type --clear", () => {
     const { transport, calls } = recording();
     const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: transport });
     const io = fakeIo({});
-    expect(await browserDo(c, ["school", "type", "e5", "new", "--slowly", "--clear", "--submit"], io)).toBe(0);
+    expect(await browserDo(c, ["work", "type", "e5", "new", "--slowly", "--clear", "--submit"], io)).toBe(0);
     const typed = { target: "e5", text: "new", submit: true, slowly: true };
     expect(calls).toEqual([
       {
@@ -568,7 +568,7 @@ describe("do type --clear", () => {
         },
       },
     ]);
-    const refused = await browserDo(c, ["school", "type", "e5", "new", "--clear"], io).catch((e: Error) => e.message);
+    const refused = await browserDo(c, ["work", "type", "e5", "new", "--clear"], io).catch((e: Error) => e.message);
     expect(refused).toMatch(/--clear goes with --slowly: without it, type already replaces the field's text/);
     expect(calls).toHaveLength(1);
   });
@@ -585,11 +585,11 @@ describe("do emulate", () => {
     const { transport, calls } = recording();
     const c = ctx(at(), {}, { ...standaloneHost(), doTransport: transport });
     const io = fakeIo({});
-    expect(await browserDo(c, ["school", "emulate", "--color-scheme", "dark", "--contrast", "default"], io)).toBe(0);
+    expect(await browserDo(c, ["work", "emulate", "--color-scheme", "dark", "--contrast", "default"], io)).toBe(0);
     expect(calls).toEqual([{ tool: "browser_emulate_media", args: { colorScheme: "dark", contrast: null } }]);
     expect(io.lines).toContain("emulating: color-scheme dark");
     expect(io.errors).toEqual([]);
-    const err = (args: string[]) => browserDo(c, ["school", "emulate", ...args], io).catch((e: Error) => e.message);
+    const err = (args: string[]) => browserDo(c, ["work", "emulate", ...args], io).catch((e: Error) => e.message);
     expect(await err([])).toMatch(/emulate needs at least one of --color-scheme, --reduced-motion/);
     expect(await err(["--forced-colors", "on"])).toMatch(/--forced-colors takes active, none, default, not "on"/);
     expect(calls).toHaveLength(1);
@@ -600,7 +600,7 @@ describe("do emulate", () => {
       const { transport, calls } = recording();
       const io = fakeIo({});
       const c = ctx(api, { platform }, { ...standaloneHost(), doTransport: transport });
-      const code = await browserDo(c, ["school", "emulate", ...args], io).catch((e: Error) => e.message);
+      const code = await browserDo(c, ["work", "emulate", ...args], io).catch((e: Error) => e.message);
       return { code, calls: calls.length, errors: io.errors };
     };
     const refused = await run(at("full"), "darwin", ["--forced-colors", "active"]);
@@ -620,11 +620,11 @@ describe("do emulate", () => {
   it("tabs new and select set the media features the session emulates, and only those, and its CPU rate", async () => {
     const none = recording();
     const c = ctx(at(), {}, { ...standaloneHost(), doTransport: none.transport });
-    expect(await browserDo(c, ["school", "tabs", "select", "1"], fakeIo({}))).toBe(0);
+    expect(await browserDo(c, ["work", "tabs", "select", "1"], fakeIo({}))).toBe(0);
     expect(none.calls[1]).toEqual({ tool: "browser_emulate_media", args: { _meta: { cpuRate: 1 } } });
     const dark = recording({ "color-scheme": "dark" });
     const d = ctx(at(), {}, { ...standaloneHost(), doTransport: dark.transport });
-    expect(await browserDo(d, ["school", "tabs", "new"], fakeIo({}))).toBe(0);
+    expect(await browserDo(d, ["work", "tabs", "new"], fakeIo({}))).toBe(0);
     expect(dark.calls[1]).toEqual({
       tool: "browser_emulate_media",
       args: { colorScheme: "dark", _meta: { cpuRate: 1 } },
@@ -635,11 +635,11 @@ describe("do emulate", () => {
     const { transport, calls } = recording();
     const c = ctx(at(), {}, { ...standaloneHost(), doTransport: transport });
     const io = fakeIo({});
-    expect(await browserDo(c, ["school", "emulate", "--cpu", "4", "--humanize", "light"], io)).toBe(0);
+    expect(await browserDo(c, ["work", "emulate", "--cpu", "4", "--humanize", "light"], io)).toBe(0);
     expect(calls).toEqual([{ tool: "browser_emulate_media", args: { _meta: { cpuRate: 4, humanize: "light" } } }]);
     expect(io.lines).toContain("emulating: cpu 4x slower");
     for (const bad of ["0.5", "fast", ""])
-      expect(await browserDo(c, ["school", "emulate", "--cpu", bad], io).catch((e: Error) => e.message)).toMatch(
+      expect(await browserDo(c, ["work", "emulate", "--cpu", bad], io).catch((e: Error) => e.message)).toMatch(
         /--cpu takes how many times slower the CPU runs, 1 or more/,
       );
   });

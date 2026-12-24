@@ -116,7 +116,7 @@ function colorValue(v: string | undefined): ColorMode {
  * Take the global `--color auto|always|never` (or `--color=<mode>`) out of argv, like --no-input:
  * before the command, or among a command's own flags (not after --, and not for commands whose
  * arguments belong to an agent). Among a command's flags only those three values count, so
- * `turno profile add work --color green` keeps its own --color. The last one given wins.
+ * `turno profile add work --color blue` keeps its own --color. The last one given wins.
  */
 export function takeColor(argv: string[]): { argv: string[]; color?: ColorMode } {
   const lead: string[] = [];

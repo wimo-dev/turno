@@ -22,7 +22,7 @@ import {
 
 /**
  * Who acts on an outside service for a session: a service account (`linear:work`, run by a
- * profile through the accounts bridge) or a browser identity (`browser:school`, a Chrome
+ * profile through the accounts bridge) or a browser identity (`browser:client`, a Chrome
  * profile with saved logins). One command for both; `accounts` and `browser` still work.
  */
 const BROWSER = "browser:";
@@ -184,7 +184,7 @@ export function identityCommand(browser?: Record<string, Sub>): Command {
   const setSynopsis = browser?.set?.synopsis?.replace(/^<id> /, "") ?? "[flags] [--dry-run] [--json]";
   return group(
     "identity",
-    "who acts on outside services: service accounts (linear:work) and browser identities (browser:school)",
+    "who acts on outside services: service accounts (linear:work) and browser identities (browser:client)",
     {
       list: {
         summary: "service accounts, browser identities and folder preferences",
@@ -262,16 +262,16 @@ export function identityCommand(browser?: Record<string, Sub>): Command {
       examples: [
         "turno identity list",
         "turno identity add linear:work --profile work --tools 'mcp__linear__*'",
-        "turno identity add browser:school",
-        "turno identity login browser:school",
-        "turno identity show browser:school",
-        "turno identity set browser:school --timezone Europe/Madrid --languages es-ES,es,en",
-        "turno identity set browser:school --tabs-max 5 --tabs-park 10m --background-throttling true",
-        "turno identity set browser:school --block-trackers true --block-types image,font --cache-max-size 200MB",
-        "turno identity set browser:school --settle 500ms --dry-run --json",
-        "turno identity set browser:school --humanize adaptive",
-        "turno identity set browser:school --no-block --no-cache",
-        "turno identity set browser:school --sharing tabs",
+        "turno identity add browser:client",
+        "turno identity login browser:client",
+        "turno identity show browser:client",
+        "turno identity set browser:client --timezone Europe/Madrid --languages es-ES,es,en",
+        "turno identity set browser:client --tabs-max 5 --tabs-park 10m --background-throttling true",
+        "turno identity set browser:client --block-trackers true --block-types image,font --cache-max-size 200MB",
+        "turno identity set browser:client --settle 500ms --dry-run --json",
+        "turno identity set browser:client --humanize adaptive",
+        "turno identity set browser:client --no-block --no-cache",
+        "turno identity set browser:client --sharing tabs",
         "turno identity prefer ~/code/acme linear=linear:work",
         "turno identity remove linear:work --dry-run",
         "turno identity log --verify",

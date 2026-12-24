@@ -25,18 +25,18 @@ Use it with your own accounts, or with accounts whose owners have authorized you
 
 ### Create an identity
 
-An identity is one browser profile with its own cookies: `school`, `work`, `shop`.
+Each identity has its own browser profile and cookies. Use `work` for your job, `personal` for your own accounts and `client` for an account a client gave you access to.
 
 ```sh
-turno identity add browser:school
+turno identity add browser:client
 ```
 
 It creates the identity, pinned to your current time zone, and prints the `mcp.toml` block for it:
 
 ```toml title="~/.config/turno/mcp.toml"
-[server.browser-school]
+[server.browser-client]
 command = "turno-browser-mcp"
-args = ["--identity", "school"]
+args = ["--identity", "client"]
 scope = "shared"
 exclusive = false  # every agent session at once, each in its own tabs
 idle = "30m"
@@ -48,7 +48,7 @@ idle = "30m"
 ### Sign in by hand, once
 
 ```sh
-turno identity login browser:school
+turno identity login browser:client
 ```
 
 Chrome opens with that identity's profile. Sign into the sites you need; the cookies persist.
@@ -59,10 +59,10 @@ Chrome opens with that identity's profile. Sign into the sites you need; the coo
 ### Point your profiles at it
 
 ```sh
-turno browser serve school
+turno browser serve client
 ```
 
-It writes that block into `mcp.toml` and runs `turno mcp sync`. Sessions now see a `browser-school` server, and several of them can work in it at once, each in its own tabs. For one session at a time, see [Several agents, one browser](/docs/browser/sharing).
+It writes that block into `mcp.toml` and runs `turno mcp sync`. Sessions now see a `browser-client` server, and several of them can work in it at once, each in its own tabs. For one session at a time, see [Several agents, one browser](/docs/browser/sharing).
 
 </Step>
 </Steps>
@@ -72,14 +72,14 @@ It writes that block into `mcp.toml` and runs `turno mcp sync`. Sessions now see
 An identity made earlier, imported from another machine, or created with `turno-browser` on its own has no block in `mcp.toml` yet. `turno browser serve` adds the one `turno browser add` prints, with the identity's own sharing, and syncs:
 
 ```sh
-turno browser serve school --dry-run       # the block and the sync plan; nothing written
-turno browser serve school                 # write it and sync
-turno browser serve school --profile work  # only for the work profile
+turno browser serve client --dry-run       # the block and the sync plan; nothing written
+turno browser serve client                 # write it and sync
+turno browser serve client --profile work  # only for the work profile
 ```
 
-`turno browser add school --dry-run` on an identity that exists says so (`(dry run) browser identity "school" exists; nothing to create`) and points here: `To serve it to your agents, run: turno browser serve school`.
+`turno browser add client --dry-run` on an identity that exists says so (`(dry run) browser identity "client" exists; nothing to create`) and points here: `To serve it to your agents, run: turno browser serve client`.
 
-A `[server.browser-school]` already in `mcp.toml` stays unless `--force`, which shows the change first. The command prints a `turno undo <stamp>` line that takes back `mcp.toml` and the synced configs together. For a server that is not a browser, `turno mcp add <name> -- <command> [args...]` does the same.
+A `[server.browser-client]` already in `mcp.toml` stays unless `--force`, which shows the change first. The command prints a `turno undo <stamp>` line that takes back `mcp.toml` and the synced configs together. For a server that is not a browser, `turno mcp add <name> -- <command> [args...]` does the same.
 
 ## What happens while it runs
 
@@ -92,8 +92,8 @@ A `[server.browser-school]` already in `mcp.toml` stays unless `--force`, which 
 Tell turno how to see that the identity is still signed in: a page, and a text it shows only when signed in.
 
 ```sh
-turno identity set browser:school --health-url https://mail.example.com/ --health-text Inbox
-turno identity show browser:school
+turno identity set browser:client --health-url https://mail.example.com/ --health-text Inbox
+turno identity show browser:client
 ```
 
 When Chrome starts (at most every 30 minutes while the check passes), turno opens the page and looks for the text. If it is missing, the identity is `NEEDS_AUTH`, and tool calls fail with a message that asks you to run `turno browser login <id>`, instead of the agent trying to sign in.
@@ -104,7 +104,7 @@ When Chrome starts (at most every 30 minutes while the check passes), turno open
 # Chrome, a test launch, and every identity: settings, lock, sign-in
 turno browser doctor
 # captchas and block pages this identity met, per site
-turno browser reputation school
+turno browser reputation client
 ```
 
 Every captcha, "verify it's you" or block page an identity meets is written to its reputation log, with the site's host name only. A site that starts to challenge you is a signal to slow down, and to check that its terms allow what you are doing.

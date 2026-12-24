@@ -157,8 +157,8 @@ Usage:
     create an identity (pinned to this time zone) and print how an agent uses it
 
 Examples:
-  $ turno-browser add school --languages es-MX,es,en
-  $ turno-browser add work --browser brave
+  $ turno-browser add work --languages es-MX,es,en
+  $ turno-browser add client --browser brave
 ```
 
 ## turno-browser show
@@ -169,7 +169,7 @@ Usage:
                                     who holds it
 
 Examples:
-  $ turno-browser show school
+  $ turno-browser show work
 ```
 
 ## turno-browser set
@@ -421,12 +421,12 @@ A pace for your own sessions on a site (none by default):
   --no-pace                       remove every budget and the default
 
 Examples:
-  $ turno-browser set school --health-url https://mail.example.com/ --health-text Inbox
-  $ turno-browser set school --tabs-max 5 --tabs-popups keep --settle 250ms
-  $ turno-browser set school --block-trackers true --cache --json
-  $ turno-browser set school --humanize light
-  $ turno-browser set school --sharing tabs
-  $ turno-browser set school --live true
+  $ turno-browser set work --health-url https://mail.example.com/ --health-text Inbox
+  $ turno-browser set work --tabs-max 5 --tabs-popups keep --settle 250ms
+  $ turno-browser set work --block-trackers true --cache --json
+  $ turno-browser set work --humanize light
+  $ turno-browser set work --sharing tabs
+  $ turno-browser set work --live true
 ```
 
 ## turno-browser login
@@ -437,7 +437,7 @@ Usage:
     open the identity's Chrome to sign in by hand once
 
 Examples:
-  $ turno-browser login school --url https://example.com
+  $ turno-browser login work --url https://example.com
 ```
 
 ## turno-browser remove
@@ -477,8 +477,8 @@ found by the sites the vault index names (the secret store has no listing by pre
 session exports by the record kept since 0.9.0 (one made before, or moved since, is not found).
 
 Examples:
-  $ turno-browser remove school --dry-run
-  $ turno-browser remove school --yes --json
+  $ turno-browser remove work --dry-run
+  $ turno-browser remove work --yes --json
 ```
 
 ## turno-browser setup
@@ -724,7 +724,7 @@ imported, both copies of each passkey sign in, and some sites may flag a clone w
 counts diverge; delete the file once it is imported.
 
 Examples:
-  $ turno-browser export school --out school.session --expires 2d
+  $ turno-browser export work --out work.session --expires 2d
 ```
 
 ## turno-browser import
@@ -763,7 +763,7 @@ as export writes them, N a power of 2 up to export's 2^17, a 12-byte IV and a 16
 file that asks for anything else is refused as damaged.
 
 Examples:
-  $ turno-browser import school.session --as school-laptop
+  $ turno-browser import work.session --as work-laptop
 ```
 
 ## turno-browser scrub
@@ -783,7 +783,7 @@ write once they know a value; scrub is for files written before that. Files that
 (screenshots, traces, PDFs) are listed, not rewritten. Stop the identity's servers first.
 
 Examples:
-  $ turno-browser scrub school --dir ./.playwright-mcp --dry-run
+  $ turno-browser scrub work --dir ./.playwright-mcp --dry-run
 ```
 
 ## turno-browser clear-site
@@ -805,7 +805,7 @@ cookies stay, so a sign-in kept in them stays, and so do its HTTP cache and the 
 storage buckets, emptied. Stop the identity's servers first.
 
 Examples:
-  $ turno-browser clear-site school https://portal.example.edu
+  $ turno-browser clear-site work https://portal.example.com
 ```
 
 ## turno-browser record
@@ -829,7 +829,7 @@ Vault sign-ins never reach a flow, a trace or a screenshot: the trace stops befo
 starts again after the page navigates, and a password or one-time code is never saved.
 
 Examples:
-  $ turno-browser record school --flows --traces
+  $ turno-browser record work --flows --traces
 ```
 
 ## turno-browser teach
@@ -852,8 +852,8 @@ leaves that review to the panel, --save and --cancel end a teach mode started el
 browser_replay, and you with turno-browser replay <id> <flow>. Needs turno's own Chrome, with the live view on.
 
 Examples:
-  $ turno-browser teach school --name submit-timesheet --url https://portal.example.edu/timesheet
-  $ turno-browser teach school --save
+  $ turno-browser teach work --name submit-timesheet --url https://portal.example.com/timesheet
+  $ turno-browser teach work --save
 ```
 
 ## turno-browser flows
@@ -864,7 +864,7 @@ Usage:
     an identity's saved flows; name one to see its steps, --remove to delete it
 
 Examples:
-  $ turno-browser flows school
+  $ turno-browser flows work
 ```
 
 ## turno-browser replay
@@ -881,7 +881,7 @@ sensitive parameter is never a value on the command line: pass --param <name>=ke
 the report says which locators it tried; --from continues at a later step.
 
 Examples:
-  $ turno-browser replay school submit-timesheet --param password=keychain:school-password
+  $ turno-browser replay work submit-timesheet --param password=keychain:work-password
 ```
 
 ## turno-browser traces
@@ -897,7 +897,7 @@ in your default browser; Ctrl-C stops it. A recording has one trace per stretch 
 vault sign-in or the idle limit ends one): --segment picks one, the last by default.
 
 Examples:
-  $ turno-browser traces school --open
+  $ turno-browser traces work --open
 ```
 
 ## turno-browser live
@@ -921,7 +921,7 @@ Camoufox (Firefox) has no Chrome screencast: there the view is off, and pause an
 value is never shown until it navigates.
 
 Examples:
-  $ turno-browser live school
+  $ turno-browser live work
 ```
 
 ## turno-browser pause
@@ -936,7 +936,7 @@ default), then fails and tells the agent you still have the browser. A batch or 
 next step. In a headed Chrome the agent's tab comes to the front. Needs the live view on.
 
 Examples:
-  $ turno-browser pause school
+  $ turno-browser pause work
 ```
 
 ## turno-browser resume
@@ -952,7 +952,7 @@ changed, a call that does more than read does not run, and the agent gets a fres
 The live view's Hand back button does the same.
 
 Examples:
-  $ turno-browser resume school
+  $ turno-browser resume work
 ```
 
 ## turno-browser do
@@ -1070,14 +1070,14 @@ Output: url: and title: lines, then what the action returned; errors go to stder
 dialog.
 
 Examples:
-  $ turno-browser do school open https://example.com
-  $ turno-browser do school snapshot
-  $ turno-browser do school click e12
-  $ turno-browser do school type e5 'alice@example.com' --submit
-  $ turno-browser do school read
-  $ turno-browser do school screenshot --out page.png
-  $ turno-browser do school call browser_network_requests --result-only --out requests.log
-  $ turno-browser do school end
+  $ turno-browser do work open https://example.com
+  $ turno-browser do work snapshot
+  $ turno-browser do work click e12
+  $ turno-browser do work type e5 'alice@example.com' --submit
+  $ turno-browser do work read
+  $ turno-browser do work screenshot --out page.png
+  $ turno-browser do work call browser_network_requests --result-only --out requests.log
+  $ turno-browser do work end
 ```
 
 ## turno-browser tabs
@@ -1124,8 +1124,8 @@ without it).
 
 Examples:
   $ turno-browser background status
-  $ turno-browser background start school --idle 30m
-  $ turno-browser background stop school
+  $ turno-browser background start work --idle 30m
+  $ turno-browser background stop work
 ```
 
 ### turno-browser background status
@@ -1147,7 +1147,7 @@ Usage:
     start an identity's background server ahead of the first do
 
 Examples:
-  $ turno-browser background start school --idle 30m
+  $ turno-browser background start work --idle 30m
 ```
 
 ### turno-browser background stop
@@ -1158,7 +1158,7 @@ Usage:
                                       its Chrome
 
 Examples:
-  $ turno-browser background stop school
+  $ turno-browser background stop work
 ```
 
 ### turno-browser background restart
@@ -1242,7 +1242,7 @@ Usage:
     their trend
 
 Examples:
-  $ turno-browser reputation school --json
+  $ turno-browser reputation work --json
 ```
 
 ## turno-browser bandwidth
@@ -1265,7 +1265,7 @@ large transfers are cut off. The server and the login window write the counts as
 couple of seconds behind, to bandwidth.jsonl in the identity's state folder.
 
 Examples:
-  $ turno-browser bandwidth school --since 7d
+  $ turno-browser bandwidth work --since 7d
 ```
 
 ## turno-browser bench

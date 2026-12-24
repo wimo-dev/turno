@@ -44,11 +44,11 @@ async function listTools(args: string[]): Promise<string[]> {
 
 describe("turno-browser-mcp", () => {
   it("serves the Playwright MCP tools for an identity without launching Chrome", async () => {
-    const names = await listTools(["--identity", "school"]);
+    const names = await listTools(["--identity", "work"]);
     expect(names).toEqual(
       expect.arrayContaining(["browser_navigate", "browser_snapshot", "browser_click", "browser_console_messages"]),
     );
-    const dir = join(sb.home, ".local", "share", "turno", "browser", "identities", "school");
+    const dir = join(sb.home, ".local", "share", "turno", "browser", "identities", "work");
     expect(existsSync(dir)).toBe(true);
     expect(readdirSync(dir)).toEqual([]);
   });
@@ -76,14 +76,14 @@ describe("turno-browser-mcp", () => {
     let status = 0;
     let stderr = "";
     try {
-      execFileSync(process.execPath, [bin, "--identity", "school", "--port", "0"], { env: sb.env, stdio: "pipe" });
+      execFileSync(process.execPath, [bin, "--identity", "work", "--port", "0"], { env: sb.env, stdio: "pipe" });
     } catch (err) {
       status = (err as { status: number }).status;
       stderr = String((err as { stderr: Buffer }).stderr);
     }
     expect(status).toBe(2);
     expect(stderr).toMatch(/--allow-http-identity/);
-    expect(existsSync(join(sb.home, ".local", "share", "turno", "browser", "identities", "school"))).toBe(false);
+    expect(existsSync(join(sb.home, ".local", "share", "turno", "browser", "identities", "work"))).toBe(false);
   });
 
   it("describes the turno flags in --help", () => {

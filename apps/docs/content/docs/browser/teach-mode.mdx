@@ -21,14 +21,14 @@ is never kept).
 From the shell:
 
 ```sh
-turno-browser teach school --name submit-timesheet --url https://portal.example.edu/timesheet
+turno-browser teach work --name submit-timesheet --url https://portal.example.com/timesheet
 ```
 
 It starts the identity's browser first when nothing serves it (through its
 [background server](/docs/browser/get-started)), opens `--url` as the first step, and waits. Enter
 in the terminal saves every step as shown; Ctrl-C drops them. `--save` and `--cancel` end a teach
 mode started elsewhere, `--stop` ends the listening and leaves the review to the side panel, and
-`turno-browser teach school` alone says where it stands.
+`turno-browser teach work` alone says where it stands.
 
 The agent waits while you teach: its next call is held as during a [pause](/docs/browser/live-view),
 and goes on when the flow is saved or dropped.
@@ -143,7 +143,7 @@ value that is never kept.
 ![The side panel's review of a taught sign-in: the Username field (13 characters typed, asked at each run with that value as default), the Password field marked as never kept, and a click on Login, each with a name to edit and a button to remove it, then Save flow and Discard](/browser-teach-review.png)
 
 **Save flow** writes it to `~/.local/share/turno/browser/flows/<id>/<name>.json` and gives the
-browser back to the agent; **Discard** drops it. `turno-browser flows school submit-timesheet` lists
+browser back to the agent; **Discard** drops it. `turno-browser flows work submit-timesheet` lists
 its steps and parameters, and the agent sees it in `browser_flows`.
 
 ## What the page can tell

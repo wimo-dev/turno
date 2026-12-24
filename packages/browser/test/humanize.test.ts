@@ -34,7 +34,7 @@ describe("the random source and the persona", () => {
 
   it("keeps one persona per seed, within human ranges", () => {
     expect(personaFor(hashSeed("work"))).toEqual(personaFor(hashSeed("work")));
-    expect(hashSeed("work")).not.toBe(hashSeed("school"));
+    expect(hashSeed("work")).not.toBe(hashSeed("client"));
     for (let seed = 0; seed < 50; seed++) {
       const p = personaFor(seed);
       expect(p.speed).toBeGreaterThanOrEqual(0.85);

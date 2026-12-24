@@ -22,11 +22,11 @@ afterEach(() => sb.cleanup());
 
 describe("identity ids", () => {
   it("accepts lowercase ids with digits, dashes and underscores", () => {
-    for (const id of ["school", "bank", "work-2", "a_b", "0"]) expect(isValidIdentityId(id)).toBe(true);
+    for (const id of ["work", "bank", "work-2", "a_b", "0"]) expect(isValidIdentityId(id)).toBe(true);
   });
 
   it("rejects everything else", () => {
-    for (const id of ["", "School", "-x", "_x", "a b", "../x", "a/b", "a.b", "x".repeat(65)]) {
+    for (const id of ["", "Work", "-x", "_x", "a b", "../x", "a/b", "a.b", "x".repeat(65)]) {
       expect(isValidIdentityId(id)).toBe(false);
     }
     expect(() => identityDir("../x", sb.env)).toThrow(/invalid identity/);
@@ -36,13 +36,13 @@ describe("identity ids", () => {
 describe("identity store", () => {
   it("adds, lists and removes identities inside the sandbox", () => {
     expect(listIdentities(sb.env)).toEqual([]);
-    const info = addIdentity("school", sb.env);
+    const info = addIdentity("work", sb.env);
     addIdentity("bank", sb.env);
-    expect(info.dir).toBe(join(sb.home, ".local", "share", "turno", "browser", "identities", "school"));
-    expect(listIdentities(sb.env).map((i) => i.id)).toEqual(["bank", "school"]);
-    removeIdentity("school", sb.env);
+    expect(info.dir).toBe(join(sb.home, ".local", "share", "turno", "browser", "identities", "work"));
+    expect(listIdentities(sb.env).map((i) => i.id)).toEqual(["bank", "work"]);
+    removeIdentity("work", sb.env);
     expect(existsSync(info.dir)).toBe(false);
-    expect(() => removeIdentity("school", sb.env)).toThrow(/does not exist/);
+    expect(() => removeIdentity("work", sb.env)).toThrow(/does not exist/);
   });
 
   it("ignores folders that are not valid ids", () => {
@@ -75,11 +75,11 @@ describe("in use detection", () => {
 
 describe("manifestSnippet", () => {
   it("renders an exclusive shared server for the identity", () => {
-    expect(manifestSnippet("school")).toBe(
+    expect(manifestSnippet("work")).toBe(
       [
-        "[server.browser-school]",
+        "[server.browser-work]",
         'command = "turno-browser-mcp"',
-        'args = ["--identity", "school"]',
+        'args = ["--identity", "work"]',
         'env = { TURNO_BROWSER_NAMES = "turno" }',
         'scope = "shared"',
         "exclusive = true",

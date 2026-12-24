@@ -76,9 +76,9 @@ describe.skipIf(!READY)("what the turno-browser program loads", () => {
   });
 
   it("loads the same closure for the short form <id> <action>, and not the table, for an identity that is not there", () => {
-    const r = run(["school", "snapshot"]);
+    const r = run(["work", "snapshot"]);
     expect(r.code).toBe(1);
-    expect(r.err).toContain('browser identity "school" does not exist');
+    expect(r.err).toContain('browser identity "work" does not exist');
     expect(r.modules).not.toContain("host.js");
     expect(r.modules).not.toContain("api.js");
     expect(r.modules).not.toContain("cli/commands.js");

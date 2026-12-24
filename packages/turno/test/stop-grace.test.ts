@@ -71,10 +71,7 @@ describe("stop_grace", () => {
 
   it("defaults to 5 seconds for turno-browser-mcp, however it is started, and to the SDK's 2 otherwise", () => {
     expect(
-      effectiveStopGrace(
-        server(`[server.s]\ncommand = "turno-browser-mcp"\nargs = ["--identity", "school"]`),
-        "default",
-      ),
+      effectiveStopGrace(server(`[server.s]\ncommand = "turno-browser-mcp"\nargs = ["--identity", "work"]`), "default"),
     ).toBe(5);
     expect(effectiveStopGrace(server(`[server.s]\ncommand = "/opt/homebrew/bin/turno-browser-mcp"`), "default")).toBe(
       5,

@@ -336,7 +336,7 @@ task's one expected error, five tokens longer), popups that close themselves (th
 popup does), and skipping the field read, agent cursor, recording screenshot and passkey probe
 while a dialog is open (the dialog task was left out, so that one never runs).
 `"settle": "100ms"` in `identity.json`
-(`turno-browser set school --settle 100ms`) lowers that limit (Playwright's own
+(`turno-browser set work --settle 100ms`) lowers that limit (Playwright's own
 `--timeout-settle` wins over it). A change a page makes later on a timer, with no request, may
 not be in the result yet: wait for it with `browser_wait_for`, as `browser_click`'s description
 tells the agent. After the last request finishes, two still frames can be enough for the wait to
@@ -565,17 +565,17 @@ acts in the same browser under the same rules: the profile and its sign-ins, the
 engine, humanize, recordings and the vault.
 
 ```sh
-turno-browser do school open https://mail.example.com/
+turno-browser do work open https://mail.example.com/
 # the page's tree, with refs like e12
-turno-browser do school snapshot
-turno-browser do school click e12
-turno-browser do school type e5 'quarterly report' --submit
+turno-browser do work snapshot
+turno-browser do work click e12
+turno-browser do work type e5 'quarterly report' --submit
 # the visible text
-turno-browser do school read
-turno-browser do school screenshot --out page.png
-turno-browser do school pdf --out page.pdf --format A4 --landscape
+turno-browser do work read
+turno-browser do work screenshot --out page.png
+turno-browser do work pdf --out page.pdf --format A4 --landscape
 # end the session; the browser keeps running
-turno-browser do school end
+turno-browser do work end
 ```
 
 `turno-browser do --help` lists every action: `open`, `back`, `snapshot`, `read`, `find`,
@@ -586,8 +586,8 @@ sign-in), `call` (any tool of the server, such as `browser_batch`), `close`, `se
 so `browser_login` still fills the page afterwards, with every engine. No other action of `do`
 runs a script of the agent unless it is asked
 for with `call` (`browser_evaluate`, `browser_evaluate_page`, `browser_run_code_unsafe`).
-The command lives under `do` because the other `turno-browser` subcommands take the identity after their own name (`turno-browser show school`), so an identity
-named `show` could not be told from the subcommand. `turno-browser school snapshot` works too,
+The command lives under `do` because the other `turno-browser` subcommands take the identity after their own name (`turno-browser show work`), so an identity
+named `show` could not be told from the subcommand. `turno-browser work snapshot` works too,
 for an identity whose id is not a subcommand; scripts and agents should write `do`.
 
 Output is short and the same every time: `url:` and `title:` lines, then what the action
@@ -716,15 +716,15 @@ Without turno, `turno-browser do` reaches the identity through its background se
 
 ```sh
 # starts the background server if needed
-turno-browser do school open https://example.com
-turno-browser do school snapshot
-turno-browser do school end
+turno-browser do work open https://example.com
+turno-browser do work snapshot
+turno-browser do work end
 # which background servers run
 turno-browser background
 # stop one and its Chrome
-turno-browser background stop school
+turno-browser background stop work
 # after an upgrade, once no request is in flight
-turno-browser background restart school --when-idle
+turno-browser background restart work --when-idle
 ```
 
 The background server is `turno-browser-mcp --identity <id> --background`. The first `do` starts
@@ -776,7 +776,7 @@ holds the token):
 
 ```sh
 # when server.json says "transport": "socket" (the default on macOS and Linux); its socket field has the path
-curl --unix-socket ~/.local/state/turno/browser/identities/school/background/sock http://localhost/tabs
+curl --unix-socket ~/.local/state/turno/browser/identities/work/background/sock http://localhost/tabs
 ```
 
 To see what the background server has open without opening a session, `turno-browser tabs <id>`
@@ -807,7 +807,7 @@ for a server it starts; a server that already runs keeps the flags it started wi
 flag, start the server ahead with it (`turno-browser background start <id> <flags>`).
 
 ```sh
-claude mcp add school -- turno-browser-mcp --connect school --headless
+claude mcp add work -- turno-browser-mcp --connect work --headless
 ```
 
 To give an agent the identity without turno, `turno-browser setup <agent> --identity <id>` prints
@@ -849,9 +849,9 @@ which picks the level per page:
 
 ```sh
 # or off, full, adaptive; --humanize "" goes back to auto
-turno-browser set school --humanize light
+turno-browser set work --humanize light
 # the server's flag wins over identity.json
-turno-browser-mcp --identity school --humanize full
+turno-browser-mcp --identity work --humanize full
 ```
 
 | Level | What changes |

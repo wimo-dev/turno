@@ -106,9 +106,9 @@ describe.skipIf(reason !== undefined)(
   `turno browser do with a real Chrome${reason ? ` (skipped: ${reason})` : ""}`,
   () => {
     it("drives the identity's browser by ref, one tab per CLI session, recorded as the session's flow", async () => {
-      api.addIdentity("school", sb.env);
+      api.addIdentity("work", sb.env);
       api.writeIdentitySettings(
-        "school",
+        "work",
         { sharing: "tabs", humanize: { level: "light", seed: 7 }, record: { flows: true } },
         sb.env,
       );
@@ -116,9 +116,9 @@ describe.skipIf(reason !== undefined)(
       sb.write(
         ".config/turno/mcp.toml",
         [
-          "[server.browser-school]",
+          "[server.browser-work]",
           `command = ${JSON.stringify(process.execPath)}`,
-          `args = [${JSON.stringify(BIN)}, "--identity", "school", "--headless"]`,
+          `args = [${JSON.stringify(BIN)}, "--identity", "work", "--headless"]`,
           `scope = "shared"`,
           "exclusive = false",
           "",
@@ -126,40 +126,40 @@ describe.skipIf(reason !== undefined)(
       );
       daemon = await startDaemon({ env: sb.env, port: 0 });
 
-      const open = await run(["do", "school", "open", `${web.url}/form`]);
+      const open = await run(["do", "work", "open", `${web.url}/form`]);
       expect(open.err).toBe("");
       expect(open.out.split("\n").slice(0, 2)).toEqual([`url: ${web.url}/form`, "title: Form"]);
 
-      const snap = await run(["do", "school", "snapshot"]);
+      const snap = await run(["do", "work", "snapshot"]);
       expect(snap.code).toBe(0);
       const field = /textbox "Name" \[ref=(e\d+)\]/.exec(snap.out)?.[1];
       const button = /button "Greet" \[ref=(e\d+)\]/.exec(snap.out)?.[1];
       expect(field && button).toBeTruthy();
 
-      expect((await run(["do", "school", "type", field!, "Ada"])).code).toBe(0);
-      expect((await run(["do", "school", "click", button!])).code).toBe(0);
-      const read = await run(["do", "school", "read"]);
+      expect((await run(["do", "work", "type", field!, "Ada"])).code).toBe(0);
+      expect((await run(["do", "work", "click", button!])).code).toBe(0);
+      const read = await run(["do", "work", "read"]);
       expect(read.out).toContain("Hi Ada");
 
       // A second session opens its own tab; the first keeps its page.
-      const other = await run(["do", "school", "open", `${web.url}/other`, "--session", "two"]);
+      const other = await run(["do", "work", "open", `${web.url}/other`, "--session", "two"]);
       expect(other.out).toContain("title: Other");
-      const tabs = await run(["do", "school", "tabs"]);
+      const tabs = await run(["do", "work", "tabs"]);
       expect(tabs.out).toMatch(/\(current\).*\/form/);
       expect(tabs.out).toMatch(/\/other.*\(in use by session /);
-      expect((await run(["do", "school", "read"])).out).toContain("Hi Ada");
+      expect((await run(["do", "work", "read"])).out).toContain("Hi Ada");
 
       // A bad ref fails with upstream's own words.
-      const bad = await run(["do", "school", "click", "e999"]);
+      const bad = await run(["do", "work", "click", "e999"]);
       expect(bad.code).toBe(1);
       expect(bad.err).toMatch(/^error: .*e999/);
 
       // record.flows: each CLI session is one flow (open, type, click; then the other session's open).
-      const flows = api.listFlows("school", sb.env).filter((f) => f.auto);
+      const flows = api.listFlows("work", sb.env).filter((f) => f.auto);
       expect(flows.map((f) => f.steps).sort()).toEqual([1, 3]);
 
-      expect((await run(["do", "school", "end"])).code).toBe(0);
-      expect((await run(["do", "school", "end", "--session", "two"])).code).toBe(0);
+      expect((await run(["do", "work", "end"])).code).toBe(0);
+      expect((await run(["do", "work", "end", "--session", "two"])).code).toBe(0);
     }, 120_000);
 
     it("holds a command while the user has paused the browser, and fails it when the page changed meanwhile", async () => {

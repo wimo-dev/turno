@@ -32,9 +32,9 @@ scope = "session"                    # one per agent session, stopped when it en
 `exclusive = true` is not a fourth scope; it is a `shared` server that one client session uses at a time. An idle holder keeps it for `lease` (5 minutes by default). It is what a browser with a saved identity needs: one Chrome per identity.
 
 ```toml title="~/.config/turno/mcp.toml"
-[server.browser-school]
+[server.browser-work]
 command = "turno-browser-mcp"
-args = ["--identity", "school"]
+args = ["--identity", "work"]
 scope = "shared"
 exclusive = true
 lease = "10m"

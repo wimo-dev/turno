@@ -80,40 +80,40 @@ describe("turno-browser", () => {
   });
 
   it("adds an identity and prints how to connect an agent instead of an mcp.toml block", () => {
-    const r = run(["add", "school", "--languages", "es-MX,es,en"]);
+    const r = run(["add", "client", "--languages", "es-MX,es,en"]);
     expect(r.code).toBe(0);
-    expect(slashes(r.out)).toMatch(/identity "school" ready at ~\/\.local\/share\/turno\/browser\/identities\/school/);
-    expect(r.out).toContain("turno-browser setup claude-code --identity school");
-    expect(r.out).toContain("turno-browser-mcp --identity school");
-    expect(r.out).toContain("turno-browser login school");
+    expect(slashes(r.out)).toMatch(/identity "client" ready at ~\/\.local\/share\/turno\/browser\/identities\/client/);
+    expect(r.out).toContain("turno-browser setup claude-code --identity client");
+    expect(r.out).toContain("turno-browser-mcp --identity client");
+    expect(r.out).toContain("turno-browser login client");
     expect(r.out).not.toMatch(/mcp\.toml|turno mcp sync|turno identity/);
-    expect(JSON.parse(readFileSync(settingsFile("school"), "utf8")).languages).toEqual(["es-MX", "es", "en"]);
+    expect(JSON.parse(readFileSync(settingsFile("client"), "utf8")).languages).toEqual(["es-MX", "es", "en"]);
   });
 
   it("lists identities, as text and as JSON", () => {
     expect(run(["list"]).out).toMatch(/No browser identities yet\. Create one with `turno-browser add <id>`\./);
-    run(["add", "school"]);
+    run(["add", "client"]);
     const text = run(["list"]);
     expect(text.code).toBe(0);
-    expect(text.out).toMatch(/^school +not in use/m);
+    expect(text.out).toMatch(/^client +not in use/m);
     expect(JSON.parse(run(["list", "--json"]).out)).toEqual([
       {
         schemaVersion: 1,
-        id: "school",
+        id: "client",
         inUse: false,
-        dir: join("~", ".local", "share", "turno", "browser", "identities", "school"),
+        dir: join("~", ".local", "share", "turno", "browser", "identities", "client"),
       },
     ]);
   });
 
   it("sets and shows identity.json, with turno-browser in its hints", () => {
-    run(["add", "school"]);
-    const set = run(["set", "school", "--timezone", "Europe/Madrid", "--sharing", "tabs"]);
+    run(["add", "client"]);
+    const set = run(["set", "client", "--timezone", "Europe/Madrid", "--sharing", "tabs"]);
     expect(set.code).toBe(0);
-    expect(set.out).toMatch(/updated identity\.json of "school"/);
+    expect(set.out).toMatch(/updated identity\.json of "client"/);
     // On its own there is no mcp.toml to change after --sharing.
     expect(set.out).not.toMatch(/mcp\.toml|turno mcp sync/);
-    const show = run(["show", "school", "--json"]);
+    const show = run(["show", "client", "--json"]);
     expect(show.code).toBe(0);
     expect(JSON.parse(show.out).settings).toMatchObject({ timezone: "Europe/Madrid", sharing: "tabs" });
     expect(run(["show", "nobody"])).toMatchObject({ code: 2 });
@@ -125,44 +125,44 @@ describe("turno-browser", () => {
     // --disable lists the policy's features, in the policy's order.
     const disable = /features that do not exist for it: ([\s\S]*?)\n {2}--/.exec(setHelp)?.[1];
     expect(disable?.split(/,\s+/)).toEqual(FEATURE_NAMES);
-    expect(run(["set", "school", "--resources", "low"]).code).toBe(0);
-    expect(run(["show", "school"]).out).toMatch(/^ *resources +low: at most 2 tabs/m);
-    expect(run(["set", "school", "--resources", "tiny"]).err).toContain(
+    expect(run(["set", "client", "--resources", "low"]).code).toBe(0);
+    expect(run(["show", "client"]).out).toMatch(/^ *resources +low: at most 2 tabs/m);
+    expect(run(["set", "client", "--resources", "tiny"]).err).toContain(
       '--resources must be "auto" (the default: the low-resource preset while memory is short), "normal" or "low"',
     );
   });
 
   it("lists a vault without its values", () => {
-    run(["add", "school"]);
+    run(["add", "client"]);
     const add = run(
-      ["vault", "add", "school", "mail", "--url", "https://mail.example.com", "--username-stdin"],
+      ["vault", "add", "client", "mail", "--url", "https://mail.example.com", "--username-stdin"],
       "alice@example.com\nhunter2-correct-horse\n",
     );
     expect(add.code).toBe(0);
     expect(add.out).not.toContain("hunter2");
     expect(add.out).not.toContain("alice@example.com");
-    const list = run(["vault", "list", "school"]);
+    const list = run(["vault", "list", "client"]);
     expect(list.code).toBe(0);
     expect(list.out).toMatch(/^mail +password +https:\/\/mail\.example\.com$/m);
-    expect(list.out).toContain("turno-browser vault submit school auto|confirm");
+    expect(list.out).toContain("turno-browser vault submit client auto|confirm");
     expect(list.out).not.toContain("hunter2");
   });
 
   it("runs the doctor without starting Chrome", () => {
-    run(["add", "school"]);
+    run(["add", "client"]);
     const r = run(["doctor", "--no-launch", "--json"]);
     expect([0, 1]).toContain(r.code);
     const report = JSON.parse(r.out) as { ok: boolean; checks: { area: string }[] };
-    expect(report.checks.some((c) => c.area === "identity school")).toBe(true);
+    expect(report.checks.some((c) => c.area === "identity client")).toBe(true);
   });
 
   it("runs do through the identity's background server, and prints its help", () => {
-    run(["add", "school"]);
-    const session = run(["do", "school", "session"]);
+    run(["add", "client"]);
+    const session = run(["do", "client", "session"]);
     expect(session.code).toBe(0);
     expect(session.out).toContain("server: not running; the next action starts it");
     expect(session.out).toContain("state: none yet; the next action opens it");
-    expect(run(["do", "school", "end"])).toMatchObject({ code: 0, out: "no session default of school to end\n" });
+    expect(run(["do", "client", "end"])).toMatchObject({ code: 0, out: "no session default of client to end\n" });
     const missing = run(["do", "nobody", "open", "https://example.com"]);
     expect(missing.code).toBe(1);
     expect(missing.err).toBe('turno-browser: browser identity "nobody" does not exist (turno-browser add nobody)\n');
@@ -176,44 +176,44 @@ describe("turno-browser", () => {
   });
 
   it("shows, starts and stops background servers by name", () => {
-    run(["add", "school"]);
+    run(["add", "client"]);
     expect(run(["background"])).toMatchObject({
       code: 0,
       out: "No background server runs. turno-browser do <id> <action> starts one.\n",
     });
     expect(JSON.parse(run(["background", "status", "--json"]).out)).toEqual([]);
-    expect(run(["background", "stop", "school"])).toMatchObject({
+    expect(run(["background", "stop", "client"])).toMatchObject({
       code: 0,
-      out: 'no background server of "school" runs\n',
+      out: 'no background server of "client" runs\n',
     });
     expect(run(["background", "start", "nobody"]).code).toBe(2);
     expect(run(["background", "--help"]).out).toContain("turno-browser background stop <id>");
   });
 
   it("prints the MCP config of each agent, and writes nothing", () => {
-    run(["add", "school"]);
+    run(["add", "client"]);
     const before = files(sb.home);
-    const claude = runWith(["setup", "claude-code", "--identity", "school"], onPath());
+    const claude = runWith(["setup", "claude-code", "--identity", "client"], onPath());
     expect(claude.code).toBe(0);
     expect(claude.out).toBe(
       [
-        `Run this once${pasteIn()} to give Claude Code the browser identity "school":`,
+        `Run this once${pasteIn()} to give Claude Code the browser identity "client":`,
         "",
-        `claude mcp add --scope user browser-school -- ${MCP.join(" ")} --identity school`,
+        `claude mcp add --scope user browser-client -- ${MCP.join(" ")} --identity client`,
         "",
         "--scope user adds it to every project; leave it out to add it to the current folder only.",
-        "Subagents that run turno-browser do share the agent's session and tab; give each its own: TURNO_BROWSER_SESSION=<subagent> turno-browser do school <action>.",
-        "Start a new agent session to load it. Sign in to your sites once with turno-browser login school.",
+        "Subagents that run turno-browser do share the agent's session and tab; give each its own: TURNO_BROWSER_SESSION=<subagent> turno-browser do client <action>.",
+        "Start a new agent session to load it. Sign in to your sites once with turno-browser login client.",
         "",
       ].join("\n"),
     );
     const codex = runWith(["setup", "codex"], onPath());
-    const stdio = { command: MCP[0], args: [...MCP.slice(1), "--identity", "school"] };
+    const stdio = { command: MCP[0], args: [...MCP.slice(1), "--identity", "client"] };
     expect(codex.out).toContain(
-      `[mcp_servers.browser-school]\ncommand = "${stdio.command}"\nargs = ${JSON.stringify(stdio.args).replace(/","/g, '", "')}\n`,
+      `[mcp_servers.browser-client]\ncommand = "${stdio.command}"\nargs = ${JSON.stringify(stdio.args).replace(/","/g, '", "')}\n`,
     );
     expect(codex.out).toContain(
-      `Or run${pasteIn()}: codex mcp add browser-school -- ${MCP.join(" ")} --identity school`,
+      `Or run${pasteIn()}: codex mcp add browser-client -- ${MCP.join(" ")} --identity client`,
     );
     for (const [agent, entry] of [
       ["cursor", { type: "stdio", ...stdio }],
@@ -225,8 +225,8 @@ describe("turno-browser", () => {
       const r = runWith(["setup", agent, "--json"], onPath());
       expect(r.code).toBe(0);
       const out = JSON.parse(r.out) as { config: string; server: string };
-      expect(out.server).toBe("browser-school");
-      expect(JSON.parse(out.config)).toEqual({ mcpServers: { "browser-school": entry } });
+      expect(out.server).toBe("browser-client");
+      expect(JSON.parse(out.config)).toEqual({ mcpServers: { "browser-client": entry } });
     }
     // Not on the PATH: the full path of this install's server (run by Node on Windows). The PATH is an
     // empty folder, so a turno-browser-mcp installed next to this Node does not count.
@@ -238,7 +238,7 @@ describe("turno-browser", () => {
       ...(process.platform === "win32" ? [process.execPath] : []),
       script,
       "--identity",
-      "school",
+      "client",
     ]);
     expect(full.notes).toEqual(expect.arrayContaining([expect.stringMatching(/not on the PATH/)]));
     expect(files(sb.home)).toEqual(before);
@@ -249,54 +249,54 @@ describe("turno-browser", () => {
       code: 2,
       err: "turno-browser: no identity yet: create one with turno-browser add <id>, then turno-browser setup <agent> --identity <id>\n",
     });
-    run(["add", "school"]);
+    run(["add", "client"]);
     run(["add", "work"]);
-    expect(run(["setup", "codex"]).err).toBe("turno-browser: pick an identity with --identity: school, work\n");
-    expect(run(["setup", "vim", "--identity", "school"]).err).toBe(
+    expect(run(["setup", "codex"]).err).toBe("turno-browser: pick an identity with --identity: client, work\n");
+    expect(run(["setup", "vim", "--identity", "client"]).err).toBe(
       'turno-browser: unknown agent "vim" (agents: claude-code, codex, cursor, copilot, gemini, antigravity, json)\n',
     );
     expect(run(["setup", "codex", "--identity", "nobody"])).toMatchObject({ code: 2 });
   });
 
   it("stores, checks, lists and removes the secrets identity.json names, never printing them", () => {
-    run(["add", "school"]);
+    run(["add", "client"]);
     run([
       "set",
-      "school",
+      "client",
       "--proxy-server",
       "http://proxy.example.com:8080",
       "--proxy-username",
       "alice",
       "--proxy-password",
-      "keychain:school-proxy",
+      "keychain:client-proxy",
     ]);
     const missing = run(["secret", "list"]);
     expect(missing.code).toBe(1);
     expect(missing.out).toMatch(
-      /^MISSING {2}keychain:school-proxy {2}\(school\) {2}turno-browser secret set school-proxy$/m,
+      /^MISSING {2}keychain:client-proxy {2}\(client\) {2}turno-browser secret set client-proxy$/m,
     );
-    const set = run(["secret", "set", "school-proxy"], "correct-horse-battery");
-    expect(set).toMatchObject({ code: 0, out: "stored keychain:school-proxy\n" });
-    expect(store.read("school-proxy")).toBe("correct-horse-battery");
-    expect(run(["secret", "has", "school-proxy"]).code).toBe(0);
+    const set = run(["secret", "set", "client-proxy"], "correct-horse-battery");
+    expect(set).toMatchObject({ code: 0, out: "stored keychain:client-proxy\n" });
+    expect(store.read("client-proxy")).toBe("correct-horse-battery");
+    expect(run(["secret", "has", "client-proxy"]).code).toBe(0);
     const list = run(["secret", "list", "--json"]);
     expect(list.code).toBe(0);
     expect(JSON.parse(list.out)).toEqual([
-      { schemaVersion: 1, item: "school-proxy", stored: true, identities: ["school"] },
+      { schemaVersion: 1, item: "client-proxy", stored: true, identities: ["client"] },
     ]);
     expect(list.out + set.out).not.toContain("correct-horse");
-    expect(run(["secret", "remove", "school-proxy"])).toMatchObject({
+    expect(run(["secret", "remove", "client-proxy"])).toMatchObject({
       code: 0,
-      out: "removed keychain:school-proxy\n",
+      out: "removed keychain:client-proxy\n",
     });
-    expect(run(["secret", "has", "school-proxy"]).code).toBe(1);
+    expect(run(["secret", "has", "client-proxy"]).code).toBe(1);
     expect(run(["secret", "set", "empty"], "").code).toBe(2);
   });
 
   it("reports usage errors with exit 2, as text or JSON", () => {
     expect(run(["add"])).toMatchObject({
       code: 2,
-      err: "turno-browser: add needs an identity id (for example: turno-browser add school)\n",
+      err: "turno-browser: add needs an identity id (for example: turno-browser add work)\n",
     });
     const json = run(["show", "nobody", "--json"]);
     expect(json.code).toBe(2);
@@ -340,30 +340,30 @@ describe("onboarding and offboarding without a terminal", () => {
   it("init --yes --json registers the agent, remove --yes --json takes everything out again", () => {
     const claude = fakeClaude();
     const env = { PATH: pathWith(onPath().PATH, join(sb.home, "agentbin")) };
-    const first = runWith(["init", "--identity", "school", "--agent", "claude-code", "--yes", "--json"], env);
+    const first = runWith(["init", "--identity", "client", "--agent", "claude-code", "--yes", "--json"], env);
     expect(first.code).toBe(0);
     const report = JSON.parse(first.out);
-    expect(report.mcp).toMatchObject({ status: "added", exitCode: 0, output: "add browser-school" });
+    expect(report.mcp).toMatchObject({ status: "added", exitCode: 0, output: "add browser-client" });
     expect(claude.config()).toEqual({
       mcpServers: {
-        "browser-school": { type: "stdio", command: MCP[0], args: [...MCP.slice(1), "--identity", "school"] },
+        "browser-client": { type: "stdio", command: MCP[0], args: [...MCP.slice(1), "--identity", "client"] },
       },
     });
-    const again = runWith(["init", "--identity", "school", "--agent", "claude-code", "--yes", "--json"], env);
+    const again = runWith(["init", "--identity", "client", "--agent", "claude-code", "--yes", "--json"], env);
     expect(JSON.parse(again.out).mcp.status).toBe("already");
     expect(readFileSync(claude.log, "utf8").trim().split("\n")).toHaveLength(1);
 
-    const refused = runWith(["remove", "school"], env);
+    const refused = runWith(["remove", "client"], env);
     expect(refused.code).toBe(2);
     expect(refused.err).toContain("pass --yes");
 
-    const removed = runWith(["remove", "school", "--yes", "--json"], env);
+    const removed = runWith(["remove", "client", "--yes", "--json"], env);
     expect(removed.code, removed.err).toBe(0);
     const r = JSON.parse(removed.out);
     expect(r).toMatchObject({ complete: true, failed: [], left: [] });
     expect(r.deleted.map((d: { kind: string }) => d.kind)).toContain("mcp");
     expect(claude.config()).toEqual({ mcpServers: {} });
-    expect(existsSync(settingsFile("school"))).toBe(false);
+    expect(existsSync(settingsFile("client"))).toBe(false);
   });
 });
 
@@ -375,11 +375,11 @@ describe("shell completion", () => {
       .filter(Boolean);
 
   it("completes commands, identities, setup agents, do actions and flags", () => {
-    expect(run(["add", "school"]).code).toBe(0);
+    expect(run(["add", "client"]).code).toBe(0);
     expect(run(["add", "work"]).code).toBe(0);
     expect(complete("se")).toEqual(["setup", "sessions", "secret", "set"]);
-    expect(complete("show", "")).toEqual(["school", "work"]);
-    expect(complete("tabs", "")).toEqual(["school", "work"]);
+    expect(complete("show", "")).toEqual(["client", "work"]);
+    expect(complete("tabs", "")).toEqual(["client", "work"]);
     expect(complete("setup", "")).toEqual([
       "claude-code",
       "codex",
@@ -391,9 +391,9 @@ describe("shell completion", () => {
     ]);
     expect(complete("setup", "codex", "--identity", "w")).toEqual(["work"]);
     expect(complete("background", "")).toEqual(["status", "start", "stop"]);
-    expect(complete("background", "stop", "s")).toEqual(["school"]);
-    expect(complete("do", "school", "snap")).toEqual(["snapshot"]);
-    expect(complete("show", "school", "--")).toEqual(["--json", "--help"]);
+    expect(complete("background", "stop", "c")).toEqual(["client"]);
+    expect(complete("do", "client", "snap")).toEqual(["snapshot"]);
+    expect(complete("show", "client", "--")).toEqual(["--json", "--help"]);
     expect(complete("import", "")).toEqual([":file"]);
     expect(complete("completion", "")).toEqual(["zsh", "bash", "fish"]);
     // Secret names come from the secret store, which completion never reads.

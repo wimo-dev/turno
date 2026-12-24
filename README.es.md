@@ -195,9 +195,9 @@ Gemini o Antigravity (o una entrada JSON genérica), y no escribe nada. Después
 cuando hace falta:
 
 ```sh
-turno-browser do school open https://example.com
-turno-browser do school snapshot
-turno-browser background stop school
+turno-browser do work open https://example.com
+turno-browser do work snapshot
+turno-browser background stop work
 ```
 
 **Con [turno CLI](packages/turno/README.es.md).** Su gateway corre un solo servidor de navegador

@@ -66,7 +66,7 @@ function viewOf(s: BackgroundState, env: NodeJS.ProcessEnv): ServerView | undefi
 
 function checkId(c: Ctx, id: string | undefined, sub: string): string {
   if (!id)
-    return fail(`background ${sub} needs an identity id (for example: ${c.names.browser} background ${sub} school)`);
+    return fail(`background ${sub} needs an identity id (for example: ${c.names.browser} background ${sub} work)`);
   try {
     c.api.assertIdentityId(id);
   } catch (err) {
@@ -244,6 +244,6 @@ export function backgroundCommand(c: Ctx): Command {
     fallback: "status",
     footer: BACKGROUND_FOOTER,
     prefix: `${b} background`,
-    examples: [`${b} background status`, `${b} background start school --idle 30m`, `${b} background stop school`],
+    examples: [`${b} background status`, `${b} background start work --idle 30m`, `${b} background stop work`],
   });
 }

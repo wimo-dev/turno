@@ -22,7 +22,7 @@ Commands that only read take `--json`. Commands that write take `--dry-run`, kee
 | Accounts | [`turno open`](/docs/reference/cli/open) | open a claude.ai link with an account (default: the session's) |
 | Other machines | [`turno host`](/docs/reference/cli/host) | other machines turno reaches over SSH or Orca: add, list, remove, doctor |
 | MCP servers and outside services | [`turno mcp`](/docs/reference/cli/mcp) | MCP servers behind the lazy gateway, and the gateway daemon itself |
-| MCP servers and outside services | [`turno identity`](/docs/reference/cli/identity) | who acts on outside services: service accounts (linear:work) and browser identities (browser:school) |
+| MCP servers and outside services | [`turno identity`](/docs/reference/cli/identity) | who acts on outside services: service accounts (linear:work) and browser identities (browser:client) |
 | MCP servers and outside services | [`turno secret`](/docs/reference/cli/secret) | store MCP secrets in the Keychain (macOS) or the Secret Service (Linux) |
 | Look | [`turno ui`](/docs/reference/cli/ui) | the status line, its font and icons in every terminal |
 | Maintenance | [`turno status`](/docs/reference/cli/status) | one screen with everything: this folder, profiles and usage, sessions, mcpd and the look |
@@ -75,7 +75,7 @@ Other machines
 MCP servers and outside services
   mcp         MCP servers behind the lazy gateway, and the gateway daemon itself
   identity    who acts on outside services: service accounts (linear:work) and browser identities
-              (browser:school)
+              (browser:client)
   secret      store MCP secrets in the Keychain (macOS) or the Secret Service (Linux)
 
 Look

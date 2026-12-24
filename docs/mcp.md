@@ -359,9 +359,9 @@ Chrome per identity, which every session uses at once, each in its own tabs
 and undo as `turno mcp add`):
 
 ```toml
-[server.browser-school]
+[server.browser-work]
 command = "turno-browser-mcp"
-args = ["--identity", "school"]
+args = ["--identity", "work"]
 scope = "shared"
 exclusive = false  # every agent session at once, each in its own tabs
 idle = "30m"

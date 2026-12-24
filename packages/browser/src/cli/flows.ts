@@ -52,7 +52,7 @@ type Flow = ReturnType<BrowserFunctions["readFlow"]>;
 /** The identity a subcommand names, which must exist. */
 export function needIdentity(c: Ctx, id: string | undefined, sub: string, io: Io): string {
   const n = c.names;
-  if (!id) return fail(`${n.subject}${sub} needs an identity id (for example: ${n.browser} ${sub} school)`);
+  if (!id) return fail(`${n.subject}${sub} needs an identity id (for example: ${n.browser} ${sub} work)`);
   c.api.assertIdentityId(id);
   if (!c.api.identityExists(id, io.env)) return fail(`identity "${id}" does not exist (${n.identity("add", id)})`);
   return id;

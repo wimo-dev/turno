@@ -1,6 +1,6 @@
 ---
 name: browser-identity
-description: Drives a turno browser identity (a Chrome profile the user signed into, served by turno-browser-mcp) from the shell with `turno browser do`. Use it when the user asks to open, read, check or act on a web page with a browser identity ("as school", "with browser:work", "in my signed-in browser"), or wants browser work done and the turno command is there but no browser MCP tools are.
+description: Drives a turno browser identity (a Chrome profile the user signed into, served by turno-browser-mcp) from the shell with `turno browser do`. Use it when the user asks to open, read, check or act on a web page with a browser identity ("as client", "with browser:work", "in my signed-in browser"), or wants browser work done and the turno command is there but no browser MCP tools are.
 ---
 
 # Use a browser identity from the shell

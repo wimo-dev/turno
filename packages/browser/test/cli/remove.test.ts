@@ -50,35 +50,35 @@ function installed(name: string): void {
   if (!sb.env.PATH!.includes(dir)) sb.env.PATH = pathWith(sb.env.PATH, dir);
 }
 
-/** The identity "school" with a vault, a proxy secret, an export and an agent that has it. */
-async function school(): Promise<{ exportFile: string }> {
-  api.addIdentity("school", sb.env);
+/** The identity "client" with a vault, a proxy secret, an export and an agent that has it. */
+async function client(): Promise<{ exportFile: string }> {
+  api.addIdentity("client", sb.env);
   api.writeIdentitySettings(
-    "school",
+    "client",
     {
       proxy: {
         server: "http://proxy.example.com:8080",
         username: "keychain:shared-user",
-        password: "keychain:school-proxy",
+        password: "keychain:client-proxy",
       },
     },
     sb.env,
   );
-  store.write("school-proxy", "pw");
+  store.write("client-proxy", "pw");
   store.write("shared-user", "alice");
   await api.vaultAdd(
-    "school",
+    "client",
     "mail",
     { urls: ["https://mail.example.com"], username: "alice@example.com", password: "hunter2-correct-horse" },
     { env: sb.env },
   );
-  const exportFile = join(sb.home, "school.session");
+  const exportFile = join(sb.home, "client.session");
   writeFileSync(exportFile, JSON.stringify({ format: "turno-browser-session", version: 1 }));
-  recordExportFile("school", exportFile, sb.env);
+  recordExportFile("client", exportFile, sb.env);
   return { exportFile };
 }
 
-/** The identity "work", which uses the same proxy user name item as "school". */
+/** The identity "work", which uses the same proxy user name item as "client". */
 function work(): void {
   api.addIdentity("work", sb.env);
   api.writeIdentitySettings(
@@ -109,30 +109,30 @@ const json = (io: { lines: string[] }) => JSON.parse(io.lines.join("\n"));
 describe("turno-browser remove", () => {
   it("without a terminal needs --yes and deletes nothing; an unknown identity is refused", async () => {
     await expect(cli(api).run("remove", ["nope", "--yes"], fakeIo(sb.env))).rejects.toThrow(/does not exist/);
-    await school();
+    await client();
     // destroy is the documented other name (changeset).
     for (const [cmd, args] of [
-      ["remove", ["school"]],
-      ["remove", ["school", "--json"]],
-      ["destroy", ["school"]],
+      ["remove", ["client"]],
+      ["remove", ["client", "--json"]],
+      ["destroy", ["client"]],
     ] as const)
       await expect(cli(api).run(cmd, [...args], fakeIo(sb.env))).rejects.toThrow(/pass --yes/);
-    expect(api.identityExists("school", sb.env)).toBe(true);
-    expect(store.services()).toContain("school-proxy");
+    expect(api.identityExists("client", sb.env)).toBe(true);
+    expect(store.services()).toContain("client-proxy");
   });
 
   it("--yes deletes the files, the secrets and the agent's entry, keeps what another identity uses, and checks", async () => {
-    const { exportFile } = await school();
+    const { exportFile } = await client();
     work();
     installed("claude");
-    claudeHas("school");
+    claudeHas("client");
     const agent = fakeAgentCli(sb.env);
     const io = fakeIo(sb.env);
-    expect(await cli(api, { exec: agent.exec }).run("remove", ["school", "--yes", "--json"], io)).toBe(0);
+    expect(await cli(api, { exec: agent.exec }).run("remove", ["client", "--yes", "--json"], io)).toBe(0);
     const r = json(io);
     expect(r).toMatchObject({
       schemaVersion: 1,
-      identity: "school",
+      identity: "client",
       dryRun: false,
       complete: true,
       failed: [],
@@ -144,24 +144,24 @@ describe("turno-browser remove", () => {
     expect(deleted).toEqual(
       expect.arrayContaining([
         "claude-code",
-        "turno-browser/vault/school/mail",
-        "school-proxy",
-        "~/.local/share/turno/browser/identities/school",
-        "~/.local/share/turno/browser/identities/school.json",
-        "~/.local/share/turno/browser/identities/school.vault.json",
-        "~/school.session",
+        "turno-browser/vault/client/mail",
+        "client-proxy",
+        "~/.local/share/turno/browser/identities/client",
+        "~/.local/share/turno/browser/identities/client.json",
+        "~/.local/share/turno/browser/identities/client.vault.json",
+        "~/client.session",
       ]),
     );
     expect(r.kept).toEqual([
       expect.objectContaining({ kind: "keychain", item: "shared-user", reason: 'also used by identity "work"' }),
     ]);
-    expect(agent.calls).toEqual([["claude", "mcp", "remove", "--scope", "user", "browser-school"]]);
+    expect(agent.calls).toEqual([["claude", "mcp", "remove", "--scope", "user", "browser-client"]]);
     expect(agent.config().mcpServers).toEqual({});
     expect(store.services().sort()).toEqual(["shared-user"]);
     for (const f of [
-      identityDir("school", sb.env),
-      identitySettingsPath("school", sb.env),
-      vaultPath("school", sb.env),
+      identityDir("client", sb.env),
+      identitySettingsPath("client", sb.env),
+      vaultPath("client", sb.env),
     ])
       expect(existsSync(f)).toBe(false);
     expect(existsSync(exportFile)).toBe(false);
@@ -169,17 +169,17 @@ describe("turno-browser remove", () => {
   });
 
   it("lists what it cannot remove under left, with the step to do by hand, and exits 1", async () => {
-    await school();
+    await client();
     mkdirSync(join(sb.home, ".cursor"));
     writeFileSync(
       join(sb.home, ".cursor", "mcp.json"),
       JSON.stringify({
-        mcpServers: { "browser-school": { command: "turno-browser-mcp", args: ["--identity", "school"] } },
+        mcpServers: { "browser-client": { command: "turno-browser-mcp", args: ["--identity", "client"] } },
       }),
     );
-    claudeHas("school"); // claude is not on the PATH here
+    claudeHas("client"); // claude is not on the PATH here
     const io = fakeIo(sb.env);
-    expect(await cli(api, { exec: fakeAgentCli(sb.env).exec }).run("remove", ["school", "--yes", "--json"], io)).toBe(
+    expect(await cli(api, { exec: fakeAgentCli(sb.env).exec }).run("remove", ["client", "--yes", "--json"], io)).toBe(
       1,
     );
     const r = json(io);
@@ -197,21 +197,21 @@ describe("turno-browser remove", () => {
           kind: "mcp",
           agent: "cursor",
           file: "~/.cursor/mcp.json",
-          command: 'delete the "browser-school" entry from ~/.cursor/mcp.json',
+          command: 'delete the "browser-client" entry from ~/.cursor/mcp.json',
         }),
         expect.objectContaining({
           kind: "mcp",
           agent: "claude-code",
-          command: "claude mcp remove --scope user browser-school",
+          command: "claude mcp remove --scope user browser-client",
           reason: "claude is not on the PATH, so Claude Code cannot be reached",
         }),
       ]),
     );
-    expect(api.identityExists("school", sb.env)).toBe(false);
+    expect(api.identityExists("client", sb.env)).toBe(false);
   });
 
   it("asks on a terminal, deletes nothing on a no, and tells the host once the identity is gone", async () => {
-    await school();
+    await client();
     const answer = { yes: false };
     const notes: string[] = [];
     const host = {
@@ -219,19 +219,19 @@ describe("turno-browser remove", () => {
       removed: (id: string) => notes.push(id),
     };
     const c = cli(api, { interactive: () => true, confirm: async () => answer.yes }, host);
-    expect(await c.run("remove", ["school"], fakeIo(sb.env))).toBe(1);
-    expect(api.identityExists("school", sb.env)).toBe(true);
+    expect(await c.run("remove", ["client"], fakeIo(sb.env))).toBe(1);
+    expect(api.identityExists("client", sb.env)).toBe(true);
     expect(notes).toEqual([]);
     answer.yes = true;
-    expect(await c.run("remove", ["school"], fakeIo(sb.env))).toBe(0);
-    expect(api.identityExists("school", sb.env)).toBe(false);
-    expect(notes).toEqual(["school"]);
+    expect(await c.run("remove", ["client"], fakeIo(sb.env))).toBe(0);
+    expect(api.identityExists("client", sb.env)).toBe(false);
+    expect(notes).toEqual(["client"]);
   });
 
   it("--dry-run --json lists the plan and changes nothing", async () => {
-    await school();
+    await client();
     const io = fakeIo(sb.env);
-    expect(await cli(api).run("remove", ["school", "--dry-run", "--json"], io)).toBe(0);
+    expect(await cli(api).run("remove", ["client", "--dry-run", "--json"], io)).toBe(0);
     const r = json(io);
     expect(r).toMatchObject({ dryRun: true, complete: null, deleted: [] });
     expect(r.planned.map((p: { what: string }) => p.what)).toEqual(
@@ -241,8 +241,8 @@ describe("turno-browser remove", () => {
         "profile (cookies, saved sign-ins)",
       ]),
     );
-    expect(api.identityExists("school", sb.env)).toBe(true);
-    expect(store.services()).toContain("turno-browser/vault/school/mail");
+    expect(api.identityExists("client", sb.env)).toBe(true);
+    expect(store.services()).toContain("turno-browser/vault/client/mail");
   });
 
   // Its stand-ins are POSIX: a SingletonLock for Chrome, and servers told apart by their HOME,
@@ -250,7 +250,7 @@ describe("turno-browser remove", () => {
   it.skipIf(process.platform === "win32")(
     "stops the background server, the Chrome on the profile and the identity's servers first",
     async () => {
-      await school();
+      await client();
       const script = join(sb.home, "turno-browser-mcp");
       writeFileSync(script, "setInterval(() => {}, 1000);\n");
       const start = (args: string[], env: NodeJS.ProcessEnv = sb.env) => {
@@ -258,23 +258,23 @@ describe("turno-browser remove", () => {
         children.push(child);
         return child.pid!;
       };
-      const background = start(["--identity", "school", "--background"]);
-      mkdirSync(join(identityStateDir("school", sb.env), "background"), { recursive: true });
+      const background = start(["--identity", "client", "--background"]);
+      mkdirSync(join(identityStateDir("client", sb.env), "background"), { recursive: true });
       writeFileSync(
-        backgroundStatePath("school", sb.env),
-        JSON.stringify({ v: 1, pid: background, identity: "school", version: "0", startedAt: "s", idleMs: 0 }),
+        backgroundStatePath("client", sb.env),
+        JSON.stringify({ v: 1, pid: background, identity: "client", version: "0", startedAt: "s", idleMs: 0 }),
       );
-      const stdio = start(["--identity", "school"]);
+      const stdio = start(["--identity", "client"]);
       writeFileSync(
-        runtimeLockPath("school", sb.env),
+        runtimeLockPath("client", sb.env),
         JSON.stringify({ nodePid: stdio, holder: "mcp", startedAt: "s" }),
       );
-      const chrome = start([`--user-data-dir=${identityDir("school", sb.env)}`]);
-      symlinkSync(`${hostname()}-${chrome}`, join(identityDir("school", sb.env), "SingletonLock"));
-      const idle = start(["--identity", "school"]); // an agent's server that never opened Chrome
+      const chrome = start([`--user-data-dir=${identityDir("client", sb.env)}`]);
+      symlinkSync(`${hostname()}-${chrome}`, join(identityDir("client", sb.env), "SingletonLock"));
+      const idle = start(["--identity", "client"]); // an agent's server that never opened Chrome
       const other = start(["--identity", "work"]);
       // The same id under another HOME is another machine's identity as far as this one goes.
-      const elsewhere = start(["--identity", "school"], { ...sb.env, HOME: join(sb.home, "elsewhere") });
+      const elsewhere = start(["--identity", "client"], { ...sb.env, HOME: join(sb.home, "elsewhere") });
       // Each child is in the process table with its arguments before remove looks.
       const pids = [background, stdio, chrome, idle, other, elsewhere];
       for (let i = 0; i < 100; i++) {
@@ -284,7 +284,7 @@ describe("turno-browser remove", () => {
       }
 
       const io = fakeIo(sb.env);
-      expect(await cli(api).run("remove", ["school", "--yes", "--json"], io)).toBe(0);
+      expect(await cli(api).run("remove", ["client", "--yes", "--json"], io)).toBe(0);
       const r = json(io);
       expect(
         r.deleted
@@ -299,29 +299,29 @@ describe("turno-browser remove", () => {
   );
 
   it("keeps Chrome's own cookie key with keychain system, and reads the sites of a broken vault index", async () => {
-    api.addIdentity("school", sb.env);
-    api.writeIdentitySettings("school", { keychain: "system" }, sb.env);
-    writeFileSync(vaultPath("school", sb.env), '{"version":1,"sites":{"github":{"origins":["https://github.com"],');
-    store.write("turno-browser/vault/school/github", "{}");
+    api.addIdentity("client", sb.env);
+    api.writeIdentitySettings("client", { keychain: "system" }, sb.env);
+    writeFileSync(vaultPath("client", sb.env), '{"version":1,"sites":{"github":{"origins":["https://github.com"],');
+    store.write("turno-browser/vault/client/github", "{}");
     const io = fakeIo(sb.env);
-    expect(await cli(api).run("remove", ["school", "--yes", "--json"], io)).toBe(0);
+    expect(await cli(api).run("remove", ["client", "--yes", "--json"], io)).toBe(0);
     const r = json(io);
     expect(r.kept).toEqual([expect.objectContaining({ item: "Chrome Safe Storage", what: "Chrome's cookie key" })]);
     expect(store.services()).toEqual([]);
   });
 
   it("runs the agent's command against the config folder the registration went to", async () => {
-    api.addIdentity("school", sb.env);
+    api.addIdentity("client", sb.env);
     installed("claude");
     const profile = { ...sb.env, CLAUDE_CONFIG_DIR: join(sb.home, ".claude-work") };
-    claudeHas("school", profile);
-    recordRegistration("school", sb.env, {
+    claudeHas("client", profile);
+    recordRegistration("client", sb.env, {
       agent: "claude-code",
-      server: "browser-school",
+      server: "browser-client",
       file: join(profile.CLAUDE_CONFIG_DIR!, ".claude.json"),
       at: "2026-11-20T00:00:00.000Z",
     });
-    expect(readRegistrations("school", sb.env)).toHaveLength(1);
+    expect(readRegistrations("client", sb.env)).toHaveLength(1);
     const seen: (string | undefined)[] = [];
     const inner = fakeAgentCli(profile);
     const exec: ExecCommand = async (command, args, env) => {
@@ -329,7 +329,7 @@ describe("turno-browser remove", () => {
       return inner.exec(command, args, env);
     };
     const io = fakeIo(sb.env);
-    expect(await cli(api, { exec }).run("remove", ["school", "--yes", "--json"], io)).toBe(0);
+    expect(await cli(api, { exec }).run("remove", ["client", "--yes", "--json"], io)).toBe(0);
     expect(seen).toEqual([profile.CLAUDE_CONFIG_DIR]);
     expect(JSON.parse(readFileSync(join(profile.CLAUDE_CONFIG_DIR!, ".claude.json"), "utf8")).mcpServers).toEqual({});
   });
@@ -338,37 +338,37 @@ describe("turno-browser remove", () => {
     const file = join(sb.home, ".gemini", "config", "mcp_config.json");
     mkdirSync(join(file, ".."), { recursive: true });
     for (const disabled of [true, false]) {
-      api.addIdentity("school", sb.env);
-      const entry = { command: "turno-browser-mcp", args: ["--identity", "school"], disabled };
-      writeFileSync(file, JSON.stringify({ mcpServers: { "browser-school": entry } }));
+      api.addIdentity("client", sb.env);
+      const entry = { command: "turno-browser-mcp", args: ["--identity", "client"], disabled };
+      writeFileSync(file, JSON.stringify({ mcpServers: { "browser-client": entry } }));
       const calls: string[][] = [];
       const exec: ExecCommand = async (command, args) => {
         calls.push([command, ...args]);
         writeFileSync(file, JSON.stringify({ mcpServers: {} }));
         return { code: 0, output: "" };
       };
-      expect(await cli(api, { exec }).run("remove", ["school", "--yes", "--json"], fakeIo(sb.env))).toBe(0);
-      expect(calls).toEqual([["agy", "mcp", "remove", "browser-school"]]);
+      expect(await cli(api, { exec }).run("remove", ["client", "--yes", "--json"], fakeIo(sb.env))).toBe(0);
+      expect(calls).toEqual([["agy", "mcp", "remove", "browser-client"]]);
     }
   });
 
   it("reads agent files with comments, and lists one it cannot parse as not checked unless no key names the server", async () => {
-    api.addIdentity("school", sb.env);
-    writeFileSync(join(sb.home, ".claude.json"), '{"mcpServers":{"browser-school":{"command":"turno-browser-mcp",');
+    api.addIdentity("client", sb.env);
+    writeFileSync(join(sb.home, ".claude.json"), '{"mcpServers":{"browser-client":{"command":"turno-browser-mcp",');
     mkdirSync(join(sb.home, ".gemini"));
-    writeFileSync(join(sb.home, ".gemini", "settings.json"), '{ "mcpServers": { "browser-school-laptop": {');
+    writeFileSync(join(sb.home, ".gemini", "settings.json"), '{ "mcpServers": { "browser-client-laptop": {');
     mkdirSync(join(sb.home, ".cursor"));
     writeFileSync(
       join(sb.home, ".cursor", "mcp.json"),
-      '{\n  // turno\n  "mcpServers": { "browser-school": { "command": "turno-browser-mcp", /* id */ "args": ["--identity", "school",], }, },\n}',
+      '{\n  // turno\n  "mcpServers": { "browser-client": { "command": "turno-browser-mcp", /* id */ "args": ["--identity", "client",], }, },\n}',
     );
     const dry = fakeIo(sb.env);
-    expect(await cli(api).run("remove", ["school", "--dry-run"], dry)).toBe(0);
+    expect(await cli(api).run("remove", ["client", "--dry-run"], dry)).toBe(0);
     expect(slashes(dry.lines.join("\n"))).toContain(
-      "could not check Claude Code's MCP server browser-school in ~/.claude.json: could not read the file: not valid JSON",
+      "could not check Claude Code's MCP server browser-client in ~/.claude.json: could not read the file: not valid JSON",
     );
     const io = fakeIo(sb.env);
-    expect(await cli(api).run("remove", ["school", "--yes", "--json"], io)).toBe(1);
+    expect(await cli(api).run("remove", ["client", "--yes", "--json"], io)).toBe(1);
     const r = json(io);
     expect(r.complete).toBe(false);
     expect(r.left).toEqual([
@@ -381,34 +381,34 @@ describe("turno-browser remove", () => {
       expect.objectContaining({ kind: "mcp", agent: "cursor", reason: "Cursor has no command that removes it" }),
     ]);
     expect(r.left[1].unchecked).toBeUndefined();
-    expect(api.identityExists("school", sb.env)).toBe(false);
+    expect(api.identityExists("client", sb.env)).toBe(false);
   });
 
   it("lists a recorded registration in a file the agent's own command does not change as not checked", async () => {
-    api.addIdentity("school", sb.env);
+    api.addIdentity("client", sb.env);
     const file = join(sb.home, "elsewhere", ".gemini", "settings.json");
     mkdirSync(join(file, ".."), { recursive: true });
     writeFileSync(
       file,
       JSON.stringify({
-        mcpServers: { "browser-school": { command: "turno-browser-mcp", args: ["--identity", "school"] } },
+        mcpServers: { "browser-client": { command: "turno-browser-mcp", args: ["--identity", "client"] } },
       }),
     );
-    recordRegistration("school", sb.env, {
+    recordRegistration("client", sb.env, {
       agent: "gemini",
-      server: "browser-school",
+      server: "browser-client",
       file,
       at: "2026-11-20T00:00:00.000Z",
     });
     const agent = fakeAgentCli(sb.env);
     const io = fakeIo(sb.env);
-    expect(await cli(api, { exec: agent.exec }).run("remove", ["school", "--yes", "--json"], io)).toBe(1);
+    expect(await cli(api, { exec: agent.exec }).run("remove", ["client", "--yes", "--json"], io)).toBe(1);
     expect(agent.calls).toEqual([]);
     expect(json(io).left.map((l: { command: string }) => ({ ...l, command: slashes(l.command) }))).toEqual([
       expect.objectContaining({
         kind: "mcp",
         agent: "gemini",
-        command: 'delete the "browser-school" entry from ~/elsewhere/.gemini/settings.json',
+        command: 'delete the "browser-client" entry from ~/elsewhere/.gemini/settings.json',
         reason: expect.stringMatching(/own command changes/),
         unchecked: true,
       }),
@@ -416,12 +416,12 @@ describe("turno-browser remove", () => {
   });
 
   it("lists a turno-browser-mcp for the id whose environment it cannot read, in the plan and the check", async () => {
-    api.addIdentity("school", sb.env);
+    api.addIdentity("client", sb.env);
     const pid = 4_194_000; // no such process, so its environment cannot be read
     const table = () =>
-      new Map([[pid, { pid, ppid: 1, pgid: pid, command: "node /opt/turno-browser-mcp --identity school" }]]);
+      new Map([[pid, { pid, ppid: 1, pgid: pid, command: "node /opt/turno-browser-mcp --identity client" }]]);
     const options = { env: sb.env, exec: fakeAgentCli(sb.env).exec, procTable: table, store: null };
-    const plan = await planRemoval("school", options);
+    const plan = await planRemoval("client", options);
     expect(plan.left).toEqual([expect.objectContaining({ kind: "process", pid, unchecked: true })]);
     const report = await runRemoval(plan, options);
     expect(report.complete).toBe(false);
@@ -434,19 +434,19 @@ describe("turno-browser remove", () => {
   it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     "keeps an identity.json and a vault index it cannot read, with the secrets they name, until a later run can read them",
     async () => {
-      await school();
-      const files = [identitySettingsPath("school", sb.env), vaultPath("school", sb.env)];
+      await client();
+      const files = [identitySettingsPath("client", sb.env), vaultPath("client", sb.env)];
       for (const f of files) chmodSync(f, 0o000);
       const io = fakeIo(sb.env);
-      expect(await cli(api).run("remove", ["school", "--yes", "--json"], io)).toBe(1);
+      expect(await cli(api).run("remove", ["client", "--yes", "--json"], io)).toBe(1);
       expect(json(io).left).toEqual([
         expect.objectContaining({ kind: "path", what: "identity.json", unchecked: true }),
         expect.objectContaining({ kind: "path", what: "vault index", unchecked: true }),
       ]);
       for (const f of files) expect(existsSync(f)).toBe(true);
-      expect(store.services()).toEqual(expect.arrayContaining(["school-proxy", "turno-browser/vault/school/mail"]));
+      expect(store.services()).toEqual(expect.arrayContaining(["client-proxy", "turno-browser/vault/client/mail"]));
       for (const f of files) chmodSync(f, 0o600);
-      expect(await cli(api).run("remove", ["school", "--yes", "--json"], fakeIo(sb.env))).toBe(0);
+      expect(await cli(api).run("remove", ["client", "--yes", "--json"], fakeIo(sb.env))).toBe(0);
       expect(store.services()).toEqual([]);
     },
   );
@@ -463,7 +463,7 @@ describe("turno-browser remove", () => {
       },
     };
     const plan = {
-      id: "school",
+      id: "client",
       exists: true,
       items: [{ kind: "keychain" as const, what: "x secret", item: "x" }],
       kept: [],
@@ -479,23 +479,23 @@ describe("turno-browser remove", () => {
     expect(report.deleted[0]!.error).toBeUndefined();
   });
   it("keeps a registrations or exports record it cannot parse, with the state folder, as not checked", async () => {
-    api.addIdentity("school", sb.env);
-    const state = identityStateDir("school", sb.env);
+    api.addIdentity("client", sb.env);
+    const state = identityStateDir("client", sb.env);
     mkdirSync(state, { recursive: true });
     for (const f of ["agents.json", "exports.json"]) writeFileSync(join(state, f), '{"version":1,');
     // Recording another registration or export does not rewrite them.
-    const reg = { agent: "codex" as const, server: "browser-school", file: "x", at: "2026-12-01T00:00:00.000Z" };
-    expect(() => recordRegistration("school", sb.env, reg)).toThrow(/left as it is/);
-    expect(() => recordExportFile("school", join(sb.home, "x.session"), sb.env)).toThrow(/left as it is/);
+    const reg = { agent: "codex" as const, server: "browser-client", file: "x", at: "2026-12-01T00:00:00.000Z" };
+    expect(() => recordRegistration("client", sb.env, reg)).toThrow(/left as it is/);
+    expect(() => recordExportFile("client", join(sb.home, "x.session"), sb.env)).toThrow(/left as it is/);
     for (const f of ["agents.json", "exports.json"]) expect(readFileSync(join(state, f), "utf8")).toBe('{"version":1,');
     const io = fakeIo(sb.env);
-    expect(await cli(api).run("remove", ["school", "--yes", "--json"], io)).toBe(1);
+    expect(await cli(api).run("remove", ["client", "--yes", "--json"], io)).toBe(1);
     expect(json(io).left).toEqual([
       expect.objectContaining({ kind: "path", what: expect.stringMatching(/agent registrations/), unchecked: true }),
       expect.objectContaining({ kind: "path", what: expect.stringMatching(/session exports/), unchecked: true }),
     ]);
     for (const f of ["agents.json", "exports.json"]) expect(existsSync(join(state, f))).toBe(true);
-    expect(existsSync(identityDir("school", sb.env))).toBe(false);
+    expect(existsSync(identityDir("client", sb.env))).toBe(false);
   });
 
   it("reads Codex servers written with dotted keys or inline tables, and lists one in another form as not checked", async () => {
@@ -503,42 +503,42 @@ describe("turno-browser remove", () => {
     const config = join(sb.home, ".codex", "config.toml");
     mkdirSync(join(config, ".."), { recursive: true });
     const forms = [
-      'mcp_servers.browser-school = { command = "turno-browser-mcp", args = ["--identity", "school"] }',
-      '[mcp_servers]\n"browser-school".command = "turno-browser-mcp"\n"browser-school".args = ["--identity", "school"]',
-      'mcp_servers."browser-school".command = "turno-browser-mcp" # turno',
-      '[mcp_servers.browser-school]\ncommand = "turno-browser-mcp"\n[mcp_servers.browser-school.env]\nA = "1"',
+      'mcp_servers.browser-client = { command = "turno-browser-mcp", args = ["--identity", "client"] }',
+      '[mcp_servers]\n"browser-client".command = "turno-browser-mcp"\n"browser-client".args = ["--identity", "client"]',
+      'mcp_servers."browser-client".command = "turno-browser-mcp" # turno',
+      '[mcp_servers.browser-client]\ncommand = "turno-browser-mcp"\n[mcp_servers.browser-client.env]\nA = "1"',
     ];
-    api.addIdentity("school", sb.env);
+    api.addIdentity("client", sb.env);
     for (const form of forms) {
       writeFileSync(config, `model = "x"\n${form}\n`);
-      const plan = await planRemoval("school", { env: sb.env, exec: fakeAgentCli(sb.env).exec, store: null });
+      const plan = await planRemoval("client", { env: sb.env, exec: fakeAgentCli(sb.env).exec, store: null });
       expect(plan.items.filter((i) => i.kind === "mcp")).toEqual([
-        expect.objectContaining({ agent: "codex", command: "codex mcp remove browser-school" }),
+        expect.objectContaining({ agent: "codex", command: "codex mcp remove browser-client" }),
       ]);
       expect(plan.left).toEqual([]);
     }
     // A form not read, and a server whose args are spread over several lines.
     for (const form of [
-      '[[mcp_servers]]\nname = "browser-school"\n',
-      '[mcp_servers.browser-school]\ncommand = "node"\nargs = [\n  "turno-browser-mcp",\n  "--identity",\n  "school",\n]\n',
+      '[[mcp_servers]]\nname = "browser-client"\n',
+      '[mcp_servers.browser-client]\ncommand = "node"\nargs = [\n  "turno-browser-mcp",\n  "--identity",\n  "client",\n]\n',
     ]) {
       writeFileSync(config, form);
-      const plan = await planRemoval("school", { env: sb.env, exec: fakeAgentCli(sb.env).exec, store: null });
+      const plan = await planRemoval("client", { env: sb.env, exec: fakeAgentCli(sb.env).exec, store: null });
       expect(plan.items.filter((i) => i.kind === "mcp")).toEqual([]);
       expect(plan.left).toEqual([expect.objectContaining({ kind: "mcp", agent: "codex", unchecked: true })]);
     }
   });
 
   it("checks what was done when a process does not stop", async () => {
-    api.addIdentity("school", sb.env);
+    api.addIdentity("client", sb.env);
     const gone = 4_194_001; // no such process
     const plan = {
-      id: "school",
+      id: "client",
       exists: true,
       // This test's own process stands for a server that does not stop.
       items: [
         { kind: "process" as const, what: "background server", pid: process.pid },
-        { kind: "path" as const, what: "profile", path: identityDir("school", sb.env) },
+        { kind: "path" as const, what: "profile", path: identityDir("client", sb.env) },
       ],
       kept: [],
       left: [
@@ -562,13 +562,13 @@ describe("turno-browser remove", () => {
     expect(report.left).toEqual([
       expect.objectContaining({ kind: "path", reason: "not removed: a process of the identity did not stop" }),
     ]);
-    expect(existsSync(identityDir("school", sb.env))).toBe(true);
+    expect(existsSync(identityDir("client", sb.env))).toBe(true);
   });
 
   describe("on Windows, with a Chrome stopped that has ended and still holds the profile", () => {
     // Read through a process table and a lockfile given here, so it runs on every system.
     const reads = (locked: () => boolean) => {
-      const dir = identityDir("school", sb.env);
+      const dir = identityDir("client", sb.env);
       const table = new Map([
         [
           900,
@@ -578,11 +578,11 @@ describe("turno-browser remove", () => {
       return { platform: "win32" as const, table, locked, alive: () => false, selfPid: 7, waitMs: 5_000 };
     };
     const profilePlan = () => ({
-      id: "school",
+      id: "client",
       exists: true,
       items: [
         { kind: "keychain" as const, what: "x secret", item: "x" },
-        { kind: "path" as const, what: "profile", path: identityDir("school", sb.env) },
+        { kind: "path" as const, what: "profile", path: identityDir("client", sb.env) },
       ],
       kept: [],
       left: [],
@@ -611,27 +611,27 @@ describe("turno-browser remove", () => {
     };
 
     it("waits for it to let go, then deletes the profile", async () => {
-      api.addIdentity("school", sb.env);
+      api.addIdentity("client", sb.env);
       let checks = 0;
       const report = await run(reads(() => ++checks <= 3));
       expect(checks).toBeGreaterThan(3);
       expect(report.complete).toBe(true);
       expect(removed).toEqual(["x"]);
-      expect(existsSync(identityDir("school", sb.env))).toBe(false);
+      expect(existsSync(identityDir("client", sb.env))).toBe(false);
     });
 
     it("removes nothing while it still holds the profile, and says why", async () => {
-      api.addIdentity("school", sb.env);
+      api.addIdentity("client", sb.env);
       const report = await run({ ...reads(() => true), waitMs: 100 });
       expect(report.complete).toBe(false);
       const reason =
-        'not removed: browser identity "school" is held by a Chrome that has ended and is still shutting down (pid 900). Try again in a moment.';
+        'not removed: browser identity "client" is held by a Chrome that has ended and is still shutting down (pid 900). Try again in a moment.';
       expect(report.left).toEqual([
         expect.objectContaining({ kind: "keychain", reason }),
         expect.objectContaining({ kind: "path", reason }),
       ]);
       expect(removed).toEqual([]);
-      expect(existsSync(identityDir("school", sb.env))).toBe(true);
+      expect(existsSync(identityDir("client", sb.env))).toBe(true);
     });
   });
 
@@ -639,31 +639,31 @@ describe("turno-browser remove", () => {
   it.skipIf(process.platform === "win32")(
     "removes a profile whose lock names a live process that is not Chrome",
     async () => {
-      api.addIdentity("school", sb.env);
+      api.addIdentity("client", sb.env);
       // A Chrome that crashed left its lock; its pid now belongs to this test's process.
-      symlinkSync(`${hostname()}-${process.pid}`, join(identityDir("school", sb.env), "SingletonLock"));
+      symlinkSync(`${hostname()}-${process.pid}`, join(identityDir("client", sb.env), "SingletonLock"));
       const report = await runRemoval(
         {
-          id: "school",
+          id: "client",
           exists: true,
-          items: [{ kind: "path" as const, what: "profile", path: identityDir("school", sb.env) }],
+          items: [{ kind: "path" as const, what: "profile", path: identityDir("client", sb.env) }],
           kept: [],
           left: [],
         },
         { env: sb.env, exec: fakeAgentCli(sb.env).exec, procTable: () => new Map(), store: null },
       );
       expect(report.complete, JSON.stringify(report.left)).toBe(true);
-      expect(existsSync(identityDir("school", sb.env))).toBe(false);
+      expect(existsSync(identityDir("client", sb.env))).toBe(false);
     },
   );
 
   it("names a secret it cannot check with the command that deletes it, in turno-browser's names and in turno's", async () => {
-    await school();
+    await client();
     // turno's mcp.toml cannot be read (a folder in its place), so no secret can be checked.
     mkdirSync(join(turnoRoots(sb.env).config, "mcp.toml"), { recursive: true });
     const options = { env: sb.env, exec: fakeAgentCli(sb.env).exec, store: null };
     const commandFor = async (item: string) =>
-      (await planRemoval("school", options)).left.find((l) => l.item === item && l.unchecked)?.command;
+      (await planRemoval("client", options)).left.find((l) => l.item === item && l.unchecked)?.command;
     useNames(STANDALONE_NAMES);
     expect(await commandFor("shared-user")).toBe("turno-browser secret remove shared-user, once nothing else uses it");
     useNames(TURNO_NAMES);
@@ -684,16 +684,16 @@ describe("turno-browser remove", () => {
   it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     "lists an identities folder it cannot list, a half-written vault copy and an export it cannot read, and keeps them",
     async () => {
-      const { exportFile } = await school();
+      const { exportFile } = await client();
       work();
-      const copy = `${vaultPath("school", sb.env)}.123.tmp`;
+      const copy = `${vaultPath("client", sb.env)}.123.tmp`;
       writeFileSync(copy, "{}");
       chmodSync(copy, 0o000);
       chmodSync(exportFile, 0o000);
-      const identities = join(identitySettingsPath("school", sb.env), "..");
+      const identities = join(identitySettingsPath("client", sb.env), "..");
       const options = { env: sb.env, exec: fakeAgentCli(sb.env).exec, store: null };
       try {
-        let plan = await planRemoval("school", options);
+        let plan = await planRemoval("client", options);
         expect(plan.left.filter((l) => l.unchecked)).toEqual([
           expect.objectContaining({ kind: "path", path: copy, what: "half-written vault index", unchecked: true }),
           expect.objectContaining({ kind: "path", path: exportFile, what: "session export", unchecked: true }),
@@ -702,7 +702,7 @@ describe("turno-browser remove", () => {
         expect(plan.items.map((i) => i.path)).not.toContain(exportFile);
         // A folder it can enter but not list: the files it names still read.
         chmodSync(identities, 0o300);
-        plan = await planRemoval("school", options);
+        plan = await planRemoval("client", options);
         expect(plan.left).toEqual(
           expect.arrayContaining([
             expect.objectContaining({ kind: "path", what: "identities folder", unchecked: true }),

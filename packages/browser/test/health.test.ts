@@ -188,12 +188,12 @@ describe("health record", () => {
   const check = { url: "https://mail.example.com/", text: "Inbox" };
 
   it("is stored per identity and cleared after a login", () => {
-    expect(readHealth("school", sb.env)).toBeUndefined();
-    writeHealth("school", sb.env, { status: "needs_auth", url: check.url, checkedAt: NOW.toISOString(), detail: "x" });
-    expect(slashes(healthPath("school", sb.env))).toMatch(/state\/turno\/browser\/identities\/school\/health\.json$/);
-    expect(readHealth("school", sb.env)).toMatchObject({ status: "needs_auth" });
-    clearHealth("school", sb.env);
-    expect(readHealth("school", sb.env)).toBeUndefined();
+    expect(readHealth("work", sb.env)).toBeUndefined();
+    writeHealth("work", sb.env, { status: "needs_auth", url: check.url, checkedAt: NOW.toISOString(), detail: "x" });
+    expect(slashes(healthPath("work", sb.env))).toMatch(/state\/turno\/browser\/identities\/work\/health\.json$/);
+    expect(readHealth("work", sb.env)).toMatchObject({ status: "needs_auth" });
+    clearHealth("work", sb.env);
+    expect(readHealth("work", sb.env)).toBeUndefined();
   });
 
   it("is due when missing, failed, for another URL, or an ok older than 30 minutes", () => {
@@ -208,15 +208,15 @@ describe("health record", () => {
 
   it("tells the agent exactly what to ask the user", () => {
     expect(
-      needsAuthMessage("school", {
+      needsAuthMessage("work", {
         status: "needs_auth",
         url: check.url,
         checkedAt: NOW.toISOString(),
         detail: 'the page did not show "Inbox"',
       }),
     ).toBe(
-      `NEEDS_AUTH: browser identity "school" is not signed in: the page did not show "Inbox" at ${check.url} (checked ${NOW.toISOString()}). ` +
-        "Ask the user to run `turno-browser login school`, sign in and close the window, then call this tool again.",
+      `NEEDS_AUTH: browser identity "work" is not signed in: the page did not show "Inbox" at ${check.url} (checked ${NOW.toISOString()}). ` +
+        "Ask the user to run `turno-browser login work`, sign in and close the window, then call this tool again.",
     );
   });
 });

@@ -170,12 +170,12 @@ describe("precedence: server flags, then identity.json browser, then Google Chro
 
 describe("identity.json browser", () => {
   it("is format 13, takes a name or an absolute path, and not with another engine", () => {
-    addIdentity("school", sb.env);
-    expect(writeIdentitySettings("school", { browser: "brave" }, sb.env)).toMatchObject({ version: 13 });
-    writeIdentitySettings("school", { browser: "/opt/thorium/thorium" }, sb.env);
-    expect(readIdentitySettings("school", sb.env)?.browser).toBe("/opt/thorium/thorium");
-    expect(() => writeIdentitySettings("school", { browser: "firefox" }, sb.env)).toThrow(/browser must be "chrome"/);
-    expect(() => writeIdentitySettings("school", { engine: "lightpanda" }, sb.env)).toThrow(
+    addIdentity("work", sb.env);
+    expect(writeIdentitySettings("work", { browser: "brave" }, sb.env)).toMatchObject({ version: 13 });
+    writeIdentitySettings("work", { browser: "/opt/thorium/thorium" }, sb.env);
+    expect(readIdentitySettings("work", sb.env)?.browser).toBe("/opt/thorium/thorium");
+    expect(() => writeIdentitySettings("work", { browser: "firefox" }, sb.env)).toThrow(/browser must be "chrome"/);
+    expect(() => writeIdentitySettings("work", { engine: "lightpanda" }, sb.env)).toThrow(
       /browser does not go with engine "lightpanda"/,
     );
   });
@@ -202,18 +202,18 @@ describe("switching the browser of a profile", () => {
 
   it("set refuses the switch on a used profile and does it with --force", async () => {
     const api = await real();
-    addIdentity("school", sb.env);
-    await cli(api).run("set", ["school", "--browser", "chrome-for-testing"], fakeIo(sb.env));
-    expect(readIdentitySettings("school", sb.env)?.browser).toBe("chrome-for-testing");
-    used("school", "156.0.8078.4");
-    expect(profileLastVersion(identityDir("school", sb.env))).toBe("156.0.8078.4");
-    await expect(cli(api).run("set", ["school", "--browser", ""], fakeIo(sb.env))).rejects.toThrow(
-      /not switching the browser of "school": the profile was last opened by Chrome for Testing .* --force switches anyway/,
+    addIdentity("work", sb.env);
+    await cli(api).run("set", ["work", "--browser", "chrome-for-testing"], fakeIo(sb.env));
+    expect(readIdentitySettings("work", sb.env)?.browser).toBe("chrome-for-testing");
+    used("work", "156.0.8078.4");
+    expect(profileLastVersion(identityDir("work", sb.env))).toBe("156.0.8078.4");
+    await expect(cli(api).run("set", ["work", "--browser", ""], fakeIo(sb.env))).rejects.toThrow(
+      /not switching the browser of "work": the profile was last opened by Chrome for Testing .* --force switches anyway/,
     );
-    expect(readIdentitySettings("school", sb.env)?.browser).toBe("chrome-for-testing");
+    expect(readIdentitySettings("work", sb.env)?.browser).toBe("chrome-for-testing");
     const io = fakeIo(sb.env);
-    expect(await cli(api).run("set", ["school", "--browser", "", "--force"], io)).toBe(0);
-    expect(readIdentitySettings("school", sb.env)?.browser).toBeUndefined();
+    expect(await cli(api).run("set", ["work", "--browser", "", "--force"], io)).toBe(0);
+    expect(readIdentitySettings("work", sb.env)?.browser).toBeUndefined();
     expect(io.lines.join("\n")).toMatch(/browser switched with --force/);
   });
 });

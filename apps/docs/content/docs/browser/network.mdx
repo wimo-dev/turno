@@ -18,10 +18,10 @@ Both are off until `identity.json` asks for them, per identity:
 ```
 
 ```sh
-turno-browser set school --block-trackers true --block-types image,font \
+turno-browser set work --block-trackers true --block-types image,font \
   --block-patterns 'ads.example,*/promo/*' --cache-max-size 100MB
 # both off again
-turno-browser set school --no-block --no-cache
+turno-browser set work --no-block --no-cache
 ```
 
 `trackers` blocks a short built-in list of ad and analytics hosts; `types` takes `image`, `media`
@@ -69,8 +69,8 @@ None by default. A budget caps the requests to a host and path in any window, an
 sets the least time between two requests the agent drives to one site:
 
 ```sh
-turno-browser set school --pace 'example.com/search/*=6/1m' --pace-default 3s~30%
-turno-browser show school   # the budgets, and what they cover
+turno-browser set work --pace 'example.com/search/*=6/1m' --pace-default 3s~30%
+turno-browser show work   # the budgets, and what they cover
 ```
 
 - **What counts.** Top-level navigations (a tool's, a click's, a script's, the page's own) and
@@ -154,19 +154,19 @@ A `--proxy` line without a user names a host with a dot, an address or `localhos
 could be a user and a password, so it is refused (a one-word host goes in `--proxy-server`).
 
 ```sh
-turno-browser set school --user-agent coherent
-turno-browser set school --proxy-server http://proxy.example.com:8080 \
-  --proxy-username alice --proxy-password keychain:school-proxy
+turno-browser set work --user-agent coherent
+turno-browser set work --proxy-server http://proxy.example.com:8080 \
+  --proxy-username alice --proxy-password keychain:work-proxy
 # the password, typed into the secret store
-turno-browser secret set school-proxy
-# the same in one line: the password is asked for, hidden, and stored as keychain:school-proxy
-turno-browser set school --proxy alice@proxy.example.com:8080
+turno-browser secret set work-proxy
+# the same in one line: the password is asked for, hidden, and stored as keychain:work-proxy
+turno-browser set work --proxy alice@proxy.example.com:8080
 # or the whole user:password@host:port line, pasted at a hidden prompt (or on stdin)
-turno-browser set school --proxy -
+turno-browser set work --proxy -
 # the identity's proxy removed (Chrome follows the system's), and the user agent back to its default
-turno-browser set school --no-proxy --user-agent ""
+turno-browser set work --no-proxy --user-agent ""
 # Chrome's own user agent even in headless (format 14)
-turno-browser set school --user-agent off
+turno-browser set work --user-agent off
 ```
 
 ### A coherent user agent
@@ -237,8 +237,8 @@ headless Chrome on a fresh profile pulled 21 MB from `edgedl.me.gvt1.com` in 90 
 metered proxy bills like any page. `componentUpdates` (format 15) says where they go:
 
 ```sh
-turno-browser set school --component-updates off      # none at all
-turno-browser set school --component-updates proxy    # through it, the default
+turno-browser set work --component-updates off      # none at all
+turno-browser set work --component-updates proxy    # through it, the default
 ```
 
 - `"proxy"` (the default): through the identity's proxy, like the rest of its traffic.

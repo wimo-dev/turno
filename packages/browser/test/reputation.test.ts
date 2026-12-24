@@ -35,10 +35,10 @@ const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86_400_000);
 
 describe("reputation log", () => {
   it("appends one line per challenge under the identity's state folder, mode 600", () => {
-    recordChallenge("school", sb.env, { site: "mail.example.com", kind: "captcha", markers: ["captcha"] }, daysAgo(1));
-    recordChallenge("school", sb.env, { site: "mail.example.com", kind: "verify", markers: ["verify it's you"] }, NOW);
-    const file = reputationPath("school", sb.env);
-    expect(file).toBe(join(sb.home, ".local", "state", "turno", "browser", "identities", "school", "reputation.jsonl"));
+    recordChallenge("work", sb.env, { site: "mail.example.com", kind: "captcha", markers: ["captcha"] }, daysAgo(1));
+    recordChallenge("work", sb.env, { site: "mail.example.com", kind: "verify", markers: ["verify it's you"] }, NOW);
+    const file = reputationPath("work", sb.env);
+    expect(file).toBe(join(sb.home, ".local", "state", "turno", "browser", "identities", "work", "reputation.jsonl"));
     expectMode(file, 0o600);
     expect(
       readFileSync(file, "utf8")
@@ -52,12 +52,12 @@ describe("reputation log", () => {
   });
 
   it("skips lines it cannot read instead of failing", () => {
-    recordChallenge("school", sb.env, { site: "a.example", kind: "block", markers: ["access denied"] }, NOW);
+    recordChallenge("work", sb.env, { site: "a.example", kind: "block", markers: ["access denied"] }, NOW);
     writeFileSync(
-      reputationPath("school", sb.env),
-      `not json\n${readFileSync(reputationPath("school", sb.env), "utf8")}{"ts":1}\n`,
+      reputationPath("work", sb.env),
+      `not json\n${readFileSync(reputationPath("work", sb.env), "utf8")}{"ts":1}\n`,
     );
-    expect(readChallenges("school", sb.env)).toEqual([
+    expect(readChallenges("work", sb.env)).toEqual([
       { ts: NOW.toISOString(), site: "a.example", kind: "block", markers: ["access denied"] },
     ]);
   });
@@ -131,10 +131,10 @@ describe("reputation log", () => {
   });
 
   it("counts a locked account, and reads it back from the log", () => {
-    recordChallenge("school", sb.env, { site: "a.example", kind: "locked", markers: ["account locked"] }, daysAgo(1));
-    recordChallenge("school", sb.env, { site: "a.example", kind: "block", markers: ["too many requests"] }, daysAgo(1));
-    expect(readChallenges("school", sb.env).map((e) => e.kind)).toEqual(["locked", "block"]);
-    expect(summarizeChallenges(readChallenges("school", sb.env), NOW)[0]).toMatchObject({
+    recordChallenge("work", sb.env, { site: "a.example", kind: "locked", markers: ["account locked"] }, daysAgo(1));
+    recordChallenge("work", sb.env, { site: "a.example", kind: "block", markers: ["too many requests"] }, daysAgo(1));
+    expect(readChallenges("work", sb.env).map((e) => e.kind)).toEqual(["locked", "block"]);
+    expect(summarizeChallenges(readChallenges("work", sb.env), NOW)[0]).toMatchObject({
       total: 2,
       block: 1,
       locked: 1,
@@ -143,15 +143,15 @@ describe("reputation log", () => {
 
   it("reports every identity, or the ones asked for", () => {
     addIdentity("bank", sb.env);
-    addIdentity("school", sb.env);
-    recordChallenge("school", sb.env, { site: "a.example", kind: "captcha", markers: ["captcha"] }, daysAgo(1));
+    addIdentity("work", sb.env);
+    recordChallenge("work", sb.env, { site: "a.example", kind: "captcha", markers: ["captcha"] }, daysAgo(1));
     const all = reputationReport(sb.env, undefined, NOW);
     expect(all.identities.map((i) => [i.id, i.total])).toEqual([
       ["bank", 0],
-      ["school", 1],
+      ["work", 1],
     ]);
-    expect(reputationReport(sb.env, ["school"], NOW).identities[0]).toMatchObject({
-      id: "school",
+    expect(reputationReport(sb.env, ["work"], NOW).identities[0]).toMatchObject({
+      id: "work",
       total: 1,
       sites: [{ site: "a.example", last7d: 1 }],
     });
@@ -407,19 +407,19 @@ describe("api blocks", () => {
   });
 
   it("counts an api-block line per site, the readers of other kinds skip it, and past 1 MiB it goes first", () => {
-    addIdentity("school", sb.env);
-    recordChallenge("school", sb.env, { site: "a.example", kind: "block", markers: ["access denied"] }, NOW);
+    addIdentity("work", sb.env);
+    recordChallenge("work", sb.env, { site: "a.example", kind: "block", markers: ["access denied"] }, NOW);
     const line = { site: "www.example.com", host: "api.example.com", path: "/v1", status: 429 };
-    recordApiBlock("school", sb.env, { ...line, kind: "api-block", confidence: "possible" }, NOW);
-    expect(readChallenges("school", sb.env).map((e) => e.site)).toEqual(["a.example"]);
-    expect(readLoggedSites("school", sb.env)).toEqual(["a.example", "www.example.com"]);
-    const { total, sites } = reputationReport(sb.env, ["school"], NOW).identities[0]!;
+    recordApiBlock("work", sb.env, { ...line, kind: "api-block", confidence: "possible" }, NOW);
+    expect(readChallenges("work", sb.env).map((e) => e.site)).toEqual(["a.example"]);
+    expect(readLoggedSites("work", sb.env)).toEqual(["a.example", "www.example.com"]);
+    const { total, sites } = reputationReport(sb.env, ["work"], NOW).identities[0]!;
     const counts = sites.map((x) => `${x.site} ${x.block} ${x.apiBlock}`);
     expect([total, counts]).toEqual([2, ["a.example 1 0", "www.example.com 0 1"]]);
-    const file = reputationPath("school", sb.env);
+    const file = reputationPath("work", sb.env);
     writeFileSync(file, readFileSync(file, "utf8").split("\n")[1]!.concat("\n").repeat(7000), { flag: "a" });
-    recordApiBlock("school", sb.env, { ...line, kind: "api-block", confidence: "possible" }, NOW);
+    recordApiBlock("work", sb.env, { ...line, kind: "api-block", confidence: "possible" }, NOW);
     expect(readFileSync(file, "utf8").length).toBeLessThan(600_000);
-    expect(readLoggedSites("school", sb.env)).toEqual(["a.example", "www.example.com"]);
+    expect(readLoggedSites("work", sb.env)).toEqual(["a.example", "www.example.com"]);
   });
 });

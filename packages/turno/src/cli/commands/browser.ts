@@ -105,7 +105,7 @@ const FOOTER = `A developer diagnostic for browser engine compatibility. It need
 turno-browser package (${INSTALL_HINT}).
 Identities are persistent Chrome profiles served by turno-browser-mcp, one session at a time
 through mcpd; turno identity manages them too (browser:<id>). Ids use lowercase letters,
-digits, "-" and "_", for example "school".
+digits, "-" and "_", for example "work".
 turno browser do <id> <action> runs one action (open, snapshot, click, type, read...) on an
 identity's browser through mcpd, for coding agents that prefer shell commands (do --help).`;
 

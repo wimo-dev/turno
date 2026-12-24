@@ -192,9 +192,9 @@ or Antigravity (or a generic JSON entry), and writes nothing. The agent then run
 `turno-browser do` reaches the same browser through a background server it starts on demand:
 
 ```sh
-turno-browser do school open https://example.com
-turno-browser do school snapshot
-turno-browser background stop school
+turno-browser do work open https://example.com
+turno-browser do work snapshot
+turno-browser background stop work
 ```
 
 **With [turno CLI](packages/turno#readme).** Its gateway runs one browser server for every

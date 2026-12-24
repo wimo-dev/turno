@@ -108,7 +108,7 @@ it("reads a source's path with / on Windows too, so HOST_ONLY still matches it",
   expect(file).toBe("cli/init.ts");
   expect(hostOnly({ where: `${file}:1`, file, words: ["init"] })?.host).toBe("turno-browser");
   const [named] = namesIn(
-    "io.out(`${c.names.browser} serve school`);",
+    "io.out(`${c.names.browser} serve work`);",
     sourceFile(src, `${src}\\cli\\commands.ts`, win32),
   );
   expect(hostOnly(named!)?.host).toBe("turno");

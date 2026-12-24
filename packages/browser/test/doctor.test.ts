@@ -302,7 +302,7 @@ describe("browser doctor: other Chromium-based browsers", () => {
 
   it("without Chrome, lists the others, starts the first one and says which identity cannot run", async () => {
     let launched: unknown;
-    addIdentity("school", sb.env);
+    addIdentity("client", sb.env);
     addIdentity("work", sb.env, { browser: "brave" });
     const { checks } = await doctor({
       chrome: () => undefined,
@@ -323,12 +323,12 @@ describe("browser doctor: other Chromium-based browsers", () => {
       { area: "chrome", level: "ok", text: "smoke launch: Brave started and closed in 0.5s on a temporary profile" },
     ]);
     expect(launched).toEqual({ executablePath: brave.path });
-    expect(find(checks, "identity school", /^browser:/)).toEqual({
-      area: "identity school",
+    expect(find(checks, "identity client", /^browser:/)).toEqual({
+      area: "identity client",
       level: "fail",
       text: "browser: Google Chrome (the default) is not installed, so this identity's browser does not start",
-      fix: "turno-browser set school --browser brave",
-      manual: "install Google Chrome, or pick another browser: turno-browser set school --browser <name>",
+      fix: "turno-browser set client --browser brave",
+      manual: "install Google Chrome, or pick another browser: turno-browser set client --browser <name>",
     });
     expect(find(checks, "identity work", /^browser:/)).toEqual({
       area: "identity work",
@@ -338,11 +338,11 @@ describe("browser doctor: other Chromium-based browsers", () => {
   });
 
   it("warns when a newer browser last opened the profile", async () => {
-    addIdentity("school", sb.env, { browser: "brave" });
-    mkdirSync(identityDir("school", sb.env), { recursive: true });
-    writeFileSync(join(identityDir("school", sb.env), "Last Version"), "158.0.8127.37");
+    addIdentity("client", sb.env, { browser: "brave" });
+    mkdirSync(identityDir("client", sb.env), { recursive: true });
+    writeFileSync(join(identityDir("client", sb.env), "Last Version"), "158.0.8127.37");
     const { checks } = await doctor({ otherBrowsers: () => [brave] });
-    expect(find(checks, "identity school", /newer than/)).toMatchObject({
+    expect(find(checks, "identity client", /newer than/)).toMatchObject({
       level: "warn",
       text: "the profile was last opened by version 158.0.8127.37, newer than Brave 157.1.99.57: an older browser can refuse a profile whose data a newer one upgraded",
     });
@@ -359,50 +359,50 @@ describe("browser doctor: identities", () => {
   });
 
   it("checks a healthy identity: settings, free, signed in", async () => {
-    addIdentity("school", sb.env, {
+    addIdentity("client", sb.env, {
       timezone: "Europe/Madrid",
       languages: ["es-ES", "es"],
       region: "ES",
       health: { url: "https://mail.example.com/", text: "Inbox" },
     });
-    writeHealth("school", sb.env, {
+    writeHealth("client", sb.env, {
       status: "ok",
       url: "https://mail.example.com/",
       checkedAt: "2026-11-17T15:50:00.000Z",
     });
     const { checks } = await doctor();
-    const decided = checks.find((c) => c.area === "identity school" && c.text.startsWith("decided at launch"));
+    const decided = checks.find((c) => c.area === "identity client" && c.text.startsWith("decided at launch"));
     expect(decided?.text).toMatch(
       /^decided at launch: resources: auto \(auto: the low-resource preset while memory is short\);/,
     );
-    expect(decided?.text).toMatch(/\(turno-browser show school lists every default\)$/);
-    expect(checks.filter((c) => c.area === "identity school" && c !== decided)).toEqual([
+    expect(decided?.text).toMatch(/\(turno-browser show client lists every default\)$/);
+    expect(checks.filter((c) => c.area === "identity client" && c !== decided)).toEqual([
       {
-        area: "identity school",
+        area: "identity client",
         level: "ok",
         text: "identity.json: time zone Europe/Madrid, languages es-ES, es, region ES",
       },
       {
-        area: "identity school",
+        area: "identity client",
         level: "info",
         text: "natural language actions: only with a client that offers MCP sampling (TURNO_BROWSER_ACT_CLI=off keeps the Claude Code CLI and Codex out of it)",
-        fix: "set OPENAI_API_KEY or ANTHROPIC_API_KEY, install the Claude Code CLI or Codex, or name a provider: turno-browser set school --act-provider chat-completions --act-endpoint <url> --act-model <name>",
+        fix: "set OPENAI_API_KEY or ANTHROPIC_API_KEY, install the Claude Code CLI or Codex, or name a provider: turno-browser set client --act-provider chat-completions --act-endpoint <url> --act-model <name>",
       },
       {
-        area: "identity school",
+        area: "identity client",
         level: "ok",
         text: "captchas go to a person (browser_request_human): no solver key: identity.json has no captcha group and TURNO_BROWSER_CAPTCHA_ENDPOINT with TURNO_BROWSER_CAPTCHA_KEY are not both set",
       },
-      { area: "identity school", level: "ok", text: "browser: Google Chrome 157.0.8103.79 (the default)" },
-      { area: "identity school", level: "ok", text: "not in use: no process holds it" },
+      { area: "identity client", level: "ok", text: "browser: Google Chrome 157.0.8103.79 (the default)" },
+      { area: "identity client", level: "ok", text: "not in use: no process holds it" },
       {
-        area: "identity school",
+        area: "identity client",
         level: "info",
         text: "never signed in by hand here: the agent starts signed out on every site",
-        fix: "turno-browser login school",
+        fix: "turno-browser login client",
       },
       {
-        area: "identity school",
+        area: "identity client",
         level: "ok",
         text: "signed in at https://mail.example.com/ (checked 2026-11-17T15:50:00.000Z)",
       },
@@ -466,10 +466,10 @@ describe("browser doctor: identities", () => {
   });
 
   it("names who holds an identity in use, and repairs a stale runtime lock with --fix", async () => {
-    addIdentity("school", sb.env);
-    const held = acquireRuntimeLock("school", sb.env, { holder: "mcp", now: NOW });
+    addIdentity("client", sb.env);
+    const held = acquireRuntimeLock("client", sb.env, { holder: "mcp", now: NOW });
     held.update({ chromePid: 4242, pgid: 4242 });
-    expect(find((await doctor()).checks, "identity school", /in use/)).toMatchObject({
+    expect(find((await doctor()).checks, "identity client", /in use/)).toMatchObject({
       level: "ok",
       text: `in use by turno-browser-mcp (pid ${process.pid}, Chrome pid 4242) since ${NOW.toISOString()}`,
     });
@@ -478,27 +478,27 @@ describe("browser doctor: identities", () => {
     const gone = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
     await new Promise((r) => gone.once("exit", r));
     writeFileSync(
-      runtimeLockPath("school", sb.env),
+      runtimeLockPath("client", sb.env),
       JSON.stringify({ nodePid: gone.pid, holder: "mcp", startedAt: NOW.toISOString() }),
     );
-    const stale = find((await doctor()).checks, "identity school", /stale/);
+    const stale = find((await doctor()).checks, "identity client", /stale/);
     expect(stale).toMatchObject({ level: "warn", fix: "turno-browser doctor --fix", auto: true });
     const fixed = await doctor({ fix: true });
-    expect(fixed.fixed).toEqual([`school: removed the stale runtime lock of pid ${gone.pid}`]);
-    expect(existsSync(runtimeLockPath("school", sb.env))).toBe(false);
-    expect(find(fixed.checks, "identity school", /not in use/)).toMatchObject({ level: "ok" });
+    expect(fixed.fixed).toEqual([`client: removed the stale runtime lock of pid ${gone.pid}`]);
+    expect(existsSync(runtimeLockPath("client", sb.env))).toBe(false);
+    expect(find(fixed.checks, "identity client", /not in use/)).toMatchObject({ level: "ok" });
   });
 
   it("names a running background server and the command that stops it", async () => {
-    addIdentity("school", sb.env);
-    expect(find((await doctor()).checks, "identity school", /background server/)).toBeUndefined();
-    const dir = backgroundDir("school", sb.env);
+    addIdentity("client", sb.env);
+    expect(find((await doctor()).checks, "identity client", /background server/)).toBeUndefined();
+    const dir = backgroundDir("client", sb.env);
     mkdirSync(dir, { recursive: true });
     // This test's own pid stands for a live server.
     const state = {
       v: 1,
       pid: process.pid,
-      identity: "school",
+      identity: "client",
       version: "0.0.0",
       startedAt: NOW.toISOString(),
       idleMs: 900_000,
@@ -506,19 +506,19 @@ describe("browser doctor: identities", () => {
       socket: join(dir, "sock"),
     };
     writeFileSync(join(dir, "server.json"), JSON.stringify(state));
-    expect(find((await doctor()).checks, "identity school", /background server/)).toEqual({
-      area: "identity school",
+    expect(find((await doctor()).checks, "identity client", /background server/)).toEqual({
+      area: "identity client",
       level: "info",
       text: `background server (pid ${process.pid}) since ${NOW.toISOString()} serves it to turno-browser do; an agent's server of this identity cannot open the browser until it stops; it exits after 15m without a request`,
-      fix: "turno-browser background stop school",
+      fix: "turno-browser background stop client",
     });
   });
 
   it("lists the servers that run another turno-browser than the installed one", async () => {
-    addIdentity("school", sb.env);
-    const dir = backgroundDir("school", sb.env);
+    addIdentity("client", sb.env);
+    const dir = backgroundDir("client", sb.env);
     mkdirSync(dir, { recursive: true });
-    const servers = join(identityStateDir("school", sb.env), "servers");
+    const servers = join(identityStateDir("client", sb.env), "servers");
     mkdirSync(servers, { recursive: true });
     const report = (pid: number, startedAt: string, version?: string) =>
       writeFileSync(join(servers, `${pid}.json`), JSON.stringify({ v: 1, pid, startedAt, browsers: [], version }));
@@ -526,13 +526,13 @@ describe("browser doctor: identities", () => {
     const live = () => spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
     const [bg, agent, current, reused, hidden] = [live(), live(), live(), live(), live()];
     // The background server is a process of its own, which the injected table alone says is one.
-    const state = { v: 1, pid: bg.pid!, identity: "school", version: "0.0.0", startedAt: NOW.toISOString() };
+    const state = { v: 1, pid: bg.pid!, identity: "client", version: "0.0.0", startedAt: NOW.toISOString() };
     writeFileSync(join(dir, "server.json"), JSON.stringify({ ...state, idleMs: 0, transport: "socket", socket: "s" }));
     // The process table: the reused pid now runs another node program; Windows shows no command
     // line of another user's process.
     const proc = (p: ChildProcess, command: string) =>
       [p.pid!, { pid: p.pid!, ppid: 1, pgid: p.pid!, command }] as const;
-    const mcp = "node /opt/turno-browser/dist/bin/mcp.js --identity school";
+    const mcp = "node /opt/turno-browser/dist/bin/mcp.js --identity client";
     const table = new Map([
       proc(bg, `${mcp} --background`),
       proc(agent, mcp),
@@ -559,13 +559,13 @@ describe("browser doctor: identities", () => {
         },
       });
       expect(reads).toBe(1);
-      expect(find(checks, "identity school", /serves it to turno-browser do/)?.text).toContain(`pid ${bg.pid}`);
-      const rows = checks.filter((c) => c.area === "identity school" && c.level === "warn");
+      expect(find(checks, "identity client", /serves it to turno-browser do/)?.text).toContain(`pid ${bg.pid}`);
+      const rows = checks.filter((c) => c.area === "identity client" && c.level === "warn");
       // In the order the reports are listed, which the file system picks.
       expect(rows).toHaveLength(3 + old.length);
       expect(rows.map((r) => `${r.text} => ${r.fix ?? r.manual}`)).toEqual(
         expect.arrayContaining([
-          `background server (pid ${bg.pid}) runs turno-browser 0.0.0, another version than the installed ${PACKAGE_VERSION}, until it restarts => turno-browser background restart school --when-idle`,
+          `background server (pid ${bg.pid}) runs turno-browser 0.0.0, another version than the installed ${PACKAGE_VERSION}, until it restarts => turno-browser background restart client --when-idle`,
           ...old.map((re) => expect.stringMatching(re)),
           `turno-browser-mcp (pid ${agent.pid}) since ${now} runs turno-browser 0.0.0, another version than the installed ${PACKAGE_VERSION}, until the agent session that started it ends => end that agent session, or stop the process: ${stopCommand(agent.pid!)}`,
           `turno-browser-mcp (pid ${hidden.pid}) since ${now} runs turno-browser 0.0.0, another version than the installed ${PACKAGE_VERSION}, until the agent session that started it ends => end that agent session`,
@@ -577,27 +577,27 @@ describe("browser doctor: identities", () => {
   });
 
   it("treats a profile lock of a Chrome that is gone as free", async () => {
-    addIdentity("school", sb.env);
+    addIdentity("client", sb.env);
     // A lock left by a Chrome that is gone: Chrome clears it on the next start, nothing to do.
     // A pid no process can have (Linux pids stay below 4,194,304).
-    symlinkSync(`${hostname()}-99999999`, join(identityDir("school", sb.env), "SingletonLock"));
-    expect(find((await doctor()).checks, "identity school", /not in use/)).toMatchObject({ level: "ok" });
+    symlinkSync(`${hostname()}-99999999`, join(identityDir("client", sb.env), "SingletonLock"));
+    expect(find((await doctor()).checks, "identity client", /not in use/)).toMatchObject({ level: "ok" });
   });
 
   it("summarizes recent challenges and points at the reputation report", async () => {
-    addIdentity("school", sb.env);
+    addIdentity("client", sb.env);
     recordChallenge(
-      "school",
+      "client",
       sb.env,
       { site: "a.example", kind: "captcha", markers: ["captcha"] },
       new Date(NOW.getTime() - 86_400_000),
     );
-    recordChallenge("school", sb.env, { site: "b.example", kind: "verify", markers: ["verify it's you"] }, NOW);
-    expect(find((await doctor()).checks, "identity school", /challenge/)).toEqual({
-      area: "identity school",
+    recordChallenge("client", sb.env, { site: "b.example", kind: "verify", markers: ["verify it's you"] }, NOW);
+    expect(find((await doctor()).checks, "identity client", /challenge/)).toEqual({
+      area: "identity client",
       level: "warn",
       text: "2 challenges in the last 7 days on 2 sites (1 captcha, 1 verify)",
-      fix: "turno-browser reputation school",
+      fix: "turno-browser reputation client",
     });
   });
 });
@@ -630,7 +630,7 @@ describe("browser doctor: mcp.toml against the identity's sharing", () => {
     expect(await warned([shared({ exclusive: true })])).toBeUndefined();
     expect(await warned([shared({ scope: "session" })])).toBeUndefined();
     expect(await warned([shared({ sharing: "tabs" })])).toBeUndefined();
-    expect(await warned([{ ...shared(), identity: "school" }])).toBeUndefined();
+    expect(await warned([{ ...shared(), identity: "client" }])).toBeUndefined();
     writeIdentitySettings("work", { sharing: "tabs" }, sb.env);
     expect(await warned([shared()])).toBeUndefined();
     // Tabs by default: an identity without "sharing" is served to every session.
@@ -663,12 +663,12 @@ function memoryStore(items: string[], fail = false): SecretStore {
 
 describe("browser doctor: the vault's credentials in the secret store", () => {
   async function withVault() {
-    addIdentity("school", sb.env);
+    addIdentity("client", sb.env);
     const store = memoryStore([]);
     const fake = { ...store, set: async () => undefined, remove: async () => false };
     for (const site of ["canvas", "github"])
       await vaultAdd(
-        "school",
+        "client",
         site,
         { urls: [`https://${site}.example.com/login`], username: "u", password: "p" },
         {
@@ -683,19 +683,19 @@ describe("browser doctor: the vault's credentials in the secret store", () => {
     const none = await doctor({ secrets: memoryStore([]) });
     expect(none.checks.filter((c) => /vault/.test(c.text))).toEqual([]);
     await withVault();
-    const all = await doctor({ secrets: memoryStore([vaultItem("school", "canvas"), vaultItem("school", "github")]) });
+    const all = await doctor({ secrets: memoryStore([vaultItem("client", "canvas"), vaultItem("client", "github")]) });
     expect(
-      find(all.checks, "identity school", /^vault: macOS Keychain has the credentials of canvas, github$/)?.level,
+      find(all.checks, "identity client", /^vault: macOS Keychain has the credentials of canvas, github$/)?.level,
     ).toBe("ok");
-    const some = await doctor({ secrets: memoryStore([vaultItem("school", "canvas")]) });
-    const missing = find(some.checks, "identity school", /no item for the credentials of github/);
-    expect(missing).toMatchObject({ level: "fail", fix: expect.stringContaining("vault add school github") });
+    const some = await doctor({ secrets: memoryStore([vaultItem("client", "canvas")]) });
+    const missing = find(some.checks, "identity client", /no item for the credentials of github/);
+    expect(missing).toMatchObject({ level: "fail", fix: expect.stringContaining("vault add client github") });
     const locked = await doctor({ secrets: memoryStore([], true) });
-    expect(find(locked.checks, "identity school", /did not answer for the vault: User interaction/)?.level).toBe(
+    expect(find(locked.checks, "identity client", /did not answer for the vault: User interaction/)?.level).toBe(
       "warn",
     );
     const linux = await doctor({ platform: "linux", env: { ...sb.env, PATH: "/nonexistent" } });
-    expect(find(linux.checks, "identity school", /the vault has 2 credentials .* this machine has none/)?.level).toBe(
+    expect(find(linux.checks, "identity client", /the vault has 2 credentials .* this machine has none/)?.level).toBe(
       "fail",
     );
   });
@@ -705,31 +705,31 @@ describe("browser doctor: the agents that have each identity", () => {
   const agents = () => browserEntries(sb.env);
 
   it("names each agent with the identity, and the ones without", async () => {
-    addIdentity("school", sb.env);
+    addIdentity("client", sb.env);
     addIdentity("work", sb.env);
     sb.write(
       ".claude.json",
       JSON.stringify({
-        mcpServers: { "browser-school": { command: "turno-browser-mcp", args: ["--identity", "school"] } },
+        mcpServers: { "browser-client": { command: "turno-browser-mcp", args: ["--identity", "client"] } },
       }),
     );
     const bin = join(sb.home, "bin");
     fakeProgram(bin, "turno-browser-mcp");
     const env = { ...sb.env, PATH: pathWith(sb.env.PATH, bin) };
     const { checks } = await doctor({ env, agents: browserEntries(env) });
-    expect(find(checks, "identity school", /^Claude Code has it \(browser-school in ~\/\.claude\.json\)$/)?.level).toBe(
+    expect(find(checks, "identity client", /^Claude Code has it \(browser-client in ~\/\.claude\.json\)$/)?.level).toBe(
       "ok",
     );
     expect(find(checks, "identity work", /no agent here has browser-work/)?.level).toBe("info");
   });
 
   it("warns about a server whose command is gone, one whose identity is gone, and a broken config", async () => {
-    addIdentity("school", sb.env);
+    addIdentity("client", sb.env);
     sb.write(
       ".claude.json",
       JSON.stringify({
         mcpServers: {
-          "browser-school": { command: "/gone/turno-browser-mcp", args: ["--identity", "school"] },
+          "browser-client": { command: "/gone/turno-browser-mcp", args: ["--identity", "client"] },
           "browser-old": { command: "turno-browser-mcp", args: ["--identity", "old"] },
           "browser-use": { command: "uvx", args: ["browser-use"] },
         },
@@ -738,10 +738,10 @@ describe("browser doctor: the agents that have each identity", () => {
     sb.write(".cursor/mcp.json", "{ not json");
     const { checks } = await doctor({ agents: agents() });
     expect(
-      find(checks, "identity school", /runs browser-school with \/gone\/turno-browser-mcp, which is not there/),
+      find(checks, "identity client", /runs browser-client with \/gone\/turno-browser-mcp, which is not there/),
     ).toMatchObject({
       level: "warn",
-      fix: "turno-browser setup claude-code --identity school",
+      fix: "turno-browser setup claude-code --identity client",
     });
     expect(find(checks, "agents", /still has the MCP server browser-old .* no identity "old"/)).toMatchObject({
       level: "warn",
@@ -755,7 +755,7 @@ describe("browser doctor: the agents that have each identity", () => {
   });
 
   it("reads Antigravity CLI's file: missing, not valid JSON, and an entry disabled or on", async () => {
-    addIdentity("school", sb.env);
+    addIdentity("client", sb.env);
     const bin = join(sb.home, "bin");
     fakeProgram(bin, "turno-browser-mcp");
     fakeProgram(bin, "agy");
@@ -776,21 +776,21 @@ describe("browser doctor: the agents that have each identity", () => {
       sb.write(
         ".gemini/config/mcp_config.json",
         JSON.stringify({
-          mcpServers: { "browser-school": { command: "turno-browser-mcp", args: ["--identity", "school"], disabled } },
+          mcpServers: { "browser-client": { command: "turno-browser-mcp", args: ["--identity", "client"], disabled } },
         }),
       );
       expect(antigravity(await rows())).toEqual([
         disabled
           ? {
-              area: "identity school",
+              area: "identity client",
               level: "warn",
-              text: "Antigravity CLI has browser-school in ~/.gemini/config/mcp_config.json, but it is disabled there, so the agent does not start it",
-              fix: "agy mcp enable browser-school",
+              text: "Antigravity CLI has browser-client in ~/.gemini/config/mcp_config.json, but it is disabled there, so the agent does not start it",
+              fix: "agy mcp enable browser-client",
             }
           : {
-              area: "identity school",
+              area: "identity client",
               level: "ok",
-              text: "Antigravity CLI has it (browser-school in ~/.gemini/config/mcp_config.json)",
+              text: "Antigravity CLI has it (browser-client in ~/.gemini/config/mcp_config.json)",
             },
       ]);
     }
@@ -799,25 +799,25 @@ describe("browser doctor: the agents that have each identity", () => {
       ".gemini/settings.json",
       JSON.stringify({
         mcpServers: {
-          "browser-school": { command: "turno-browser-mcp", args: ["--identity", "school"], disabled: true },
+          "browser-client": { command: "turno-browser-mcp", args: ["--identity", "client"], disabled: true },
         },
       }),
     );
-    expect(find(await rows(), "identity school", /^Gemini CLI has it/)?.level).toBe("ok");
+    expect(find(await rows(), "identity client", /^Gemini CLI has it/)?.level).toBe("ok");
   });
 
   describe.each([
-    ["claude-code", ".claude.json", "claude mcp remove --scope user browser-school"],
-    ["codex", ".codex/config.toml", "codex mcp remove browser-school"],
-    ["copilot", ".copilot/mcp-config.json", "copilot mcp remove browser-school"],
-    ["gemini", ".gemini/settings.json", "gemini mcp remove -s user browser-school"],
-    ["cursor", ".cursor/mcp.json", 'delete "browser-school" from ~/.cursor/mcp.json'],
+    ["claude-code", ".claude.json", "claude mcp remove --scope user browser-client"],
+    ["codex", ".codex/config.toml", "codex mcp remove browser-client"],
+    ["copilot", ".copilot/mcp-config.json", "copilot mcp remove browser-client"],
+    ["gemini", ".gemini/settings.json", "gemini mcp remove -s user browser-client"],
+    ["cursor", ".cursor/mcp.json", 'delete "browser-client" from ~/.cursor/mcp.json'],
   ] as const)("%s registration", (agent, file, remove) => {
     async function rows(entry?: Record<string, unknown>) {
-      addIdentity("school", sb.env);
-      recordRegistration("school", sb.env, {
+      addIdentity("client", sb.env);
+      recordRegistration("client", sb.env, {
         agent,
-        server: "browser-school",
+        server: "browser-client",
         file: join(sb.home, file),
         at: NOW.toISOString(),
       });
@@ -830,32 +830,32 @@ describe("browser doctor: the agents that have each identity", () => {
         sb.write(
           file,
           agent === "codex"
-            ? "[mcp_servers.browser-school]\n" +
+            ? "[mcp_servers.browser-client]\n" +
                 Object.entries(entry)
                   .map(([k, v]) => k + " = " + JSON.stringify(v))
                   .join("\n")
-            : JSON.stringify({ mcpServers: { "browser-school": entry } }),
+            : JSON.stringify({ mcpServers: { "browser-client": entry } }),
         );
       const { checks } = await doctor({ env, agents: browserEntries(env) });
-      const result = checks.filter((c) => c.text.includes("browser-school"));
-      expect(result.map((c) => c.area)).toEqual(["identity school"]);
+      const result = checks.filter((c) => c.text.includes("browser-client"));
+      expect(result.map((c) => c.area)).toEqual(["identity client"]);
       return result.map((c) => ({ ...c, text: slashes(c.text), manual: c.manual && slashes(c.manual) }));
     }
     const local =
       process.platform === "win32"
-        ? { command: "cmd", args: ["/c", "turno-browser-mcp", "--identity", "school"] }
-        : { command: "turno-browser-mcp", args: ["--identity", "school"] };
+        ? { command: "cmd", args: ["/c", "turno-browser-mcp", "--identity", "client"] }
+        : { command: "turno-browser-mcp", args: ["--identity", "client"] };
     it.each(["direct", "node"])("accepts another installation (%s)", async (mode) => {
       const path = "old/turno-browser/bin/mcp.js";
       const script = sb.write(path, "", 0o755);
-      const args = ["--identity", "school"];
+      const args = ["--identity", "client"];
       const entry =
         mode === "direct" ? { command: script, args } : { command: process.execPath, args: [script, ...args] };
       expect(await rows(entry)).toEqual([expect.objectContaining({ level: "ok" })]);
     });
     it("reports a missing registered command at its original path", async () => {
       const command = join(sb.home, "gone", "turno-browser", "bin", "mcp.js");
-      expect(await rows({ command, args: ["--identity", "school"] })).toEqual([
+      expect(await rows({ command, args: ["--identity", "client"] })).toEqual([
         expect.objectContaining({ level: "warn", text: expect.stringContaining("which is not there") }),
       ]);
     });
@@ -873,8 +873,8 @@ describe("browser doctor: the agents that have each identity", () => {
       const expected = [
         expect.objectContaining({
           level: "warn",
-          text: expect.stringContaining("no longer has browser-school, which init registered"),
-          fix: `turno-browser setup ${agent} --identity school`,
+          text: expect.stringContaining("no longer has browser-client, which init registered"),
+          fix: `turno-browser setup ${agent} --identity client`,
         }),
       ];
       expect(await rows()).toEqual(expected);
@@ -886,16 +886,16 @@ describe("browser doctor: the agents that have each identity", () => {
       }
     });
     it.each([
-      ["other-server", ["--identity", "school"]],
+      ["other-server", ["--identity", "client"]],
       ["turno", ["--identity", "work"]],
       ["turno", ["status"]],
     ])("reports another command (%s %s)", async (command, args) => {
       expect(await rows({ command, args })).toEqual([
         expect.objectContaining({
           level: "warn",
-          text: `browser-school in ~/${file} runs another command (${command})`,
+          text: `browser-client in ~/${file} runs another command (${command})`,
           manual: expect.stringContaining(
-            `${remove}, then run turno-browser setup ${agent} --identity school. Or leave it as it is.`,
+            `${remove}, then run turno-browser setup ${agent} --identity client. Or leave it as it is.`,
           ),
         }),
       ]);
@@ -911,12 +911,12 @@ describe("browser doctor: the agents that have each identity", () => {
         expect.objectContaining({
           level: "warn",
           text: expect.stringContaining("different arguments"),
-          manual: `Run turno-browser init --agent ${agent} --identity school again to review the entry.`,
+          manual: `Run turno-browser init --agent ${agent} --identity client again to review the entry.`,
         }),
       ]);
     });
     it("leaves the gateway in place", async () => {
-      const result = await rows({ url: "http://127.0.0.1:8765/mcp/browser-school" });
+      const result = await rows({ url: "http://127.0.0.1:8765/mcp/browser-client" });
       expect(result).toEqual([
         expect.objectContaining({ level: "info", text: expect.stringContaining("turno's gateway") }),
       ]);
@@ -932,7 +932,7 @@ describe("browser doctor: the agents that have each identity", () => {
           const command = vi.spyOn(setup, "mcpCommand").mockReturnValue({ command: "custom", args: [], onPath: true });
           useNames({ ...STANDALONE_NAMES, browser: "turno browser" });
           try {
-            const result = await rows({ command: "custom", args: ["--identity", "school"], env });
+            const result = await rows({ command: "custom", args: ["--identity", "client"], env });
             expect(result).toEqual([
               expect.objectContaining({ level: "warn", text: expect.stringContaining("environment") }),
             ]);
@@ -957,7 +957,7 @@ describe("browser doctor: the agents that have each identity", () => {
       ] as const)("leaves %j alone (%s)", async (entry, detail) => {
         const result = await rows(entry);
         expect(result).toEqual([
-          expect.objectContaining({ level: "info", text: `browser-school in ~/${file} ${detail}. Leave it as it is.` }),
+          expect.objectContaining({ level: "info", text: `browser-client in ~/${file} ${detail}. Leave it as it is.` }),
         ]);
         expect(JSON.stringify(result)).not.toMatch(/delete|remove|setup|has it|no longer has/);
       });
