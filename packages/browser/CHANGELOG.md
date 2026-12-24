@@ -1,5 +1,28 @@
 # turno-browser
 
+## 0.25.0
+
+### Minor Changes
+
+- d0d95b7: Add `unavailable` to `ChallengeKind`: the site cannot serve the page right now (its server is down, a gateway timed out, maintenance), so another browser or address does not help and the caller should try again later. A site's own server error or maintenance page, which used to come back as `block` (a CDN's or WAF's origin error page with the vendor's mark) or as `undefined`, now comes back as `unavailable` from `classifyChallenge` and `classifyPage`. The phrase counts in a short page's title, the `h1` of a page with nothing to fill in, or a CDN's or WAF's own page, not in a working page's banner, alert or footer; any other kind on the page, and a captcha it shows, still wins. The reputation log does not record it, and it does not call a person; the tool result's `Challenge` section tells the agent to try again later.
+  
+  Behavior change: `ChallengeKind` has a new member. Code with an exhaustive `switch` over it, or a `Record<ChallengeKind, ...>`, must add a case for `unavailable`.
+- bb5bbe9: Add `turno-browser/engine` to pace requests across workers with a shared store.
+
+### Patch Changes
+
+- ced9c7d: `browser_solve_captcha` clicks a Turnstile or hCaptcha checkbox on a page that says the site is unavailable: the click answers the widget found there. It still makes no click on a block or locked-account page.
+  
+  `classifyChallenge` names a captcha picture once when it replaces both a one-time code and an unavailable site (it listed `captcha image` twice).
+- d1d3072: `classifyChallenge`, `classifyPage` and `detectChallenge` read a page of many unclosed tags in time that grows with its length: 400 KB of unclosed `<a` took about 248 s and now takes milliseconds. Results are the same as before.
+- 94133cd: `classifyChallenge` and `classifyPage` no longer throw on a page with a numeric character reference past U+10FFFF (`&#x110000;`, `&#1114112;`): such a reference stays as written, and the page gets its verdict.
+- 1a08372: A page's `&constructor;` no longer decodes to the text of a JavaScript function in `classifyChallenge`, `classifyPage` and `detectChallenge`: a name that is not an HTML entity the detector knows stays as written.
+- 8c7f95c: `classifyChallenge`, `classifyPage`, `detectChallenge` and `parseRebrowser` read a tag of many attributes, and a run of `<table` openings, in time that grows with the page's length. A captcha image's or a one-time-code field's attribute search took seconds on one long tag. Results are the same as before.
+- b96c4ad: The challenge detector reads a tag's attributes the way a browser does: names in any case, the first of a name wins, values quoted or not, and a word inside another attribute's value stays part of that value. A title that says "type=radio", a `data-type="file"` or an autocomplete hint in another attribute no longer decides a verdict, and an unquoted `style`, `class` or `id` now counts. An element whose class is one that hides it in nearly every stylesheet (`hidden`, `d-none`, `hide`, `is-hidden`, `invisible`, `u-hidden`, `display-none`, `js-hidden`, `ng-hide`, by exact name) counts as hidden unless another of its classes shows it from some screen width on (`md:block`, `d-md-block`), so a sign-in page's error message kept hidden until a failed attempt does not read as locked. On 47 saved pages from real sign-in flows no verdict changes.
+- 24f6783: `createPace().admit` rejects with a `TypeError` on a URL that is not http or https, or that does not parse. Such a URL used to be admitted at once without counting against any budget, while the docs said every admitted request counts.
+- c1f3ad7: A field that keeps an outage page from reading `unavailable` is now one a person types into. A checkbox, radio, file, range or color input, or a select (a cookie consent, a language picker), no longer counts, in the page's own `h1` rule or in a child frame of `classifyPage`. A text area, an editable element or any input that takes text still does.
+- 7ea7337: `classifyChallenge` and `classifyPage` know Imperva's page that shows the incident ID before its name ("Incident ID: … Powered by Imperva") as a block. A vendor's mark found in a page's text no longer counts on a page that asks for a password, so a sign-in whose footer says "Connection timed out?" next to a reference number is no longer read as `block` or `unavailable`. `classifyPage` reads no `unavailable` site when one of the page's frames has a field a person sees (an input, a select, a text area or an editable element).
+
 ## 0.24.0
 
 ### Minor Changes
