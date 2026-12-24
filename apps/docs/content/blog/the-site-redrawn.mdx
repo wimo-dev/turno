@@ -10,6 +10,9 @@ environment: "Apple M3 MacBook, macOS 27.2.1, curl 8.7.1, zsh; the production si
 stat:
   value: "+6.4%"
   label: bytes sent for /docs/browser/get-started, before and after
+changes:
+  - date: 2026-12-24
+    note: "The example identities are now work, personal and client, with work in the blue palette and client in the red one."
 ---
 
 turno browser gives a coding agent a browser that is already signed in to your accounts. It began as a part of turno, the toolkit that keeps a session and its context when you switch between your own accounts, and until 2026-12-21 the two shared one site. They no longer do: turno.wimo.dev is the site of turno browser, drawn with a look of its own, and turno has its site at [turno-cli.wimo.dev](https://turno-cli.wimo.dev) with the look it had before. This post says what moved, what each part of the new look means and what it costs: the docs page measured below sends 6.4% more bytes than it did before the redesign, and the blog about 31% fewer.
@@ -39,10 +42,10 @@ The footer of every page here links to turno's site.
 
 In turno browser an identity is one Chrome profile on your machine, with the sign-ins you made by hand. The agent works inside that profile. The new mark draws that: a lit sphere in the colors of the identity, a dial around it and the agent's cursor inside.
 
-<Figure caption="The mark in the three sample identities of the docs: school, work and personal.">
-  <div className="b-orbs" role="img" aria-label="Three marks side by side, each a lit sphere with a dial around it and a cursor inside, in the colors of the identities school, work and personal.">
-    <span data-id="school"><span className="tb-orb"><i className="tb-dial" /><svg className="tb-orb-cursor" viewBox="0 0 20 22" focusable="false"><path d="M2 2l5.2 16.5 3.1-6.6 6.9-2.6L2 2Z" fill="#fff" stroke="rgba(10,6,32,.35)" strokeWidth=".6" strokeLinejoin="round" /></svg></span><code>{"school"}</code></span>
+<Figure caption="The mark in the three sample identities of the docs: work, client and personal.">
+  <div className="b-orbs" role="img" aria-label="Three marks side by side, each a lit sphere with a dial around it and a cursor inside, in the colors of the identities work, client and personal.">
     <span data-id="work"><span className="tb-orb"><i className="tb-dial" /><svg className="tb-orb-cursor" viewBox="0 0 20 22" focusable="false"><path d="M2 2l5.2 16.5 3.1-6.6 6.9-2.6L2 2Z" fill="#fff" stroke="rgba(10,6,32,.35)" strokeWidth=".6" strokeLinejoin="round" /></svg></span><code>{"work"}</code></span>
+    <span data-id="client"><span className="tb-orb"><i className="tb-dial" /><svg className="tb-orb-cursor" viewBox="0 0 20 22" focusable="false"><path d="M2 2l5.2 16.5 3.1-6.6 6.9-2.6L2 2Z" fill="#fff" stroke="rgba(10,6,32,.35)" strokeWidth=".6" strokeLinejoin="round" /></svg></span><code>{"client"}</code></span>
     <span data-id="personal"><span className="tb-orb"><i className="tb-dial" /><svg className="tb-orb-cursor" viewBox="0 0 20 22" focusable="false"><path d="M2 2l5.2 16.5 3.1-6.6 6.9-2.6L2 2Z" fill="#fff" stroke="rgba(10,6,32,.35)" strokeWidth=".6" strokeLinejoin="round" /></svg></span><code>{"personal"}</code></span>
   </div>
 </Figure>
@@ -51,15 +54,15 @@ The mark it replaces here, three dots over a bar, is turno's own and stays on tu
 
 ## Color means an identity
 
-The docs use three sample identities, school, work and personal, and each has a palette of three colors. A page takes its accent, its glows and the fill of its marks from one identity: school, unless the page or a part of it names another. The values, in the light theme:
+The docs use three sample identities, work, client and personal, and each has a palette of three colors. A page takes its accent, its glows and the fill of its marks from one identity: work, unless the page or a part of it names another. The values, in the light theme:
 
 | Identity | Main | Second | Third |
 |---|---|---|---|
-| school | `#2457f5` | `#8b6cf7` | `#ffbe7a` |
-| work | `#c8381d` | `#f0457e` | `#ffc94d` |
+| work | `#2457f5` | `#8b6cf7` | `#ffbe7a` |
+| client | `#c8381d` | `#f0457e` | `#ffc94d` |
 | personal | `#0b7a5e` | `#2ea8c9` | `#d9e86a` |
 
-On the [landing](/) the three buttons under the browser window switch the identity, and the page's accent and the window's profile chip change with it. In this blog each tag takes one palette: research and design use school, benchmarks and performance use work, debugging uses personal. A post takes the palette of its first tag. Color is never the only signal: a tag is also a word, a bar also has a label, and an outcome that is good or bad uses the two outcome colors with its text.
+On the [landing](/) the three buttons under the browser window switch the identity, and the page's accent and the window's profile chip change with it. In this blog each tag takes one palette: research and design use work, benchmarks and performance use client, debugging uses personal. A post takes the palette of its first tag. Color is never the only signal: a tag is also a word, a bar also has a label, and an outcome that is good or bad uses the two outcome colors with its text.
 
 ## The o is a globe
 
@@ -148,7 +151,7 @@ Three more costs, none of them in bytes:
 
 - **Drawings can drift.** The landing draws the browser window, the live view and the side panel in the page's own style instead of showing screenshots. A drawing does not change when the product does. The docs keep the screenshots of the real screens, and the landing says so in the section that draws the live view and the side panel.
 - **Spanish is partial.** The landing and the labels of every page are translated. No docs page and no post is; a docs page shows in English under a line that says so.
-- **Old screenshots.** The tone that stood for "work" was purple (`#6a45f0`) and is red now (`#c8381d`), and "personal" went from green (`#127a3e`) to teal (`#0b7a5e`). A screenshot of the old site in a post or a talk no longer matches.
+- **Old screenshots.** The tone that stood for "work" was purple (`#6a45f0`) and is blue now (`#2457f5`), and "personal" went from green (`#127a3e`) to teal (`#0b7a5e`). A screenshot of the old site in a post or a talk no longer matches.
 
 ## Sources
 

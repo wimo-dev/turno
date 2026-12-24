@@ -5,7 +5,7 @@ import { source } from "@/lib/source";
 
 /*
  * The social card of the list of posts (/blog and /es/blog), in the same frame as a post's card
- * (components/og/card.tsx), in the school palette: the blog's one-line description as the
+ * (components/og/card.tsx), in the work palette: the blog's one-line description as the
  * title and the blog's address at the foot. No number and no date: it stands for every post.
  */
 

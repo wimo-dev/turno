@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
  * redesign in small, on the dark page (app/global.css, .dark): the washes of an identity palette
  * behind, the orb and the wordmark at the top, the title in Instrument Serif, a post's `stat`
  * large in the accent when it has one, and a line of small facts in mono at the foot. A post
- * takes the palette of its first tag (components/blog/tags.tsx); the list takes school's.
+ * takes the palette of its first tag (components/blog/tags.tsx); the list takes work's.
  * Fonts are files read at build time: Geist from the geist package, Instrument Serif from
  * app/og/_fonts (SIL Open Font License, its OFL.txt beside it).
  */
@@ -21,16 +21,16 @@ const LINE = "rgba(242, 240, 250, 0.12)";
 
 /** The three stops of each identity palette (app/global.css, also as rgb for the washes), the shade of its orb and its accent on the dark page. */
 const PALETTES = {
-  school: { a: "#2457f5", a2: "#8b6cf7", a3: "#ffbe7a", shade: "#193dac", at: "#96aefa", rgb: ["36, 87, 245", "139, 108, 247", "255, 190, 122"] },
-  work: { a: "#c8381d", a2: "#f0457e", a3: "#ffc94d", shade: "#8c2714", at: "#e5a092", rgb: ["200, 56, 29", "240, 69, 126", "255, 201, 77"] },
+  work: { a: "#2457f5", a2: "#8b6cf7", a3: "#ffbe7a", shade: "#193dac", at: "#96aefa", rgb: ["36, 87, 245", "139, 108, 247", "255, 190, 122"] },
   personal: { a: "#0b7a5e", a2: "#2ea8c9", a3: "#d9e86a", shade: "#085542", at: "#8abfb2", rgb: ["11, 122, 94", "46, 168, 201", "217, 232, 106"] },
+  client: { a: "#c8381d", a2: "#f0457e", a3: "#ffc94d", shade: "#8c2714", at: "#e5a092", rgb: ["200, 56, 29", "240, 69, 126", "255, 201, 77"] },
 } as const;
 
 export type CardPalette = keyof typeof PALETTES;
 
 /** The palette of a tb-pal-* class (components/blog/tags.tsx). */
 export function cardPalette(className: string): CardPalette {
-  return className === "tb-pal-w" ? "work" : className === "tb-pal-p" ? "personal" : "school";
+  return className === "tb-pal-c" ? "client" : className === "tb-pal-p" ? "personal" : "work";
 }
 
 const GEIST = join(process.cwd(), "node_modules/geist/dist/fonts");
@@ -93,7 +93,7 @@ export async function blogCard({
   kicker,
   stat,
   foot,
-  palette = "school",
+  palette = "work",
 }: {
   headline: string;
   /** The mono word after the wordmark: what the card stands for. */

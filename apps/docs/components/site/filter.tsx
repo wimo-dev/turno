@@ -8,7 +8,7 @@ export interface FilterOption {
   count: number;
   /** What a screen reader hears after picking it: "12 versions shown". */
   status: string;
-  /** Extra classes of its button, such as a palette (tb-pal-w). */
+  /** Extra classes of its button, such as a palette (tb-pal-c). */
   className?: string;
 }
 

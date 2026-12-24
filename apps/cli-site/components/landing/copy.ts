@@ -138,8 +138,8 @@ const en: LandingCopy = {
       lead: "Each identity gets its own real Chrome profile. You sign in by hand once and the cookies stay. Links open with the account that owns them, and an agent works inside sessions you already have.",
       commands: [
         { run: "turno open work <url>", note: "The link opens in that profile's Chrome profile." },
-        { run: "turno identity add browser:school", note: "A new identity with its own persistent profile, and its entry in the gateway." },
-        { run: "turno identity login browser:school", note: "Sign in by hand once. Cookies persist." },
+        { run: "turno identity add browser:client", note: "A new identity with its own persistent profile, and its entry in the gateway." },
+        { run: "turno identity login browser:client", note: "Sign in by hand once. Cookies persist." },
       ],
       aside: "A separate package, turno-browser: your own accounts, passwords and passkeys the model never sees, and the last click left to you.",
       more: { text: "turno-browser", href: "https://turno.wimo.dev" },
@@ -291,8 +291,8 @@ const es: LandingCopy = {
       lead: "Cada identidad tiene su propio perfil real de Chrome. Inicias sesión a mano una vez y las cookies se quedan. Los enlaces se abren con la cuenta a la que pertenecen, y un agente trabaja dentro de las sesiones que ya tienes.",
       commands: [
         { run: "turno open work <url>", note: "El enlace se abre en el perfil de Chrome de ese perfil." },
-        { run: "turno identity add browser:school", note: "Una identidad nueva con su perfil persistente y su entrada en el gateway." },
-        { run: "turno identity login browser:school", note: "Inicia sesión a mano una vez. Las cookies se conservan." },
+        { run: "turno identity add browser:client", note: "Una identidad nueva con su perfil persistente y su entrada en el gateway." },
+        { run: "turno identity login browser:client", note: "Inicia sesión a mano una vez. Las cookies se conservan." },
       ],
       aside: "Es un paquete aparte, turno-browser: tus propias cuentas, contraseñas y passkeys que el modelo nunca ve, y el último clic para ti.",
       more: { text: "turno-browser", href: "https://turno.wimo.dev/es" },

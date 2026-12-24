@@ -9,7 +9,7 @@ import { DiagramFrame } from "./frame";
  * per identity palette) are pictures; the words beside them say the same.
  */
 const BROWSERS = ["chrome", "brave", "edge"];
-const PALETTES = ["tb-pal-s", "tb-pal-w", "tb-pal-p"];
+const PALETTES = ["tb-pal-w", "tb-pal-c", "tb-pal-p"];
 
 export function BrowserLayers() {
   return (

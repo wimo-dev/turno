@@ -1777,7 +1777,7 @@ a.d-card:focus-visible {
 /*
  * The person's initial: white on a disc of the palette's color darkened with 30% of the ink of
  * the orb's shadow. The disc is opaque, so the contrast is the same on every part of the orb and
- * in both themes: 8.67:1 for school, 8.39:1 for work, 8.45:1 for personal.
+ * in both themes: 8.67:1 for work, 8.45:1 for personal, 8.39:1 for client.
  */
 .d-person-l {
   display: grid;

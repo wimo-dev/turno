@@ -2,15 +2,15 @@ import type { Tag } from "@/lib/blog-frontmatter";
 
 /**
  * The identity palette of each tag (tb-pal-* in app/brand.css), in the order the filter lists
- * them: the school palette for research and design, the work palette for benchmarks and
+ * them: the work palette for research and design, the client palette for benchmarks and
  * performance, the personal palette for debugging. A tag added to TAGS fails the typecheck here
  * until it has a palette.
  */
-export const TAG_PALETTE: Record<Tag, "tb-pal-s" | "tb-pal-w" | "tb-pal-p"> = {
-  research: "tb-pal-s",
-  design: "tb-pal-s",
-  benchmarks: "tb-pal-w",
-  performance: "tb-pal-w",
+export const TAG_PALETTE: Record<Tag, "tb-pal-w" | "tb-pal-p" | "tb-pal-c"> = {
+  research: "tb-pal-w",
+  design: "tb-pal-w",
+  benchmarks: "tb-pal-c",
+  performance: "tb-pal-c",
   debugging: "tb-pal-p",
 };
 

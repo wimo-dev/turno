@@ -5,18 +5,18 @@
 /*
  * The tokens of the site's look (page, ink, muted, line, chip, code, accents and fonts). Light
  * on :root, dark on .dark (the class next-themes sets on html). The identity palette (--a, --a2,
- * --a3) is school unless an ancestor sets data-id="work" or data-id="personal".
+ * --a3) is work unless an ancestor sets data-id="personal" or data-id="client".
  */
 :root {
-  --school-a: #2457f5;
-  --school-a2: #8b6cf7;
-  --school-a3: #ffbe7a;
-  --work-a: #c8381d;
-  --work-a2: #f0457e;
-  --work-a3: #ffc94d;
+  --work-a: #2457f5;
+  --work-a2: #8b6cf7;
+  --work-a3: #ffbe7a;
   --personal-a: #0b7a5e;
   --personal-a2: #2ea8c9;
   --personal-a3: #d9e86a;
+  --client-a: #c8381d;
+  --client-a2: #f0457e;
+  --client-a3: #ffc94d;
 
   --page: #fff;
   --ink: #15141d;
@@ -60,13 +60,10 @@
   }
 }
 
+/* "school" is the old name of the work identity: a page written before the rename keeps its colors. */
 :root,
+[data-id="work"],
 [data-id="school"] {
-  --a: var(--school-a);
-  --a2: var(--school-a2);
-  --a3: var(--school-a3);
-}
-[data-id="work"] {
   --a: var(--work-a);
   --a2: var(--work-a2);
   --a3: var(--work-a3);
@@ -76,19 +73,26 @@
   --a2: var(--personal-a2);
   --a3: var(--personal-a3);
 }
+[data-id="client"] {
+  --a: var(--client-a);
+  --a2: var(--client-a2);
+  --a3: var(--client-a3);
+}
 /* A custom property resolves where it is declared, so what derives from --a is declared again
    wherever --a changes. --at is the accent as text: lighter on dark so it keeps its contrast. */
 :root,
-[data-id="school"],
 [data-id="work"],
-[data-id="personal"] {
+[data-id="school"],
+[data-id="personal"],
+[data-id="client"] {
   --at: var(--a);
   --av: color-mix(in oklab, var(--a) 42%, #fff);
 }
 .dark,
-.dark [data-id="school"],
 .dark [data-id="work"],
-.dark [data-id="personal"] {
+.dark [data-id="school"],
+.dark [data-id="personal"],
+.dark [data-id="client"] {
   --at: color-mix(in oklab, var(--a) 48%, #fff);
 }
 

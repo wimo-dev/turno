@@ -22,7 +22,7 @@ export function PolicyEffect() {
   return (
     <DiagramFrame
       title="What a policy does"
-      palette="tb-pal-w"
+      palette="tb-pal-c"
       description="The example policy of the identity shop: a tab opens https://example.com/cart, an allowed domain; a navigation to accounts.other.example is blocked and the tab is taken back to its last allowed page; captcha, act and evaluate are disabled, any policy turns run_code off and allowedDomains turns network off"
     >
       <div className={s.polhead}>

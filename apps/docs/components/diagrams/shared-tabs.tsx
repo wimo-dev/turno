@@ -44,7 +44,7 @@ export function SharedTabs() {
 
       <div className={`tb-win ${s.shared}`}>
         <div className={s.sharedHead}>
-          <span className="tb-pill tb-pill-a tb-pill-m">school</span>
+          <span className="tb-pill tb-pill-a tb-pill-m">work</span>
           <span className={s.t}>one identity&apos;s Chrome</span>
         </div>
         <div className={s.tabs} aria-hidden="true">

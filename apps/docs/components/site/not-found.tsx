@@ -13,7 +13,7 @@ import s from "./not-found.module.css";
  */
 
 /** A path on this site, without the language prefix, or a full URL on another site. */
-type Place = { path: string; name: string; text: string; pal?: "tb-pal-s" | "tb-pal-w" | "tb-pal-p" };
+type Place = { path: string; name: string; text: string; pal?: "tb-pal-w" | "tb-pal-p" | "tb-pal-c" };
 
 const hrefOf = (lang: string, path: string) => (path.startsWith("https://") ? path : localePath(lang, path));
 
@@ -24,8 +24,8 @@ const COPY: Record<string, { label: string; before: string; em: string; lead: st
     em: "this address.",
     lead: "The page may have moved, or the link has a typo. Start from one of these four places.",
     places: [
-      { path: cliSiteHome("en"), name: "turno", text: "Switch accounts. Keep everything else.", pal: "tb-pal-s" },
-      { path: "/", name: "turno-browser", text: "A browser your agents use with your accounts.", pal: "tb-pal-w" },
+      { path: cliSiteHome("en"), name: "turno", text: "Switch accounts. Keep everything else.", pal: "tb-pal-w" },
+      { path: "/", name: "turno-browser", text: "A browser your agents use with your accounts.", pal: "tb-pal-c" },
       { path: "/docs/browser", name: "Docs", text: "Install turno browser, set it up and look up every command." },
       { path: "/blog", name: "Blog", text: "Research, benchmarks and design notes behind the tools." },
     ],
@@ -36,8 +36,8 @@ const COPY: Record<string, { label: string; before: string; em: string; lead: st
     em: "esta dirección.",
     lead: "Puede que la página se haya movido o que el enlace tenga un error. Empieza por uno de estos cuatro lugares.",
     places: [
-      { path: cliSiteHome("es"), name: "turno", text: "Cambia de cuenta. Conserva todo lo demás.", pal: "tb-pal-s" },
-      { path: "/", name: "turno-browser", text: "Un navegador que tus agentes usan con tus cuentas.", pal: "tb-pal-w" },
+      { path: cliSiteHome("es"), name: "turno", text: "Cambia de cuenta. Conserva todo lo demás.", pal: "tb-pal-w" },
+      { path: "/", name: "turno-browser", text: "Un navegador que tus agentes usan con tus cuentas.", pal: "tb-pal-c" },
       { path: "/docs/browser", name: "Documentación", text: "Instala turno browser, configúralo y consulta cada comando." },
       { path: "/blog", name: "Blog", text: "Investigación, mediciones y notas de diseño detrás de las herramientas." },
     ],

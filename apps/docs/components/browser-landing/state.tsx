@@ -31,7 +31,7 @@ type Landing = LandingState & LandingActions;
 
 const LandingContext = createContext<Landing | null>(null);
 
-const INITIAL: LandingState = { identity: "school", moment: "signed", chapter: "identities", taken: false, animate: false };
+const INITIAL: LandingState = { identity: "work", moment: "signed", chapter: "identities", taken: false, animate: false };
 
 export function LandingStateProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<LandingState>(INITIAL);

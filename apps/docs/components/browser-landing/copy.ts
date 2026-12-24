@@ -385,7 +385,7 @@ const en: LandingCopy = {
       replay: "replay",
     },
     window: {
-      otherTabs: ["campus.example.edu", "docs.example.com"],
+      otherTabs: ["portal.example.com", "docs.example.com"],
       driving: "{agent} is driving",
       steps: "Steps",
       pause: "Pause",
@@ -419,12 +419,12 @@ const en: LandingCopy = {
       },
       click: {
         label: "your click",
-        tab: "Fall term fees",
-        url: "campus.example.edu/fees",
-        ask: "Pay my fall term fees",
+        tab: "Invoice 1042",
+        url: "portal.example.com/billing",
+        ask: "Pay this month's invoice",
         say: "This click pays, so it is yours.",
         steps: [
-          ["browser_navigate", "campus.example.edu/fees"],
+          ["browser_navigate", "portal.example.com/billing"],
           ["browser_snapshot", "a total of $95.50"],
           ["browser_click", "not clicked: it is yours"],
         ],
@@ -444,7 +444,7 @@ const en: LandingCopy = {
       replay: {
         label: "replay",
         tab: "Timesheet",
-        url: "campus.example.edu/timesheet",
+        url: "portal.example.com/timesheet",
         ask: "Submit this week's timesheet",
         say: "Ran your flow again, step by step.",
         steps: [
@@ -485,10 +485,10 @@ const en: LandingCopy = {
       },
       click: {
         warning: "Not clicked. This click pays $95.50, so it is yours.",
-        title: "Fall term fees",
+        title: "Invoice 1042",
         lines: [
-          ["Tuition, one course", "$80.00"],
-          ["Library", "$15.50"],
+          ["Team plan, one seat", "$80.00"],
+          ["Storage", "$15.50"],
         ],
         total: ["Total", "$95.50"],
         pay: "Pay $95.50",
@@ -501,7 +501,7 @@ const en: LandingCopy = {
           { host: "en.wikipedia.org", state: "running", kind: "running" },
           { host: "docs.example.com", state: "parked", kind: "parked" },
           { host: "docs.example.com/api", state: "parked", kind: "parked" },
-          { host: "campus.example.edu", state: "parked", kind: "parked" },
+          { host: "portal.example.com", state: "parked", kind: "parked" },
           { host: "library.example.org", state: "parked", kind: "parked" },
           { host: "example.com", state: "parked", kind: "parked" },
         ],
@@ -511,7 +511,7 @@ const en: LandingCopy = {
         name: "submit-timesheet",
         sub: "a flow you taught once",
         steps: [
-          { text: 'browser_login { site: "campus" }', tag: "same element" },
+          { text: 'browser_login { site: "portal" }', tag: "same element" },
           { text: "Click Timesheet", tag: "same element" },
           { text: "Type into Hours", tag: "parameter", param: true },
           { text: "Click Submit", tag: "same element" },
@@ -558,12 +558,12 @@ const en: LandingCopy = {
         note: "The profile holds live cookies. Treat its folder as credentials.",
         link: { text: "Identities and settings", path: "/docs/browser/identities" },
         rows: [
-          { cmd: "turno-browser add school", out: ['identity "school" ready at ~/.local/share/turno/browser/identities/school'] },
+          { cmd: "turno-browser add work", out: ['identity "work" ready at ~/.local/share/turno/browser/identities/work'] },
           {
-            cmd: "turno-browser login school",
+            cmd: "turno-browser login work",
             out: [
-              'Opening Chrome for identity "school". Sign in to your sites, then close the window to save the session.',
-              "Saved. Sites you opened: campus.example.edu. The agent starts with the same cookies on them.",
+              'Opening Chrome for identity "work". Sign in to your sites, then close the window to save the session.',
+              "Saved. Sites you opened: portal.example.com. The agent starts with the same cookies on them.",
             ],
           },
           { tool: "browser_navigate", note: "The agent opens the site in that profile, already signed in." },
@@ -579,16 +579,16 @@ const en: LandingCopy = {
         link: { text: "Vault and passkeys", path: "/docs/browser/vault" },
         rows: [
           {
-            cmd: "turno-browser vault add school campus --url https://campus.example.edu/login --totp",
+            cmd: "turno-browser vault add work portal --url https://portal.example.com/login --totp",
             note: "The password and the one-time secret are asked with hidden prompts.",
           },
           {
             tool: "browser_login",
             out: [
-              'Filled the username, password and one-time code of "campus" from the vault of identity "school" on https://campus.example.edu. The values are hidden as [vault: ...] in every result.',
+              'Filled the username, password and one-time code of "portal" from the vault of identity "work" on https://portal.example.com. The values are hidden as [vault: ...] in every result.',
             ],
           },
-          { cmd: "turno-browser vault passkey add school campus", note: "Add a passkey on the site's security page and the vault keeps it." },
+          { cmd: "turno-browser vault passkey add work portal", note: "Add a passkey on the site's security page and the vault keeps it." },
           { tool: 'browser_login { method: "passkey" }', note: "The result names the passkey by its label and never carries a key." },
         ],
       },
@@ -610,7 +610,7 @@ const en: LandingCopy = {
             note: "A click that would place an order, pay, send a message or money, publish or confirm a deletion is not made. The agent asks you, and the banner says what the click does, from the page.",
           },
           {
-            cmd: "turno-browser live school",
+            cmd: "turno-browser live work",
             note: "Opens the live view next to the agent's window. Click or type there and the agent waits. The browser goes back to it 5 seconds after your last input, and it is told what changed.",
           },
         ],
@@ -626,7 +626,7 @@ const en: LandingCopy = {
         rows: [
           { tool: "browser_tabs", note: "The agent opens a ninth page. The least recently used one closes, never its current tab." },
           { out: ["parked a tab unused for 5 minutes on about:blank (https://docs.example.com/api); using it again loads that page"] },
-          { cmd: "turno-browser set school --tabs-max 12 --tabs-park 10m", note: "Every limit is a setting of the identity." },
+          { cmd: "turno-browser set work --tabs-max 12 --tabs-park 10m", note: "Every limit is a setting of the identity." },
         ],
       },
       replay: {
@@ -639,11 +639,11 @@ const en: LandingCopy = {
         link: { text: "Flows and replay", path: "/docs/browser/flows" },
         rows: [
           {
-            cmd: "turno-browser teach school --name submit-timesheet --url https://campus.example.edu/timesheet",
+            cmd: "turno-browser teach work --name submit-timesheet --url https://portal.example.com/timesheet",
             note: "You do the task once and each step is written down. What you type becomes a parameter, and a vault sign-in becomes one browser_login step.",
           },
           {
-            cmd: "turno-browser replay school submit-timesheet",
+            cmd: "turno-browser replay work submit-timesheet",
             note: "Runs the steps on the identity's Chrome without an agent. The agent runs the same flow with browser_replay.",
           },
           {
@@ -832,7 +832,7 @@ const en: LandingCopy = {
     title: { before: "Everything else", em: "in the box." },
     lead: {
       before: "It works the moment it is installed, and every setting is one command. ",
-      code: "turno-browser show school",
+      code: "turno-browser show work",
       after: " prints every value of an identity and where it came from.",
     },
     steer: {
@@ -843,7 +843,7 @@ const en: LandingCopy = {
         "A notification when it needs you",
         "In Spanish for a Spanish identity",
       ],
-      cmd: "turno-browser live school",
+      cmd: "turno-browser live work",
     },
     read: {
       title: "Less to read",
@@ -854,7 +854,7 @@ const en: LandingCopy = {
         "Actions in plain words",
         "Captchas, solved with your solver's key or handed to you",
       ],
-      cmd: "turno-browser set school --settle 100ms",
+      cmd: "turno-browser set work --settle 100ms",
     },
     browser: {
       title: "The browser you want",
@@ -868,7 +868,7 @@ const en: LandingCopy = {
         "Lighter pages",
         "Human-like input",
       ],
-      cmd: "turno-browser set school --browser brave",
+      cmd: "turno-browser set work --browser brave",
     },
     accounts: {
       title: "Your accounts stay yours",
@@ -881,7 +881,7 @@ const en: LandingCopy = {
         "Know when a session has expired",
         "A pace for your own sessions on a site",
       ],
-      cmd: "turno-browser reputation school",
+      cmd: "turno-browser reputation work",
     },
     move: {
       title: "Move it, script it",
@@ -905,14 +905,14 @@ const en: LandingCopy = {
       oneCall: "one call",
       network: ["proxy.example.com:8080", "48.86, 2.35", "es-MX"],
       cookies: "cookies",
-      cookieSite: "campus.example.edu",
+      cookieSite: "portal.example.com",
       cookieRows: [
         { name: "session", value: "[masked]", masked: true },
         { name: "csrf_token", value: "[masked]", masked: true },
         { name: "theme", value: "dark" },
       ],
-      ship: { from: "laptop", file: "school.session", to: "devbox" },
-      term: ["turno-browser export school --out school.session", "turno-browser do school snapshot", "turno-browser doctor"],
+      ship: { from: "laptop", file: "work.session", to: "devbox" },
+      term: ["turno-browser export work --out work.session", "turno-browser do work snapshot", "turno-browser doctor"],
     },
     foot: { before: "No account, no server of its own and no telemetry. ", link: "What leaves your machine, and what never does", after: "." },
     footPath: "/docs/browser/what-leaves-your-machine",
@@ -930,11 +930,11 @@ const en: LandingCopy = {
         "The live view of the identity {identity} while {agent} types into the Hours field of a timesheet: the agent's tab on the left with the field outlined, the step it runs now and the ones before it on the right, and a timeline below with Pause and Hand back.",
       name: "turno live",
       effects: ["Full", "Balanced", "Calm"],
-      url: "campus.example.edu/timesheet",
+      url: "portal.example.com/timesheet",
       page: "Timesheet",
-      sub: "Thesis seminar, this week",
+      sub: "Website redesign, this week",
       project: "Project",
-      projectValue: "Thesis seminar",
+      projectValue: "Website redesign",
       hours: "Hours",
       typeInto: "Type into",
       notes: "Notes",
@@ -949,7 +949,7 @@ const en: LandingCopy = {
         { kind: "think", text: "Thought for 3 s", time: "" },
         { kind: "click", text: "Click", time: "2 s" },
         { kind: "read", text: "Read the page", time: "0.1 s" },
-        { kind: "nav", text: "Open campus.example.edu", time: "2 s" },
+        { kind: "nav", text: "Open portal.example.com", time: "2 s" },
       ],
       time: "00:10",
       caption: {
@@ -970,7 +970,7 @@ const en: LandingCopy = {
         { kind: "read", text: "Read the page", time: "0.0 s" },
         { kind: "read", text: "Locate an element", time: "0.0 s" },
         { kind: "read", text: "Read the page", time: "0.0 s" },
-        { kind: "nav", text: "Open campus.example.edu", time: "2 s" },
+        { kind: "nav", text: "Open portal.example.com", time: "2 s" },
       ],
       waiting: "Waiting for you",
       waitingNote: "The amber card, when a step is yours.",
@@ -979,7 +979,7 @@ const en: LandingCopy = {
       figure:
         "The review of a taught sign-in: the Username field asked at each run, the Password field marked as never kept, a click on Login, then Save flow and Discard.",
       name: "turno browser",
-      review: "Review campus-sign-in",
+      review: "Review portal-sign-in",
       note: "Rename a step, choose how each value is kept, then save. Values you typed are never shown here.",
       username: "Type into Username",
       typed: "typed 13 characters",
@@ -1022,9 +1022,9 @@ const en: LandingCopy = {
     ],
     turnoSteps: [
       { cmd: "npm install --global turno-cli turno-browser", text: "Both packages." },
-      { cmd: "turno identity add browser:school", text: "The identity. It prints its mcp.toml block." },
+      { cmd: "turno identity add browser:work", text: "The identity. It prints its mcp.toml block." },
       {
-        cmd: "turno browser serve school",
+        cmd: "turno browser serve work",
         text: "Writes the block into mcp.toml and syncs, so every session reaches it. turno's gateway runs one browser server for every session of every agent, and stops it when nobody uses it.",
       },
     ],
@@ -1063,7 +1063,7 @@ const en: LandingCopy = {
 /*
  * Spanish. The metadata is today's Spanish title and description of /browser. Sentences that the
  * old page of /browser already had in Spanish keep its wording. Sample pages
- * (GitHub, Hacker News, campus.example.edu), tool results, commands and names stay in English,
+ * (GitHub, Hacker News, portal.example.com), tool results, commands and names stay in English,
  * as the product shows them; turno browser's own words and the page's are in Spanish.
  */
 const es: LandingCopy = {
@@ -1086,7 +1086,7 @@ const es: LandingCopy = {
       replay: "repetir",
     },
     window: {
-      otherTabs: ["campus.example.edu", "docs.example.com"],
+      otherTabs: ["portal.example.com", "docs.example.com"],
       driving: "{agent} está manejando",
       steps: "Pasos",
       pause: "Pausar",
@@ -1120,12 +1120,12 @@ const es: LandingCopy = {
       },
       click: {
         label: "tu clic",
-        tab: "Fall term fees",
-        url: "campus.example.edu/fees",
-        ask: "Paga mis cuotas del semestre de otoño",
+        tab: "Invoice 1042",
+        url: "portal.example.com/billing",
+        ask: "Paga la factura de este mes",
         say: "Este clic paga, así que es tuyo.",
         steps: [
-          ["browser_navigate", "campus.example.edu/fees"],
+          ["browser_navigate", "portal.example.com/billing"],
           ["browser_snapshot", "un total de $95.50"],
           ["browser_click", "sin clic: es tuyo"],
         ],
@@ -1145,7 +1145,7 @@ const es: LandingCopy = {
       replay: {
         label: "repetir",
         tab: "Timesheet",
-        url: "campus.example.edu/timesheet",
+        url: "portal.example.com/timesheet",
         ask: "Envía el registro de horas de esta semana",
         say: "Corrí tu flujo otra vez, paso a paso.",
         steps: [
@@ -1186,10 +1186,10 @@ const es: LandingCopy = {
       },
       click: {
         warning: "Sin clic. Este clic paga $95.50, así que es tuyo.",
-        title: "Fall term fees",
+        title: "Invoice 1042",
         lines: [
-          ["Tuition, one course", "$80.00"],
-          ["Library", "$15.50"],
+          ["Team plan, one seat", "$80.00"],
+          ["Storage", "$15.50"],
         ],
         total: ["Total", "$95.50"],
         pay: "Pay $95.50",
@@ -1202,7 +1202,7 @@ const es: LandingCopy = {
           { host: "en.wikipedia.org", state: "activa", kind: "running" },
           { host: "docs.example.com", state: "en pausa", kind: "parked" },
           { host: "docs.example.com/api", state: "en pausa", kind: "parked" },
-          { host: "campus.example.edu", state: "en pausa", kind: "parked" },
+          { host: "portal.example.com", state: "en pausa", kind: "parked" },
           { host: "library.example.org", state: "en pausa", kind: "parked" },
           { host: "example.com", state: "en pausa", kind: "parked" },
         ],
@@ -1212,7 +1212,7 @@ const es: LandingCopy = {
         name: "submit-timesheet",
         sub: "un flujo que enseñaste una vez",
         steps: [
-          { text: 'browser_login { site: "campus" }', tag: "mismo elemento" },
+          { text: 'browser_login { site: "portal" }', tag: "mismo elemento" },
           { text: "Clic en Timesheet", tag: "mismo elemento" },
           { text: "Escribir en Hours", tag: "parámetro", param: true },
           { text: "Clic en Submit", tag: "mismo elemento" },
@@ -1259,12 +1259,12 @@ const es: LandingCopy = {
         note: "El perfil guarda cookies vivas. Trata su carpeta como credenciales.",
         link: { text: "Identidades y ajustes", path: "/docs/browser/identities" },
         rows: [
-          { cmd: "turno-browser add school", out: ['identity "school" ready at ~/.local/share/turno/browser/identities/school'] },
+          { cmd: "turno-browser add work", out: ['identity "work" ready at ~/.local/share/turno/browser/identities/work'] },
           {
-            cmd: "turno-browser login school",
+            cmd: "turno-browser login work",
             out: [
-              'Opening Chrome for identity "school". Sign in to your sites, then close the window to save the session.',
-              "Saved. Sites you opened: campus.example.edu. The agent starts with the same cookies on them.",
+              'Opening Chrome for identity "work". Sign in to your sites, then close the window to save the session.',
+              "Saved. Sites you opened: portal.example.com. The agent starts with the same cookies on them.",
             ],
           },
           { tool: "browser_navigate", note: "El agente abre el sitio en ese perfil, con la sesión ya iniciada." },
@@ -1280,16 +1280,16 @@ const es: LandingCopy = {
         link: { text: "Bóveda y passkeys", path: "/docs/browser/vault" },
         rows: [
           {
-            cmd: "turno-browser vault add school campus --url https://campus.example.edu/login --totp",
+            cmd: "turno-browser vault add work portal --url https://portal.example.com/login --totp",
             note: "La contraseña y el secreto del código se piden sin mostrarse en pantalla.",
           },
           {
             tool: "browser_login",
             out: [
-              'Filled the username, password and one-time code of "campus" from the vault of identity "school" on https://campus.example.edu. The values are hidden as [vault: ...] in every result.',
+              'Filled the username, password and one-time code of "portal" from the vault of identity "work" on https://portal.example.com. The values are hidden as [vault: ...] in every result.',
             ],
           },
-          { cmd: "turno-browser vault passkey add school campus", note: "Agrega una passkey en la página de seguridad del sitio y la bóveda la guarda." },
+          { cmd: "turno-browser vault passkey add work portal", note: "Agrega una passkey en la página de seguridad del sitio y la bóveda la guarda." },
           { tool: 'browser_login { method: "passkey" }', note: "El resultado nombra la passkey por su etiqueta y nunca lleva una clave." },
         ],
       },
@@ -1311,7 +1311,7 @@ const es: LandingCopy = {
             note: "Un clic que haría un pedido, un pago, enviaría un mensaje o dinero, publicaría algo o confirmaría un borrado no se hace. El agente te lo pide, y el aviso dice qué hace el clic, tomado de la página.",
           },
           {
-            cmd: "turno-browser live school",
+            cmd: "turno-browser live work",
             note: "Abre la vista en vivo junto a la ventana del agente. Haz clic o escribe ahí y el agente espera. El navegador vuelve a él 5 segundos después de tu última acción, y se le dice qué cambió.",
           },
         ],
@@ -1327,7 +1327,7 @@ const es: LandingCopy = {
         rows: [
           { tool: "browser_tabs", note: "El agente abre una novena página. Se cierra la que lleva más tiempo sin usarse, nunca su pestaña actual." },
           { out: ["parked a tab unused for 5 minutes on about:blank (https://docs.example.com/api); using it again loads that page"] },
-          { cmd: "turno-browser set school --tabs-max 12 --tabs-park 10m", note: "Cada límite es un ajuste de la identidad." },
+          { cmd: "turno-browser set work --tabs-max 12 --tabs-park 10m", note: "Cada límite es un ajuste de la identidad." },
         ],
       },
       replay: {
@@ -1340,11 +1340,11 @@ const es: LandingCopy = {
         link: { text: "Flujos y repetición", path: "/docs/browser/flows" },
         rows: [
           {
-            cmd: "turno-browser teach school --name submit-timesheet --url https://campus.example.edu/timesheet",
+            cmd: "turno-browser teach work --name submit-timesheet --url https://portal.example.com/timesheet",
             note: "Haces la tarea una vez y cada paso queda escrito. Lo que escribes se vuelve un parámetro, y un inicio de sesión de la bóveda se vuelve un solo paso browser_login.",
           },
           {
-            cmd: "turno-browser replay school submit-timesheet",
+            cmd: "turno-browser replay work submit-timesheet",
             note: "Corre los pasos en el Chrome de la identidad, sin agente. El agente corre el mismo flujo con browser_replay.",
           },
           {
@@ -1536,7 +1536,7 @@ const es: LandingCopy = {
     title: { before: "Todo lo demás", em: "viene incluido." },
     lead: {
       before: "Funciona en cuanto lo instalas, y cada ajuste es un comando. ",
-      code: "turno-browser show school",
+      code: "turno-browser show work",
       after: " imprime cada valor de una identidad y de dónde viene.",
     },
     steer: {
@@ -1547,7 +1547,7 @@ const es: LandingCopy = {
         "Una notificación cuando te necesita",
         "En español para una identidad en español",
       ],
-      cmd: "turno-browser live school",
+      cmd: "turno-browser live work",
     },
     read: {
       title: "Menos que leer",
@@ -1558,7 +1558,7 @@ const es: LandingCopy = {
         "Acciones en lenguaje natural",
         "Captchas resueltos con la clave de tu servicio, o que pasan a ti",
       ],
-      cmd: "turno-browser set school --settle 100ms",
+      cmd: "turno-browser set work --settle 100ms",
     },
     browser: {
       title: "El navegador que quieras",
@@ -1572,7 +1572,7 @@ const es: LandingCopy = {
         "Páginas más ligeras",
         "Entrada como la de una persona",
       ],
-      cmd: "turno-browser set school --browser brave",
+      cmd: "turno-browser set work --browser brave",
     },
     accounts: {
       title: "Tus cuentas siguen siendo tuyas",
@@ -1585,7 +1585,7 @@ const es: LandingCopy = {
         "Sabe cuándo venció una sesión",
         "Un ritmo para tus propias sesiones en un sitio",
       ],
-      cmd: "turno-browser reputation school",
+      cmd: "turno-browser reputation work",
     },
     move: {
       title: "Muévelo, automatízalo",
@@ -1609,14 +1609,14 @@ const es: LandingCopy = {
       oneCall: "una llamada",
       network: ["proxy.example.com:8080", "48.86, 2.35", "es-MX"],
       cookies: "cookies",
-      cookieSite: "campus.example.edu",
+      cookieSite: "portal.example.com",
       cookieRows: [
         { name: "session", value: "[masked]", masked: true },
         { name: "csrf_token", value: "[masked]", masked: true },
         { name: "theme", value: "dark" },
       ],
-      ship: { from: "laptop", file: "school.session", to: "devbox" },
-      term: ["turno-browser export school --out school.session", "turno-browser do school snapshot", "turno-browser doctor"],
+      ship: { from: "laptop", file: "work.session", to: "devbox" },
+      term: ["turno-browser export work --out work.session", "turno-browser do work snapshot", "turno-browser doctor"],
     },
     foot: { before: "Sin cuenta, sin servidor propio y sin telemetría. ", link: "Qué sale de tu máquina, y qué nunca", after: "." },
     footPath: "/docs/browser/what-leaves-your-machine",
@@ -1634,11 +1634,11 @@ const es: LandingCopy = {
         "La vista en vivo de la identidad {identity} mientras {agent} escribe en el campo Hours de un timesheet: la pestaña del agente a la izquierda con el campo resaltado, el paso que corre ahora y los anteriores a la derecha, y abajo una línea de tiempo con Pausar y Devolver el control.",
       name: "turno live",
       effects: ["Full", "Balanced", "Calm"],
-      url: "campus.example.edu/timesheet",
+      url: "portal.example.com/timesheet",
       page: "Timesheet",
-      sub: "Thesis seminar, this week",
+      sub: "Website redesign, this week",
       project: "Project",
-      projectValue: "Thesis seminar",
+      projectValue: "Website redesign",
       hours: "Hours",
       typeInto: "Escribir en",
       notes: "Notes",
@@ -1653,7 +1653,7 @@ const es: LandingCopy = {
         { kind: "think", text: "Pensó por 3 s", time: "" },
         { kind: "click", text: "Clic", time: "2 s" },
         { kind: "read", text: "Leer la página", time: "0.1 s" },
-        { kind: "nav", text: "Abrir campus.example.edu", time: "2 s" },
+        { kind: "nav", text: "Abrir portal.example.com", time: "2 s" },
       ],
       time: "00:10",
       caption: {
@@ -1674,7 +1674,7 @@ const es: LandingCopy = {
         { kind: "read", text: "Leer la página", time: "0.0 s" },
         { kind: "read", text: "Ubicar un elemento", time: "0.0 s" },
         { kind: "read", text: "Leer la página", time: "0.0 s" },
-        { kind: "nav", text: "Abrir campus.example.edu", time: "2 s" },
+        { kind: "nav", text: "Abrir portal.example.com", time: "2 s" },
       ],
       waiting: "Te está esperando",
       waitingNote: "La tarjeta ámbar, cuando un paso es tuyo.",
@@ -1683,7 +1683,7 @@ const es: LandingCopy = {
       figure:
         "La revisión de un inicio de sesión enseñado: el campo Username que se pide en cada corrida, el campo Password marcado como nunca guardado, un clic en Login, y luego Guardar flujo y Descartar.",
       name: "turno browser",
-      review: "Revisar campus-sign-in",
+      review: "Revisar portal-sign-in",
       note: "Cambia el nombre de un paso, elige cómo se guarda cada valor y luego guarda. Los valores que escribiste nunca se muestran aquí.",
       username: "Escribir en Username",
       typed: "13 caracteres escritos",
@@ -1726,9 +1726,9 @@ const es: LandingCopy = {
     ],
     turnoSteps: [
       { cmd: "npm install --global turno-cli turno-browser", text: "Los dos paquetes." },
-      { cmd: "turno identity add browser:school", text: "La identidad. Imprime su bloque de mcp.toml." },
+      { cmd: "turno identity add browser:work", text: "La identidad. Imprime su bloque de mcp.toml." },
       {
-        cmd: "turno browser serve school",
+        cmd: "turno browser serve work",
         text: "Escribe el bloque en mcp.toml y sincroniza, para que cada sesión llegue a ella. El gateway de turno corre un solo servidor de navegador para todas las sesiones de todos los agentes, y lo detiene cuando nadie lo usa.",
       },
     ],

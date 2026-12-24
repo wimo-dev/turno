@@ -194,7 +194,7 @@
   font-family: var(--mono);
   font-size: 11.5px;
 }
-/* An 8% tint keeps --at text at 4.62:1 or more on white in every palette (work is the lowest). */
+/* An 8% tint keeps --at text at 4.62:1 or more on white in every palette (client is the lowest). */
 .tb-pill.tb-pill-a {
   background: color-mix(in srgb, var(--a) 8%, transparent);
   color: var(--at);
@@ -487,11 +487,6 @@ a.tb-card:hover {
 /* Palettes -------------------------------------------------------------------------------- */
 
 /* One part of a page in another identity's colors (data-id does the same for a whole subtree). */
-.tb-pal-s {
-  --a: var(--school-a);
-  --a2: var(--school-a2);
-  --a3: var(--school-a3);
-}
 .tb-pal-w {
   --a: var(--work-a);
   --a2: var(--work-a2);
@@ -502,15 +497,20 @@ a.tb-card:hover {
   --a2: var(--personal-a2);
   --a3: var(--personal-a3);
 }
-.tb-pal-s,
+.tb-pal-c {
+  --a: var(--client-a);
+  --a2: var(--client-a2);
+  --a3: var(--client-a3);
+}
 .tb-pal-w,
-.tb-pal-p {
+.tb-pal-p,
+.tb-pal-c {
   --at: var(--a);
   --av: color-mix(in oklab, var(--a) 42%, #fff);
 }
-.dark .tb-pal-s,
 .dark .tb-pal-w,
-.dark .tb-pal-p {
+.dark .tb-pal-p,
+.dark .tb-pal-c {
   --at: color-mix(in oklab, var(--a) 48%, #fff);
 }
 
