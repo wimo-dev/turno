@@ -1,7 +1,8 @@
 /*
  * The frame of the landing (shell.tsx). The shell is the container every @container rule and
- * cqw unit of the landing measures, except the rules of the named container `agents` (the top
- * layer of the drawing in compare.module.css).
+ * cqw unit of the landing measures, with two exceptions: the rules of the named container
+ * `agents` (the top layer of the drawing in compare.module.css) and the rule of the row of the
+ * two machines in box.module.css, which is its own container (`.ship`).
  */
 
 /* Where the landing differs from the docs: a light code block, a lighter glass in light and a
@@ -53,7 +54,8 @@
 /* The light behind the page: three washes of the identity, the first one drifting (tb-veil).
    The first one is placed in pixels from the top of the page. A percentage there is a share of
    the whole page's height, so the wash moved up as the page grew and its lower edge showed as a
-   line across the hero. Its two lights also end inside the box, so no edge of it can show. */
+   line across the hero. The warm light ends inside the box, and the violet one is cut only by
+   the box's top and left edges, which stay off the page, so no edge of it can show. */
 .page .veil {
   inset: -120px -10% auto -10%;
   height: 1020px;
