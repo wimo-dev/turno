@@ -371,6 +371,30 @@ it("spends the slot on a late acknowledgement", async () => {
   expect(pace.events()).toMatchObject([{ type: "error", code: "STORE" }]);
   expect(Object.values(JSON.parse((await store.get(key))!.value).log)).toEqual([[10000]]);
 });
+const hop = (n: number, fn: () => void): void => void (n ? queueMicrotask(() => hop(n - 1, fn)) : fn());
+it("never rejects a call whose admission it counted, wherever the signal aborts around the write", async () => {
+  // The caller gives up 0 to 40 microtasks after the store answers. Whatever the call settles to,
+  // a counted admission resolves with the single event admit, and a rejection never records admit.
+  for (let n = 0; n <= 40; n++) {
+    const store = memoryStore();
+    const ac = new AbortController();
+    const pace = make({
+      ...store,
+      async put(...args) {
+        const reply = await store.put(...args);
+        hop(n, () => ac.abort());
+        return reply;
+      },
+    });
+    const settled = await pace.admit(url, { signal: ac.signal }).then(
+      () => "resolved",
+      (e: { code: string }) => e.code,
+    );
+    const types = pace.events().map((e) => e.type);
+    if (settled === "resolved") expect(types, `abort after ${n}`).toEqual(["admit"]);
+    else expect(types, `abort after ${n}`).not.toContain("admit");
+  }
+});
 it("preserves both histories when workers alternate disjoint rules", async () => {
   const store = memoryStore();
   const worker = (match: string) =>

@@ -170,11 +170,12 @@ export function createPace({ store, identity, settings, maxWriteMs = 500 }: Pace
     return found;
   }
   const { plan } = planFor(maxWriteMs);
-  const empty = {
+  // A fresh state for each use: nothing one attempt does can reach the next.
+  const empty = () => ({
     log: new Map(base.rules.map((r) => [r.match, [] as number[]])),
     lastAgent: new Map<string, number>(),
     pending: new Set<Reservation>(),
-  };
+  });
   const queue = new Map<Reservation, Promise<void>>();
   const events: PaceEvent[] = [];
   let tail = Promise.resolve();
@@ -271,7 +272,8 @@ export function createPace({ store, identity, settings, maxWriteMs = 500 }: Pace
     const host = new URL(url).hostname;
     const deadline = performance.now() + MAX_HOLD_MS;
     let ticket: Reservation | undefined,
-      held = false;
+      held = false,
+      admitted = false;
     function record(type: PaceEvent["type"], at = Date.now(), code?: PaceErrorCode) {
       if (type === "hold" && held) return;
       if (type === "hold") held = true;
@@ -296,7 +298,7 @@ export function createPace({ store, identity, settings, maxWriteMs = 500 }: Pace
       check(entry === undefined || typeof entry.version === "string");
       const { w: stored = 0, ...data } = entry ? decode(entry.value) : {};
       refuseCooling(coolEntry, site);
-      const state = { ...empty, ...data };
+      const state = { ...empty(), ...data };
       const w = Math.max(maxWriteMs, stored),
         extra = 200 + w,
         { plan, windows } = planFor(w);
@@ -312,8 +314,8 @@ export function createPace({ store, identity, settings, maxWriteMs = 500 }: Pace
         if (newest === undefined || newest < now - (windows.get(id) ?? 86400000 + extra)) sent.log.delete(id);
       }
       // Keep other workers' sites for the longest interval any worker may use (10 min, jitter 100 %).
-      for (const [host, t] of state.lastAgent)
-        if (!sent.lastAgent.has(host) && t >= now - 1_200_000 - extra) sent.lastAgent.set(host, t);
+      for (const [other, t] of state.lastAgent)
+        if (!sent.lastAgent.has(other) && t >= now - 1_200_000 - extra) sent.lastAgent.set(other, t);
       const value = JSON.stringify({
         v: 1,
         w,
@@ -328,6 +330,7 @@ export function createPace({ store, identity, settings, maxWriteMs = 500 }: Pace
         check(typeof reply.version === "string" && !("conflict" in reply));
         if (performance.now() - start > maxWriteMs) throw new PaceError("STORE", "the store answered too late");
         record("admit", now);
+        admitted = true;
         return;
       }
       check("conflict" in reply && reply.conflict === true);
@@ -335,7 +338,7 @@ export function createPace({ store, identity, settings, maxWriteMs = 500 }: Pace
     }
     async function run() {
       guard();
-      ticket = decide(empty, { ...input, now: Date.now(), maxWaitMs: deadline - performance.now() }).ticket;
+      ticket = decide(empty(), { ...input, now: Date.now(), maxWaitMs: deadline - performance.now() }).ticket;
       // A URL no budget matches is not paced, but a cooling site refuses it all the same.
       if (!ticket) return refuseCooling(await store.get(coolKey), site);
       const prior = [...queue].filter(([p]) => p.hits.some((r) => ticket!.hits.includes(r)));
@@ -375,7 +378,8 @@ export function createPace({ store, identity, settings, maxWriteMs = 500 }: Pace
       const job = Promise.race([run(), cancel]);
       if (ticket) queue.set(ticket, job);
       await job;
-      guard();
+      // Once the write is acknowledged the slot is spent: a deadline that passes now does not undo it.
+      if (!admitted) guard();
     } catch (error) {
       const e = failure(error);
       record(e.code === "LIMIT" ? "stop" : e.code === "COOLING" ? "refused" : "error", Date.now(), e.code);
