@@ -518,3 +518,31 @@ describe("formatBenchTable", () => {
     expect(lines[3]).toMatch(/firefox\s+-\s+SKIPPED\s+camoufox-js is not installed/);
   });
 });
+
+describe("pages of many unclosed tags", () => {
+  // Each pattern used to read every opening to the end of the page: 400 KB of "<a" took minutes.
+  // The bound leaves room for a slow runner; the pass itself takes milliseconds.
+  it.each(["<a", "<script ", "<input ", '<div x="', "<div id=", "<!--", "<title>"])(
+    "reads 400 KB of %j in one pass",
+    (unit) => {
+      const html = unit.repeat(Math.ceil(400_000 / unit.length));
+      const start = performance.now();
+      classifyChallenge(html);
+      detectChallenge(html);
+      textOf(html);
+      expect(performance.now() - start).toBeLessThan(2_000);
+    },
+  );
+
+  it("leaves an unclosed tag at the end of a page as it was read before", () => {
+    expect(textOf("<p>Shop</p> <b class=x")).toBe("Shop <b class=x");
+    expect(textOf("a <!-- b")).toBe("a <!-- b");
+    expect(textOf("a <script>b")).toBe("a b");
+    expect(classifyChallenge("<html><body><h1>Down for maintenance</h1><a href=x")?.kind).toBe("unavailable");
+    // An input's opening runs to the end of the page when nothing closes it, as before: this one
+    // asks for a password, so the reference number's shape does not count.
+    const ref = "<p>Reference #18.abcd.1234567890.abcdef</p>";
+    expect(classifyChallenge(`${ref}<input type=password`)).toBeUndefined();
+    expect(classifyChallenge(`${ref}<input type=search`)?.kind).toBe("block");
+  });
+});
