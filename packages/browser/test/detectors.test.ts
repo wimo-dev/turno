@@ -611,6 +611,7 @@ describe("attributes read by name", () => {
       "alert hidden max-2xl:block",
       "alert d-block d-xxl-none",
       "alert hidden !block",
+      "alert invisible !visible",
       "alert hidden min-[1200px]:block",
       "alert max-[1200px]:hidden",
       "alert max-md:hidden",
@@ -627,9 +628,12 @@ describe("attributes read by name", () => {
     const outage = (field: string) => `<html><body><h1>Down for maintenance</h1>${field}</body></html>`;
     expect(classifyChallenge(outage("<my_el contenteditable></my_el>"))).toBeUndefined();
     expect(classifyChallenge(outage("<p>no field here</p>"))?.kind).toBe("unavailable");
-    const signin =
-      '<html><body><my_alert class="d-none" role="alert">Your account has been locked.</my_alert><input type="password" name="p"></body></html>';
-    expect(classifyChallenge(signin)).toBeUndefined();
+    // An element with an underscore in its name hides what is inside it.
+    const signin = (inner: string) =>
+      `<html><body><div role="alert">${inner}</div><input type="password" name="p"></body></html>`;
+    expect(classifyChallenge(signin('<my_el class="d-none">Your account has been locked.</my_el>'))).toBeUndefined();
+    expect(classifyChallenge(signin("<my_el>Your account has been locked.</my_el>"))?.kind).toBe("locked");
+    expect(classifyChallenge(outage('<my_el class="d-none"><input name="q"></my_el>'))?.kind).toBe("unavailable");
   });
 
   it("finds a one-time code field only by its autocomplete token", () => {

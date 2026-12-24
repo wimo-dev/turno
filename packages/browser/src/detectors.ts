@@ -463,7 +463,8 @@ function variantWidth(v: string): number | undefined {
 function classRule(name: string): ClassRule | undefined {
   const rule = (width: number, property: ClassRule["property"], shown: boolean, important: boolean) =>
     width > DESKTOP_WIDTH ? undefined : { width, property, shown, important };
-  // Each of these is important in the stylesheet that defines it.
+  // Most of these are important where they are defined (hide, is-hidden, u-hidden, ng-hide); read
+  // all as important, since a page's own rule beats a Tailwind utility that is not.
   if (HIDING_CLASSES.has(name)) return rule(0, "display", false, true);
   // Bootstrap 3: hidden-lg hides on a wide screen; visible-xs/sm/md show only on narrower ones.
   // visible-print shows only on paper, and its rule comes after visible-lg's, so it wins at every width.
