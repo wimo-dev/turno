@@ -393,10 +393,33 @@ it("a call that records admit always resolves, wherever the signal aborts around
     );
     const types = pace.events().map((e) => e.type);
     if (settled === "resolved") expect(types, `abort after ${n}`).toEqual(["admit"]);
-    else expect(types, `abort after ${n}`).not.toContain("admit");
-    // Well after the write, the acknowledged call has returned before the abort.
-    if (n === 40) expect(settled).toBe("resolved");
+    else {
+      expect(settled, `abort after ${n}`).toBe("CLOSED");
+      expect(types, `abort after ${n}`).not.toContain("admit");
+    }
   }
+});
+it("resolves when the signal aborts as the acknowledgement is read", async () => {
+  // The abort lands inside admit, after the store answered: the call must resolve, not reject.
+  const store = memoryStore();
+  const ac = new AbortController();
+  const pace = make({
+    ...store,
+    async put(...args) {
+      const reply = await store.put(...args);
+      if (!("version" in reply)) return reply;
+      const { version } = reply;
+      return {
+        get version() {
+          ac.abort();
+          return version;
+        },
+      };
+    },
+  });
+  await expect(pace.admit(url, { signal: ac.signal })).resolves.toBeUndefined();
+  expect(ac.signal.aborted).toBe(true);
+  expect(pace.events().map((e) => e.type)).toEqual(["admit"]);
 });
 it("preserves both histories when workers alternate disjoint rules", async () => {
   const store = memoryStore();
