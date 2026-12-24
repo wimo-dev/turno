@@ -21,6 +21,8 @@ import type { Sandbox } from "./sandbox.js";
  * Keychain. `failWrites(true)` makes every store fail, like a locked Keychain, and
  * `FAKE_SECRETS_SLOW_MS` in the environment of the process that runs them makes every command
  * wait that long first, and `FAKE_SECRETS_CALLS` names a file each command adds a line to first.
+ * `failNextRead()` makes the next read fail once, like a Keychain that refuses for a moment, and
+ * `reads(item)` counts the reads of an item.
  *
  * On Windows the store is the real one: DPAPI files under the sandbox's LOCALAPPDATA,
  * encrypted for the account that runs the tests, so nothing reaches the account's own store.
@@ -33,6 +35,10 @@ export interface FakeSecretStore {
   remove(service: string): void;
   services(): string[];
   failWrites(on: boolean): void;
+  /** POSIX only: the next read fails, with a message on stderr. */
+  failNextRead(): void;
+  /** POSIX only: how many times an item was read. */
+  reads(service: string): number;
 }
 
 /** Undo securityQuote for one `security -i` line: words split on spaces, "..." with \ escapes. */
@@ -46,6 +52,15 @@ const args = process.argv.slice(2);
 const stdin = () => { try { return fs.readFileSync(0, "utf8"); } catch { return ""; } };
 const failing = () => fs.existsSync(path.join(dir, ".fail-writes"));
 if (process.env.FAKE_SECRETS_CALLS) fs.appendFileSync(process.env.FAKE_SECRETS_CALLS, cli + "\\n");
+// A read: logged, and refused once after failNextRead().
+function reading(s) {
+  fs.appendFileSync(path.join(dir, ".reads"), encodeURIComponent(s) + "\\n");
+  const once = path.join(dir, ".fail-next-read");
+  if (!fs.existsSync(once)) return;
+  fs.rmSync(once);
+  process.stderr.write("read refused (fake)\\n");
+  process.exit(1);
+}
 // A slow store, as a Keychain that takes its time: every command waits this long first.
 const slow = Number(process.env.FAKE_SECRETS_SLOW_MS || 0);
 if (slow > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, slow);
@@ -73,6 +88,7 @@ if (cli === "security") {
   }
   const s = flag(args, "-s");
   if (cmd === "find-generic-password") {
+    reading(s);
     if (!fs.existsSync(file(s))) { process.stderr.write("security: The specified item could not be found in the keychain.\\n"); process.exit(44); }
     if (args.includes("-w")) process.stdout.write(fs.readFileSync(file(s), "utf8") + "\\n");
     process.exit(0);
@@ -92,7 +108,7 @@ if (cmd === "store") {
   if (failing()) { process.stderr.write("secret-tool: write refused (fake)\\n"); process.exit(1); }
   fs.writeFileSync(file(s), value); process.exit(0);
 }
-if (cmd === "lookup") { if (!fs.existsSync(file(s))) process.exit(1); process.stdout.write(fs.readFileSync(file(s), "utf8")); process.exit(0); }
+if (cmd === "lookup") { reading(s); if (!fs.existsSync(file(s))) process.exit(1); process.stdout.write(fs.readFileSync(file(s), "utf8")); process.exit(0); }
 if (cmd === "clear") { fs.rmSync(file(s), { force: true }); process.exit(0); }
 process.exit(1);
 `;
@@ -141,6 +157,12 @@ function windowsStore(sb: Sandbox): FakeSecretStore {
         if (existsSync(aside)) renameSync(aside, dir);
       }
     },
+    failNextRead() {
+      throw new Error("failNextRead: not with the DPAPI store");
+    },
+    reads() {
+      throw new Error("reads: not with the DPAPI store");
+    },
   };
 }
 
@@ -170,6 +192,14 @@ export function fakeSecretStore(sb: Sandbox): FakeSecretStore {
       const flagFile = join(dir, ".fail-writes");
       if (on) writeFileSync(flagFile, "");
       else rmSync(flagFile, { force: true });
+    },
+    failNextRead: () => writeFileSync(join(dir, ".fail-next-read"), ""),
+    reads: (s) => {
+      const log = join(dir, ".reads");
+      if (!existsSync(log)) return 0;
+      return readFileSync(log, "utf8")
+        .split("\n")
+        .filter((l) => l === encodeURIComponent(s)).length;
     },
   };
 }

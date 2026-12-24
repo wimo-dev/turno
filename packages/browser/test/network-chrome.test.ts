@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { type IncomingHttpHeaders, type Server, createServer } from "node:http";
 import type { Socket } from "node:net";
 import { join } from "node:path";
@@ -7,13 +7,15 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { CreateMessageRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { findChrome } from "../src/doctor.js";
 import { addIdentity } from "../src/identities.js";
 import { liveStatus } from "../src/live-client.js";
 import { listRecordings, recordingsDir, zipTexts } from "../src/recordings.js";
-import { writeIdentitySettings } from "../src/settings.js";
+import { identitySettingsPath, writeIdentitySettings } from "../src/settings.js";
 import { chromeUnavailable, stopSandboxProcesses, waitFor } from "./helpers/chrome.js";
 import { type FakeSecretStore, fakeSecretStore } from "./helpers/fake-secret-store.js";
 import { localProxy } from "./helpers/local-proxy.js";
+import { browserPaths } from "turno-core/paths";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 /**
@@ -34,7 +36,10 @@ const sockets = new Set<Socket>();
 let sb: Sandbox;
 let store: FakeSecretStore;
 const running: StdioClientTransport[] = [];
+/** What the servers of the running test wrote on stderr. */
+let stderr = "";
 beforeEach(() => {
+  stderr = "";
   sb = sandbox();
   store = fakeSecretStore(sb);
 });
@@ -57,6 +62,9 @@ async function start(id: string, sampling?: (prompt: string) => string): Promise
     stderr: "pipe",
   });
   running.push(transport);
+  transport.stderr?.on("data", (d: Buffer) => {
+    stderr += d.toString();
+  });
   const client = new Client(
     { name: "network-chrome", version: "0.0.0" },
     { capabilities: sampling ? { sampling: {} } : {} },
@@ -166,15 +174,37 @@ function allText(dir: string): string {
 }
 
 describe.skipIf(reason)("identity.json userAgent with a real Chrome", () => {
-  it("a headless Chrome says HeadlessChrome by default, and presents the headed Chrome's own user agent with coherent", async () => {
+  it("a headless Chrome presents the headed Chrome's own user agent by default and with coherent, and says HeadlessChrome with off", async () => {
     const zone =
       Intl.DateTimeFormat().resolvedOptions().timeZone === "Pacific/Auckland" ? "Europe/Berlin" : "Pacific/Auckland";
     addIdentity("plain", sb.env);
+    writeIdentitySettings("plain", { userAgent: false }, sb.env);
     const plain = await probeSite();
     const before = await start("plain");
     expect((await call(before, "browser_navigate", { url: plain.url })).error).toBe(false);
     await plain.until(2);
     expect(plain.reports.find((r) => r.where === "page")?.userAgent).toMatch(/HeadlessChrome\//);
+
+    // No userAgent in identity.json and no login before: the default reads this Chrome's client
+    // hints at launch, and the launch check passes.
+    addIdentity("fresh", sb.env);
+    const fresh = await probeSite();
+    const byDefault = await start("fresh");
+    expect((await call(byDefault, "browser_navigate", { url: fresh.url })).error).toBe(false);
+    await fresh.until(2);
+    const freshPage = fresh.reports.find((r) => r.where === "page")!;
+    expect(freshPage.userAgent).not.toMatch(/HeadlessChrome/);
+    expect(fresh.headers.get("/probe")?.["user-agent"]).toBe(freshPage.userAgent);
+    expect(freshPage.high).toEqual(plain.reports.find((r) => r.where === "page")!.high);
+
+    // A profile folder without identity.json gets the default too.
+    addIdentity("bare", sb.env);
+    rmSync(identitySettingsPath("bare", sb.env));
+    const bare = await probeSite();
+    const bareClient = await start("bare");
+    expect((await call(bareClient, "browser_navigate", { url: bare.url })).error).toBe(false);
+    await bare.until(2);
+    expect(bare.reports.find((r) => r.where === "page")?.userAgent).not.toMatch(/HeadlessChrome/);
 
     addIdentity("same", sb.env);
     writeIdentitySettings("same", { userAgent: "coherent", timezone: zone }, sb.env);
@@ -215,6 +245,46 @@ describe.skipIf(reason)("identity.json userAgent with a real Chrome", () => {
     await second.until(2);
     expect(second.reports.find((r) => r.where === "page")?.high).toEqual(real);
     expect(second.reports.find((r) => r.where === "page")?.userAgent).toBe(page.userAgent);
+  });
+});
+
+describe.skipIf(reason)("the launch check of the coherent user agent with a real Chrome", () => {
+  it("drops the default with a note when the client hints contradict the user agent, and refuses an explicit coherent", async () => {
+    // Kept client hints that name another platform than this Chrome's user agent.
+    const version = findChrome(sb.env)!.version!;
+    const cache = join(browserPaths(sb.env).state, "browser", "chrome-ua");
+    mkdirSync(cache, { recursive: true });
+    const major = version.split(".")[0]!;
+    const brand = { brand: "Google Chrome", version: major };
+    writeFileSync(
+      join(cache, `${version}-${process.platform}-${process.arch}.json`),
+      JSON.stringify({
+        brands: [brand],
+        fullVersionList: [{ brand: "Google Chrome", version }],
+        platform: process.platform === "win32" ? "macOS" : "Windows",
+        platformVersion: "15.0.0",
+        architecture: "x86",
+        model: "",
+        mobile: false,
+        bitness: "64",
+        wow64: false,
+      }),
+    );
+    addIdentity("auto", sb.env);
+    const site = await probeSite();
+    const byDefault = await start("auto");
+    expect((await call(byDefault, "browser_navigate", { url: site.url })).error).toBe(false);
+    await site.until(2);
+    expect(site.reports.find((r) => r.where === "page")?.userAgent).toMatch(/HeadlessChrome\//);
+    expect(stderr).toMatch(
+      /this Chrome would not present one coherent identity.*; launching without the default coherent user agent/,
+    );
+
+    addIdentity("asked", sb.env);
+    writeIdentitySettings("asked", { userAgent: "coherent" }, sb.env);
+    const refused = await call(await start("asked"), "browser_navigate", { url: site.url });
+    expect(refused.error).toBe(true);
+    expect(refused.text).toMatch(/userAgent "coherent": this Chrome would not present one coherent identity/);
   });
 });
 
@@ -267,7 +337,31 @@ describe.skipIf(reason)("identity.json proxy with a real Chrome and a local prox
     );
     expect(proxy.seen.relayed).toEqual([]);
     expect(site.reports).toEqual([]);
+    // The missing secret is not the default user agent's to drop: no note says it was.
+    expect(stderr).not.toMatch(/launching without/);
   });
+
+  it.skipIf(process.platform === "win32")(
+    "stops on a proxy secret the store refuses once, reading it once and with no note on the user agent",
+    async () => {
+      const proxy = await localProxy("alice", PASSWORD, listen);
+      store.write("proxy-pass", PASSWORD);
+      store.failNextRead();
+      addIdentity("flaky", sb.env);
+      writeIdentitySettings(
+        "flaky",
+        { proxy: { server: proxy.server, username: "alice", password: "keychain:proxy-pass" } },
+        sb.env,
+      );
+      const site = await probeSite();
+      const r = await call(await start("flaky"), "browser_navigate", { url: site.url });
+      expect(r.error).toBe(true);
+      expect(r.text).toMatch(/the secret store could not read the proxy password \(keychain:proxy-pass\)/);
+      expect(store.reads("proxy-pass")).toBe(1);
+      expect(stderr).not.toMatch(/launching without/);
+      expect(site.reports).toEqual([]);
+    },
+  );
 
   // Two navigations through the proxy, then up to 15 s for the recording to end: a Windows
   // runner has taken 33 s for the whole test, past the 30 s default, so it gets 60 s there.

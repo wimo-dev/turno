@@ -135,9 +135,9 @@ What a pace costs:
 
 Two settings change how an identity's browser reaches sites, set per identity in `identity.json`
 (format 11). Without a proxy of its own, an identity's Chrome follows the system's proxy, as your own Chrome does (see [the system's proxy](#the-systems-proxy)). The coherent user agent is on by default only in a
-headless Chrome, which otherwise says `HeadlessChrome`, once turno has read that Chrome's client
-hints (`turno-browser login` reads them when you close it, once per Chrome version, so no launch
-pays for an extra Chrome); a Chrome with a window keeps its own, which is already coherent. These settings are for accounts you are authorized to use and for sites you may automate, and
+headless Chrome, which otherwise says `HeadlessChrome`; a Chrome with a window keeps its own, which
+is already coherent. The first headless launch of a Chrome version reads that Chrome's client hints
+with a short extra launch, unless `turno-browser login` already read them when you closed it. These settings are for accounts you are authorized to use and for sites you may automate, and
 the choice is yours. Each one has a cost to weigh:
 
 - a browser whose parts disagree (a user agent from one Chrome, client hints from another, a time
@@ -188,7 +188,8 @@ What it does:
   (Chrome's `--user-agent` switch, which every request, popup and worker carries), and, since that
   switch alone blanks the client hints' full version list, architecture and platform version,
   gives each page those values back as this same Chrome reports them. They are read once per
-  Chrome version by a short headless launch on a throwaway profile and kept in the state folder.
+  Chrome version by a short headless launch on a throwaway profile, by `login` or by the first
+  headless launch that needs them, and kept in the state folder.
   Workers take them from their page, and a tab a tool opens has them before it loads. A popup a
   page opens gets them as soon as it exists, which can be after its first document loaded.
 - **Languages and time zone** come from the identity (`--languages`, `--timezone`) or from the
@@ -201,8 +202,8 @@ What it does:
   agent, the client hints and `navigator.platform`, the request's headers equal to what the page reads, the
   languages and time zone you asked for, and dates formatted in the first language. Any
   contradiction stops the launch with what disagreed. When the user agent came from the default
-  and not from `identity.json`, a contradiction is reported on the server's stderr and Chrome
-  starts again without it. On macOS Chrome takes the date and number
+  and not from `identity.json`, a contradiction, or client hints turno could not read, is reported
+  on the server's stderr and Chrome starts without it. On macOS Chrome takes the date and number
   format from the system language, not from flags, so languages that start with another language
   are refused there: start them with the system's, or change the macOS language.
 

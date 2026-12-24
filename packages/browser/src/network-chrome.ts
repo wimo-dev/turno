@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { BrowserContext, Page } from "patchright-core";
-import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, browserPaths as paths } from "turno-core/paths";
+import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, browserPaths as paths, replaceFileSync } from "turno-core/paths";
 import { findBrowser, readVersion } from "./browsers.js";
 import { findChrome } from "./doctor.js";
 import {
@@ -106,9 +106,9 @@ function cachedMetadata(env: NodeJS.ProcessEnv, version: string): UserAgentMetad
 }
 
 /**
- * Reads and keeps this Chrome's client hints metadata, so the default coherent user agent applies
- * from the next headless launch (`turno-browser login` calls it once the person is done).
- * Best effort: false when Chrome could not be read.
+ * Reads and keeps this Chrome's client hints metadata, so the next headless launch does not read
+ * it first (`turno-browser login` calls it once the person is done). Best effort: false when
+ * Chrome could not be read.
  */
 export async function readChromeMetadata(config: McpConfig, env: NodeJS.ProcessEnv): Promise<boolean> {
   const version = chromeVersion(config, env);
@@ -149,7 +149,10 @@ async function realMetadata(config: McpConfig, env: NodeJS.ProcessEnv, version: 
       'userAgent "coherent": this Chrome reports no client hints metadata, so turno cannot present it coherently headless',
     );
   mkdirSync(dirname(file), { recursive: true, mode: PRIVATE_DIR_MODE });
-  writeFileSync(file, `${JSON.stringify(metadata, null, 2)}\n`, { mode: PRIVATE_FILE_MODE });
+  // Through a rename: another server reading the file sees the whole of it or nothing.
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(metadata, null, 2)}\n`, { mode: PRIVATE_FILE_MODE });
+  replaceFileSync(tmp, file);
   return metadata;
 }
 
@@ -169,11 +172,16 @@ export async function chromeNetwork(
   config: McpConfig,
   env: NodeJS.ProcessEnv,
   secret: (value: string, label: string) => void,
-  /**
-   * The coherent user agent comes from the defaults, not identity.json: it applies only when
-   * this Chrome's metadata was read before (no extra launch now), and is left out otherwise.
-   */
-  byDefault = false,
+): Promise<ChromeNetwork> {
+  return chromeUserAgent(await chromeProxy(settings, config, env, secret), settings, config, env);
+}
+
+/** identity.json's proxy, with its credentials read once, and Chrome's component downloads. */
+export async function chromeProxy(
+  settings: IdentitySettings,
+  config: McpConfig,
+  env: NodeJS.ProcessEnv,
+  secret: (value: string, label: string) => void,
 ): Promise<ChromeNetwork> {
   const out: ChromeNetwork = { args: [] };
   const userArgs = (config.browser.launchOptions.args as string[] | undefined) ?? [];
@@ -195,12 +203,19 @@ export async function chromeNetwork(
   }
   // Chrome's own component downloads: through the proxy like the rest (the default), or none.
   out.args.push(...componentUpdateArgs(settings.componentUpdates));
-  const defaultVersion = byDefault ? chromeVersion(config, env) : undefined;
-  const ready =
-    !byDefault ||
-    !config.browser.launchOptions.headless ||
-    (defaultVersion !== undefined && cachedMetadata(env, defaultVersion));
-  if (settings.userAgent === "coherent" && ready) {
+  return out;
+}
+
+/** `network` with identity.json's coherent user agent added; `network` itself stays as it is. */
+export async function chromeUserAgent(
+  network: ChromeNetwork,
+  settings: IdentitySettings,
+  config: McpConfig,
+  env: NodeJS.ProcessEnv,
+): Promise<ChromeNetwork> {
+  const out: ChromeNetwork = { ...network, args: [...network.args] };
+  const userArgs = (config.browser.launchOptions.args as string[] | undefined) ?? [];
+  if (settings.userAgent === "coherent") {
     if (config.browser.contextOptions?.userAgent !== undefined || hasArg(userArgs, "--user-agent"))
       throw new Error(
         'identity.json userAgent "coherent" and a user agent of the server\'s own (--user-agent, --device, or the config) are both set: keep one',
