@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { BrowserContext, Page } from "patchright-core";
 import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, browserPaths as paths, replaceFileSync } from "turno-core/paths";
@@ -94,16 +94,25 @@ function metadataFile(env: NodeJS.ProcessEnv, version: string): string {
   );
 }
 
-/** The metadata already read for this Chrome version; undefined when it was not read yet. */
+/**
+ * The metadata already read for this Chrome version; undefined when it was not read yet, or when
+ * the file does not name this version, so it is read again and replaced.
+ */
 function cachedMetadata(env: NodeJS.ProcessEnv, version: string): UserAgentMetadata | undefined {
   try {
     const cached = JSON.parse(readFileSync(metadataFile(env, version), "utf8")) as UserAgentMetadata;
-    if (cached.fullVersionList?.length && cached.architecture) return cached;
+    if (cached.architecture && cached.fullVersionList?.some((b) => b.version === version)) return cached;
   } catch {
     /* not read yet */
   }
   return undefined;
 }
+
+/**
+ * A read that failed for the default user agent, per Chrome: the next launch of this server
+ * starts without it instead of paying the read again. An explicit setting reads again each time.
+ */
+const failedReads = new Map<string, Error>();
 
 /**
  * Reads and keeps this Chrome's client hints metadata, so the next headless launch does not read
@@ -119,10 +128,49 @@ export async function readChromeMetadata(config: McpConfig, env: NodeJS.ProcessE
   );
 }
 
-async function realMetadata(config: McpConfig, env: NodeJS.ProcessEnv, version: string): Promise<UserAgentMetadata> {
+async function realMetadata(
+  config: McpConfig,
+  env: NodeJS.ProcessEnv,
+  version: string,
+  remember = false,
+): Promise<UserAgentMetadata> {
   const file = metadataFile(env, version);
   const cached = cachedMetadata(env, version);
   if (cached) return cached;
+  const lo = config.browser.launchOptions;
+  const key = `${typeof lo.executablePath === "string" ? lo.executablePath : (lo.channel ?? "chrome")} ${version}`;
+  const failed = remember ? failedReads.get(key) : undefined;
+  if (failed) throw failed;
+  try {
+    return keep(file, await readMetadata(config));
+  } catch (error) {
+    const read = new Error(
+      `userAgent "coherent": reading this Chrome's client hints failed (${(error as Error).message.split("\n")[0]}); a restart of the server reads them again`,
+    );
+    if (remember) failedReads.set(key, read);
+    throw read;
+  }
+}
+
+/** Keeps what was read, best effort: a state folder that cannot take it costs the next launch a read. */
+function keep(file: string, metadata: UserAgentMetadata): UserAgentMetadata {
+  const tmp = `${file}.${process.pid}.tmp`;
+  try {
+    mkdirSync(dirname(file), { recursive: true, mode: PRIVATE_DIR_MODE });
+    // Through a rename: another server reading the file sees the whole of it or nothing.
+    writeFileSync(tmp, `${JSON.stringify(metadata, null, 2)}\n`, { mode: PRIVATE_FILE_MODE });
+    replaceFileSync(tmp, file);
+  } catch {
+    try {
+      rmSync(tmp, { force: true });
+    } catch {
+      /* no folder to leave it in */
+    }
+  }
+  return metadata;
+}
+
+async function readMetadata(config: McpConfig): Promise<UserAgentMetadata> {
   const lo = config.browser.launchOptions;
   const { chromium } = await import("patchright-core");
   const browser = await chromium.launch({
@@ -148,11 +196,6 @@ async function realMetadata(config: McpConfig, env: NodeJS.ProcessEnv, version: 
     throw new Error(
       'userAgent "coherent": this Chrome reports no client hints metadata, so turno cannot present it coherently headless',
     );
-  mkdirSync(dirname(file), { recursive: true, mode: PRIVATE_DIR_MODE });
-  // Through a rename: another server reading the file sees the whole of it or nothing.
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(metadata, null, 2)}\n`, { mode: PRIVATE_FILE_MODE });
-  replaceFileSync(tmp, file);
   return metadata;
 }
 
@@ -167,6 +210,7 @@ function chromeVersion(config: McpConfig, env: NodeJS.ProcessEnv): string | unde
   return channel === "chrome" ? findChrome(env)?.version : undefined;
 }
 
+/** Proxy and user agent together; the engine resolves them apart (`engine.ts`), so this is for tests. */
 export async function chromeNetwork(
   settings: IdentitySettings,
   config: McpConfig,
@@ -212,6 +256,7 @@ export async function chromeUserAgent(
   settings: IdentitySettings,
   config: McpConfig,
   env: NodeJS.ProcessEnv,
+  { byDefault = false }: { byDefault?: boolean } = {},
 ): Promise<ChromeNetwork> {
   const out: ChromeNetwork = { ...network, args: [...network.args] };
   const userArgs = (config.browser.launchOptions.args as string[] | undefined) ?? [];
@@ -231,7 +276,7 @@ export async function chromeUserAgent(
         );
       const userAgent = reducedUserAgent(major);
       out.args.push(`--user-agent=${userAgent}`);
-      out.pin = { userAgent, metadata: await realMetadata(config, env, version) };
+      out.pin = { userAgent, metadata: await realMetadata(config, env, version, byDefault) };
     }
     const languages = acceptLanguages(settings);
     const given = out.pin?.metadata;

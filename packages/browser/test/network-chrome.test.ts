@@ -288,6 +288,39 @@ describe.skipIf(reason)("the launch check of the coherent user agent with a real
   });
 });
 
+describe.skipIf(reason)("the kept client hints of the coherent user agent with a real Chrome", () => {
+  it("keeps the default when they cannot be kept, and reads again a file for another version", async () => {
+    const version = findChrome(sb.env)!.version!;
+    const dir = join(browserPaths(sb.env).state, "browser");
+    const file = join(dir, "chrome-ua", `${version}-${process.platform}-${process.arch}.json`);
+    // A file where the folder should be: what was read is used, not kept, with no note.
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "chrome-ua"), "");
+    addIdentity("unkept", sb.env);
+    const first = await probeSite();
+    expect((await call(await start("unkept"), "browser_navigate", { url: first.url })).error).toBe(false);
+    await first.until(2);
+    expect(first.reports.find((r) => r.where === "page")?.userAgent).not.toMatch(/HeadlessChrome/);
+    expect(stderr).not.toMatch(/launching without the default coherent user agent/);
+
+    // Kept values that name another Chrome version are read again and replaced.
+    rmSync(join(dir, "chrome-ua"));
+    mkdirSync(join(dir, "chrome-ua"));
+    writeFileSync(
+      file,
+      JSON.stringify({ fullVersionList: [{ brand: "Google Chrome", version: "1.0.0.0" }], architecture: "x86" }),
+    );
+    addIdentity("stale", sb.env);
+    const second = await probeSite();
+    expect((await call(await start("stale"), "browser_navigate", { url: second.url })).error).toBe(false);
+    await second.until(2);
+    expect(second.reports.find((r) => r.where === "page")?.userAgent).not.toMatch(/HeadlessChrome/);
+    expect(stderr).not.toMatch(/launching without the default coherent user agent/);
+    const kept = JSON.parse(readFileSync(file, "utf8")) as { fullVersionList: { version: string }[] };
+    expect(kept.fullVersionList.map((b) => b.version)).toContain(version);
+  });
+});
+
 describe.skipIf(reason)("identity.json proxy with a real Chrome and a local proxy", () => {
   it("sends the traffic through the proxy with the password from the secret store, which no tool result shows", async () => {
     const proxy = await localProxy("alice", PASSWORD, listen);
