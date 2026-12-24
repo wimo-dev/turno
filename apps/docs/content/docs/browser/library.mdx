@@ -216,8 +216,8 @@ slot is spent and the call rejects with `STORE`. Once a write is acknowledged in
 resolves, even if its signal aborts or its 60 s pass before it returns. Each window
 grows by 200 ms plus the largest `maxWriteMs` any worker has stored for the identity. The
 stored value only rises, so a lower value takes effect only for a new identity, or once you
-delete `identity/<id>/pace` in your own store, which also forgets the identity's counted times. A worker still running with a larger value
-stores it again on its next admission.
+delete `identity/<id>/pace` in your own store, which also forgets the identity's counted
+times. A worker still running with a larger value stores it again on its next admission.
 A store call that never settles holds the instance's other writes until it expires at 60 s.
 
 Respond to each `PaceError.code` as follows.
@@ -244,8 +244,8 @@ Share one `memoryStore()` within a process or supply a shared `StateStore`.
 
 Each counted admission rewrites one JSON value (up to 8 MiB) at `identity/<id>/pace`
 (up to 256 bytes). Write latency and contention limit throughput. The format has
-`"v": 1`, with exactly its four keys (`v`, `w`, `log`, `agent`): any other field is a new format. A newer format returns
-`STORE` and is never overwritten.
+`"v": 1`, with exactly its four keys (`v`, `w`, `log`, `agent`): any other field is a new
+format. A newer format returns `STORE` and is never overwritten.
 
 Workers can use different rule sets. Each enforces its own rules over the times all workers
 store. A rule's ID covers its match and window, so a new match or window starts empty.
