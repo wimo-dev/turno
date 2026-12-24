@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { browserPaths } from "turno-core/paths";
 import { secretStore } from "turno-core/secrets";
@@ -13,7 +13,7 @@ import {
 import { type Engine, createEngine, engineChoice } from "../src/engine.js";
 import { extractEngine } from "../src/argv.js";
 import { runDoctor } from "../src/doctor.js";
-import { chromeNetwork } from "../src/network-chrome.js";
+import { chromeNetwork, chromeUserAgent } from "../src/network-chrome.js";
 import { addIdentity } from "../src/identities.js";
 import {
   type ObservedIdentity,
@@ -278,6 +278,30 @@ describe("a coherent user agent", () => {
     expect(coherenceProblems(mac)).toContain(
       "the client hints high entropy values (full version list, architecture, platform version) are blank",
     );
+  });
+});
+
+describe.skipIf(process.platform === "win32")("a client hints read that fails", () => {
+  it("is remembered for the default until a restart, and read again for an explicit coherent", async () => {
+    // A Chrome that names its version and exits on launch, counting each launch.
+    const exe = join(sb.home, "chrome-that-exits");
+    const launches = join(sb.home, "launches");
+    writeFileSync(
+      exe,
+      `#!/bin/sh\n[ "$1" = "--version" ] && { echo "Google Chrome 150.0.1.1"; exit 0; }\necho x >> "${launches}"\nexit 1\n`,
+    );
+    chmodSync(exe, 0o755);
+    const config = { browser: { launchOptions: { executablePath: exe, headless: true } } } as unknown as McpConfig;
+    const settings: IdentitySettings = { created: "", updated: "", userAgent: "coherent" };
+    const count = () => readFileSync(launches, "utf8").split("\n").filter(Boolean).length;
+    const read = (byDefault: boolean) => chromeUserAgent({ args: [] }, settings, config, sb.env, { byDefault });
+
+    await expect(read(true)).rejects.toThrow(/client hints failed .*a restart of the server reads them again/);
+    const first = count();
+    await expect(read(true)).rejects.toThrow(/a restart of the server reads them again/);
+    expect(count()).toBe(first);
+    await expect(read(false)).rejects.toThrow(/^userAgent "coherent": reading this Chrome's client hints failed/);
+    expect(count()).toBeGreaterThan(first);
   });
 });
 

@@ -323,11 +323,13 @@ const chromeEngine: Engine = {
       );
     let network =
       proxied && base
-        ? await chromeUserAgent(proxied, { ...base, userAgent }, config, identity!.env).catch((error: unknown) => {
-            if (!byDefault) throw error;
-            dropped(error);
-            return proxied;
-          })
+        ? await chromeUserAgent(proxied, { ...base, userAgent }, config, identity!.env, { byDefault }).catch(
+            (error: unknown) => {
+              if (!byDefault) throw error;
+              dropped(error);
+              return proxied;
+            },
+          )
         : proxied;
     const held = identity ? acquireRuntimeLock(identity.id, identity.env, { holder: "mcp" }) : undefined;
     let context: BrowserContext;

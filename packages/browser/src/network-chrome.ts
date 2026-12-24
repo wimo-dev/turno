@@ -108,7 +108,10 @@ function cachedMetadata(env: NodeJS.ProcessEnv, version: string): UserAgentMetad
   return undefined;
 }
 
-/** A read that failed, per Chrome version: the next launch of this server does not pay it again. */
+/**
+ * A read that failed for the default user agent, per Chrome: the next launch of this server
+ * starts without it instead of paying the read again. An explicit setting reads again each time.
+ */
 const failedReads = new Map<string, Error>();
 
 /**
@@ -125,32 +128,44 @@ export async function readChromeMetadata(config: McpConfig, env: NodeJS.ProcessE
   );
 }
 
-async function realMetadata(config: McpConfig, env: NodeJS.ProcessEnv, version: string): Promise<UserAgentMetadata> {
+async function realMetadata(
+  config: McpConfig,
+  env: NodeJS.ProcessEnv,
+  version: string,
+  remember = false,
+): Promise<UserAgentMetadata> {
   const file = metadataFile(env, version);
   const cached = cachedMetadata(env, version);
   if (cached) return cached;
-  const failed = failedReads.get(version);
+  const lo = config.browser.launchOptions;
+  const key = `${typeof lo.executablePath === "string" ? lo.executablePath : (lo.channel ?? "chrome")} ${version}`;
+  const failed = remember ? failedReads.get(key) : undefined;
   if (failed) throw failed;
   try {
     return keep(file, await readMetadata(config));
   } catch (error) {
-    failedReads.set(version, error as Error);
-    throw error;
+    const read = new Error(
+      `userAgent "coherent": reading this Chrome's client hints failed (${(error as Error).message.split("\n")[0]}); a restart of the server reads them again`,
+    );
+    if (remember) failedReads.set(key, read);
+    throw read;
   }
 }
 
 /** Keeps what was read, best effort: a state folder that cannot take it costs the next launch a read. */
 function keep(file: string, metadata: UserAgentMetadata): UserAgentMetadata {
   const tmp = `${file}.${process.pid}.tmp`;
-  let written = false;
   try {
     mkdirSync(dirname(file), { recursive: true, mode: PRIVATE_DIR_MODE });
     // Through a rename: another server reading the file sees the whole of it or nothing.
     writeFileSync(tmp, `${JSON.stringify(metadata, null, 2)}\n`, { mode: PRIVATE_FILE_MODE });
-    written = true;
     replaceFileSync(tmp, file);
   } catch {
-    if (written) rmSync(tmp, { force: true });
+    try {
+      rmSync(tmp, { force: true });
+    } catch {
+      /* no folder to leave it in */
+    }
   }
   return metadata;
 }
@@ -241,6 +256,7 @@ export async function chromeUserAgent(
   settings: IdentitySettings,
   config: McpConfig,
   env: NodeJS.ProcessEnv,
+  { byDefault = false }: { byDefault?: boolean } = {},
 ): Promise<ChromeNetwork> {
   const out: ChromeNetwork = { ...network, args: [...network.args] };
   const userArgs = (config.browser.launchOptions.args as string[] | undefined) ?? [];
@@ -260,7 +276,7 @@ export async function chromeUserAgent(
         );
       const userAgent = reducedUserAgent(major);
       out.args.push(`--user-agent=${userAgent}`);
-      out.pin = { userAgent, metadata: await realMetadata(config, env, version) };
+      out.pin = { userAgent, metadata: await realMetadata(config, env, version, byDefault) };
     }
     const languages = acceptLanguages(settings);
     const given = out.pin?.metadata;
