@@ -640,7 +640,7 @@ export const command = group(
     examples: [
       "turno profile list --json=name,email",
       "turno profile add work",
-      "turno profile add client --agent codex --color green",
+      "turno profile add side --agent codex --color green",
       "turno profile repair",
       "turno profile remove old --dry-run",
       "turno profile which ~/code/acme",

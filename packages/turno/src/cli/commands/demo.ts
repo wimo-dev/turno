@@ -82,7 +82,7 @@ export interface Demo {
 }
 
 const PROFILES = [
-  { name: "work", color: "blue", folder: "code/acme" },
+  { name: "work", color: "violet", folder: "code/acme" },
   { name: "personal", color: "green", folder: "code/personal-site" },
 ] as const;
 
