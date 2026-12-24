@@ -437,6 +437,8 @@ const CONTAINER = new Map(
   }),
 );
 const BOOTSTRAP: Record<string, number> = { sm: 576, md: 768, lg: 992, xl: 1200, xxl: 1400 };
+const BOOTSTRAP3: Record<string, number> = { xs: 0, sm: 768, md: 992, lg: 1200 };
+const BOOTSTRAP3_NEXT: Record<string, number> = { xs: 768, sm: 992, md: 1200 };
 const SHOWN =
   "block|inline|inline-block|flex|inline-flex|grid|inline-grid|table|table-row|table-cell|contents|flow-root|list-item";
 const SHOWN_UTILITY = new RegExp(`^(?:${SHOWN})$`);
@@ -476,12 +478,22 @@ function classRule(name: string, at: number): ClassRule | undefined {
   // Most of these are important where they are defined (hide, is-hidden, u-hidden, ng-hide); read
   // all as important, since a page's own rule beats a Tailwind utility that is not.
   if (HIDING_CLASSES.has(name)) return rule(0, "display", false, true);
-  // Bootstrap 3: hidden-lg hides on a wide screen; visible-xs/sm/md show only on narrower ones.
-  // visible-print shows only on paper, and its rule comes after visible-lg's, so it wins at every width.
-  if (name === "hidden-lg") return rule(1200, "display", false, true);
-  const b3 = /^visible-(xs|sm|md|lg|print)(?:-(?:block|inline|inline-block))?$/.exec(name);
-  if (b3?.[1] === "print") return rule(at, "display", false, true);
-  if (b3) return b3[1] === "lg" ? rule(1200, "display", true, true) : rule(0, "display", false, true);
+  // Bootstrap 3: each of xs, sm, md and lg is a range of widths. visible-<size> hides outside its
+  // range and shows inside it; hidden-<size> hides inside its range and comes later in the CSS, so
+  // it wins a tie. visible-print shows only on paper and comes after both: it wins at every width.
+  const b3 = /^(?:visible-(xs|sm|md|lg|print)(?:-(?:block|inline|inline-block))?|hidden-(xs|sm|md|lg|print))$/.exec(
+    name,
+  );
+  if (b3) {
+    const [, shows, hides] = b3;
+    const size = (shows ?? hides)!;
+    // hidden-print hides only on paper.
+    if (size === "print") return shows ? rule(at, "display", false, true) : undefined;
+    const from = BOOTSTRAP3[size]!;
+    const inside = at >= from && at < (BOOTSTRAP3_NEXT[size] ?? Number.POSITIVE_INFINITY);
+    if (hides) return inside ? rule(from, "display", false, true) : undefined;
+    return inside ? rule(from, "display", true, true) : rule(0, "display", false, true);
+  }
   // Bootstrap 5 puts d-none last in each breakpoint and wins a tie with it, as here; Bootstrap 4 puts it first.
   const bs = BOOTSTRAP_DISPLAY.exec(name);
   if (bs) return rule(bs[1] ? BOOTSTRAP[bs[1]]! : 0, "display", bs[2] !== "none", true);

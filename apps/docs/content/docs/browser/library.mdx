@@ -194,11 +194,13 @@ consent) does not count.
 A message hidden by a breakpoint class (`hidden xl:block`, `d-none d-lg-block`) counts only at a
 width where it shows. The main frame is read at the page's viewport width (`page.viewportSize()`);
 a page with no viewport of its own, as in a windowed Chrome, and every child frame are read at
-1200 pixels, the window Chrome opens on a desktop.
+1200 pixels, the window Chrome opens on a desktop. A page opened with Playwright's defaults has a
+1280-pixel viewport, so a class such as `xl:block` (from 1280) now applies there. A viewport width
+that is not a positive finite number throws a `RangeError`.
 
 For HTML you already have, use `classifyChallenge(html)` to get the kind and markers, and
 `classifyChallenge(html, { width: 1280 })` to read it at the width it was shown at. A `width` that
-is not a positive number throws a `RangeError`.
+is not a positive finite number throws a `RangeError`.
 
 ## Share a pace across workers
 

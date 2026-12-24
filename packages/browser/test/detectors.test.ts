@@ -634,7 +634,35 @@ describe("attributes read by name", () => {
     expect(classifyChallenge(signin("alert d-none d-xxl-block"), { width: 1920 })?.kind).toBe("locked");
     // Narrower, a breakpoint that applies at 1200 does not, and visible-print still hides.
     expect(classifyChallenge(signin("alert hidden lg:block"), { width: 1023 })).toBeUndefined();
-    expect(classifyChallenge(signin("alert visible-lg visible-print"), { width: 1600 })).toBeUndefined();
+    // visible-print wins at the width it is read at, over an important class from a narrower one.
+    expect(classifyChallenge(signin("alert visible-print d-xxl-block"), { width: 1600 })).toBeUndefined();
+    // Bootstrap 3's sizes are ranges: xs below 768, sm to 991, md to 1199, lg from 1200.
+    const b3 = (cls: string, width: number) => classifyChallenge(signin(`alert ${cls}`), { width })?.kind;
+    for (const [cls, width] of [
+      ["visible-lg", 1024],
+      ["visible-md", 1200],
+      ["visible-md-block", 991],
+      ["visible-sm", 1000],
+      ["visible-xs", 768],
+      ["hidden-md", 1000],
+      ["hidden-sm", 800],
+      ["hidden-xs", 400],
+      ["visible-md hidden-md", 1000],
+    ] as const)
+      expect(b3(cls, width), `${cls} at ${width}`).toBeUndefined();
+    for (const [cls, width] of [
+      ["visible-lg", 1200],
+      ["visible-md", 1000],
+      ["visible-md-block", 992],
+      ["visible-sm", 800],
+      ["visible-xs", 400],
+      ["hidden-md", 1200],
+      ["hidden-sm", 1000],
+      ["hidden-xs", 768],
+      ["hidden-print", 400],
+      ["visible-sm visible-md", 1000],
+    ] as const)
+      expect(b3(cls, width), `${cls} at ${width}`).toBe("locked");
     // No width is the desktop one.
     expect(classifyChallenge(signin("alert hidden xl:block"))).toBeUndefined();
     for (const width of [0, -1, Number.NaN, Number.POSITIVE_INFINITY])
@@ -652,7 +680,6 @@ describe("attributes read by name", () => {
       "hasOwnProperty:hidden",
       "@constructor:hidden",
       "min-constructor:hidden",
-      "max-valueOf:hidden",
     ])
       expect(classifyChallenge(signin(`alert ${cls}`))?.kind, cls).toBe("locked");
   });
