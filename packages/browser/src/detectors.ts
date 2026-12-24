@@ -400,12 +400,30 @@ function elementsWhere(html: string, pick: (tag: string, attrs: string) => boole
   return out;
 }
 
-/** An element a person does not see: `hidden`, `aria-hidden="true"`, or hidden by its style. */
+/**
+ * Class names that hide an element in nearly every stylesheet: a sign-in page ships its error
+ * message with one and drops it only after a failed attempt. Exact names only ("hidden-xs" shows
+ * on wide screens); text kept for a screen reader ("sr-only", "visually-hidden") is not here.
+ */
+const HIDING_CLASSES = new Set([
+  "hidden",
+  "d-none",
+  "hide",
+  "is-hidden",
+  "invisible",
+  "u-hidden",
+  "display-none",
+  "js-hidden",
+  "ng-hide",
+]);
+
+/** An element a person does not see: `hidden`, `aria-hidden="true"`, a hiding class, or hidden by its style. */
 function isHidden(attrs: string): boolean {
   const a = attributesOf(attrs);
   return (
     a.has("hidden") ||
     /^true/i.test(a.get("aria-hidden") ?? "") ||
+    (a.get("class") ?? "").split(/[\t\n\f\r ]+/).some((c) => HIDING_CLASSES.has(c)) ||
     /display\s*:\s*none|visibility\s*:\s*hidden/i.test(a.get("style") ?? "")
   );
 }

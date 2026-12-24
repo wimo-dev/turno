@@ -548,6 +548,17 @@ describe("attributes read by name", () => {
     ).toBe("locked");
   });
 
+  it("reads an element with a hiding class as hidden, by exact class name", () => {
+    // A sign-in page ships its error hidden by a class and shows it only after a failed attempt.
+    expect(classifyChallenge(fixture("challenges/en-signin-error-hidden.html"))).toBeUndefined();
+    expect(classifyChallenge(fixture("challenges/en-signin-error-shown.html"))?.kind).toBe("locked");
+    const signin = (cls: string) =>
+      `<html><body><div class="${cls}" role="alert">Your account has been locked.</div><input type="password" name="p"></body></html>`;
+    expect(classifyChallenge(signin("alert d-none"))).toBeUndefined();
+    expect(classifyChallenge(signin("alert hidden-xs"))?.kind).toBe("locked");
+    expect(classifyChallenge(signin("alert unhidden"))?.kind).toBe("locked");
+  });
+
   it("finds a one-time code field only by its autocomplete token", () => {
     expect(classifyChallenge(fixture("challenges/en-code-autocomplete-split.html"))).toBeUndefined();
     const code = (input: string) => `<html><body><p>Enter the code we sent you.</p>${input}</body></html>`;
