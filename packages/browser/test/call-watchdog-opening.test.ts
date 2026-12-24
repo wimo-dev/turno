@@ -145,7 +145,8 @@ function slowNext<T extends object>(proto: T, method: keyof T & string): void {
 
 /** The call to /hang ran (its request came) and was answered about 2 s after its slowed page. */
 function hungAfterPage({ text, ms }: { text: string; ms: number }): void {
-  expect(asked).toContain("/hang");
+  // The call's answer says where it was when the limit ended, if the request never came.
+  expect(asked, text).toContain("/hang");
   expect(text).toContain("did not finish within 2 s");
   expect(text).toContain("What it did in the browser stays done");
   expect(text).not.toContain("was not run");

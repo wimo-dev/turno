@@ -75,5 +75,12 @@
     "tracking": "https://github.com/wimo-dev/turno/issues/801",
     "pr": null,
     "added": "2026-12-23"
+  },
+  {
+    "file": "packages/browser/test/call-watchdog-opening.test.ts",
+    "name": "the first call's limit leaves its opening out > counts from the browser's start in session mode",
+    "tracking": "https://github.com/wimo-dev/turno/issues/804",
+    "pr": null,
+    "added": "2026-12-24"
   }
 ]
