@@ -203,17 +203,20 @@ await pace.admit(url, { signal });
 ```
 
 Send immediately when `admit` resolves. Never send on rejection. `signal` and `maxWriteMs`
-are optional. Every admitted request counts against the budgets its URL matches; `admit` rejects
-with a `TypeError` on a URL that is not http or https, that does not parse, or whose host names no site (`.`), which it could not count. Invalid
+are optional. Every admitted request counts against the budgets its URL matches; `admit`
+rejects with a `TypeError` on a URL that is not http or https, that does not parse, or whose
+host names no site (`.`), which it could not count. Invalid
 [pace settings](/docs/browser/network#a-pace-for-your-own-sessions-on-a-site), and the agent's
 `default` interval, which this entry does not use, throw a synchronous `TypeError`. Use up to
 50 rules with 1 to 10,000 requests per 1 s to 24 h.
 
 Keep clocks within ±100 ms of a common reference. `maxWriteMs` (50 to 10,000 whole
 milliseconds, default 500) is how long a write may take. If it is acknowledged later, the
-slot is spent and the call rejects with `STORE`. Each window
+slot is spent and the call rejects with `STORE`. Once a write is acknowledged in time, the call
+resolves, even if its signal aborts or its 60 s pass before it returns. Each window
 grows by 200 ms plus the largest `maxWriteMs` any worker has stored for the identity. The
-stored value only rises, so a lower value takes effect only for a new identity.
+stored value only rises, so a lower value takes effect only for a new identity, or once you
+delete `identity/<id>/pace` in your own store, which also forgets the identity's counted times.
 A store call that never settles holds the instance's other writes until it expires at 60 s.
 
 Respond to each `PaceError.code` as follows.
@@ -238,7 +241,8 @@ Share one `memoryStore()` within a process or supply a shared `StateStore`.
 
 Each counted admission rewrites one JSON value (up to 8 MiB) at `identity/<id>/pace`
 (up to 256 bytes). Write latency and contention limit throughput. The format has
-`"v": 1`. A newer format returns `STORE` and is never overwritten.
+`"v": 1`, with exactly its four keys: any other field is a new format. A newer format returns
+`STORE` and is never overwritten.
 
 Workers can use different rule sets. Each enforces its own rules over the times all workers
 store. A rule's ID covers its match and window, so a new match or window starts empty.

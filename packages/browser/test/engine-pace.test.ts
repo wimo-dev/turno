@@ -371,6 +371,23 @@ it("spends the slot on a late acknowledgement", async () => {
   expect(pace.events()).toMatchObject([{ type: "error", code: "STORE" }]);
   expect(Object.values(JSON.parse((await store.get(key))!.value).log)).toEqual([[10000]]);
 });
+const hop = (n: number, fn: () => void): void => void (n ? queueMicrotask(() => hop(n - 1, fn)) : fn());
+it("resolves once the write is acknowledged, even when the signal aborts right after", async () => {
+  const store = memoryStore();
+  const ac = new AbortController();
+  const pace = make({
+    ...store,
+    async put(...args) {
+      const reply = await store.put(...args);
+      // The caller gives up after the write is acknowledged and counted, before admit returns:
+      // three microtasks land between the check after the write and the last one.
+      hop(3, () => ac.abort());
+      return reply;
+    },
+  });
+  await pace.admit(url, { signal: ac.signal });
+  expect(pace.events().map((e) => e.type)).toEqual(["admit"]);
+});
 it("preserves both histories when workers alternate disjoint rules", async () => {
   const store = memoryStore();
   const worker = (match: string) =>
