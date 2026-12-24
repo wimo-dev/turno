@@ -216,7 +216,8 @@ slot is spent and the call rejects with `STORE`. Once a write is acknowledged in
 resolves, even if its signal aborts or its 60 s pass before it returns. Each window
 grows by 200 ms plus the largest `maxWriteMs` any worker has stored for the identity. The
 stored value only rises, so a lower value takes effect only for a new identity, or once you
-delete `identity/<id>/pace` in your own store, which also forgets the identity's counted times.
+delete `identity/<id>/pace` in your own store, which also forgets the identity's counted times. A worker still running with a larger value
+stores it again on its next admission.
 A store call that never settles holds the instance's other writes until it expires at 60 s.
 
 Respond to each `PaceError.code` as follows.
@@ -225,7 +226,9 @@ Respond to each `PaceError.code` as follows.
 - `CONFLICT` means eight writes lost a race. Retry after a random delay.
 - `LIMIT` means the next slot is further away than the time left of the call's 60 s. Back off.
 - `TIMEOUT` means the 60 s deadline expired while waiting. Retry if the request is still useful.
-- `CLOSED` means the signal was aborted. Give up on this request.
+  When it expires during a write, the slot may already be spent.
+- `CLOSED` means the signal was aborted. Give up on this request. When it aborts during a write,
+  the slot may already be spent.
 - `COOLING` means the URL's site is cooling down (see below), until `error.until` (ISO) for `error.site`. Drop or reschedule the request.
 
 `events()` returns the last 100 local events with epoch milliseconds, host and rule ID
@@ -241,7 +244,7 @@ Share one `memoryStore()` within a process or supply a shared `StateStore`.
 
 Each counted admission rewrites one JSON value (up to 8 MiB) at `identity/<id>/pace`
 (up to 256 bytes). Write latency and contention limit throughput. The format has
-`"v": 1`, with exactly its four keys: any other field is a new format. A newer format returns
+`"v": 1`, with exactly its four keys (`v`, `w`, `log`, `agent`): any other field is a new format. A newer format returns
 `STORE` and is never overwritten.
 
 Workers can use different rule sets. Each enforces its own rules over the times all workers

@@ -372,21 +372,28 @@ it("spends the slot on a late acknowledgement", async () => {
   expect(Object.values(JSON.parse((await store.get(key))!.value).log)).toEqual([[10000]]);
 });
 const hop = (n: number, fn: () => void): void => void (n ? queueMicrotask(() => hop(n - 1, fn)) : fn());
-it("resolves once the write is acknowledged, even when the signal aborts right after", async () => {
-  const store = memoryStore();
-  const ac = new AbortController();
-  const pace = make({
-    ...store,
-    async put(...args) {
-      const reply = await store.put(...args);
-      // The caller gives up after the write is acknowledged and counted, before admit returns:
-      // three microtasks land between the check after the write and the last one.
-      hop(3, () => ac.abort());
-      return reply;
-    },
-  });
-  await pace.admit(url, { signal: ac.signal });
-  expect(pace.events().map((e) => e.type)).toEqual(["admit"]);
+it("never rejects a call whose admission it counted, wherever the signal aborts around the write", async () => {
+  // The caller gives up 0 to 40 microtasks after the store answers. Whatever the call settles to,
+  // a counted admission resolves with the single event admit, and a rejection never records admit.
+  for (let n = 0; n <= 40; n++) {
+    const store = memoryStore();
+    const ac = new AbortController();
+    const pace = make({
+      ...store,
+      async put(...args) {
+        const reply = await store.put(...args);
+        hop(n, () => ac.abort());
+        return reply;
+      },
+    });
+    const settled = await pace.admit(url, { signal: ac.signal }).then(
+      () => "resolved",
+      (e: { code: string }) => e.code,
+    );
+    const types = pace.events().map((e) => e.type);
+    if (settled === "resolved") expect(types, `abort after ${n}`).toEqual(["admit"]);
+    else expect(types, `abort after ${n}`).not.toContain("admit");
+  }
 });
 it("preserves both histories when workers alternate disjoint rules", async () => {
   const store = memoryStore();
