@@ -187,7 +187,8 @@ vendor marks alone can take the highest-ranked child result, and never a child's
 `unavailable`: a sign-in frame on a block page leaves the block, and so does a frame whose own
 server is down. A captcha widget on an ordinary form leaves the main result unchanged. A main page
 that says the site is unavailable gives `undefined` when one of its frames offers a field a person
-sees and fills in, whatever it is for (a sign-in form, a chat box): at worst an outage goes
-unreported, never a block.
+sees and types into, whatever it is for (a sign-in form, a chat box): at worst an outage goes
+unreported, never a block. A frame with only boxes to tick, a select or a file input (a cookie
+consent) does not count.
 
 For HTML you already have, use `classifyChallenge(html)` to get the kind and markers.
