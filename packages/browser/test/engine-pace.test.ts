@@ -70,6 +70,21 @@ it("respects both sliding windows across two skewed clocks", async () => {
   expect(all.length).toBeGreaterThan(250);
 });
 
+it("refuses a URL it would not count", async () => {
+  const store = memoryStore();
+  const pace = createPace({ store, identity, settings });
+  const keys = async () => {
+    const out: string[] = [];
+    for await (const k of store.list("")) out.push(k);
+    return out;
+  };
+  await expect(pace.admit("wss://example.com/")).rejects.toThrow(TypeError);
+  await expect(pace.admit("not a url")).rejects.toThrow(TypeError);
+  expect(await keys()).toEqual([]);
+  await pace.admit(url);
+  expect(await keys()).toEqual([key]);
+});
+
 it("settles eight competing creates and writes within one bound", async () => {
   const store = memoryStore();
   const put = vi.spyOn(store, "put");

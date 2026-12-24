@@ -140,6 +140,12 @@ export function createPace({ store, identity, settings, maxWriteMs = 500 }: Pace
   const events: PaceEvent[] = [];
   let tail = Promise.resolve();
   async function admit(url: string, { signal }: { signal?: AbortSignal } = {}) {
+    // Only http and https requests are paced: any other URL would pass uncounted.
+    const parsed = URL.parse(url);
+    if (parsed?.protocol !== "http:" && parsed?.protocol !== "https:")
+      throw new TypeError(
+        `admit takes an http or https URL, got ${parsed ? parsed.protocol : "one that does not parse"}`,
+      );
     const deadline = performance.now() + MAX_HOLD_MS;
     let ticket: Reservation | undefined,
       held = false;
