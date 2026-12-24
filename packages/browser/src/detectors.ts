@@ -64,6 +64,27 @@ function throughLastTag(html: string): string {
   return html.slice(0, html.lastIndexOf(">") + 1);
 }
 
+/**
+ * The matches of `pattern` (sticky, opening with `<name\b` and reading the opening to its `>`), as
+ * `matchAll` finds them, but tried only at the first opening of each run of openings that share one
+ * `>`: from every later one the pattern reads the same `>` and the same rest, so it matches only where
+ * the first did, and a match from the first holds the others. Trying each one read the run again.
+ */
+function* runMatches(html: string, name: string, pattern: RegExp): Generator<RegExpExecArray> {
+  const open = new RegExp(`<${name}\\b`, "gi");
+  let gt = -1;
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    if (m.index < gt) continue;
+    gt = html.indexOf(">", m.index);
+    if (gt < 0) gt = html.length;
+    pattern.lastIndex = m.index;
+    const found = pattern.exec(html);
+    if (!found) continue;
+    yield found;
+    open.lastIndex = found.index + found[0].length;
+  }
+}
+
 /** `pattern` replaced in `html` where it can match (before the last `closer`), the rest kept. */
 function replaceClosed(html: string, closer: RegExp | undefined, pattern: RegExp, by: string): string {
   const head = closer ? throughLast(html, closer) : throughLastTag(html);
@@ -76,13 +97,15 @@ function stripInvisible(html: string): string {
   // Each element up to its first end tag, as `/<(script|...)\b[\s\S]*?<\/\1\s*>/gi` would; a tag
   // with no end tag after one opening is not looked for again.
   const open = /<(script|style|template|noscript)\b/gi;
+  const closers = new Map<string, RegExp>();
   const unclosed = new Set<string>();
   let out = "";
   let from = 0;
   for (let m = open.exec(text); m; m = open.exec(text)) {
     const tag = m[1]!.toLowerCase();
     if (unclosed.has(tag)) continue;
-    const close = new RegExp(`<\\/${tag}\\s*>`, "gi");
+    const close = closers.get(tag) ?? new RegExp(`<\\/${tag}\\s*>`, "gi");
+    closers.set(tag, close);
     close.lastIndex = m.index + m[0].length;
     const end = close.exec(text);
     if (!end) {
@@ -104,11 +127,11 @@ export function textOf(html: string): string {
 }
 
 function rowsOf(html: string): string[] {
-  return [...throughLast(html, /<\/tr\s*>/gi).matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr\s*>/gi)].map((m) => m[1]!);
+  return [...runMatches(throughLast(html, /<\/tr\s*>/gi), "tr", /<tr\b[^>]*>([\s\S]*?)<\/tr\s*>/iy)].map((m) => m[1]!);
 }
 
 function cellsOf(rowHtml: string): { attrs: string; inner: string }[] {
-  return [...throughLast(rowHtml, /<\/td\s*>/gi).matchAll(/<td\b([^>]*)>([\s\S]*?)<\/td\s*>/gi)].map((m) => ({
+  return [...runMatches(throughLast(rowHtml, /<\/td\s*>/gi), "td", /<td\b([^>]*)>([\s\S]*?)<\/td\s*>/iy)].map((m) => ({
     attrs: m[1]!,
     inner: m[2]!,
   }));
@@ -183,7 +206,7 @@ function plain(text: string): string {
 }
 
 function titleOf(html: string): string {
-  const m = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(throughLast(html, /<\/title\s*>/gi));
+  const [m] = runMatches(throughLast(html, /<\/title\s*>/gi), "title", /<title\b[^>]*>([\s\S]*?)<\/title\s*>/iy);
   return m ? textOf(m[1]!) : "";
 }
 
@@ -193,7 +216,8 @@ function bodyText(html: string): string {
 
 /** The inside of a page's body element, or undefined when it has none. */
 function bodyOf(html: string): string | undefined {
-  return /<body\b[^>]*>([\s\S]*)<\/body\s*>/i.exec(throughLast(html, /<\/body\s*>/gi))?.[1];
+  const [m] = runMatches(throughLast(html, /<\/body\s*>/gi), "body", /<body\b[^>]*>([\s\S]*)<\/body\s*>/iy);
+  return m?.[1];
 }
 
 /** The phrases and vendor marks in `text` (plain form), phrases first. */
@@ -300,11 +324,16 @@ function hasField(shown: string): boolean {
 function shownOf(html: string): string {
   // A link's text names where it goes. A vendor's script is known by its src.
   const page = bodyOf(html) ?? html;
-  const whole = stripInvisible(
-    replaceClosed(page, /<\/script\s*>/gi, /<script\b([^>]*)>[\s\S]*?<\/script\s*>/gi, "<script$1>"),
-  );
-  let shown = "";
+  const head = throughLast(page, /<\/script\s*>/gi);
+  let code = "";
   let from = 0;
+  for (const m of runMatches(head, "script", /<script\b([^>]*)>[\s\S]*?<\/script\s*>/iy)) {
+    code += `${head.slice(from, m.index)}<script${m[1]}>`;
+    from = m.index + m[0].length;
+  }
+  const whole = stripInvisible(code + page.slice(from));
+  let shown = "";
+  from = 0;
   for (const e of elementsWhere(whole, (tag, attrs) => tag === "a" || isHidden(attrs))) {
     shown += `${whole.slice(from, e.from)} `;
     from = e.to;
@@ -315,10 +344,12 @@ function shownOf(html: string): string {
 /** Elements with no end tag: dropping one drops the tag alone. */
 const VOID_TAGS = new Set(["area", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "wbr"]);
 
-/** Where the element that opens just before `start` ends: after its matching end tag. */
-function endOf(html: string, tag: string, start: number): number {
+/**
+ * Where the element that opens just before `start` ends: after its matching end tag. `closed` is
+ * `html` through its last `>`, read once by the caller for all its elements.
+ */
+function endOf(html: string, closed: string, tag: string, start: number): number {
   const re = new RegExp(`<(/?)${tag}\\b[^>]*>`, "gi");
-  const closed = throughLastTag(html);
   re.lastIndex = start;
   let depth = 1;
   for (let m = re.exec(closed); m; m = re.exec(closed)) {
@@ -337,7 +368,7 @@ function elementsWhere(html: string, pick: (tag: string, attrs: string) => boole
     const tag = m[1]!.toLowerCase();
     if (!pick(tag, m[2]!)) continue;
     const after = m.index + m[0].length;
-    const to = VOID_TAGS.has(tag) || m[2]!.trim().endsWith("/") ? after : endOf(html, tag, after);
+    const to = VOID_TAGS.has(tag) || m[2]!.trim().endsWith("/") ? after : endOf(html, closed, tag, after);
     out.push({ from: m.index, to });
     open.lastIndex = to;
   }

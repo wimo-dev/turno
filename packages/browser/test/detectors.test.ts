@@ -534,6 +534,23 @@ describe("pages of many unclosed tags", () => {
     },
   );
 
+  // Openings that one end tag closes, and text after the last tag behind many elements.
+  it.each([
+    ["<script ", "</script>"],
+    ["<title ", "</title>"],
+    ["<body ", "</body>"],
+    ['<table id="detections-table"><tr ', "</tr></table>"],
+    ["<a></a>", "x".repeat(200_000)],
+    ["<h1>x</h1>", "x".repeat(200_000)],
+  ])("reads 400 KB of %j then %j in one pass", (unit, end) => {
+    const html = unit.repeat(Math.ceil((400_000 - end.length) / unit.length)) + end;
+    const start = performance.now();
+    classifyChallenge(html);
+    detectChallenge(html);
+    parseRebrowser(html);
+    expect(performance.now() - start).toBeLessThan(2_000);
+  });
+
   it("leaves an unclosed tag at the end of a page as it was read before", () => {
     expect(textOf("<p>Shop</p> <b class=x")).toBe("Shop <b class=x");
     expect(textOf("a <!-- b")).toBe("a <!-- b");
