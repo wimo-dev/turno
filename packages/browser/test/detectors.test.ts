@@ -535,15 +535,17 @@ describe("pages of many unclosed tags", () => {
   );
 
   // Openings that one end tag closes, and text after the last tag behind many elements.
+  const table = '<table id="detections-table">';
   it.each([
-    ["<script ", "</script>"],
-    ["<title ", "</title>"],
-    ["<body ", "</body>"],
-    ['<table id="detections-table"><tr ', "</tr></table>"],
-    ["<a></a>", "x".repeat(200_000)],
-    ["<h1>x</h1>", "x".repeat(200_000)],
-  ])("reads 400 KB of %j then %j in one pass", (unit, end) => {
-    const html = unit.repeat(Math.ceil((400_000 - end.length) / unit.length)) + end;
+    ["", "<script ", "</script>"],
+    ["", "<title ", "</title>"],
+    ["", "<body ", "</body>"],
+    [table, "<tr ", "</tr></table>"],
+    [`${table}<tr>`, "<td ", "</td></tr></table>"],
+    ["", "<a></a>", "x".repeat(200_000)],
+    ["", "<h1>x</h1>", "x".repeat(200_000)],
+  ])("reads 400 KB of %j then %j repeated, then %j, in one pass", (head, unit, end) => {
+    const html = head + unit.repeat(Math.ceil((400_000 - end.length) / unit.length)) + end;
     const start = performance.now();
     classifyChallenge(html);
     detectChallenge(html);
