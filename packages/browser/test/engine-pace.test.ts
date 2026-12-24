@@ -372,9 +372,10 @@ it("spends the slot on a late acknowledgement", async () => {
   expect(Object.values(JSON.parse((await store.get(key))!.value).log)).toEqual([[10000]]);
 });
 const hop = (n: number, fn: () => void): void => void (n ? queueMicrotask(() => hop(n - 1, fn)) : fn());
-it("never rejects a call whose admission it counted, wherever the signal aborts around the write", async () => {
-  // The caller gives up 0 to 40 microtasks after the store answers. Whatever the call settles to,
-  // a counted admission resolves with the single event admit, and a rejection never records admit.
+it("a call that records admit always resolves, wherever the signal aborts around the write", async () => {
+  // The caller gives up 0 to 40 microtasks after the store answers. A call that records admit
+  // resolves with that single event; a rejection never records it. An abort that lands while the
+  // write is in flight can still reject with the time counted, as the docs say of CLOSED.
   for (let n = 0; n <= 40; n++) {
     const store = memoryStore();
     const ac = new AbortController();
@@ -392,8 +393,33 @@ it("never rejects a call whose admission it counted, wherever the signal aborts 
     );
     const types = pace.events().map((e) => e.type);
     if (settled === "resolved") expect(types, `abort after ${n}`).toEqual(["admit"]);
-    else expect(types, `abort after ${n}`).not.toContain("admit");
+    else {
+      expect(settled, `abort after ${n}`).toBe("CLOSED");
+      expect(types, `abort after ${n}`).not.toContain("admit");
+    }
   }
+});
+it("resolves when the signal aborts as the acknowledgement is read", async () => {
+  // The abort lands inside admit, after the store answered: the call must resolve, not reject.
+  const store = memoryStore();
+  const ac = new AbortController();
+  const pace = make({
+    ...store,
+    async put(...args) {
+      const reply = await store.put(...args);
+      if (!("version" in reply)) return reply;
+      const { version } = reply;
+      return {
+        get version() {
+          ac.abort();
+          return version;
+        },
+      };
+    },
+  });
+  await expect(pace.admit(url, { signal: ac.signal })).resolves.toBeUndefined();
+  expect(ac.signal.aborted).toBe(true);
+  expect(pace.events().map((e) => e.type)).toEqual(["admit"]);
 });
 it("preserves both histories when workers alternate disjoint rules", async () => {
   const store = memoryStore();
