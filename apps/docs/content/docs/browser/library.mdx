@@ -204,7 +204,7 @@ await pace.admit(url, { signal });
 
 Send immediately when `admit` resolves. Never send on rejection. `signal` and `maxWriteMs`
 are optional. Every admitted request counts against the budgets its URL matches; `admit` rejects
-with a `TypeError` on a URL that is not http or https, or that does not parse, which it could not count. Invalid
+with a `TypeError` on a URL that is not http or https, that does not parse, or whose host names no site (`.`), which it could not count. Invalid
 [pace settings](/docs/browser/network#a-pace-for-your-own-sessions-on-a-site), and the agent's
 `default` interval, which this entry does not use, throw a synchronous `TypeError`. Use up to
 50 rules with 1 to 10,000 requests per 1 s to 24 h.
@@ -223,10 +223,11 @@ Respond to each `PaceError.code` as follows.
 - `LIMIT` means the next slot is further away than the time left of the call's 60 s. Back off.
 - `TIMEOUT` means the 60 s deadline expired while waiting. Retry if the request is still useful.
 - `CLOSED` means the signal was aborted. Give up on this request.
+- `COOLING` means the URL's site is cooling down (see below), until `error.until` (ISO) for `error.site`. Drop or reschedule the request.
 
 `events()` returns the last 100 local events with epoch milliseconds, host and rule ID
 when available. An `admit` uses the stored time. Each call records at most one `hold`.
-A `stop` or `error` includes the code.
+A `stop`, `refused` or `error` includes the code; `cool` and `end` name the site.
 
 Share one `memoryStore()` within a process or supply a shared `StateStore`.
 
@@ -246,5 +247,31 @@ plus the same margin. This entry adds nothing to the per-site times in `agent`; 
 Two rule sets at their largest can pass the
 8 MiB limit together, and then every call rejects with `STORE` until the other set's
 times expire.
+
+### Cool a site down
+
+When a site refuses you, stop sending it requests for a while on every worker that shares the
+store. turno decides nothing on its own here: when to cool a site and for how long is yours.
+
+```ts
+const result = await classifyPage(page);
+if (result?.kind === "block") await pace.coolDown(page.url(), { forMs: 30 * 60_000, reason: "block page" });
+```
+
+`coolDown(url, { forMs, reason })` cools the URL's site: the registrable domain, so
+`app.example.com` and `www.example.com` share one, while an IP address or `localhost` is its own.
+`forMs` is 1 s to 24 h in whole milliseconds and `reason` up to 200 characters; anything else, or
+a URL `admit` would refuse, throws a synchronous `TypeError`. A longer cool-down replaces the
+current one with a new `since`; a shorter one leaves it. It resolves with
+`{ site, since, until, reason }` once the store has it, and rejects with `STORE` or `CONFLICT`
+as `admit` does when the store did not take it. From then on `admit` rejects with `COOLING` for
+that site at once, whether or not a budget matches the URL; a call already waiting is refused at
+its next attempt. Since `admit` reads the cool-downs for every URL, one no budget matches also
+rejects with `STORE` when the store fails.
+
+`cooling(url)` gives the same object while the site cools, `undefined` otherwise.
+`endCoolDown(site, since)` ends that cool-down and only that one, for a person who sees the site
+work again; it resolves `false` when a newer cool-down started since. Cool-downs live at
+`identity/<id>/cooldown`, apart from the pace, in the same `"v": 1` form.
 
 The operator is responsible for each customer's authorization. See [Acceptable use](/docs/browser/natural-language-and-captchas#acceptable-use).
