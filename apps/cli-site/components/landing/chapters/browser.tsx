@@ -30,7 +30,7 @@ const CHROME = "~/.local/share/turno/chrome";
  * chip's own border and padding; and centered on the 33 px strip.
  */
 const ADDRESS: [number, number] = [1.5 + 12 + 26 + 10 - 10.5, 1.5 + 4];
-const IDENTITY = "~/.local/share/turno/browser/identities/school";
+const IDENTITY = "~/.local/share/turno/browser/identities/client";
 
 export const BROWSER_TEXT = {
   en: {
@@ -39,7 +39,7 @@ export const BROWSER_TEXT = {
     identity: "an agent drives it",
     open: "claude.ai links open in that profile's own Chrome profile",
     gateway: "one local process every session of every agent reaches",
-    served: "[server.browser-school] · one session uses it at a time",
+    served: "[server.browser-client] · one session uses it at a time",
     signedIn: "signed in",
     notYet: "not signed in yet",
     none: "no browser identity yet",
@@ -55,7 +55,7 @@ export const BROWSER_TEXT = {
     identity: "lo maneja un agente",
     open: "los enlaces de claude.ai se abren en el perfil de Chrome de ese perfil",
     gateway: "un solo proceso local al que llegan todas las sesiones de todos los agentes",
-    served: "[server.browser-school] · lo usa una sesión a la vez",
+    served: "[server.browser-client] · lo usa una sesión a la vez",
     signedIn: "sesión iniciada",
     notYet: "sin sesión todavía",
     none: "todavía no hay identidades del navegador",
@@ -98,15 +98,15 @@ export default function BrowserPicture({ lang, chosen, run, drawn, armed, reduce
   if (chosen === 0) {
     if (p >= 3) result = t.result.opened;
   } else if (chosen === 1) {
-    cmd = "turno identity add browser:school";
-    if (p >= 1) result = `identity "school" ready at ${IDENTITY}`;
+    cmd = "turno identity add browser:client";
+    if (p >= 1) result = `identity "client" ready at ${IDENTITY}`;
     if (p >= 2)
-      result = "Add this to ~/.config/turno/mcp.toml and run `turno mcp sync`, or let `turno browser serve school` do both:";
-    if (p >= 3) result = "Sign in to your sites once with `turno identity login browser:school`.";
+      result = "Add this to ~/.config/turno/mcp.toml and run `turno mcp sync`, or let `turno browser serve client` do both:";
+    if (p >= 3) result = "Sign in to your sites once with `turno identity login browser:client`.";
   } else {
-    cmd = "turno identity login browser:school";
-    if (p >= 1) result = `Opening Chrome for identity "school". Sign in to your sites, then close the window to save the session.`;
-    if (p >= 3) result = "saved. Sessions using browser-school now start signed in.";
+    cmd = "turno identity login browser:client";
+    if (p >= 1) result = `Opening Chrome for identity "client". Sign in to your sites, then close the window to save the session.`;
+    if (p >= 3) result = "saved. Sessions using browser-client now start signed in.";
   }
   useEffect(() => {
     if (run > 0) say({ prompt: "$", cmd, result });
@@ -121,9 +121,9 @@ export default function BrowserPicture({ lang, chosen, run, drawn, armed, reduce
 
   /* What each command draws. The commands read in order: each starts where the last one rests. */
   const workOpen = chosen > 0 || p >= 3;
-  const school = chosen === 2 || (chosen === 1 && p >= 1);
-  const schoolWin: Win = chosen === 2 && (p === 1 || p === 2) ? "open" : "closed";
-  const schoolState = chosen === 2 && p >= 2 ? "signedIn" : chosen === 2 && p === 1 ? "byHand" : "notYet";
+  const client = chosen === 2 || (chosen === 1 && p >= 1);
+  const clientWin: Win = chosen === 2 && (p === 1 || p === 2) ? "open" : "closed";
+  const clientState = chosen === 2 && p >= 2 ? "signedIn" : chosen === 2 && p === 1 ? "byHand" : "notYet";
 
   return (
     <Frame frameRef={frame} drawn={drawn} armed={armed} reduced={reduced}>
@@ -156,28 +156,28 @@ export default function BrowserPicture({ lang, chosen, run, drawn, armed, reduce
       {/* The identity's place is always there, so the picture keeps its height; empty and quiet until the identity is added. */}
       <Below>
         <div className={s.identity} data-drop={(chosen === 1 && p === 1 && !reduced) || undefined}>
-          <div className={s.slot} data-empty={!school || undefined}>
+          <div className={s.slot} data-empty={!client || undefined}>
             <WindowBox
               tone="third"
-              win={schoolWin}
+              win={clientWin}
               head={
                 <>
-                  <AccountPill tone="third" quiet={schoolWin === "closed"}>
-                    browser:school
+                  <AccountPill tone="third" quiet={clientWin === "closed"}>
+                    browser:client
                   </AccountPill>
                   <span className={s.identitySub}>{t.identity}</span>
                 </>
               }
               path={IDENTITY}
               line={
-                schoolState === "signedIn" ? (
-                  <Signed label={t.signedIn} more={schoolWin === "closed" ? t.kept : undefined} />
+                clientState === "signedIn" ? (
+                  <Signed label={t.signedIn} more={clientWin === "closed" ? t.kept : undefined} />
                 ) : (
-                  <span className={s.quiet}>{schoolState === "byHand" ? t.byHand : t.notYet}</span>
+                  <span className={s.quiet}>{clientState === "byHand" ? t.byHand : t.notYet}</span>
                 )
               }
             />
-            {school ? null : <span className={s.none}>{t.none}</span>}
+            {client ? null : <span className={s.none}>{t.none}</span>}
           </div>
         </div>
       </Below>

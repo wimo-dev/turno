@@ -9,7 +9,7 @@ import { DiagramFrame } from "./frame";
  * never the only sign of which is which.
  */
 const IDENTITIES = [
-  { id: "school", palette: "tb-pal-s" },
+  { id: "work", palette: "tb-pal-w" },
   { id: "<id>", palette: "tb-pal-p" },
 ];
 
@@ -17,7 +17,7 @@ export function IdentityProfiles() {
   return (
     <DiagramFrame
       title="One identity, one profile"
-      description="Two browser identities, school and another one, each with its own agent sessions, its own Google Chrome and its own profile folder with cookies and settings, under ~/.local/share/turno/browser/"
+      description="Two browser identities, work and another one, each with its own agent sessions, its own Google Chrome and its own profile folder with cookies and settings, under ~/.local/share/turno/browser/"
     >
       <div className={s.ids}>
         {IDENTITIES.map(({ id, palette }) => (

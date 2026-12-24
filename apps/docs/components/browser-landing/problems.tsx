@@ -91,9 +91,9 @@ function CardDrawing({ id, pay }: { id: ChapterId; pay: string }) {
     case "identities":
       return (
         <span aria-hidden="true" className={s.dStack}>
-          <i data-id="school" />
           <i data-id="work" />
           <i data-id="personal" />
+          <i data-id="client" />
         </span>
       );
     case "vault":

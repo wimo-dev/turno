@@ -11,7 +11,7 @@ function profileUrl(login: string): string {
 }
 
 /** The three identity palettes (app/brand.css). */
-const PALETTES = ["tb-pal-s", "tb-pal-w", "tb-pal-p"] as const;
+const PALETTES = ["tb-pal-w", "tb-pal-c", "tb-pal-p"] as const;
 
 /** The palette of a login, from a hash of its characters, so a person keeps the same color. */
 function palette(login: string): string {

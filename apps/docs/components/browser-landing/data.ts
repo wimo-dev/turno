@@ -4,11 +4,11 @@
  * The words are in copy.ts.
  */
 
-export const IDENTITIES = ["school", "work", "personal"] as const;
+export const IDENTITIES = ["work", "personal", "client"] as const;
 export type Identity = (typeof IDENTITIES)[number];
 
 /** The agent each identity of the demo is driven by (sample data of the hero). */
-export const AGENT_OF: Record<Identity, string> = { school: "Claude Code", work: "Codex", personal: "Cursor" };
+export const AGENT_OF: Record<Identity, string> = { work: "Claude Code", personal: "Cursor", client: "Codex" };
 
 /** The moments of the hero, in the order they play. */
 export const MOMENTS = ["signed", "vault", "click", "tabs", "replay"] as const;
