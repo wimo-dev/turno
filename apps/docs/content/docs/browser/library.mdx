@@ -203,7 +203,8 @@ await pace.admit(url, { signal });
 ```
 
 Send immediately when `admit` resolves. Never send on rejection. `signal` and `maxWriteMs`
-are optional. Every admitted request counts against the budgets its URL matches. Invalid
+are optional. Every admitted request counts against the budgets its URL matches; `admit` rejects
+with a `TypeError` on a URL that is not http or https, or that does not parse, which it could not count. Invalid
 [pace settings](/docs/browser/network#a-pace-for-your-own-sessions-on-a-site), and the agent's
 `default` interval, which this entry does not use, throw a synchronous `TypeError`. Use up to
 50 rules with 1 to 10,000 requests per 1 s to 24 h.
