@@ -528,6 +528,43 @@ describe("formatBenchTable", () => {
   });
 });
 
+describe("attributes read by name", () => {
+  const outage = (f: string) =>
+    `<html><head><title>Shop</title></head><body><h1>Down for maintenance</h1><p>Back soon.</p>${f}</body></html>`;
+
+  it("reads a word inside another attribute's value as that value", () => {
+    expect(classifyChallenge(fixture("challenges/en-unavailable-search-title.html"))).toBeUndefined();
+    expect(classifyChallenge(outage('<input data-type="file" name="q">'))).toBeUndefined();
+    expect(classifyChallenge(fixture("challenges/en-unavailable-contenteditable-title.html"))?.kind).toBe(
+      "unavailable",
+    );
+    const locked = "<p>Your account has been locked.</p>";
+    expect(classifyChallenge(`<html><body>${locked}<input id="type=password" name="user"></body></html>`)?.kind).toBe(
+      "locked",
+    );
+    expect(
+      classifyChallenge(`<html><body><p title="hidden for now">Your account has been locked.</p></body></html>`)?.kind,
+    ).toBe("locked");
+  });
+
+  it("finds a one-time code field only by its autocomplete token", () => {
+    expect(classifyChallenge(fixture("challenges/en-code-autocomplete-split.html"))).toBeUndefined();
+    const code = (input: string) => `<html><body><p>Enter the code we sent you.</p>${input}</body></html>`;
+    expect(classifyChallenge(code('<input autocomplete="section-a one-time-code" name="x">'))?.kind).toBe("code");
+  });
+
+  it("reads a type, an editable flag and a style as the browser does", () => {
+    // A trailing space makes an unknown type, a text field; the first of a name wins.
+    expect(classifyChallenge(outage('<input type="checkbox " name="q">'))).toBeUndefined();
+    expect(classifyChallenge(outage("<input type=checkbox <input type=text>"))?.kind).toBe("unavailable");
+    expect(classifyChallenge(outage('<div contenteditable="false" contenteditable>x</div>'))?.kind).toBe("unavailable");
+    // A search box hidden by an unquoted style is no field a person sees.
+    expect(classifyChallenge(fixture("challenges/en-unavailable-hidden-search.html"))?.kind).toBe("unavailable");
+    const alert = "<input type=password name=p><div class=alert-danger>Your account has been locked.</div>";
+    expect(classifyChallenge(`<html><body>${alert}</body></html>`)?.kind).toBe("locked");
+  });
+});
+
 describe("pages of many unclosed tags", () => {
   // Each pattern used to read every opening to the end of the page: 400 KB of "<a" took minutes.
   // The bound leaves room for a slow runner; the pass itself takes milliseconds.
