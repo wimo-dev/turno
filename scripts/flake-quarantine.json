@@ -82,5 +82,12 @@
     "tracking": "https://github.com/wimo-dev/turno/issues/804",
     "pr": null,
     "added": "2026-12-24"
+  },
+  {
+    "file": "packages/browser/test/page-api.test.ts",
+    "name": "turno-browser/page on a real Chrome > follows a link to a page that changes every frame without waiting for the cap",
+    "tracking": "https://github.com/wimo-dev/turno/issues/814",
+    "pr": null,
+    "added": "2026-12-24"
   }
 ]
