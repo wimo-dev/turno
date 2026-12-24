@@ -565,6 +565,56 @@ describe("attributes read by name", () => {
     expect(classifyChallenge(outage)).toBeUndefined();
   });
 
+  it("reads a class list as a 1200-pixel window does: important first, then the widest breakpoint that applies", () => {
+    const signin = (cls: string) =>
+      `<html><body><div class="${cls}" role="alert">Your account has been locked.</div><input type="password" name="p"></body></html>`;
+    // Hidden at a desktop width: shown only on narrower screens or past 1200, hidden again at a wider
+    // breakpoint, hidden by an important class, or display and visibility set apart.
+    for (const cls of [
+      "alert hidden visible-md",
+      "alert visible-xs",
+      "alert visible-print-block",
+      "alert hidden md:block lg:hidden",
+      "alert d-none d-md-block d-lg-none",
+      "alert invisible md:block",
+      "alert hidden md:visible",
+      "alert block md:hidden",
+      "alert d-md-none",
+      "alert hidden-md hidden-lg",
+      "alert hidden 2xl:block",
+      "alert hidden xl:block",
+      "alert hidden !md:block",
+      "alert d-none d-xxl-block",
+      "alert !hidden md:block",
+      "alert hidden block",
+      // A tie at one breakpoint goes to the hiding class.
+      "alert md:block md:hidden",
+      "alert d-md-block d-md-none",
+      "alert visible-lg hidden-lg",
+    ])
+      expect(classifyChallenge(signin(cls)), cls).toBeUndefined();
+    // Shown at a desktop width, in every spelling of a breakpoint and of the important mark.
+    for (const cls of [
+      "alert hidden visible-lg",
+      "alert hidden min-[900px]:flex",
+      "alert hidden min-md:block",
+      "alert hidden md:!block",
+      "alert hidden md:block!",
+      "alert hidden @md:block",
+      "alert hidden min-[48rem]:block",
+      "alert hidden md:!block lg:hidden",
+      "alert hidden max-2xl:block",
+      "alert d-block d-xxl-none",
+      "alert max-md:hidden",
+      "alert hidden lg:block",
+      "alert dark:hidden",
+    ])
+      expect(classifyChallenge(signin(cls))?.kind, cls).toBe("locked");
+    const outage =
+      '<html><body><h1>Down for maintenance</h1><div class="hidden min-[900px]:flex"><input name="q"></div></body></html>';
+    expect(classifyChallenge(outage)).toBeUndefined();
+  });
+
   it("finds a one-time code field only by its autocomplete token", () => {
     expect(classifyChallenge(fixture("challenges/en-code-autocomplete-split.html"))).toBeUndefined();
     const code = (input: string) => `<html><body><p>Enter the code we sent you.</p>${input}</body></html>`;

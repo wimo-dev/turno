@@ -405,29 +405,111 @@ function elementsWhere(html: string, pick: (tag: string, attrs: string) => boole
  * message with one and drops it only after a failed attempt. Exact names only ("hidden-xs" shows
  * on wide screens); text kept for a screen reader ("sr-only", "visually-hidden") is not here.
  */
-const HIDING_CLASSES = new Set([
-  "hidden",
-  "d-none",
-  "hide",
-  "is-hidden",
-  "invisible",
-  "u-hidden",
-  "display-none",
-  "js-hidden",
-  "ng-hide",
-]);
+const HIDING_CLASSES = new Set(["hide", "is-hidden", "u-hidden", "display-none", "js-hidden", "ng-hide"]);
 
 /**
- * A class that shows an element again from some screen width on: `md:block`, `lg:visible`,
- * `d-md-block`, `visible-lg`. Next to a hiding class it means the element shows in a desktop window.
+ * The width the detector reads a page at: the window Chrome opens on a desktop (`display.ts` caps it
+ * at 1200). A breakpoint wider than this does not apply; one at exactly 1200 does.
  */
-const SHOW_AT_WIDTH =
-  /^(?:(?:sm|md|lg|xl|2xl):(?:block|inline|inline-block|flex|inline-flex|grid|inline-grid|table|table-row|table-cell|contents|flow-root|list-item|visible)|d-(?:sm|md|lg|xl|xxl)-(?:block|inline|inline-block|flex|inline-flex|grid|inline-grid|table|table-row|table-cell)|visible-(?:xs|sm|md|lg)(?:-(?:block|inline|inline-block))?)$/;
+const DESKTOP_WIDTH = 1200;
+const TAILWIND: Record<string, number> = { sm: 640, md: 768, lg: 1024, xl: 1280, "2xl": 1536 };
+const CONTAINER: Record<string, number> = {
+  "3xs": 256,
+  "2xs": 288,
+  xs: 320,
+  sm: 384,
+  md: 448,
+  lg: 512,
+  xl: 576,
+  "2xl": 672,
+  "3xl": 768,
+  "4xl": 896,
+  "5xl": 1024,
+  "6xl": 1152,
+  "7xl": 1280,
+};
+const BOOTSTRAP: Record<string, number> = { sm: 576, md: 768, lg: 992, xl: 1200, xxl: 1400 };
+const SHOWN =
+  "block|inline|inline-block|flex|inline-flex|grid|inline-grid|table|table-row|table-cell|contents|flow-root|list-item";
+const SHOWN_UTILITY = new RegExp(`^(?:${SHOWN})$`);
+const BOOTSTRAP_DISPLAY = new RegExp(`^d-(?:(sm|md|lg|xl|xxl)-)?(none|${SHOWN})$`);
 
-/** Whether a class list hides its element in a desktop window: a hiding class, and no class that shows it from some width on. */
+/**
+ * What one class sets: which property, shown or not, from which width, and whether it is marked
+ * important. Every Bootstrap display class is important; a Tailwind class only with its `!`.
+ */
+type ClassRule = { width: number; property: "display" | "visibility"; shown: boolean; important: boolean };
+
+/**
+ * From which width a Tailwind variant applies, or undefined when it is not a width. A `max-` variant
+ * that still applies at the desktop width counts from 1, above a class with no variant, as its CSS
+ * comes later; one that does not apply returns Infinity.
+ */
+function variantWidth(v: string): number | undefined {
+  const px = (n: string, unit: string) => Number(n) * (unit === "px" ? 1 : 16);
+  if (v in TAILWIND) return TAILWIND[v];
+  if (v.startsWith("@") && v.slice(1) in CONTAINER) return CONTAINER[v.slice(1)];
+  let m = /^min-(?:\[(\d+(?:\.\d+)?)(px|rem|em)\]|([a-z0-9]+))$/.exec(v);
+  if (m) return m[3] !== undefined ? TAILWIND[m[3]] : px(m[1]!, m[2]!);
+  m = /^max-(?:\[(\d+(?:\.\d+)?)(px|rem|em)\]|([a-z0-9]+))$/.exec(v);
+  if (!m) return undefined;
+  const below = m[3] !== undefined ? TAILWIND[m[3]] : px(m[1]!, m[2]!);
+  if (below === undefined) return undefined;
+  return below > DESKTOP_WIDTH ? 1 : Number.POSITIVE_INFINITY;
+}
+
+/** What one class sets in a desktop window; undefined for a class that sets neither property or does not apply there. */
+function classRule(name: string): ClassRule | undefined {
+  const rule = (width: number, property: ClassRule["property"], shown: boolean, important: boolean) =>
+    width > DESKTOP_WIDTH ? undefined : { width, property, shown, important };
+  if (HIDING_CLASSES.has(name)) return rule(0, "display", false, false);
+  // Bootstrap 3: hidden-lg hides on a wide screen; visible-xs/sm/md show only on narrower ones, visible-print only on paper.
+  if (name === "hidden-lg") return rule(1200, "display", false, true);
+  const b3 = /^visible-(xs|sm|md|lg|print)(?:-(?:block|inline|inline-block))?$/.exec(name);
+  if (b3) return b3[1] === "lg" ? rule(1200, "display", true, true) : rule(0, "display", false, true);
+  // Bootstrap 5 puts d-none last in each breakpoint and wins a tie with it, as here; Bootstrap 4 puts it first.
+  const bs = BOOTSTRAP_DISPLAY.exec(name);
+  if (bs) return rule(bs[1] ? BOOTSTRAP[bs[1]]! : 0, "display", bs[2] !== "none", true);
+  // Tailwind: variants, then the utility. The important mark leads or follows the utility, never a variant.
+  const parts = name.split(":");
+  const last = parts.pop()!;
+  const utility = last.replace(/^!|!$/, "");
+  const important = utility !== last;
+  let width = 0;
+  for (const variant of parts) {
+    const w = variantWidth(variant);
+    if (w === undefined) return undefined;
+    width = Math.max(width, w);
+  }
+  if (utility === "hidden") return rule(width, "display", false, important);
+  if (utility === "invisible") return rule(width, "visibility", false, important);
+  // A bare "block" or "visible" is too common a word to read as a display rule.
+  if (parts.length && SHOWN_UTILITY.test(utility)) return rule(width, "display", true, important);
+  if (parts.length && utility === "visible") return rule(width, "visibility", true, important);
+  return undefined;
+}
+
+/**
+ * Whether a class list hides its element in a desktop window. Per property (display, visibility),
+ * an important class beats one that is not, then the widest breakpoint that applies wins, and a
+ * hiding class wins a tie.
+ */
 function hidingClass(value: string): boolean {
-  const classes = value.split(/[\t\n\f\r ]+/);
-  return classes.some((c) => HIDING_CLASSES.has(c)) && !classes.some((c) => SHOW_AT_WIDTH.test(c));
+  const won = new Map<string, ClassRule>();
+  for (const name of value.split(/[\t\n\f\r ]+/)) {
+    const r = classRule(name);
+    if (!r) continue;
+    const best = won.get(r.property);
+    const beats =
+      !best ||
+      (r.important !== best.important
+        ? r.important
+        : r.width !== best.width
+          ? r.width > best.width
+          : !r.shown && best.shown);
+    if (beats) won.set(r.property, r);
+  }
+  return [...won.values()].some((r) => !r.shown);
 }
 
 /** An element a person does not see: `hidden`, `aria-hidden="true"`, a hiding class, or hidden by its style. */
