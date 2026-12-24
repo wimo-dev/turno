@@ -367,7 +367,7 @@ async function localClick(
   const where = CHECKBOXES[widget.kind];
   if (!where) return `${WIDGETS[widget.kind].label} has no checkbox this browser clicks`;
   // A block or a locked account refuses the browser whatever the widget says. A site that says it
-  // is down does not: the click answers the widget the solver found on it.
+  // is down does not: the click answers the widget found on it.
   const found = classifyChallenge(await page.content().catch(() => ""));
   if (found?.kind === "block" || found?.kind === "locked") return `a click does not answer a ${found.kind} page`;
   const names = await fieldNames(page, widget);

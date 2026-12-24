@@ -199,6 +199,41 @@ const SHORT_PAGE = 1500;
 /** A field a person fills in: any input but a hidden one or a button, a text area or a select. */
 const INPUT_FIELD = /<(?:textarea|select)\b|<input\b(?![^>]*\btype\s*=\s*["']?(?:hidden|submit|button|image|reset)\b)/i;
 
+/**
+ * Whether an element is editable: `contenteditable` bare, empty, "true" or "plaintext-only" among
+ * its attributes, never "false" or the word inside another attribute's value.
+ */
+function editable(html: string): boolean {
+  if (!/contenteditable/i.test(html)) return false;
+  for (const tag of html.matchAll(/<[a-z][a-z0-9-]*\b([^<>]*)/gi))
+    for (const a of tag[1]!.matchAll(/([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g))
+      if (
+        a[1]!.toLowerCase() === "contenteditable" &&
+        ["", "true", "plaintext-only"].includes((a[2] ?? a[3] ?? a[4] ?? "").toLowerCase())
+      )
+        return true;
+  return false;
+}
+
+/** Whether visible HTML has a field a person fills in (not a hidden one or a button). */
+function hasField(shown: string): boolean {
+  return INPUT_FIELD.test(shown) || editable(shown);
+}
+
+/** What a person reads of a page's body: no hidden element, no link, and a script's tag without its code. */
+function shownOf(html: string): string {
+  // A link's text names where it goes. A vendor's script is known by its src.
+  const page = /<body\b[^>]*>([\s\S]*)<\/body\s*>/i.exec(html)?.[1] ?? html;
+  const whole = stripInvisible(page.replace(/<script\b([^>]*)>[\s\S]*?<\/script\s*>/gi, "<script$1>"));
+  let shown = "";
+  let from = 0;
+  for (const e of elementsWhere(whole, (tag, attrs) => tag === "a" || isHidden(attrs))) {
+    shown += `${whole.slice(from, e.from)} `;
+    from = e.to;
+  }
+  return shown + whole.slice(from);
+}
+
 /** Elements with no end tag: dropping one drops the tag alone. */
 const VOID_TAGS = new Set(["area", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "wbr"]);
 
@@ -297,7 +332,9 @@ const CAPTCHA_ATTR = /\b(?:src|id|name|class|alt)\s*=\s*["']?[^"'>]*captcha/i;
  * measured on the vendor's public demo page, its frame sits in a closed shadow root (no iframe in
  * `page.content()`), the frame's own content shows only "Checking your Browser…" as its UI is in a
  * shadow root too, and whether a person sees the widget (managed, non-interactive or invisible) is
- * set in the vendor's dashboard. Its `div.cf-turnstile` alone does not count.
+ * set in the vendor's dashboard. Its `div.cf-turnstile` alone does not count. The click in
+ * `captcha.ts` still reaches the frame on the chrome engine, whose selectors go into closed shadow
+ * roots (the camoufox engine's do not).
  */
 function captchaShown(html: string): boolean {
   for (const [, tag = "", attrs = ""] of html.matchAll(CAPTCHA_ELEMENT)) {
@@ -367,8 +404,8 @@ function onlyAsked(text: string, phrase: string): boolean {
  * in a question is a hint, not a state. On a page that still offers a password field, a lock or a
  * block counts only in an alert or error message: next to a sign-in form the same words are a
  * warning ("too many failed attempts will lock it") until the site shows them as the result. A
- * site that is unavailable says so in the main heading of a page with nothing to fill in, or the
- * page is a CDN's or a WAF's own. A working page's banner, alert or footer ("down for maintenance
+ * site that is unavailable says so in the main heading of a page with nothing to fill in, or
+ * anywhere when the page is a CDN's or a WAF's own (one that asks for no password). A working page's banner, alert or footer ("down for maintenance
  * on Sunday", "chat is temporarily unavailable") is not the page's state, whatever its markup.
  */
 function counts(
@@ -377,7 +414,12 @@ function counts(
 ) {
   const { body, alerts, heading, fields, form, vendor } = where;
   const kind = KIND_OF.get(phrase);
-  if (kind === undefined) return true;
+  // Any vendor mark found in the text (a reference number's shape, a name) is its own page's only
+  // where no password is asked: a sign-in's footer can carry the same shape. A vendor's page
+  // drawn in the site's template keeps its search box and stays the vendor's.
+  if (kind === undefined) return !form;
+  // On a vendor's page, or in the main heading of a page with nothing to fill in: a working
+  // page's banner or footer is not the page's state.
   if (kind === "unavailable") return vendor || (!fields && heading.includes(phrase));
   const asked = kind === "locked" || kind === "signed-out";
   if (asked && onlyAsked(body, phrase)) return false;
@@ -395,18 +437,16 @@ function counts(
  * the site is unavailable (a CDN's or a WAF's origin error page) is unavailable.
  */
 export function classifyChallenge(html: string): { kind: ChallengeKind; markers: string[] } | undefined {
+  return readChallenge(html).found;
+}
+
+/** `classifyChallenge`'s verdict, and whether the page offers a field a person sees and fills in. */
+export function readChallenge(html: string): {
+  found: { kind: ChallengeKind; markers: string[] } | undefined;
+  fields: boolean;
+} {
   const title = plain(titleOf(html));
-  // What a person reads: no hidden element, and no link (a link's text names where it goes).
-  // A script's code goes and its tag stays: a vendor's script is known by its src.
-  const page = /<body\b[^>]*>([\s\S]*)<\/body\s*>/i.exec(html)?.[1] ?? html;
-  const whole = stripInvisible(page.replace(/<script\b([^>]*)>[\s\S]*?<\/script\s*>/gi, "<script$1>"));
-  let shown = "";
-  let from = 0;
-  for (const e of elementsWhere(whole, (tag, attrs) => tag === "a" || isHidden(attrs))) {
-    shown += `${whole.slice(from, e.from)} `;
-    from = e.to;
-  }
-  shown += whole.slice(from);
+  const shown = shownOf(html);
   const body = plain(textOf(shown));
   const alerts = plain(
     elementsWhere(shown, (_tag, attrs) => isAlert(attrs))
@@ -424,8 +464,8 @@ export function classifyChallenge(html: string): { kind: ChallengeKind; markers:
   // A code is asked for only where a field takes it: next to a password, only the browser's own
   // one-time-code field (the password comes first otherwise, and the code on the next page).
   const asksCode = codeField(shown) && (!form || ONE_TIME_CODE_FIELD.test(shown));
-  const vendor = vendors.length > 0 || (short && BLOCK_VENDORS.some((v) => !v.markup && v.pattern.test(body)));
-  const fields = INPUT_FIELD.test(shown);
+  const vendor = vendors.length > 0 || (short && !form && BLOCK_VENDORS.some((v) => !v.markup && v.pattern.test(body)));
+  const fields = hasField(shown);
   const where = { body, alerts, heading, fields, form, vendor };
   const inBody = short ? markersIn(body).filter((m) => counts(m, where)) : [];
   const inTitle = markersIn(title).filter((m) => short || KIND_OF.get(m) !== "unavailable");
@@ -436,7 +476,7 @@ export function classifyChallenge(html: string): { kind: ChallengeKind; markers:
     markers.push(CODE_FIELD_MARKER);
   if (markers.some((m) => m === CODE_FIELD_MARKER || KIND_OF.get(m) === "code"))
     markers = [...markers, ...CODE_CHANNELS.filter((c) => c.pattern.test(body)).map((c) => c.marker)];
-  if (!markers.length) return undefined;
+  if (!markers.length) return { found: undefined, fields };
   let kinds = markers
     .map((m) => (m === CODE_FIELD_MARKER ? "code" : KIND_OF.get(m)))
     .filter((k): k is ChallengeKind => k !== undefined);
@@ -467,5 +507,8 @@ export function classifyChallenge(html: string): { kind: ChallengeKind; markers:
     ...CODE_CHANNELS.map((c) => c.marker),
   ];
   // A captcha that replaced both a code and an unavailable site is named once.
-  return { kind, markers: [...new Set(markers)].sort((a, b) => order.indexOf(a) - order.indexOf(b)) };
+  return {
+    found: { kind, markers: [...new Set(markers)].sort((a, b) => order.indexOf(a) - order.indexOf(b)) },
+    fields,
+  };
 }
