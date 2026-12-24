@@ -52,7 +52,7 @@ turno-browser set school --presence visual
 turno-browser show school
 ```
 
-The older `cursor` key and `--cursor` flag still work and are deprecated: `on` is `visual`, `off` is `fast`, `auto` is `auto`. `set --cursor` writes the `presence` it stands for and removes `cursor`, and `turno-browser doctor` says which `--presence` replaces a `cursor` left in `identity.json`. When both are set, `presence` wins.
+The older `cursor` key and `--cursor` flag still work and are deprecated: `on` is `visual`, `off` is `fast`, `auto` is `auto`. `set --cursor` writes the `presence` it stands for and removes `cursor`, and `turno-browser doctor` says which `--presence` replaces a `cursor` left in `identity.json`. When both are in `identity.json`, `presence` wins. On the server, `--presence` comes first, then `--cursor`, then the file.
 
 In a headless Chrome the live view is on by default, but a call that begins while no one has it open draws nothing and measures nothing, so the cursor costs no time there; once someone opens the view, the next call draws it.
 

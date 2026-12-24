@@ -76,6 +76,18 @@ describe("presence on the command line", () => {
     expect(io.lines.join("\n")).toMatch(/presence\s+the named arrow and badge, drawn in each page \(visual\)/);
   });
 
+  it("refuses --cursor with --presence, and --cursor with no value clears both", async () => {
+    writeIdentitySettings("site", { presence: "visual" }, sb.env);
+    await expect(cli(api).run("set", ["site", "--cursor", "on", "--presence", "fast"], fakeIo(sb.env))).rejects.toThrow(
+      "use --presence alone",
+    );
+    expect(readIdentitySettings("site", sb.env)?.presence).toBe("visual");
+    expect(await cli(api).run("set", ["site", "--cursor", ""], fakeIo(sb.env))).toBe(0);
+    const stored = readIdentitySettings("site", sb.env);
+    expect(stored?.presence).toBeUndefined();
+    expect(stored?.cursor).toBeUndefined();
+  });
+
   it("show resolves an old cursor to its level", async () => {
     writeIdentitySettings("site", { cursor: "off" }, sb.env);
     const io = fakeIo(sb.env);
