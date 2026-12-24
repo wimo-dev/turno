@@ -333,7 +333,7 @@ function inputField(html: string): boolean {
  */
 function editable(html: string): boolean {
   if (!/contenteditable/i.test(html)) return false;
-  for (const tag of html.matchAll(/<[a-z][a-z0-9-]*\b([^<>]*)/gi)) {
+  for (const tag of html.matchAll(/<[a-z][\w-]*\b([^<>]*)/gi)) {
     const value = attributesOf(tag[1]!).get("contenteditable");
     if (value !== undefined && ["", "true", "plaintext-only"].includes(value.toLowerCase())) return true;
   }
@@ -387,7 +387,8 @@ function endOf(html: string, closed: string, tag: string, start: number): number
 /** Each element `pick` chooses, whole (nested ones are inside their parent's). */
 function elementsWhere(html: string, pick: (tag: string, attrs: string) => boolean): { from: number; to: number }[] {
   const out: { from: number; to: number }[] = [];
-  const open = /<([a-z][a-z0-9-]*)\b([^>]*)>/gi;
+  // A tag name may hold `_` (`<my_el>`); it stays a word, so `endOf` can put it in a pattern as is.
+  const open = /<([a-z][\w-]*)\b([^>]*)>/gi;
   const closed = throughLastTag(html);
   for (let m = open.exec(closed); m; m = open.exec(closed)) {
     const tag = m[1]!.toLowerCase();
@@ -462,10 +463,13 @@ function variantWidth(v: string): number | undefined {
 function classRule(name: string): ClassRule | undefined {
   const rule = (width: number, property: ClassRule["property"], shown: boolean, important: boolean) =>
     width > DESKTOP_WIDTH ? undefined : { width, property, shown, important };
-  if (HIDING_CLASSES.has(name)) return rule(0, "display", false, false);
-  // Bootstrap 3: hidden-lg hides on a wide screen; visible-xs/sm/md show only on narrower ones, visible-print only on paper.
+  // Each of these is important in the stylesheet that defines it.
+  if (HIDING_CLASSES.has(name)) return rule(0, "display", false, true);
+  // Bootstrap 3: hidden-lg hides on a wide screen; visible-xs/sm/md show only on narrower ones.
+  // visible-print shows only on paper, and its rule comes after visible-lg's, so it wins at every width.
   if (name === "hidden-lg") return rule(1200, "display", false, true);
   const b3 = /^visible-(xs|sm|md|lg|print)(?:-(?:block|inline|inline-block))?$/.exec(name);
+  if (b3?.[1] === "print") return rule(DESKTOP_WIDTH, "display", false, true);
   if (b3) return b3[1] === "lg" ? rule(1200, "display", true, true) : rule(0, "display", false, true);
   // Bootstrap 5 puts d-none last in each breakpoint and wins a tie with it, as here; Bootstrap 4 puts it first.
   const bs = BOOTSTRAP_DISPLAY.exec(name);
@@ -483,9 +487,10 @@ function classRule(name: string): ClassRule | undefined {
   }
   if (utility === "hidden") return rule(width, "display", false, important);
   if (utility === "invisible") return rule(width, "visibility", false, important);
-  // A bare "block" or "visible" is too common a word to read as a display rule.
-  if (parts.length && SHOWN_UTILITY.test(utility)) return rule(width, "display", true, important);
-  if (parts.length && utility === "visible") return rule(width, "visibility", true, important);
+  // A bare "block" or "visible" is too common a word to read as a display rule; with a variant or
+  // the important mark (`!block`) it is Tailwind's.
+  if ((parts.length || important) && SHOWN_UTILITY.test(utility)) return rule(width, "display", true, important);
+  if ((parts.length || important) && utility === "visible") return rule(width, "visibility", true, important);
   return undefined;
 }
 
