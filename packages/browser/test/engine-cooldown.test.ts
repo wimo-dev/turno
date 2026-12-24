@@ -83,3 +83,28 @@ it("rejects a cool-down the store did not take, and never counts it as stored", 
   // The late write did land: the store holds it, and a reader sees the site cooling.
   expect(await make(store).cooling("https://example.com/")).toBeDefined();
 });
+
+it("refuses a paced URL at once, even behind an earlier call that holds", async () => {
+  const store = memoryStore();
+  const paced = { budgets: [{ match: "example.com", limit: 1, window: "3s" }] };
+  const [a, b] = [0, 1].map(() => createPace({ store, identity: "work", settings: paced }));
+  await a!.admit("https://example.com/one");
+  const waiting = a!.admit("https://example.com/two").catch((e: PaceError) => e);
+  await vi.advanceTimersByTimeAsync(10);
+  await b!.coolDown("https://example.com/", { forMs: minute, reason: "block page" });
+  // A new call on the instance whose earlier call holds is refused without waiting for it.
+  await expect(a!.admit("https://example.com/three")).rejects.toMatchObject({ code: "COOLING" });
+  // The waiting call is refused at its next attempt, once its window (widened by 700 ms) has passed.
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(await waiting).toMatchObject({ code: "COOLING", site: "example.com" });
+});
+
+it("reads a stored host this build would key otherwise, and prunes what ended", async () => {
+  const store = memoryStore();
+  const value = JSON.stringify({ v: 1, sites: { "www.example.com": { since: 0, until: 5000, reason: "" } } });
+  expect("version" in (await store.put("identity/work/cooldown", value, { ifVersion: null }))).toBe(true);
+  const pace = make(store);
+  await pace.admit("https://example.org/");
+  await pace.coolDown("https://example.net/", { forMs: 1000, reason: "" });
+  expect(Object.keys(JSON.parse((await store.get("identity/work/cooldown"))!.value).sites)).toEqual(["example.net"]);
+});

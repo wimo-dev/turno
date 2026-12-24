@@ -265,7 +265,9 @@ a URL `admit` would refuse, throws a synchronous `TypeError`. A longer cool-down
 current one with a new `since`; a shorter one leaves it. It resolves with
 `{ site, since, until, reason }` once the store has it, and rejects with `STORE` or `CONFLICT`
 as `admit` does when the store did not take it. From then on `admit` rejects with `COOLING` for
-that site, whether or not a budget matches the URL, including a call already waiting.
+that site at once, whether or not a budget matches the URL; a call already waiting is refused at
+its next attempt. Since `admit` reads the cool-downs for every URL, one no budget matches also
+rejects with `STORE` when the store fails.
 
 `cooling(url)` gives the same object while the site cools, `undefined` otherwise.
 `endCoolDown(site, since)` ends that cool-down and only that one, for a person who sees the site

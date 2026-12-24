@@ -31,8 +31,8 @@ export class PaceError extends Error {
     this.name = "PaceError";
   }
   /** With `COOLING`: the cooling site and the end of its cool-down (ISO). */
-  site?: string;
-  until?: string;
+  declare site?: string;
+  declare until?: string;
 }
 export type CoolDown = { site: string; since: string; until: string; reason: string };
 
@@ -75,8 +75,16 @@ function decodeCool(value: string): Map<string, Cool> {
   if (data.v !== 1) throw new PaceError("STORE", `cool-downs stored by another version: v${data.v}`);
   check(Object.keys(data).length === 2 && data.sites && typeof data.sites === "object");
   const time = (n: number) => Number.isSafeInteger(n) && n >= 0;
+  // A host, not necessarily this build's site key: a release with another suffix list never matches it.
   for (const [site, c] of Object.entries(data.sites))
-    check(site && siteKey(site) === site && time(c?.since) && time(c.until) && c.since <= c.until && reason(c.reason));
+    check(
+      site &&
+        new URL(`http://${site}`).hostname === site &&
+        time(c?.since) &&
+        time(c.until) &&
+        c.since <= c.until &&
+        reason(c.reason),
+    );
   return new Map(Object.entries(data.sites));
 }
 const reason = (r: unknown) => typeof r === "string" && r.length <= 200;
@@ -236,12 +244,9 @@ export function createPace({ store, identity, settings, maxWriteMs = 500 }: Pace
   /** The cool-down of the site of `url` when it is cooling now. */
   function cooling(url: string): Promise<CoolDown | undefined> {
     const site = siteOfUrl(url, "cooling");
-    return store.get(coolKey).then(
-      (entry) => activeCool(entry, site),
-      (error) => {
-        throw failure(error);
-      },
-    );
+    return (async () => activeCool(await store.get(coolKey), site))().catch((error) => {
+      throw failure(error);
+    });
   }
   /** Ends the cool-down of `site` that started at `since`, and only that one. */
   function endCoolDown(site: string, since: string): Promise<boolean> {
@@ -329,6 +334,8 @@ export function createPace({ store, identity, settings, maxWriteMs = 500 }: Pace
       if (!ticket) return refuseCooling(await store.get(coolKey), site);
       const prior = [...queue].filter(([p]) => p.hits.some((r) => ticket!.hits.includes(r)));
       if (prior.length) {
+        // Never hold for a site that cools: refuse before waiting on this instance's earlier calls.
+        refuseCooling(await store.get(coolKey), site);
         record("hold");
         await Promise.allSettled(prior.map(([, p]) => p));
       }
