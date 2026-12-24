@@ -102,6 +102,27 @@ describe("classifyPage without a browser", () => {
       await expect(classifyPage(page(wrapper), { frameMs })).rejects.toThrow(RangeError);
   });
 
+  it("reads the main frame at the page's viewport width, and child frames at 1200", async () => {
+    const locked = '<div class="hidden xl:block" role="alert">Your account has been locked.</div><input type="password">';
+    const at = (width: number | undefined, ...children: ChallengeFrame[]): ChallengePage => ({
+      ...page(locked, ...children),
+      viewportSize: () => (width === undefined ? null : { width, height: 800 }),
+    });
+    expect((await classifyPage(at(1280)))?.kind).toBe("locked");
+    expect(await classifyPage(at(1024))).toBeUndefined();
+    // No viewport of its own (a windowed Chrome), or no such method: 1200.
+    expect(await classifyPage(at(undefined))).toBeUndefined();
+    expect(await classifyPage(page(locked))).toBeUndefined();
+    // A child frame's own width is not known: it stays at 1200 on a wide page.
+    const wrapped: ChallengePage = {
+      ...page(wrapper, frame(`<div class="hidden xl:block">${puzzle}</div>`)),
+      viewportSize: () => ({ width: 1920, height: 1080 }),
+    };
+    expect((await classifyPage(wrapped))?.kind).toBe("block");
+    for (const width of [0, Number.NaN])
+      await expect(classifyPage(at(width))).rejects.toThrow(RangeError);
+  });
+
   it("returns undefined when the main frame cannot be read, whatever the children show", async () => {
     const gone = { ...frame(""), content: () => Promise.reject(new Error("Detached")) };
     const input: ChallengePage = { mainFrame: () => gone, frames: () => [gone, frame(puzzle)] };

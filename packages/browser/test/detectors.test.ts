@@ -624,6 +624,23 @@ describe("attributes read by name", () => {
     expect(classifyChallenge(outage)).toBeUndefined();
   });
 
+  it("reads a class list at the width it is given", () => {
+    const signin = (cls: string) =>
+      `<html><body><div class="${cls}" role="alert">Your account has been locked.</div><input type="password" name="p"></body></html>`;
+    // Past 1200, xl (1280) applies, and a max- variant below the width does not.
+    expect(classifyChallenge(signin("alert hidden xl:block"), { width: 1280 })?.kind).toBe("locked");
+    expect(classifyChallenge(signin("alert hidden xl:block"), { width: 1279 })).toBeUndefined();
+    expect(classifyChallenge(signin("alert max-[1280px]:hidden"), { width: 1280 })?.kind).toBe("locked");
+    expect(classifyChallenge(signin("alert d-none d-xxl-block"), { width: 1920 })?.kind).toBe("locked");
+    // Narrower, a breakpoint that applies at 1200 does not, and visible-print still hides.
+    expect(classifyChallenge(signin("alert hidden lg:block"), { width: 1023 })).toBeUndefined();
+    expect(classifyChallenge(signin("alert visible-lg visible-print"), { width: 1600 })).toBeUndefined();
+    // No width is the desktop one.
+    expect(classifyChallenge(signin("alert hidden xl:block"))).toBeUndefined();
+    for (const width of [0, -1, Number.NaN, Number.POSITIVE_INFINITY])
+      expect(() => classifyChallenge(signin("alert"), { width }), String(width)).toThrow(RangeError);
+  });
+
   it("reads a tag name with an underscore", () => {
     const outage = (field: string) => `<html><body><h1>Down for maintenance</h1>${field}</body></html>`;
     expect(classifyChallenge(outage("<my_el contenteditable></my_el>"))).toBeUndefined();
