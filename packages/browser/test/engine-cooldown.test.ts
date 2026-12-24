@@ -63,6 +63,7 @@ it("throws synchronously on bad input", () => {
   expect(() => pace.coolDown("https://example.com/", { forMs: 1000, reason: "x".repeat(201) })).toThrow(TypeError);
   expect(() => pace.coolDown("wss://example.com/", { forMs: 1000, reason: "" })).toThrow(/got wss:/);
   expect(() => pace.cooling("not a url")).toThrow(/does not parse/);
+  expect(() => pace.coolDown("http://./", { forMs: 1000, reason: "" })).toThrow(/with a host/);
   expect(() => pace.endCoolDown("example.com", "yesterday")).toThrow(TypeError);
 });
 

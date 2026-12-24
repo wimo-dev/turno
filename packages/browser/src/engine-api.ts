@@ -132,7 +132,9 @@ function siteOfUrl(url: string, what: string): string {
     throw new TypeError(
       `${what} takes an http or https URL, got ${parsed ? parsed.protocol : "one that does not parse"}`,
     );
-  return siteKey(parsed.hostname);
+  const site = siteKey(parsed.hostname);
+  if (!site) throw new TypeError(`${what} takes a URL with a host, got ${JSON.stringify(parsed.hostname)}`);
+  return site;
 }
 export function createPace({ store, identity, settings, maxWriteMs = 500 }: PaceOptions) {
   if (typeof identity !== "string" || !isValidIdentityId(identity)) throw new TypeError("identity must be a valid id");
@@ -336,6 +338,7 @@ export function createPace({ store, identity, settings, maxWriteMs = 500 }: Pace
       if (prior.length) {
         // Never hold for a site that cools: refuse before waiting on this instance's earlier calls.
         refuseCooling(await store.get(coolKey), site);
+        guard();
         record("hold");
         await Promise.allSettled(prior.map(([, p]) => p));
       }
