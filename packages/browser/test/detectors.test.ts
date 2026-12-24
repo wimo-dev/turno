@@ -543,7 +543,8 @@ describe("attributes read by name", () => {
       "locked",
     );
     expect(
-      classifyChallenge(`<html><body><p title="hidden for now">Your account has been locked.</p></body></html>`)?.kind,
+      classifyChallenge(`<html><body><p title="kept hidden for now">Your account has been locked.</p></body></html>`)
+        ?.kind,
     ).toBe("locked");
   });
 

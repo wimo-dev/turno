@@ -275,19 +275,12 @@ const SHORT_PAGE = 1500;
 
 /**
  * The attributes of each run of `<input` openings, read as a pattern reads an opening's (up to the
- * next `>` or the end) but in one pass: openings that share one run are read once.
- * `first` is the first opening's, which holds every later one's; `last` is the last opening's,
- * which every earlier one's holds. A page of many unclosed inputs took time in the square of its
- * length when each opening was read on its own.
+ * next `>` or the end) but in one pass: openings that share one run are read once. `first` is the
+ * first opening's, which holds every later one's; the browser makes one element of it. A page of
+ * many unclosed inputs took time in the square of its length when each opening was read on its own.
  */
-function openingRuns(html: string, names = "input"): { first: string; last: string }[] {
-  return [...html.matchAll(new RegExp(`<(?:${names})\\b([^>]*>?)`, "gi"))].map((m) => {
-    const first = m[1]!;
-    let last = first;
-    for (const inner of first.matchAll(new RegExp(`<(?:${names})\\b`, "gi")))
-      last = first.slice(inner.index + inner[0].length);
-    return { first, last };
-  });
+function openingRuns(html: string, names = "input"): { first: string }[] {
+  return [...html.matchAll(new RegExp(`<(?:${names})\\b([^>]*>?)`, "gi"))].map((m) => ({ first: m[1]! }));
 }
 
 /**
@@ -506,8 +499,8 @@ function captchaShown(html: string): boolean {
  */
 function codeField(html: string): boolean {
   if (oneTimeCodeField(html)) return true;
-  const inputs = [...throughLastTag(html).matchAll(/<input\b([^>]*)>/gi)].map((m) => m[1]!);
-  const attr = (attrs: string, name: string) => attributesOf(attrs).get(name);
+  const inputs = [...throughLastTag(html).matchAll(/<input\b([^>]*)>/gi)].map((m) => attributesOf(m[1]!));
+  const attr = (attrs: Map<string, string>, name: string) => attrs.get(name);
   const card = inputs.some((attrs) =>
     [attr(attrs, "name"), attr(attrs, "id"), attr(attrs, "autocomplete")].some((v) => v && CARD_FIELD.test(v)),
   );
