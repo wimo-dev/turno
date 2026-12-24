@@ -557,6 +557,12 @@ describe("attributes read by name", () => {
     expect(classifyChallenge(signin("alert d-none"))).toBeUndefined();
     expect(classifyChallenge(signin("alert hidden-xs"))?.kind).toBe("locked");
     expect(classifyChallenge(signin("alert unhidden"))?.kind).toBe("locked");
+    // Shown again from some screen width on: a desktop window shows it.
+    for (const cls of ["alert hidden lg:block", "alert alert-danger d-none d-md-block", "alert invisible md:visible"])
+      expect(classifyChallenge(signin(cls))?.kind).toBe("locked");
+    const outage =
+      '<html><body><h1>Down for maintenance</h1><div class="hidden md:flex"><input name="q"></div></body></html>';
+    expect(classifyChallenge(outage)).toBeUndefined();
   });
 
   it("finds a one-time code field only by its autocomplete token", () => {

@@ -417,13 +417,26 @@ const HIDING_CLASSES = new Set([
   "ng-hide",
 ]);
 
+/**
+ * A class that shows an element again from some screen width on: `md:block`, `lg:visible`,
+ * `d-md-block`, `visible-lg`. Next to a hiding class it means the element shows in a desktop window.
+ */
+const SHOW_AT_WIDTH =
+  /^(?:(?:sm|md|lg|xl|2xl):(?:block|inline|inline-block|flex|inline-flex|grid|inline-grid|table|table-row|table-cell|contents|flow-root|list-item|visible)|d-(?:sm|md|lg|xl|xxl)-(?:block|inline|inline-block|flex|inline-flex|grid|inline-grid|table|table-row|table-cell)|visible-(?:xs|sm|md|lg)(?:-(?:block|inline|inline-block))?)$/;
+
+/** Whether a class list hides its element in a desktop window: a hiding class, and no class that shows it from some width on. */
+function hidingClass(value: string): boolean {
+  const classes = value.split(/[\t\n\f\r ]+/);
+  return classes.some((c) => HIDING_CLASSES.has(c)) && !classes.some((c) => SHOW_AT_WIDTH.test(c));
+}
+
 /** An element a person does not see: `hidden`, `aria-hidden="true"`, a hiding class, or hidden by its style. */
 function isHidden(attrs: string): boolean {
   const a = attributesOf(attrs);
   return (
     a.has("hidden") ||
     /^true/i.test(a.get("aria-hidden") ?? "") ||
-    (a.get("class") ?? "").split(/[\t\n\f\r ]+/).some((c) => HIDING_CLASSES.has(c)) ||
+    hidingClass(a.get("class") ?? "") ||
     /display\s*:\s*none|visibility\s*:\s*hidden/i.test(a.get("style") ?? "")
   );
 }
