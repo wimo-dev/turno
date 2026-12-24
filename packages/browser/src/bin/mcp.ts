@@ -2,6 +2,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { type BuiltArgv, buildArgv } from "../argv.js";
+import { CURSOR_DEPRECATED } from "../presence.js";
 import { type BackgroundFlags, extractBackground, serveBackground, sharingOf } from "../background.js";
 import { extractConnect, runConnect } from "../connect.js";
 import { engineChoice } from "../engine.js";
@@ -104,12 +105,15 @@ Input (wins over the identity's identity.json):
                            light, and full on a site that showed a challenge page; auto is off
                            on localhost and for reading, light to act, and full on sign-in,
                            payment and support pages and on challenged sites
-  --cursor <auto|on|off>   the agent cursor. auto (default): while a window is shown, or
-                           someone has the live view or the side panel open, Chrome
-                           highlights what the agent acts on and shows its clicks, with
-                           nothing in the page. on: a named arrow, a ring, click ripples
-                           and a frame with a badge, as an element in each page that a
-                           page script can see. off: neither
+  --presence <auto|visual|balanced|fast|off>
+                           how the agent shows itself. off (default): the page stays
+                           untouched; while a window is shown, or someone has the live view
+                           or the side panel open, Chrome highlights what the agent acts on
+                           and shows its clicks. auto and balanced: the same for now.
+                           visual: a named arrow, a ring, click ripples and a frame with a
+                           badge, as an element in each page that a page script can see.
+                           fast: nothing drawn
+  --cursor <auto|on|off>   deprecated: use --presence (on is visual, off is fast, auto is auto)
 
 Engines (these flags win over the identity's identity.json; all off by default):
   --engine lightpanda      read mode: Lightpanda instead of Chrome, for reading pages
@@ -213,6 +217,7 @@ try {
   process.stderr.write(`turno-browser-mcp: ${(err as Error).message}\n`);
   process.exit(2);
 }
+if (built.tuning?.cursor !== undefined) process.stderr.write(`turno-browser-mcp: ${CURSOR_DEPRECATED}\n`);
 
 if (built.identity !== undefined && built.userDataDir) mkdirSync(built.userDataDir, { recursive: true, mode: 0o700 });
 if (built.tempDir) {

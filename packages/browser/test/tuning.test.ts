@@ -21,6 +21,7 @@ describe("resolveTuning", () => {
       humanize: { level: "auto" },
       sharing: "tabs",
       tabLocks: {},
+      presence: "off",
       cursor: "auto",
     });
     expect(DEFAULT_TABS).toEqual({ max: 8, popups: "close", parkMs: 300_000, closeMs: 900_000 });
@@ -35,6 +36,7 @@ describe("resolveTuning", () => {
       humanize: { level: "auto" },
       sharing: "tabs",
       tabLocks: {},
+      presence: "off",
       cursor: "auto",
     });
     expect(
@@ -46,6 +48,7 @@ describe("resolveTuning", () => {
       humanize: { level: "auto" },
       sharing: "tabs",
       tabLocks: {},
+      presence: "off",
       cursor: "auto",
     });
   });

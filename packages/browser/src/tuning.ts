@@ -1,6 +1,7 @@
 import type { EffectiveSettings } from "./defaults.js";
 import type { HumanizeLevel, HumanizeSettings } from "./humanize.js";
 import { DEFAULT_CACHE_BYTES, type ResourcePolicy } from "./resources.js";
+import { type PresenceLevel, cursorModeOf, presenceOf } from "./presence.js";
 import type { CursorMode, IdentitySettings, ResourceMode } from "./settings.js";
 import type { SharingMode } from "./sharing.js";
 import type { TabLockPolicy } from "./tab-locks.js";
@@ -52,7 +53,9 @@ export interface Tuning {
   sharing: SharingMode;
   /** With `"sharing": "tabs"`: the lock wait and idle release of identity.json `tabLocks`. */
   tabLocks: Partial<TabLockPolicy>;
-  /** The agent cursor (`agent-cursor.ts`), from `--cursor` or identity.json `cursor`; `"auto"` by default. */
+  /** How the agent shows itself (`presence.ts`): `--presence`, `--cursor`, then identity.json; `"off"` by default. */
+  presence: PresenceLevel;
+  /** The agent cursor (`agent-cursor.ts`) the presence runs (`cursorModeOf`); `"auto"` by default. */
   cursor: CursorMode;
   /** True with the low-resource preset (`--resources low` or identity.json `resources`). */
   lowResources?: true;
@@ -108,7 +111,9 @@ export interface TuningFlags {
   backgroundThrottling?: boolean;
   humanize?: HumanizeLevel;
   sharing?: SharingMode;
+  /** Deprecated: `--presence` replaces it (`PRESENCE_OF_CURSOR`). */
   cursor?: CursorMode;
+  presence?: PresenceLevel;
   resources?: ResourceMode;
   /**
    * The user set Chrome's idle limit (TURNO_BROWSER_IDLE, `--idle-timeout`,
@@ -156,6 +161,7 @@ export function resolveTuning(
   const low = (defaults ? defaults.resources.value === "low" : lowResources(settings, flags))
     ? LOW_RESOURCES
     : undefined;
+  const presence = presenceOf(flags, settings);
   const level = flags.humanize ?? defaults?.humanize.value ?? settings?.humanize?.level ?? "auto";
   return {
     tabs: {
@@ -173,7 +179,8 @@ export function resolveTuning(
       level,
     },
     sharing: flags.sharing ?? settings?.sharing ?? defaults?.sharing.value ?? "tabs",
-    cursor: flags.cursor ?? settings?.cursor ?? "auto",
+    presence,
+    cursor: cursorModeOf(presence),
     tabLocks: {
       ...(settings?.tabLocks?.wait === undefined ? {} : { waitMs: ms(settings.tabLocks.wait)! }),
       ...(settings?.tabLocks?.release === undefined ? {} : { releaseMs: ms(settings.tabLocks.release)! }),

@@ -156,6 +156,7 @@ function add(c: Ctx, args: string[], io: Io): number {
   const id = checkId(c, p.positionals[0], "add");
   ident.refuseAgentProxy(p, io.env);
   const settings = ident.settingsPatch(p);
+  ident.warnCursor(p, io);
   const pick = settings.browser === undefined && !settings.engine ? ident.defaultBrowser(c, id, io.env) : undefined;
   if (pick?.browser) settings.browser = pick.browser;
   // A person at a terminal gets the choices that are theirs to make: never on an existing identity.

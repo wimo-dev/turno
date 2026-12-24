@@ -7,6 +7,7 @@ import { SHELLS, type Sub, completionScripts } from "turno-core/cli";
 import { BROWSER_IDS } from "../browsers.js";
 import { listIdentities } from "../identities.js";
 import { CURSOR_MODES, RESOURCE_MODES } from "../settings.js";
+import { PRESENCE_LEVELS } from "../presence.js";
 import { ACTION_NAMES } from "./do.js";
 import { SETUP_AGENTS } from "./setup.js";
 
@@ -49,6 +50,7 @@ const FLAG_VALUES: Record<string, readonly string[] | "identity" | "file"> = {
   "--out": "file",
   "--color": ["auto", "always", "never"],
   "--agent": [...SETUP_AGENTS, "none"],
+  "--presence": PRESENCE_LEVELS,
   "--cursor": CURSOR_MODES,
   "--resources": RESOURCE_MODES,
   "--browser": BROWSER_IDS,

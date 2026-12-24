@@ -59,6 +59,7 @@ import {
   systemTimezone,
 } from "./settings.js";
 import { extensionReport } from "./extensions.js";
+import { PRESENCE_OF_CURSOR, presenceOf } from "./presence.js";
 import { mcpCommand, setupConfig } from "./cli/setup.js";
 import { type CliNames, names } from "./names.js";
 import {
@@ -475,10 +476,9 @@ function describeSettings(s: IdentitySettings): string {
   if (s.region) parts.push(`region ${s.region}`);
   const fixed = parts.length ? parts.join(", ") : "no fixed time zone or languages";
   const base = s.resources === "low" ? `${fixed}; low-resource preset` : fixed;
-  // The agent cursor draws while someone can see the browser (auto): say so only when set otherwise.
-  if (s.cursor === "on") return `${base}; agent cursor always shown`;
-  if (s.cursor === "off") return `${base}; agent cursor off`;
-  return base;
+  // The default leaves the page untouched: say the level only when set otherwise.
+  const presence = presenceOf(s);
+  return presence === "off" ? base : `${base}; presence ${presence}`;
 }
 
 /** The `turno identity set` flag that replaces the value a problem is about. */
@@ -490,7 +490,8 @@ function settingsFix(id: string, problem: string): string | undefined {
       ["languages", "--languages <tag,...>"],
       ["region", "--region <CC>"],
       ["health", "--health-url <url> --health-text <text>"],
-      ["cursor", "--cursor auto|on|off"],
+      ["presence", "--presence auto|visual|balanced|fast|off"],
+      ["cursor", "--presence auto|visual|balanced|fast|off"],
     ] as const
   ).find(([key]) => problem.startsWith(key))?.[1];
   return flag ? `turno identity set browser:${id} ${flag}` : undefined;
@@ -625,6 +626,12 @@ function identityChecks(
     });
   } else {
     add({ level: "ok", text: `identity.json: ${describeSettings(settings)}` });
+    if (settings.cursor !== undefined && settings.presence === undefined)
+      add({
+        level: "info",
+        text: `identity.json has the deprecated cursor "${settings.cursor}": presence replaces it`,
+        fix: `turno identity set browser:${id} --presence ${PRESENCE_OF_CURSOR[settings.cursor]}`,
+      });
   }
 
   if (settings) for (const c of engineRows(id, settings, env)) add(c);

@@ -368,7 +368,7 @@ const exportedSettings = (settings: IdentitySettings) =>
 const RISKY_KEYS = ["lastClick", "proxy", "act", "live", "record", "policy", "sharing"];
 
 /** Values that let the person see less of what the agent does: risky too. */
-const RISKY_VALUES: Record<string, unknown> = { sidePanel: false, notify: false, cursor: "off" };
+const RISKY_VALUES: Record<string, unknown> = { sidePanel: false, notify: false, cursor: "off", presence: "fast" };
 
 const isRisky = (c: SettingsChange) =>
   RISKY_KEYS.includes(c.key) || (c.key in RISKY_VALUES && c.to === RISKY_VALUES[c.key]);

@@ -34,6 +34,7 @@ import { sessionCookieSummary } from "../session-cookies-summary.js";
 import { findCamoufox } from "../engine-camoufox.js";
 import { findLightpanda } from "../engine-lightpanda.js";
 import { FEATURE_NAMES } from "../policy.js";
+import { CURSOR_DEPRECATED, PRESENCE_OF_CURSOR, type PresenceLevel, presenceOf } from "../presence.js";
 import { type ActKey, describeAct } from "../act-chain.js";
 import { captchaSourceLabel, resolveCaptchaSource } from "../captcha.js";
 import type { CliNames, Ctx } from "./context.js";
@@ -169,7 +170,9 @@ export const SETTINGS_FLAGS: FlagSpec = {
   "no-proxy": { type: "boolean" },
   // Chrome's own component downloads (format 15): proxy or off.
   "component-updates": { type: "string" },
-  // The agent cursor (format 12): auto, on or off.
+  // How the agent shows itself (format 19): auto, visual, balanced, fast or off.
+  presence: { type: "string" },
+  // Deprecated (format 12): auto, on or off, written as the presence it stands for.
   cursor: { type: "string" },
   // Notifications and the last click (format 14): true or false.
   notify: { type: "string" },
@@ -209,6 +212,7 @@ const KEY_FLAGS: readonly (readonly [string, string])[] = [
   ["cache.maxSize", "--cache-max-size"],
   ["humanize.level", "--humanize"],
   ["sharing", "--sharing"],
+  ["presence", "--presence"],
   ["cursor", "--cursor"],
   ["notify", "--notify"],
   ["lastClick", "--last-click"],
@@ -558,9 +562,19 @@ function tuningPatch(
   // Checked by the package: an unknown value comes back as `--sharing must be ...`.
   const sharing = value("sharing");
   if (sharing !== undefined) patch.sharing = sharing as IdentitySettings["sharing"] | null;
-  // Checked by the package too: an unknown value comes back as `--cursor must be ...`.
+  // Checked by the package too: an unknown value comes back as `--presence must be ...`. Either
+  // flag drops the deprecated `cursor` key; --cursor writes the presence it stands for.
+  const presence = value("presence");
   const cursor = value("cursor");
-  if (cursor !== undefined) patch.cursor = cursor as IdentitySettings["cursor"] | null;
+  if (presence !== undefined && cursor !== undefined) fail("--cursor is deprecated: use --presence alone");
+  if (cursor !== undefined && cursor !== null && !Object.hasOwn(PRESENCE_OF_CURSOR, cursor))
+    fail(`--cursor must be "auto", "on" or "off", not "${cursor}"`);
+  if (presence !== undefined || cursor !== undefined) {
+    patch.presence = (
+      cursor === undefined ? presence : cursor && PRESENCE_OF_CURSOR[cursor as keyof typeof PRESENCE_OF_CURSOR]
+    ) as PresenceLevel | null;
+    patch.cursor = null;
+  }
   const notify = value("notify");
   if (notify !== undefined) patch.notify = notify === null ? null : booleanValue("--notify", notify);
   const lastClick = value("last-click");
@@ -801,12 +815,19 @@ export function serverLine(s: ServerView): string {
   return parts.join("; ");
 }
 
-/** What each agent cursor mode does, for `show`. */
-const CURSOR_TEXT: Readonly<Record<string, string>> = {
+/** What each presence level does for now, for `show`. */
+const PRESENCE_TEXT: Readonly<Record<PresenceLevel, string>> = {
+  off: "pages untouched; Chrome draws while a window is shown or someone has the live view or panel open (off)",
   auto: "drawn by Chrome while a window is shown or someone has the live view or panel open (auto)",
-  on: "the named arrow and badge, drawn in each page (on)",
-  off: "never shown: pages stay as they are (off)",
+  balanced: "drawn by Chrome while a window is shown or someone has the live view or panel open (balanced)",
+  visual: "the named arrow and badge, drawn in each page (visual)",
+  fast: "never shown: pages stay as they are (fast)",
 };
+
+/** The deprecation warning, when the flags have `--cursor`. */
+export function warnCursor(p: Parsed, io: Io): void {
+  if (str(p, "cursor") !== undefined) io.err(`warning: ${CURSOR_DEPRECATED}`);
+}
 
 /** Each effective value with where it came from, for `--json`: `{ value, origin, default }`. */
 function effectiveJson(e: EffectiveSettings): Record<string, { value: unknown; origin: string; default: boolean }> {
@@ -893,7 +914,12 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
         `${HUMANIZE_TEXT[settings.humanize.level] ?? settings.humanize.level}${settings.humanize.seed === undefined ? "" : s.muted(` (seed ${settings.humanize.seed})`)}`,
       ]);
     if (settings.sharing === "tabs") rows.push(["sharing", "every agent session at once, each in its own tabs"]);
-    rows.push(["agent cursor", CURSOR_TEXT[settings.cursor ?? "auto"] ?? String(settings.cursor)]);
+    const presence = presenceOf(settings);
+    const old = settings.presence === undefined && settings.cursor !== undefined;
+    rows.push([
+      "presence",
+      `${PRESENCE_TEXT[presence]}${old ? s.muted(` (from cursor ${settings.cursor}, deprecated)`) : ""}`,
+    ]);
     if (settings.notify === false) rows.push(["notifications", "off (--notify false)"]);
     if (settings.lastClick === false)
       rows.push(["last click", "the agent may buy, send, publish and delete itself (--last-click false)"]);
@@ -1006,7 +1032,7 @@ const SET_FLAGS: FlagSpec = {
 export const SET_SYNOPSIS =
   "[--timezone <zone>] [--locale <tag>] [--languages <tag,...>] [--region <CC>] [--health-url <url>] [--health-text <text>] [--health-selector <css>] [--health off] [--no-health] " +
   "[--tabs-max <n>] [--tabs-popups close|keep] [--tabs-park <duration>] [--tabs-close <duration>] [--no-tabs] [--background-throttling true|false] [--settle <duration>] [--resources normal|low|auto] " +
-  "[--block-trackers true|false] [--block-types image,media,font] [--block-patterns <host|glob>,...] [--no-block] [--cache] [--cache-max-size <size>] [--no-cache] [--humanize auto|off|light|full|adaptive] [--cursor auto|on|off] [--notify true|false] [--last-click true|false] [--side-panel true|false] [--keep-session-cookies true|false] [--permissions <name>=grant@<site>|deny|ask|default,...] [--sharing session|tabs] [--tab-lock-wait <duration>] [--tab-lock-release <duration>] [--tab-lock-ended keep|close] " +
+  "[--block-trackers true|false] [--block-types image,media,font] [--block-patterns <host|glob>,...] [--no-block] [--cache] [--cache-max-size <size>] [--no-cache] [--humanize auto|off|light|full|adaptive] [--presence auto|visual|balanced|fast|off] [--notify true|false] [--last-click true|false] [--side-panel true|false] [--keep-session-cookies true|false] [--permissions <name>=grant@<site>|deny|ask|default,...] [--sharing session|tabs] [--tab-lock-wait <duration>] [--tab-lock-release <duration>] [--tab-lock-ended keep|close] " +
   "[--engine chrome|lightpanda] [--attach auto|<dir>|<url>] [--record-flows true|false] [--record-traces true|false] [--record-screenshots true|false] [--record-max-size <size>] [--no-record] " +
   "[--act] [--act-sampling true|false] [--act-provider chat-completions] [--act-endpoint <url>] [--act-model <name>] [--act-key keychain:<item>] [--act-max-steps <n>] [--act-max-tokens <n>] [--act-timeout <duration>] [--no-act] " +
   "[--captcha-provider task-api] [--captcha-endpoint <url>] [--captcha-key keychain:<item>] [--captcha-timeout <duration>] [--no-captcha] [--live true|false|auto] [--live-wait <duration>] [--no-live] " +
@@ -1069,13 +1095,16 @@ Input:
                                   keys typed with human delays), full (plus overshoot, reading
                                   pauses, wheel scrolling) or adaptive (light, full after a
                                   challenge page)
-  --cursor auto|on|off            the agent cursor. auto (default): while a window is shown,
-                                  or someone has the live view or the side panel open, Chrome
-                                  itself highlights what the agent acts on and shows its clicks;
-                                  nothing goes into the page. on: an arrow with the agent's name
-                                  that glides to what it acts on, a ring, click ripples and a
-                                  frame with a badge, drawn as an element in each page that a
-                                  page script can see. off: neither
+  --presence <level>              how the agent shows itself. off (default): the page stays
+                                  untouched; while a window is shown, or someone has the live
+                                  view or the side panel open, Chrome itself highlights what the
+                                  agent acts on and shows its clicks. auto and balanced: the same
+                                  for now. visual: an arrow with the agent's name that glides to
+                                  what it acts on, a ring, click ripples and a frame with a badge,
+                                  drawn as an element in each page that a page script can see.
+                                  fast: nothing drawn
+  --cursor auto|on|off            deprecated: written as --presence (on is visual, off is fast,
+                                  auto is auto)
   --notify true|false             the system's notifications when the agent waits for you (a
                                   person step, a passkey, a captcha) or is done after a long
                                   run. true (default); TURNO_BROWSER_NOTIFY=off also turns them off
@@ -1431,6 +1460,7 @@ export async function set(c: Ctx, id: string, args: string[], io: Io): Promise<n
   refuseAgentProxy(p, io.env);
   const storePassword = await proxyLine(c, id, p, io);
   const patch = settingsPatch(p, current);
+  warnCursor(p, io);
   const consent = consentPatch(p, io.env);
   if (consent !== undefined) patch.consent = consent;
   const extensions = extensionsPatch(p, current?.extensions, io.env);
