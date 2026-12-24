@@ -641,6 +641,22 @@ describe("attributes read by name", () => {
       expect(() => classifyChallenge(signin("alert"), { width }), String(width)).toThrow(RangeError);
   });
 
+  it("reads a variant named after an object's member as no breakpoint", () => {
+    const signin = (cls: string) =>
+      `<html><body><div class="${cls}" role="alert">Your account has been locked.</div><input type="password" name="p"></body></html>`;
+    // No rule exists for these classes, so the browser shows the element.
+    for (const cls of [
+      "constructor:hidden",
+      "toString:hidden",
+      "__proto__:hidden",
+      "hasOwnProperty:hidden",
+      "@constructor:hidden",
+      "min-constructor:hidden",
+      "max-valueOf:hidden",
+    ])
+      expect(classifyChallenge(signin(`alert ${cls}`))?.kind, cls).toBe("locked");
+  });
+
   it("reads a tag name with an underscore", () => {
     const outage = (field: string) => `<html><body><h1>Down for maintenance</h1>${field}</body></html>`;
     expect(classifyChallenge(outage("<my_el contenteditable></my_el>"))).toBeUndefined();

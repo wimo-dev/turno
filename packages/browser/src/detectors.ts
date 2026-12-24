@@ -417,22 +417,25 @@ const HIDING_CLASSES = new Set(["hide", "is-hidden", "u-hidden", "display-none",
  * at exactly the width does.
  */
 export const DESKTOP_WIDTH = 1200;
-const TAILWIND: Record<string, number> = { sm: 640, md: 768, lg: 1024, xl: 1280, "2xl": 1536 };
-const CONTAINER: Record<string, number> = {
-  "3xs": 256,
-  "2xs": 288,
-  xs: 320,
-  sm: 384,
-  md: 448,
-  lg: 512,
-  xl: 576,
-  "2xl": 672,
-  "3xl": 768,
-  "4xl": 896,
-  "5xl": 1024,
-  "6xl": 1152,
-  "7xl": 1280,
-};
+// Maps, not objects: a variant named after a member every object inherits (`constructor:hidden`) is no breakpoint.
+const TAILWIND = new Map(Object.entries({ sm: 640, md: 768, lg: 1024, xl: 1280, "2xl": 1536 }));
+const CONTAINER = new Map(
+  Object.entries({
+    "3xs": 256,
+    "2xs": 288,
+    xs: 320,
+    sm: 384,
+    md: 448,
+    lg: 512,
+    xl: 576,
+    "2xl": 672,
+    "3xl": 768,
+    "4xl": 896,
+    "5xl": 1024,
+    "6xl": 1152,
+    "7xl": 1280,
+  }),
+);
 const BOOTSTRAP: Record<string, number> = { sm: 576, md: 768, lg: 992, xl: 1200, xxl: 1400 };
 const SHOWN =
   "block|inline|inline-block|flex|inline-flex|grid|inline-grid|table|table-row|table-cell|contents|flow-root|list-item";
@@ -452,13 +455,13 @@ type ClassRule = { width: number; property: "display" | "visibility"; shown: boo
  */
 function variantWidth(v: string, at: number): number | undefined {
   const px = (n: string, unit: string) => Number(n) * (unit === "px" ? 1 : 16);
-  if (v in TAILWIND) return TAILWIND[v];
-  if (v.startsWith("@") && v.slice(1) in CONTAINER) return CONTAINER[v.slice(1)];
+  if (TAILWIND.has(v)) return TAILWIND.get(v);
+  if (v.startsWith("@")) return CONTAINER.get(v.slice(1));
   let m = /^min-(?:\[(\d+(?:\.\d+)?)(px|rem|em)\]|([a-z0-9]+))$/.exec(v);
-  if (m) return m[3] !== undefined ? TAILWIND[m[3]] : px(m[1]!, m[2]!);
+  if (m) return m[3] !== undefined ? TAILWIND.get(m[3]) : px(m[1]!, m[2]!);
   m = /^max-(?:\[(\d+(?:\.\d+)?)(px|rem|em)\]|([a-z0-9]+))$/.exec(v);
   if (!m) return undefined;
-  const below = m[3] !== undefined ? TAILWIND[m[3]] : px(m[1]!, m[2]!);
+  const below = m[3] !== undefined ? TAILWIND.get(m[3]) : px(m[1]!, m[2]!);
   if (below === undefined) return undefined;
   return below > at ? 1 : Number.POSITIVE_INFINITY;
 }

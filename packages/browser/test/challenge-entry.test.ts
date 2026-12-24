@@ -103,7 +103,8 @@ describe("classifyPage without a browser", () => {
   });
 
   it("reads the main frame at the page's viewport width, and child frames at 1200", async () => {
-    const locked = '<div class="hidden xl:block" role="alert">Your account has been locked.</div><input type="password">';
+    const locked =
+      '<div class="hidden xl:block" role="alert">Your account has been locked.</div><input type="password">';
     const at = (width: number | undefined, ...children: ChallengeFrame[]): ChallengePage => ({
       ...page(locked, ...children),
       viewportSize: () => (width === undefined ? null : { width, height: 800 }),
@@ -119,8 +120,7 @@ describe("classifyPage without a browser", () => {
       viewportSize: () => ({ width: 1920, height: 1080 }),
     };
     expect((await classifyPage(wrapped))?.kind).toBe("block");
-    for (const width of [0, Number.NaN])
-      await expect(classifyPage(at(width))).rejects.toThrow(RangeError);
+    for (const width of [0, Number.NaN]) await expect(classifyPage(at(width))).rejects.toThrow(RangeError);
   });
 
   it("returns undefined when the main frame cannot be read, whatever the children show", async () => {
