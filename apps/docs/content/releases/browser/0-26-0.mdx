@@ -1,28 +1,48 @@
 ---
 title: turno-browser 0.26.0
-description: "A headless Chrome gets the coherent user agent by default from its first launch, without a login before and for a profile without identity.json too."
+description: "A headless Chrome gets the coherent user agent by default from its first launch, without a login first."
 product: browser
 version: 0.26.0
 date: 2026-12-25
 with: ["turno-cli@0.14.3"]
 ---
 
-A headless Chrome gets the coherent user agent by default from its first launch, without a login before and for a profile without identity.json too.
+A headless Chrome now gets the [coherent user agent](/docs/browser/network#a-coherent-user-agent) by default from its first launch, without a `login` first, and so does a profile without `identity.json`. [`turno-browser/engine`](/docs/browser/library#cool-a-site-down) can cool a site down across the workers that share a store. The challenge detector reads an element's classes as a desktop window shows them. Read [Changed behavior](#changed-behavior) if you run Chrome headless or use `turno-browser/engine`.
+
+## Upgrade
+
+Update turno-browser with `npm install --global turno-browser`, or with the tool that installed it. `turno upgrade` brings it too. A background server started before the upgrade picks up the new version with:
+
+```sh
+turno-browser background restart <id> --when-idle
+```
+
+An agent's `turno-browser-mcp` keeps its version until the agent session that started it ends.
 
 ## Changes
 
-- A headless Chrome gets the coherent user agent by default from its first launch, without a `login` before and for a profile without identity.json too: when turno has not read that Chrome version's client hints yet, the launch reads them with a short extra headless launch and keeps them, and the launch check runs as before. When they cannot be read or the check fails, the server's stderr says so and Chrome starts with its own user agent. A headed Chrome is unchanged, and `userAgent` in identity.json (`coherent` or `off`) still wins.
-- `turno-browser/engine` cools a site down across the workers that share a store: `coolDown(url, { forMs, reason })` stores it, `admit` then rejects that site with the new `PaceError` code `COOLING` (with `site` and `until`), `cooling(url)` reads it and `endCoolDown(site, since)` ends it. The caller decides when to cool a site and for how long. `admit` now reads the store for every URL, so a failing store also rejects a URL no budget matches, and it refuses with a `TypeError` a URL whose host names no site, such as `http://./`.
+- **[A coherent user agent by default in a headless Chrome](/docs/browser/network#a-coherent-user-agent)**: before, the default applied only once `turno-browser login` had read that Chrome version's client hints, so an identity used headless without a login kept saying `HeadlessChrome`. Now the first headless launch that needs them reads them with a short extra headless launch on a throwaway profile, keeps them per Chrome version in the state folder, and the launch check runs as before. When they cannot be read or the check fails, the server's stderr says so and Chrome starts with its own user agent. A headed Chrome is unchanged, and a `userAgent` you set (`coherent` or `off`) still wins.
+- **[Cool a site down](/docs/browser/library#cool-a-site-down)** in `turno-browser/engine`: `coolDown(url, { forMs, reason })` stores a cool-down for the URL's site, its registrable domain, on the store the workers share. `admit` then rejects that site with the new `PaceError` code `COOLING`, with `site` and `until`. `cooling(url)` reads it and `endCoolDown(site, since)` ends it. `forMs` goes from 1 second to 24 hours. Your code decides when to cool a site and for how long; turno decides nothing on its own here.
+
+## Changed behavior
+
+- **A headless Chrome with no `userAgent` setting** that never ran `login` presents the user agent a headed Chrome of the same version sends, not `HeadlessChrome`, and its first launch for a Chrome version takes a short extra launch to read the client hints. To keep Chrome's own user agent, run `turno-browser set <id> --user-agent off`.
+- **`admit` reads a second key, `identity/<id>/cooldown`, for every URL**, also one no budget matches, to check for a cool-down. A `StateStore` of your own that fails on that key now rejects every `admit` with `STORE`, and a URL whose host names no site, such as `http://./`, is rejected with a `TypeError`.
+- **New members in the engine's types**: `PaceErrorCode` gains `COOLING`, and `PaceEvent["type"]` gains `refused`, `cool` and `end`. TypeScript code with an exhaustive `switch` or a `Record` keyed by those types needs the new members.
+- **An explicit `"userAgent": "coherent"` now starts** in a headless Chrome when the state folder cannot take the client hints file, or the kept file names another Chrome build; before, it refused to start. See Fixes.
+- **An `admit` whose signal aborts or whose deadline passes after the store acknowledged it** now resolves instead of rejecting with `CLOSED` or `TIMEOUT`; see Fixes.
+- **The challenge detector reads classes at 1200 pixels**, the window Chrome opens on a desktop. An element, a message or a field, shown only on narrower screens, only on paper or past 1200 pixels now reads as hidden and no longer counts toward a verdict; one shown from a width such as `min-[900px]:` now reads as shown. On 47 saved pages from real sign-in flows no verdict changed.
 
 ## Fixes
 
-- The default coherent user agent in a headless Chrome stays on when the client hints it read cannot be kept on disk, and kept client hints that name another Chrome build are read again and replaced instead of failing the launch check on every launch. When the read fails, the default is off until the server restarts, and the note says a restart reads them again; an explicit `"userAgent": "coherent"` reads again on each launch.
-- A failed client hints read for an explicit `"userAgent": "coherent"` no longer says a restart is needed, since the next launch reads again, and its message no longer repeats its prefix. A read that succeeds clears a failure remembered for the default user agent.
-- The challenge detector reads an element's classes as the 1200-pixel window Chrome opens on a desktop: for display and for visibility apart, an important class beats one that is not, then the class of the widest breakpoint that applies wins, and a hiding class wins a tie. A class shown only on narrower screens (`visible-md`), only on paper (`visible-print`) or past 1200 (`xl:block`, `d-xxl-block`), hidden again at a wider breakpoint (`md:block lg:hidden`, `d-md-block d-lg-none`) or hidden from some width on (`md:hidden`, `d-md-none`, `hidden-lg`) counts as hidden, and `min-[900px]:`, `min-md:`, `@md:`, `max-2xl:` and the important mark on the utility (`md:!block`, `md:block!`) show an element as `md:block` does. On 47 saved pages from real sign-in flows no verdict changed.
-- The challenge detector reads a few more class lists as a browser shows them: `visible-print` hides an element next to `visible-lg`, the generic hiding classes (`hide`, `is-hidden`, `ng-hide`, ...) are important as in the stylesheets that define them, so `is-hidden md:block` stays hidden, and a bare utility with the important mark (`hidden !block`) shows the element. A tag name with an underscore (`<my_el contenteditable>`) is read as a tag.
-- `turno-browser/engine`: once the store acknowledges an admission in time, `admit` resolves and records only `admit`, even when its signal aborts or its deadline passes before it returns; before, the slot was spent and the call rejected with `CLOSED` or `TIMEOUT` as well. Each attempt starts from a fresh state.
-- Examples in help text and messages use the identities work, personal and client.
+- **Client hints that cannot be kept**: when the state folder cannot take the file, the coherent user agent uses what it read; before, the default stayed off and an explicit `coherent` refused to start. Kept client hints that name another Chrome build are read again and replaced, instead of failing the launch check on every launch. When the read fails, the default stays off until the server restarts or another read of that Chrome succeeds, and the note says a restart reads them again; an explicit `"userAgent": "coherent"` reads again on each launch, and its error names the client hints read.
+- **How the challenge detector reads classes** ([#821], [#823]): for display and for visibility apart, an important class beats one that is not, then the class of the widest breakpoint that applies wins, and a hiding class wins a tie. So `md:block lg:hidden`, `d-md-none`, `hidden-lg`, `visible-md` and `visible-print` read as hidden, and `md:!block`, `md:block!`, `@md:` and `max-2xl:` show an element as `md:block` does. The generic hiding classes (`hide`, `is-hidden`, `ng-hide` and the like) count as important, so `is-hidden md:block` stays hidden, and a bare `!block` shows the element. A tag name with an underscore (`<my_el contenteditable>`) is read as a tag. Measured in those PRs on 2,000 random lists of 1 to 4 classes per family, each compared at 1200 pixels with what the compiled Tailwind and Bootstrap stylesheets do, the share that matched the stylesheets went from 61.4% to 98.5% for Tailwind 4, from 70.7% to 100% for Bootstrap 5, from 74.5% to 93.0% for Bootstrap 4 and from 39.1% to 99.7% for Bootstrap 3. Random lists overweight unusual classes, so these shares measure the rules, not how often pages use them.
+- **`admit` resolves an admission the store acknowledged**: once the store acknowledges an admission in time, `admit` resolves and records only `admit`, even when its signal aborts or its deadline passes before it returns. Before, the slot was spent and the call also rejected with `CLOSED` or `TIMEOUT`. An abort that lands while the write is still in flight still rejects, with the slot already counted. Each attempt starts from a fresh state.
+- **Examples** in help text and messages use the identities `work`, `personal` and `client`.
 
 ## Links
 
 - Full changelog: [turno-browser](https://github.com/wimo-dev/turno/blob/turno-browser%400.26.0/packages/browser/CHANGELOG.md).
+
+[#821]: https://github.com/wimo-dev/turno/pull/821
+[#823]: https://github.com/wimo-dev/turno/pull/823
