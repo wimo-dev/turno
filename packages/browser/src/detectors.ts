@@ -146,7 +146,9 @@ const STATUS_BY_MARK: [string, TestStatus][] = [
 
 /** Parses the result table of https://bot-detector.rebrowser.net/. */
 export function parseRebrowser(html: string): RebrowserResult {
-  const start = html.search(/<table\b[^>]*id=["']detections-table["']/i);
+  // Only a run's first opening is tried: a later one reads a part of its attributes.
+  const [table0] = runMatches(html, "table", /<table\b[^>]*id=["']detections-table["']/iy);
+  const start = table0?.index ?? -1;
   const tests: DetectorTest[] = [];
   if (start >= 0) {
     const end = html.indexOf("</table", start);
@@ -420,17 +422,42 @@ const BLOCK_ANYWHERE: ReadonlySet<string> = new Set([
 /** A password field the page still offers: a sign-in form, not a page that ended the sign-in. */
 const PASSWORD_TYPE = /\btype\s*=\s*["']?password\b/i;
 
-/** The field a browser fills a one-time code into: any language, any wording. */
-const ONE_TIME_CODE = /\bautocomplete\s*=\s*["']?[^"'>]*\bone-time-code\b/i;
+/**
+ * Whether one of the attributes `start` names (a global pattern ending in `\s*=\s*["']?`) holds
+ * `word` (a global pattern) before the next quote or `>`, as `start` followed by `[^"'>]*` and
+ * `word` reads it, but in one pass. That pattern read on from each attribute it tried to the end of
+ * its value, which a single tag of many such attributes made take time in the square of its length.
+ */
+function valueHolds(attrs: string, start: RegExp, word: RegExp): boolean {
+  const words = [...attrs.matchAll(word)];
+  const stop = /["'>]/g;
+  let w = 0;
+  let end = -1;
+  for (const m of attrs.matchAll(start)) {
+    const from = m.index + m[0].length;
+    if (end < from) {
+      stop.lastIndex = from;
+      end = stop.exec(attrs)?.index ?? attrs.length;
+    }
+    while (w < words.length && words[w]!.index < from) w++;
+    const next = words[w];
+    if (next && next.index + next[0].length <= end) return true;
+  }
+  return false;
+}
+
+/** The attribute a browser reads to fill a one-time code, and the token it fills it for. */
+const AUTOCOMPLETE = /\bautocomplete\s*=\s*["']?/gi;
+const ONE_TIME_CODE = /\bone-time-code\b/gi;
 
 /** A password field, as `/<input\b[^>]*\btype\s*=\s*["']?password\b/i` finds it. */
 function passwordField(html: string): boolean {
   return openingRuns(html).some((r) => PASSWORD_TYPE.test(r.first));
 }
 
-/** The browser's one-time-code field, as `/<input\b[^>]*\bautocomplete=...one-time-code/i` finds it. */
+/** The browser's one-time-code field (any language, any wording), as `/<input\b[^>]*\bautocomplete=...one-time-code/i` finds it. */
 function oneTimeCodeField(html: string): boolean {
-  return openingRuns(html).some((r) => ONE_TIME_CODE.test(r.first));
+  return openingRuns(html).some((r) => valueHolds(r.first, AUTOCOMPLETE, ONE_TIME_CODE));
 }
 
 /** A field's name or id that says it takes a sign-in code (not "promo_code" or "postal_code"). */
@@ -447,7 +474,7 @@ const CARD_FIELD = /cc-|card|tarjeta|cartao/i;
 const SECURITY_CODE = /security.?code|codigo.?de.?seguridad|codigo.?seguranca/i;
 /** An image, canvas, field or frame whose source, name or class says captcha. */
 const CAPTCHA_ELEMENT = /<(img|input|canvas|iframe)\b([^>]*)>/gi;
-const CAPTCHA_ATTR = /\b(?:src|id|name|class|alt)\s*=\s*["']?[^"'>]*captcha/i;
+const CAPTCHA_ATTR = /\b(?:src|id|name|class|alt)\s*=\s*["']?/gi;
 
 /**
  * A captcha a person sees: its picture, its field, or its widget's frame. The code such a page
@@ -463,7 +490,7 @@ const CAPTCHA_ATTR = /\b(?:src|id|name|class|alt)\s*=\s*["']?[^"'>]*captcha/i;
  */
 function captchaShown(html: string): boolean {
   for (const [, tag = "", attrs = ""] of throughLastTag(html).matchAll(CAPTCHA_ELEMENT)) {
-    if (!CAPTCHA_ATTR.test(attrs)) continue;
+    if (!valueHolds(attrs, CAPTCHA_ATTR, /captcha/gi)) continue;
     const t = tag.toLowerCase();
     if (t === "input" && (/\btype\s*=\s*["']?hidden/i.test(attrs) || /captcha[-_]?(?:response|token)/i.test(attrs)))
       continue;

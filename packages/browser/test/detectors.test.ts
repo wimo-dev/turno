@@ -554,6 +554,10 @@ describe("pages of many unclosed tags", () => {
     ["table cells closed by one </td>", `${table}<tr>`, "<td ", "</td></tr></table>"],
     ["links, then 200 KB of text", "", "<a></a>", text],
     ["headings, then 200 KB of text", "", "<h1>x</h1>", text],
+    // Many attributes in one tag, each searched to the end of its value.
+    ["<table  runs with no detections table", "", "<table ", ""],
+    ["src= attributes in one image tag", "<input autocomplete=one-time-code><img ", "src=", ">"],
+    ["autocomplete= attributes in one input tag", "<input ", "autocomplete=x ", ">"],
   ])("reads 400 KB of %s in one pass", (_name, head, unit, end) => {
     const html = head + unit.repeat(Math.ceil((400_000 - end.length) / unit.length)) + end;
     const start = performance.now();
