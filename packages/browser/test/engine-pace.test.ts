@@ -79,8 +79,10 @@ it("refuses a URL it would not count", async () => {
     return out;
   };
   await expect(pace.admit("wss://example.com/")).rejects.toThrow(TypeError);
+  await expect(pace.admit("wss://example.com/")).rejects.toThrow(/got wss:/);
   await expect(pace.admit("not a url")).rejects.toThrow(TypeError);
   expect(await keys()).toEqual([]);
+  expect(pace.events()).toEqual([]);
   await pace.admit(url);
   expect(await keys()).toEqual([key]);
 });

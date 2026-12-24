@@ -142,17 +142,18 @@ export function createPace({ store, identity, settings, maxWriteMs = 500 }: Pace
   async function admit(url: string, { signal }: { signal?: AbortSignal } = {}) {
     // Only http and https requests are paced: any other URL would pass uncounted.
     const parsed = URL.parse(url);
-    if (parsed?.protocol !== "http:" && parsed?.protocol !== "https:")
+    if (!parsed || (parsed.protocol !== "http:" && parsed.protocol !== "https:"))
       throw new TypeError(
         `admit takes an http or https URL, got ${parsed ? parsed.protocol : "one that does not parse"}`,
       );
+    const host = parsed.hostname;
     const deadline = performance.now() + MAX_HOLD_MS;
     let ticket: Reservation | undefined,
       held = false;
     function record(type: PaceEvent["type"], at = Date.now(), code?: PaceErrorCode) {
       if (type === "hold" && held) return;
       if (type === "hold") held = true;
-      events.push({ type, at, host: URL.parse(url)?.hostname, rule: ticket?.hits[0]?.match, code });
+      events.push({ type, at, host, rule: ticket?.hits[0]?.match, code });
       if (events.length > 100) events.shift();
     }
     let sleep: ReturnType<typeof setTimeout>;
