@@ -275,49 +275,68 @@ const SHORT_PAGE = 1500;
 
 /**
  * The attributes of each run of `<input` openings, read as a pattern reads an opening's (up to the
- * next `>` or the end) but in one pass: openings that share one run are read once.
- * `first` is the first opening's, which holds every later one's; `last` is the last opening's,
- * which every earlier one's holds. A page of many unclosed inputs took time in the square of its
- * length when each opening was read on its own.
+ * next `>` or the end) but in one pass: openings that share one run are read once. `first` is the
+ * first opening's, which holds every later one's; the browser makes one element of it. A page of
+ * many unclosed inputs took time in the square of its length when each opening was read on its own.
  */
-function openingRuns(html: string, names = "input"): { first: string; last: string }[] {
-  return [...html.matchAll(new RegExp(`<(?:${names})\\b([^>]*>?)`, "gi"))].map((m) => {
-    const first = m[1]!;
-    let last = first;
-    for (const inner of first.matchAll(new RegExp(`<(?:${names})\\b`, "gi")))
-      last = first.slice(inner.index + inner[0].length);
-    return { first, last };
-  });
+function openingRuns(html: string, names = "input"): { first: string }[] {
+  return [...html.matchAll(new RegExp(`<(?:${names})\\b([^>]*>?)`, "gi"))].map((m) => ({ first: m[1]! }));
 }
 
 /**
- * A field a person types into: a text area, or any input that takes text (an unknown type is a text
- * field to the browser). A checkbox, radio, file, range or color input is not one, nor is a select or
- * a button: a cookie-consent frame has them on any page. Some opening in a run lacks such a type
- * exactly when its last one does.
+ * A tag's attributes by name, as a browser reads them: names in lowercase, the first of a name
+ * wins, a value quoted or not, and an attribute with no value has the empty one. `attrs` is the
+ * text after the tag's name. A word inside another attribute's value ("type=radio" in a title) is
+ * part of that value, never an attribute of its own.
+ */
+function attributesOf(attrs: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const a of attrs.matchAll(/([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
+    const name = a[1]!.toLowerCase();
+    if (!out.has(name)) out.set(name, a[2] ?? a[3] ?? a[4] ?? "");
+  }
+  return out;
+}
+
+/** An input's type as the browser reads it, in lowercase: a missing or unknown one is a text field. */
+function typeOf(attrs: string): string {
+  return (attributesOf(attrs).get("type") ?? "text").toLowerCase();
+}
+
+/** Input types a person does not type into: a box to tick, a file, a slider, a color, a button. */
+const NOT_TYPED = new Set([
+  "hidden",
+  "submit",
+  "button",
+  "image",
+  "reset",
+  "checkbox",
+  "radio",
+  "file",
+  "range",
+  "color",
+]);
+
+/**
+ * A field a person types into: a text area, or any input that takes text (an unknown type, or one
+ * with stray spaces, is a text field to the browser). A checkbox, radio, file, range or color input
+ * is not one, nor is a select or a button: a cookie-consent frame has them on any page. Of a run of
+ * `<input` openings that one `>` closes, the browser makes one input of the first.
  */
 function inputField(html: string): boolean {
-  return (
-    /<textarea\b/i.test(html) ||
-    openingRuns(html).some(
-      (r) => !/\btype\s*=\s*["']?(?:hidden|submit|button|image|reset|checkbox|radio|file|range|color)\b/i.test(r.last),
-    )
-  );
+  return /<textarea\b/i.test(html) || openingRuns(html).some((r) => !NOT_TYPED.has(typeOf(r.first)));
 }
 
 /**
- * Whether an element is editable: `contenteditable` bare, empty, "true" or "plaintext-only" among
- * its attributes, never "false" or the word inside another attribute's value.
+ * Whether an element is editable: its `contenteditable` attribute bare, empty, "true" or
+ * "plaintext-only", never "false" or the word inside another attribute's value.
  */
 function editable(html: string): boolean {
   if (!/contenteditable/i.test(html)) return false;
-  for (const tag of html.matchAll(/<[a-z][a-z0-9-]*\b([^<>]*)/gi))
-    for (const a of tag[1]!.matchAll(/([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g))
-      if (
-        a[1]!.toLowerCase() === "contenteditable" &&
-        ["", "true", "plaintext-only"].includes((a[2] ?? a[3] ?? a[4] ?? "").toLowerCase())
-      )
-        return true;
+  for (const tag of html.matchAll(/<[a-z][a-z0-9-]*\b([^<>]*)/gi)) {
+    const value = attributesOf(tag[1]!).get("contenteditable");
+    if (value !== undefined && ["", "true", "plaintext-only"].includes(value.toLowerCase())) return true;
+  }
   return false;
 }
 
@@ -381,12 +400,44 @@ function elementsWhere(html: string, pick: (tag: string, attrs: string) => boole
   return out;
 }
 
-/** An element a person does not see: `hidden`, `aria-hidden="true"`, or hidden by its style. */
+/**
+ * Class names that hide an element in nearly every stylesheet: a sign-in page ships its error
+ * message with one and drops it only after a failed attempt. Exact names only ("hidden-xs" shows
+ * on wide screens); text kept for a screen reader ("sr-only", "visually-hidden") is not here.
+ */
+const HIDING_CLASSES = new Set([
+  "hidden",
+  "d-none",
+  "hide",
+  "is-hidden",
+  "invisible",
+  "u-hidden",
+  "display-none",
+  "js-hidden",
+  "ng-hide",
+]);
+
+/**
+ * A class that shows an element again from some screen width on: `md:block`, `lg:visible`,
+ * `d-md-block`, `visible-lg`. Next to a hiding class it means the element shows in a desktop window.
+ */
+const SHOW_AT_WIDTH =
+  /^(?:(?:sm|md|lg|xl|2xl):(?:block|inline|inline-block|flex|inline-flex|grid|inline-grid|table|table-row|table-cell|contents|flow-root|list-item|visible)|d-(?:sm|md|lg|xl|xxl)-(?:block|inline|inline-block|flex|inline-flex|grid|inline-grid|table|table-row|table-cell)|visible-(?:xs|sm|md|lg)(?:-(?:block|inline|inline-block))?)$/;
+
+/** Whether a class list hides its element in a desktop window: a hiding class, and no class that shows it from some width on. */
+function hidingClass(value: string): boolean {
+  const classes = value.split(/[\t\n\f\r ]+/);
+  return classes.some((c) => HIDING_CLASSES.has(c)) && !classes.some((c) => SHOW_AT_WIDTH.test(c));
+}
+
+/** An element a person does not see: `hidden`, `aria-hidden="true"`, a hiding class, or hidden by its style. */
 function isHidden(attrs: string): boolean {
+  const a = attributesOf(attrs);
   return (
-    /(^|\s)hidden(\s|=|\/|$)/i.test(attrs) ||
-    /\saria-hidden\s*=\s*["']?true/i.test(attrs) ||
-    /\sstyle\s*=\s*["'][^"']*(display\s*:\s*none|visibility\s*:\s*hidden)/i.test(attrs)
+    a.has("hidden") ||
+    /^true/i.test(a.get("aria-hidden") ?? "") ||
+    hidingClass(a.get("class") ?? "") ||
+    /display\s*:\s*none|visibility\s*:\s*hidden/i.test(a.get("style") ?? "")
   );
 }
 
@@ -398,13 +449,13 @@ const MESSAGE_NAME = /alert|error|danger|invalid|warning|msg|mensaje|message/i;
  * region, a class or id that names a message, or text styled red.
  */
 function isAlert(attrs: string): boolean {
-  const named = (attr: string) => new RegExp(`\\s${attr}\\s*=\\s*(["'])([^"']*)\\1`, "i").exec(attrs)?.[2] ?? "";
+  const a = attributesOf(attrs);
   return (
-    /\srole\s*=\s*["']?alert/i.test(attrs) ||
-    /\saria-live\s*=\s*["']?(polite|assertive)/i.test(attrs) ||
-    MESSAGE_NAME.test(named("class")) ||
-    MESSAGE_NAME.test(named("id")) ||
-    /\sstyle\s*=\s*["'][^"']*\bcolor\s*:\s*(red|#f00\b|#ff0000)/i.test(attrs)
+    /^alert/i.test(a.get("role") ?? "") ||
+    /^(polite|assertive)/i.test(a.get("aria-live") ?? "") ||
+    MESSAGE_NAME.test(a.get("class") ?? "") ||
+    MESSAGE_NAME.test(a.get("id") ?? "") ||
+    /\bcolor\s*:\s*(red|#f00\b|#ff0000)/i.test(a.get("style") ?? "")
   );
 }
 
@@ -420,44 +471,15 @@ const BLOCK_ANYWHERE: ReadonlySet<string> = new Set([
 ]);
 
 /** A password field the page still offers: a sign-in form, not a page that ended the sign-in. */
-const PASSWORD_TYPE = /\btype\s*=\s*["']?password\b/i;
-
-/**
- * Whether one of the attributes `start` names (a global pattern ending in `\s*=\s*["']?`) holds
- * `word` (a global pattern) before the next quote or `>`, as `start` followed by `[^"'>]*` and
- * `word` reads it, but in one pass. That pattern read on from each attribute it tried to the end of
- * its value, which a single tag of many such attributes made take time in the square of its length.
- */
-function valueHolds(attrs: string, start: RegExp, word: RegExp): boolean {
-  const words = [...attrs.matchAll(word)];
-  const stop = /["'>]/g;
-  let w = 0;
-  let end = -1;
-  for (const m of attrs.matchAll(start)) {
-    const from = m.index + m[0].length;
-    if (end < from) {
-      stop.lastIndex = from;
-      end = stop.exec(attrs)?.index ?? attrs.length;
-    }
-    while (w < words.length && words[w]!.index < from) w++;
-    const next = words[w];
-    if (next && next.index + next[0].length <= end) return true;
-  }
-  return false;
-}
-
-/** The attribute a browser reads to fill a one-time code, and the token it fills it for. */
-const AUTOCOMPLETE = /\bautocomplete\s*=\s*["']?/gi;
-const ONE_TIME_CODE = /\bone-time-code\b/gi;
-
-/** A password field, as `/<input\b[^>]*\btype\s*=\s*["']?password\b/i` finds it. */
 function passwordField(html: string): boolean {
-  return openingRuns(html).some((r) => PASSWORD_TYPE.test(r.first));
+  return openingRuns(html).some((r) => typeOf(r.first) === "password");
 }
 
-/** The browser's one-time-code field (any language, any wording), as `/<input\b[^>]*\bautocomplete=...one-time-code/i` finds it. */
+/** The field a browser fills a one-time code into (any language, any wording): `one-time-code` among its autocomplete tokens. */
 function oneTimeCodeField(html: string): boolean {
-  return openingRuns(html).some((r) => valueHolds(r.first, AUTOCOMPLETE, ONE_TIME_CODE));
+  return openingRuns(html).some((r) =>
+    (attributesOf(r.first).get("autocomplete") ?? "").toLowerCase().split(/\s+/).includes("one-time-code"),
+  );
 }
 
 /** A field's name or id that says it takes a sign-in code (not "promo_code" or "postal_code"). */
@@ -474,7 +496,6 @@ const CARD_FIELD = /cc-|card|tarjeta|cartao/i;
 const SECURITY_CODE = /security.?code|codigo.?de.?seguridad|codigo.?seguranca/i;
 /** An image, canvas, field or frame whose source, name or class says captcha. */
 const CAPTCHA_ELEMENT = /<(img|input|canvas|iframe)\b([^>]*)>/gi;
-const CAPTCHA_ATTR = /\b(?:src|id|name|class|alt)\s*=\s*["']?/gi;
 
 /**
  * A captcha a person sees: its picture, its field, or its widget's frame. The code such a page
@@ -490,12 +511,13 @@ const CAPTCHA_ATTR = /\b(?:src|id|name|class|alt)\s*=\s*["']?/gi;
  */
 function captchaShown(html: string): boolean {
   for (const [, tag = "", attrs = ""] of throughLastTag(html).matchAll(CAPTCHA_ELEMENT)) {
-    if (!valueHolds(attrs, CAPTCHA_ATTR, /captcha/gi)) continue;
+    const a = attributesOf(attrs);
+    if (!["src", "id", "name", "class", "alt"].some((n) => /captcha/i.test(a.get(n) ?? ""))) continue;
     const t = tag.toLowerCase();
-    if (t === "input" && (/\btype\s*=\s*["']?hidden/i.test(attrs) || /captcha[-_]?(?:response|token)/i.test(attrs)))
-      continue;
+    const names = `${a.get("name") ?? ""} ${a.get("id") ?? ""}`;
+    if (t === "input" && (typeOf(attrs) === "hidden" || /captcha[-_]?(?:response|token)/i.test(names))) continue;
     // reCAPTCHA's invisible frame (`size=invisible`), hCaptcha's (`frame=checkbox-invisible`).
-    if (t === "iframe" && /size=invisible|checkbox-invisible|[?&#]invisible\b/i.test(attrs)) continue;
+    if (t === "iframe" && /size=invisible|checkbox-invisible|[?&#]invisible\b/i.test(a.get("src") ?? "")) continue;
     return true;
   }
   return false;
@@ -508,9 +530,8 @@ function captchaShown(html: string): boolean {
  */
 function codeField(html: string): boolean {
   if (oneTimeCodeField(html)) return true;
-  const inputs = [...throughLastTag(html).matchAll(/<input\b([^>]*)>/gi)].map((m) => m[1]!);
-  const attr = (attrs: string, name: string) =>
-    new RegExp(`\\s${name}\\s*=\\s*["']?([^"'\\s>]*)`, "i").exec(attrs)?.[1];
+  const inputs = [...throughLastTag(html).matchAll(/<input\b([^>]*)>/gi)].map((m) => attributesOf(m[1]!));
+  const attr = (attrs: Map<string, string>, name: string) => attrs.get(name);
   const card = inputs.some((attrs) =>
     [attr(attrs, "name"), attr(attrs, "id"), attr(attrs, "autocomplete")].some((v) => v && CARD_FIELD.test(v)),
   );
