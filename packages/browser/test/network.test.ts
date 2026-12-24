@@ -300,7 +300,10 @@ describe.skipIf(process.platform === "win32")("a client hints read that fails", 
     const first = count();
     await expect(read(true)).rejects.toThrow(/a restart of the server reads them again/);
     expect(count()).toBe(first);
-    await expect(read(false)).rejects.toThrow(/^userAgent "coherent": reading this Chrome's client hints failed/);
+    const explicit = (await read(false).catch((e: Error) => e)) as Error;
+    expect(explicit.message).toMatch(/^userAgent "coherent": reading this Chrome's client hints failed \(/);
+    expect(explicit.message).not.toMatch(/restart|userAgent "coherent": .*userAgent "coherent"/);
+    expect(explicit.cause).toBeInstanceOf(Error);
     expect(count()).toBeGreaterThan(first);
   });
 });

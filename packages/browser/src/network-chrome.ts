@@ -142,10 +142,14 @@ async function realMetadata(
   const failed = remember ? failedReads.get(key) : undefined;
   if (failed) throw failed;
   try {
-    return keep(file, await readMetadata(config));
+    const metadata = keep(file, await readMetadata(config));
+    failedReads.delete(key);
+    return metadata;
   } catch (error) {
+    const why = (error as Error).message.split("\n")[0]!.replace(/^userAgent "coherent": /, "");
     const read = new Error(
-      `userAgent "coherent": reading this Chrome's client hints failed (${(error as Error).message.split("\n")[0]}); a restart of the server reads them again`,
+      `userAgent "coherent": reading this Chrome's client hints failed (${why})${remember ? "; a restart of the server reads them again" : ""}`,
+      { cause: error },
     );
     if (remember) failedReads.set(key, read);
     throw read;
