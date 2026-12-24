@@ -91,10 +91,10 @@ since it was held.
 
 ```sh
 # saved flows and their parameters
-turno-browser flows school
+turno-browser flows work
 # its steps
-turno-browser flows school sign-in
-turno-browser replay school sign-in --param password=keychain:school-password
+turno-browser flows work portal-sign-in
+turno-browser replay work portal-sign-in --param password=keychain:work-password
 ```
 
 `turno-browser replay` runs the flow on the identity's Chrome through `turno-browser-mcp`, the
@@ -107,9 +107,9 @@ On by default, under the disk cap below. Per identity:
 
 ```sh
 # what to record, from the next Chrome start
-turno-browser record school --flows --traces --screenshots
-turno-browser record school --off
-turno-browser set school --record-traces false --record-max-size 500MB
+turno-browser record work --flows --traces --screenshots
+turno-browser record work --off
+turno-browser set work --record-traces false --record-max-size 500MB
 ```
 
 - `flows` saves every session's actions as a flow named `auto-<time>`; the newest 20 are kept. On
@@ -123,7 +123,7 @@ turno-browser set school --record-traces false --record-max-size 500MB
 
 Traces and screenshots go to `~/.local/state/turno/browser/identities/<id>/recordings/`, one
 folder per browser session, together at most `record.maxSize` (200MB by default; the oldest go
-first). `turno-browser traces school` lists them and `turno-browser traces school --open` shows the
+first). `turno-browser traces work` lists them and `turno-browser traces work --open` shows the
 last trace in the trace viewer that patchright-core ships, served on 127.0.0.1 in your default
 browser. A trace is saved when turno closes the browser (idle limit, `browser_close`, end of the
 session) and before a sign-in; if the server is killed, the trace in progress is lost and the

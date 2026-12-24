@@ -251,7 +251,7 @@ const TABS_MAX_PROBLEM = "--tabs-max must be a whole number from 0 (no cap) to 1
 
 /**
  * A rejected identity.json with each problem of a tuning key told as its flag: the package
- * says `identity "school": settle must be ...`, the command line says `--settle must be ...`.
+ * says `identity "work": settle must be ...`, the command line says `--settle must be ...`.
  * Other messages stay as the package wrote them.
  */
 function flagMessage(message: string): string {

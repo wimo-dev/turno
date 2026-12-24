@@ -743,7 +743,7 @@ journal. With --yes it does that only with --start.
 Examples:
   $ turno init
   $ turno init --dry-run
-  $ turno init --yes --profile work --profile school:codex
+  $ turno init --yes --profile work --profile side:codex
   $ turno init --yes --no-mcp`;
 
 export const command: Command = {

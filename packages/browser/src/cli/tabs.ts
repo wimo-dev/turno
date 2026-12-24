@@ -22,7 +22,7 @@ function ago(ms: number): string {
 export async function tabsCommand(c: Ctx, what: "tabs" | "sessions", args: string[], io: Io): Promise<number> {
   const p = parseFlags(args, JSON_FLAG, 1);
   const id = p.positionals[0];
-  if (!id) return fail(`${what} needs an identity id (for example: ${c.names.browser} ${what} school)`);
+  if (!id) return fail(`${what} needs an identity id (for example: ${c.names.browser} ${what} work)`);
   try {
     c.api.assertIdentityId(id);
   } catch (err) {

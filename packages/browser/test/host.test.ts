@@ -255,25 +255,25 @@ function signedOutEngine(): Engine & { launches: LaunchRequest[]; closed: number
 describe("identity", () => {
   it("passes the identity to the engine", async () => {
     const engine = failingEngine();
-    const client = await connect(await config(), [], engine, { id: "school", env: sb.env });
+    const client = await connect(await config(), [], engine, { id: "client", env: sb.env });
     await client.callTool({ name: "browser_snapshot", arguments: {} });
-    expect(engine.launches[0]!.identity).toEqual({ id: "school", env: sb.env });
+    expect(engine.launches[0]!.identity).toEqual({ id: "client", env: sb.env });
     await client.close();
   });
 
   it("fails a call with NEEDS_AUTH when the health check finds no signed-in page, and closes that Chrome", async () => {
-    writeIdentitySettings("school", { health: { url: "https://mail.example.com/", text: "Inbox" } }, sb.env);
+    writeIdentitySettings("client", { health: { url: "https://mail.example.com/", text: "Inbox" } }, sb.env);
     const engine = signedOutEngine();
-    const client = await connect(await config(), [], engine, { id: "school", env: sb.env });
+    const client = await connect(await config(), [], engine, { id: "client", env: sb.env });
     const res = await client.callTool({ name: "browser_snapshot", arguments: {} });
     expect(res.isError).toBe(true);
     const text = (res.content as { text: string }[])[0]!.text;
     expect(text).toMatch(
-      /^### Error\nError: NEEDS_AUTH: browser identity "school" is not signed in: the page did not show "Inbox" at https:\/\/mail\.example\.com\//,
+      /^### Error\nError: NEEDS_AUTH: browser identity "client" is not signed in: the page did not show "Inbox" at https:\/\/mail\.example\.com\//,
     );
-    expect(text).toContain("`turno-browser login school`");
+    expect(text).toContain("`turno-browser login client`");
     expect(engine.closed).toBe(1);
-    expect(readHealth("school", sb.env)).toMatchObject({ status: "needs_auth", url: "https://mail.example.com/" });
+    expect(readHealth("client", sb.env)).toMatchObject({ status: "needs_auth", url: "https://mail.example.com/" });
 
     // Right after, calls fail the same way without opening another Chrome.
     const again = await client.callTool({ name: "browser_snapshot", arguments: {} });

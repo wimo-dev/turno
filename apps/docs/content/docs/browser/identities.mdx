@@ -11,13 +11,13 @@ This page explains what a browser identity is, what stays the same about it from
 
 ```sh
 # a new identity, and how to connect an agent to it
-turno-browser add school
+turno-browser add work
 # sign in by hand once; cookies persist
-turno-browser login school
+turno-browser login work
 turno-browser list
 ```
 
-`turno-browser add <id> --dry-run` says what it would create and writes nothing. On an identity that exists it says so, `(dry run) browser identity "school" exists; nothing to create`; with turno (`turno browser add school --dry-run`) it adds `To serve it to your agents, run: turno browser serve school`.
+`turno-browser add <id> --dry-run` says what it would create and writes nothing. On an identity that exists it says so, `(dry run) browser identity "work" exists; nothing to create`; with turno (`turno browser add work --dry-run`) it adds `To serve it to your agents, run: turno browser serve work`.
 
 Identities live under `~/.local/share/turno/browser/` (on Windows, `%LOCALAPPDATA%\turno\data\browser\`). They hold live cookies of the sites you signed into: treat that folder as credentials.
 
@@ -41,24 +41,24 @@ Each identity keeps an `identity.json` next to its profile with what should stay
 
 ```sh
 # pinned to this time zone
-turno-browser add school --languages es-ES,es,en
-turno-browser set school --timezone Europe/Madrid
-turno-browser show school
+turno-browser add work --languages es-ES,es,en
+turno-browser set work --timezone Europe/Madrid
+turno-browser show work
 ```
 
 `show` prints the settings and the state of one identity:
 
 ```text
-browser:school
-  profile       ~/.local/share/turno/browser/identities/school
-  settings      ~/.local/share/turno/browser/identities/school.json
+browser:work
+  profile       ~/.local/share/turno/browser/identities/work
+  settings      ~/.local/share/turno/browser/identities/work.json
   time zone     Europe/Madrid
   languages     es-ES, es, en
-  health check  the one login finds, if any (to set one: turno-browser set school --health-url <url> --health-text <text>)
+  health check  the one login finds, if any (to set one: turno-browser set work --health-url <url> --health-text <text>)
   agent cursor  drawn by Chrome while a window is shown or someone has the live view or panel open (auto)
   created       2026-11-20 08:41
   updated       2026-11-20 08:43
-  last sign-in  never by hand (turno-browser login school)
+  last sign-in  never by hand (turno-browser login work)
   state         not in use
 defaults (not in identity.json; decided at every launch):
   live: on (default)
@@ -107,10 +107,10 @@ A tool the identity's [policy](/docs/browser/policy) disables is refused with th
 To keep a default from applying, set the key: a value, or for a key with no off value of its own, `off` (format 14 of `identity.json`):
 
 ```sh
-turno-browser set school --live false --record-flows false --sharing session
-turno-browser set school --user-agent off --locale off --health off
+turno-browser set work --live false --record-flows false --sharing session
+turno-browser set work --user-agent off --locale off --health off
 # back to the default
-turno-browser set school --live "" --user-agent ""
+turno-browser set work --live "" --user-agent ""
 ```
 
 `"auto"` (for `live.enabled`, `resources`, `humanize.level` and `userAgent`) says the same as leaving the key out. A file with an `auto` or `false` value, or with `notify`, `lastClick` or `sidePanel` set, is written as format 14, which an older turno-browser refuses with "update turno-browser" instead of guessing. A file with `keepSessionCookies` or `componentUpdates` set is written as format 15.
@@ -120,7 +120,7 @@ Some features stay one step away: resource blocking and the own HTTP cache (`--b
 The locale also picks the language of what a person sees in the browser: the [live view](/docs/browser/live-view) page, the banner and Done button of a person step (`browser_request_human`), the [agent cursor](/docs/browser/agent-cursor)'s badge and the page `turno-browser login` opens. A Spanish locale (`es`, `es-MX`, `es-419`) shows them in Spanish; any other locale, or none, in English. Without a locale, the first entry of `languages` decides. Tool results, tool descriptions and CLI output stay in English, since agents and developers read them.
 
 ```sh
-turno-browser set school --locale es-MX
+turno-browser set work --locale es-MX
 ```
 
 ## Site permissions
@@ -176,7 +176,7 @@ Chromium-based browser (`browser`, format 13). Every command uses it: the agent'
 
 ```sh
 # a new identity on Brave
-turno-browser add school --browser brave
+turno-browser add client --browser brave
 # the installed browsers, and which one each identity uses
 turno-browser doctor
 ```
@@ -207,7 +207,7 @@ or `--executable-path` wins over `identity.json` for that server.
 
 ```sh
 turno-browser install-browser
-turno-browser set school --browser chrome-for-testing
+turno-browser set work --browser chrome-for-testing
 ```
 
 `install-browser` downloads Chrome for Testing, the Chrome build Google publishes for automation,
@@ -250,7 +250,7 @@ While a server drives an identity's Chrome it holds a runtime lock. A second ser
 browser is doing and what it costs, so you can tell how many identities fit on a machine:
 
 ```sh
-turno-browser status school
+turno-browser status work
 #   running  pid 4182 since 2026-12-01 10:02; chrome pid 4190 launched 2026-12-01 10:02 in 1.4s,
 #            3 pages (1 parked), last navigation 2026-12-01 10:31; 462 MB PSS in 11 processes
 #            (browser 290 MB, server 172 MB)
@@ -282,7 +282,7 @@ so `memory` covers the server alone.
 A health check names a page and what it shows only when signed in:
 
 ```sh
-turno-browser set school --health-url https://mail.example.com/ --health-text Inbox
+turno-browser set work --health-url https://mail.example.com/ --health-text Inbox
 ```
 
 When Chrome starts (at most every 30 minutes while it passes) turno checks it. The text (`--health-text`) or selector (`--health-selector`) may show in the page or in any of its iframes of the same site (`inbox.example.com` in `www.example.com`; the site is the host's registrable domain under the public suffix list, so `example.co.uk` and each tenant of a hosting platform, such as `someone.github.io`, are sites of their own), one the page adds after it loads included, so an app that lives in a frame of its portal can be checked from the portal's URL. A frame of another site (an ad, a support chat, a widget with its own account and its own sign-out link) never counts, so it cannot make a signed-out page look signed in; when the app's frame is on another site, point `--health-url` at the app's own address; turno waits up to 10 seconds for it. If the proof is missing, the identity is `NEEDS_AUTH`: tool calls fail with a message that asks you to run `turno-browser login <id>`.
@@ -294,7 +294,7 @@ Without a check of yours, `turno-browser login` finds one: the last page you ope
 Some sites sign in with a session cookie, one without an expiry. Chrome drops those when it exits, as every browser does, so the identity is signed out at the next start: after the [idle close](/docs/browser/tabs#lifecycle) of its Chrome (15 minutes without a request by default), and as soon as you close the `turno-browser login` window. While turno's Chrome runs, and in the `login` window, turno notes after each page load which sites have session cookies (host names only, never a cookie's name or value), and `show` and `status` say when a site you sign in to (by hand, in the vault, or the health check) is one of them:
 
 ```text
-  session cookies  the sign-in on portal.example.com uses cookies that end when Chrome closes (at an idle close too); turno-browser set school --keep-session-cookies true keeps them
+  session cookies  the sign-in on portal.example.com uses cookies that end when Chrome closes (at an idle close too); turno-browser set work --keep-session-cookies true keeps them
 ```
 
 `--keep-session-cookies true` keeps them. It is Chrome's own session restore (`--restore-last-session`, what "Continue where you left off" does in a person's Chrome): Chrome writes session cookies to the profile's cookie store like any other, encrypted the same way, and loads them at the next start. turno never reads or stores the values. What it costs:
@@ -320,9 +320,9 @@ Each page and api-block line also says which engine saw it, and, for the chrome 
 
 ```sh
 # counts per site, and whether they go up or down
-turno-browser reputation school
+turno-browser reputation work
 # one site only, with who saw each line
-turno-browser reputation school --site example.com --json
+turno-browser reputation work --site example.com --json
 ```
 
 ## Bandwidth
@@ -331,8 +331,8 @@ The server, and the `turno-browser login` window, count the bytes the identity's
 
 ```sh
 # requests, received and sent per host, the busiest first; 24h by default
-turno-browser bandwidth school --since 7d
-turno-browser bandwidth school --since 30m --json
+turno-browser bandwidth work --since 7d
+turno-browser bandwidth work --since 30m --json
 ```
 
 Received is each response as it came over the connection: its headers plus the compressed body. A response from Chrome's cache or from the identity's [resource cache](/docs/browser/network#blocking-and-the-resource-cache) moved nothing and is not counted, and neither is a request that was blocked. A download counts the size of its file once it completes, and a WebSocket the payload of the frames it sent and received. What is not seen: a request cut before it finished (a video or a stream left by a navigation, a download cancelled half way), whose bytes Playwright does not report; WebSocket frame headers; TLS and proxy overhead; and Chrome's own traffic outside the pages (component updates). So a counting proxy reads more than this report: a little on ordinary pages, much more on a flow that starts large transfers and leaves them.

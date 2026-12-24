@@ -37,7 +37,7 @@ afterEach(async () => {
 
 describe("keepSessionCookies in identity.json", () => {
   it("is written as format 15 and adds Chrome's session restore switch", () => {
-    const s = writeIdentitySettings("school", { keepSessionCookies: true }, sb.env);
+    const s = writeIdentitySettings("client", { keepSessionCookies: true }, sb.env);
     expect(s).toMatchObject({ version: 15, keepSessionCookies: true });
     expect(sessionCookieArgs(s)).toEqual(["--restore-last-session"]);
     expect(sessionCookieArgs({ keepSessionCookies: false })).toEqual([]);
@@ -90,11 +90,11 @@ describe("keepSessionCookies in identity.json", () => {
       return "context";
     };
     const kept = { keepSessionCookies: true };
-    expect(await launchWithoutLastSessionTabs(profile, kept, "school", launch)).toBe("context");
-    expect(await launchWithoutLastSessionTabs(profile, kept, "school", launch)).toBe("context");
+    expect(await launchWithoutLastSessionTabs(profile, kept, "client", launch)).toBe("context");
+    expect(await launchWithoutLastSessionTabs(profile, kept, "client", launch)).toBe("context");
     expect(seen).toEqual([false, false]);
     // Without the setting, Chrome's saved tabs are left as they are.
-    await launchWithoutLastSessionTabs(profile, {}, "school", launch);
+    await launchWithoutLastSessionTabs(profile, {}, "client", launch);
     expect(seen).toEqual([false, false, true]);
   });
 
@@ -108,11 +108,11 @@ describe("keepSessionCookies in identity.json", () => {
       let launched = false;
       try {
         await expect(
-          launchWithoutLastSessionTabs(profile, { keepSessionCookies: true }, "school", async () => {
+          launchWithoutLastSessionTabs(profile, { keepSessionCookies: true }, "client", async () => {
             launched = true;
           }),
         ).rejects.toThrow(
-          /^keepSessionCookies of identity "school": could not remove the tabs Chrome saved of the last session/,
+          /^keepSessionCookies of identity "client": could not remove the tabs Chrome saved of the last session/,
         );
       } finally {
         chmodSync(join(profile, "Default"), 0o700);
@@ -125,8 +125,8 @@ describe("keepSessionCookies in identity.json", () => {
     const write = (v: object) => {
       const at = "2026-12-10T08:00:00.000Z";
       const file = { version: 15, created: at, updated: at, ...v };
-      sb.write(identitySettingsPath("school", sb.env).slice(sb.home.length + 1), JSON.stringify(file));
-      return checkIdentitySettings("school", sb.env).problems;
+      sb.write(identitySettingsPath("client", sb.env).slice(sb.home.length + 1), JSON.stringify(file));
+      return checkIdentitySettings("client", sb.env).problems;
     };
     expect(write({ keepSessionCookies: "yes" })).toContain("keepSessionCookies must be true or false");
     expect(write({ keepSessionCookies: true, attach: "auto" })).toContain(
@@ -169,10 +169,10 @@ describe("the note of session cookies", () => {
         ["portal.example.com"],
       ),
     ).toEqual(["example.com"]);
-    writeSessionCookieNote("school", sb.env, hosts);
-    const note = readSessionCookieNote("school", sb.env);
+    writeSessionCookieNote("client", sb.env, hosts);
+    const note = readSessionCookieNote("client", sb.env);
     expect(note?.hosts).toEqual(hosts);
-    expectMode(join(sb.home, ".local/state/turno/browser/identities/school/session-cookies.json"), 0o600);
+    expectMode(join(sb.home, ".local/state/turno/browser/identities/client/session-cookies.json"), 0o600);
   });
 
   it("names the sign-in sites whose cookies end with Chrome, by host or parent domain either way", () => {

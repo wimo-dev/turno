@@ -68,7 +68,7 @@ async function foreignHolder(status: number, proofFrom?: string, at = 0): Promis
   sb.write(".config/turno/config.toml", `[mcpd]\nport = ${port}\n`);
   sb.write(
     ".config/turno/mcp.toml",
-    '[server.calc]\ncommand = "calc-mcp"\n\n[server.browser-school]\ncommand = "b"\nargs = ["--identity", "school"]\n',
+    '[server.calc]\ncommand = "calc-mcp"\n\n[server.browser-client]\ncommand = "b"\nargs = ["--identity", "client"]\n',
     0o600,
   );
   sb.write(".local/state/turno/mcpd.token", `${TOKEN}\n`, 0o600);
@@ -85,7 +85,7 @@ describe("a port held by something that is not mcpd", () => {
     await main(["mcp", "refresh", "calc"], fakeIo(sb.env));
     for (const argv of [
       ["mcp", "call", "calc", "add", "--arg", "a=1"],
-      ["browser", "do", "school", "snapshot"],
+      ["browser", "do", "client", "snapshot"],
     ]) {
       const io = fakeIo(sb.env);
       expect(await main(argv, io)).toBe(5);

@@ -979,14 +979,14 @@ before it (guard), the pace's hold, the action, the wait after it (settle), what
 function doExamples(c: Ctx): string[] {
   const b = c.names.browser;
   return [
-    `${b} do school open https://example.com`,
-    `${b} do school snapshot`,
-    `${b} do school click e12`,
-    `${b} do school type e5 'alice@example.com' --submit`,
-    `${b} do school read`,
-    `${b} do school screenshot --out page.png`,
-    `${b} do school call browser_network_requests --result-only --out requests.log`,
-    `${b} do school end`,
+    `${b} do work open https://example.com`,
+    `${b} do work snapshot`,
+    `${b} do work click e12`,
+    `${b} do work type e5 'alice@example.com' --submit`,
+    `${b} do work read`,
+    `${b} do work screenshot --out page.png`,
+    `${b} do work call browser_network_requests --result-only --out requests.log`,
+    `${b} do work end`,
   ];
 }
 
@@ -1000,7 +1000,7 @@ function actionUsage(c: Ctx, name: string): string {
   const at = c.names.browser.split(" ").length + 2;
   const mine = doExamples(c).filter((e) => e.split(" ")[at] === name);
   const tail = name === "tools" ? "" : " [--session <name>] [--json]";
-  return `Usage:\n  ${c.names.browser} do <id> ${name}${a.synopsis ? ` ${a.synopsis}` : ""}${tail}\n\n${summaryOf(c, a.summary)}\n\n${examplesBlock(mine.length ? mine : [`${c.names.browser} do school ${name}`])}`;
+  return `Usage:\n  ${c.names.browser} do <id> ${name}${a.synopsis ? ` ${a.synopsis}` : ""}${tail}\n\n${summaryOf(c, a.summary)}\n\n${examplesBlock(mine.length ? mine : [`${c.names.browser} do work ${name}`])}`;
 }
 
 // ---- the command -----------------------------------------------------------------------

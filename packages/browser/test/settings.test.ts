@@ -29,9 +29,9 @@ const T1 = new Date("2026-11-18T09:30:00.000Z");
 
 describe("identity.json location", () => {
   it("lives next to the profile directory, not inside it", () => {
-    const file = identitySettingsPath("school", sb.env);
-    expect(file).toBe(join(sb.home, ".local", "share", "turno", "browser", "identities", "school.json"));
-    expect(file.startsWith(`${identityDir("school", sb.env)}/`)).toBe(false);
+    const file = identitySettingsPath("work", sb.env);
+    expect(file).toBe(join(sb.home, ".local", "share", "turno", "browser", "identities", "work.json"));
+    expect(file.startsWith(`${identityDir("work", sb.env)}/`)).toBe(false);
   });
 
   it("is optional: no file means no settings and Chrome's own defaults", () => {
@@ -49,7 +49,7 @@ describe("identity.json location", () => {
 describe("writeIdentitySettings", () => {
   it("creates the file with the schema version and timestamps, mode 600", () => {
     const s = writeIdentitySettings(
-      "school",
+      "work",
       { timezone: "Europe/Madrid", languages: ["es-ES", "es", "en"], region: "es" },
       sb.env,
       T0,
@@ -62,16 +62,16 @@ describe("writeIdentitySettings", () => {
       created: T0.toISOString(),
       updated: T0.toISOString(),
     });
-    const file = identitySettingsPath("school", sb.env);
+    const file = identitySettingsPath("work", sb.env);
     expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(s);
     expectMode(file, 0o600);
-    expect(readIdentitySettings("school", sb.env)).toEqual(s);
+    expect(readIdentitySettings("work", sb.env)).toEqual(s);
   });
 
   it("merges a patch, keeps created, bumps updated and removes keys set to null", () => {
-    writeIdentitySettings("school", { timezone: "Europe/Madrid", locale: "es-ES" }, sb.env, T0);
+    writeIdentitySettings("work", { timezone: "Europe/Madrid", locale: "es-ES" }, sb.env, T0);
     const s = writeIdentitySettings(
-      "school",
+      "work",
       { locale: null, health: { url: "https://mail.example.com/", text: "Inbox" } },
       sb.env,
       T1,
@@ -86,50 +86,48 @@ describe("writeIdentitySettings", () => {
   });
 
   it("canonicalizes locales and refuses bad values without writing", () => {
-    expect(writeIdentitySettings("school", { locale: "es-mx" }, sb.env, T0).locale).toBe("es-MX");
-    const before = readFileSync(identitySettingsPath("school", sb.env), "utf8");
-    expect(() => writeIdentitySettings("school", { timezone: "Mars/Olympus" }, sb.env, T1)).toThrow(
+    expect(writeIdentitySettings("work", { locale: "es-mx" }, sb.env, T0).locale).toBe("es-MX");
+    const before = readFileSync(identitySettingsPath("work", sb.env), "utf8");
+    expect(() => writeIdentitySettings("work", { timezone: "Mars/Olympus" }, sb.env, T1)).toThrow(
       /timezone "Mars\/Olympus" is not an IANA time zone/,
     );
-    expect(() => writeIdentitySettings("school", { locale: "not a locale!" }, sb.env, T1)).toThrow(
+    expect(() => writeIdentitySettings("work", { locale: "not a locale!" }, sb.env, T1)).toThrow(
       /locale "not a locale!"/,
     );
-    expect(() => writeIdentitySettings("school", { languages: [] }, sb.env, T1)).toThrow(
-      /languages needs at least one/,
-    );
-    expect(() => writeIdentitySettings("school", { region: "Mexico" }, sb.env, T1)).toThrow(
+    expect(() => writeIdentitySettings("work", { languages: [] }, sb.env, T1)).toThrow(/languages needs at least one/);
+    expect(() => writeIdentitySettings("work", { region: "Mexico" }, sb.env, T1)).toThrow(
       /region "Mexico" must be a two-letter country code/,
     );
     expect(() =>
-      writeIdentitySettings("school", { health: { url: "file:///etc/passwd", text: "x" } }, sb.env, T1),
+      writeIdentitySettings("work", { health: { url: "file:///etc/passwd", text: "x" } }, sb.env, T1),
     ).toThrow(/health.url must start with http/);
-    expect(() => writeIdentitySettings("school", { health: { url: "https://example.com/" } }, sb.env, T1)).toThrow(
+    expect(() => writeIdentitySettings("work", { health: { url: "https://example.com/" } }, sb.env, T1)).toThrow(
       /health needs text or selector/,
     );
-    expect(readFileSync(identitySettingsPath("school", sb.env), "utf8")).toBe(before);
+    expect(readFileSync(identitySettingsPath("work", sb.env), "utf8")).toBe(before);
   });
 
   it("writes humanize as format 4, checks its level and seed, and goes back to the lower format without it", () => {
-    const written = writeIdentitySettings("school", { humanize: { level: "light" } }, sb.env, T0);
+    const written = writeIdentitySettings("work", { humanize: { level: "light" } }, sb.env, T0);
     expect(written.version).toBe(4);
     expect(written.humanize).toEqual({ level: "light" });
-    expect(writeIdentitySettings("school", { humanize: { level: "full", seed: 42 } }, sb.env, T1).humanize).toEqual({
+    expect(writeIdentitySettings("work", { humanize: { level: "full", seed: 42 } }, sb.env, T1).humanize).toEqual({
       level: "full",
       seed: 42,
     });
-    expect(() => writeIdentitySettings("school", { humanize: { level: "max" as never } }, sb.env, T1)).toThrow(
+    expect(() => writeIdentitySettings("work", { humanize: { level: "max" as never } }, sb.env, T1)).toThrow(
       /humanize.level must be "off", "light", "full", "adaptive"/,
     );
-    expect(() => writeIdentitySettings("school", { humanize: { level: "light", seed: -1 } }, sb.env, T1)).toThrow(
+    expect(() => writeIdentitySettings("work", { humanize: { level: "light", seed: -1 } }, sb.env, T1)).toThrow(
       /humanize.seed must be a whole number/,
     );
     expect(() =>
-      writeIdentitySettings("school", { humanize: { level: "light", speed: 2 } as never }, sb.env, T1),
+      writeIdentitySettings("work", { humanize: { level: "light", speed: 2 } as never }, sb.env, T1),
     ).toThrow(/unknown key "humanize.speed"/);
-    expect(() => writeIdentitySettings("school", { humanize: "light" as never }, sb.env, T1)).toThrow(
+    expect(() => writeIdentitySettings("work", { humanize: "light" as never }, sb.env, T1)).toThrow(
       /humanize must be an object/,
     );
-    const removed = writeIdentitySettings("school", { humanize: null, timezone: "UTC" }, sb.env, T1);
+    const removed = writeIdentitySettings("work", { humanize: null, timezone: "UTC" }, sb.env, T1);
     expect(removed.humanize).toBeUndefined();
     expect(removed.version).toBe(1);
   });
@@ -302,12 +300,12 @@ describe("reading and checking", () => {
 
 describe("resources and policy (format 13)", () => {
   it("takes normal or low, writes format 13 only while it is set, and keeps an older format otherwise", () => {
-    expect(writeIdentitySettings("school", { resources: "low" }, sb.env).version).toBe(13);
-    expect(readIdentitySettings("school", sb.env)?.resources).toBe("low");
-    expect(() => writeIdentitySettings("school", { resources: "tiny" as "low" }, sb.env)).toThrow(
+    expect(writeIdentitySettings("work", { resources: "low" }, sb.env).version).toBe(13);
+    expect(readIdentitySettings("work", sb.env)?.resources).toBe("low");
+    expect(() => writeIdentitySettings("work", { resources: "tiny" as "low" }, sb.env)).toThrow(
       'resources must be "auto" (the default: the low-resource preset while memory is short), "normal" or "low"',
     );
-    expect(writeIdentitySettings("school", { resources: null, tabs: { max: 2 } }, sb.env).version).toBe(2);
+    expect(writeIdentitySettings("work", { resources: null, tabs: { max: 2 } }, sb.env).version).toBe(2);
     expect(writeIdentitySettings("fox", { engine: "camoufox" }, sb.env).version).toBe(11);
   });
 
@@ -333,13 +331,13 @@ describe("auto and off values (format 14)", () => {
       captcha: false as const,
       proxy: false as const,
     };
-    expect(writeIdentitySettings("school", values, sb.env).version).toBe(14);
-    const file = JSON.parse(readFileSync(identitySettingsPath("school", sb.env), "utf8"));
+    expect(writeIdentitySettings("work", values, sb.env).version).toBe(14);
+    const file = JSON.parse(readFileSync(identitySettingsPath("work", sb.env), "utf8"));
     expect(file).toMatchObject({ version: 14, ...values });
-    expect(checkIdentitySettings("school", sb.env)).toMatchObject({ settings: values, problems: [] });
-    expect(writeIdentitySettings("school", { userAgent: "auto" }, sb.env).version).toBe(14);
+    expect(checkIdentitySettings("work", sb.env)).toMatchObject({ settings: values, problems: [] });
+    expect(writeIdentitySettings("work", { userAgent: "auto" }, sb.env).version).toBe(14);
     const cleared = Object.fromEntries([...Object.keys(values), "userAgent"].map((k) => [k, null]));
-    expect(writeIdentitySettings("school", cleared, sb.env).version).toBe(1);
+    expect(writeIdentitySettings("work", cleared, sb.env).version).toBe(1);
   });
 
   it("writes format 14 for one auto or off value, or notify or lastClick, alone, so an older turno-browser refuses the file", () => {

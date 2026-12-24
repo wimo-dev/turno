@@ -39,8 +39,8 @@ which win over the file:
 ```
 
 ```sh
-turno-browser set school --tabs-max 4 --tabs-popups keep --tabs-park 2m --tabs-close 0
-turno-browser-mcp --identity school --max-tabs 4 --popups keep --park-after 2m --close-after 0
+turno-browser set work --tabs-max 4 --tabs-popups keep --tabs-park 2m --tabs-close 0
+turno-browser-mcp --identity work --max-tabs 4 --popups keep --park-after 2m --close-after 0
 ```
 
 An empty value removes one key (`--tabs-park ""`) and `--no-tabs` the whole group; `--dry-run
@@ -51,7 +51,7 @@ the end of the next tool result. In a headless Chrome without the live view, bac
 throttled by default: Chrome slows them down, and turno brings the agent's tab to the front before
 each call. With a window or the live view on, turno adds three Chrome switches to keep background tabs
 running at full speed. A covered window can stop rendering, and the live view needs frames.
-`"backgroundThrottling": true` or `false` (`turno-browser set school --background-throttling
+`"backgroundThrottling": true` or `false` (`turno-browser set work --background-throttling
 false`, or the server's `--background-throttling`) decides it for good.
 
 ## Browsers at once
@@ -95,12 +95,12 @@ preset below turns on by itself when the system reports memory pressure as Chrom
 read again at every launch. `"low"` keeps it on and `"normal"` keeps it off:
 
 ```sh
-turno-browser set school --resources low
-turno-browser-mcp --identity school --resources low   # the flag wins over identity.json
-turno-browser set school --resources normal          # never, even under memory pressure
+turno-browser set work --resources low
+turno-browser-mcp --identity work --resources low   # the flag wins over identity.json
+turno-browser set work --resources normal          # never, even under memory pressure
 ```
 
-`turno-browser show school` says which applies and why. Without the key it prints
+`turno-browser show work` says which applies and why. Without the key it prints
 `resources: auto (auto: the low-resource preset while memory is short)`: memory pressure is read only when the server launches
 Chrome, so `show`, `status` and `doctor` cannot say yet whether the preset will be on.
 

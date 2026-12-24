@@ -114,7 +114,7 @@ export async function exportSession(c: Ctx, args: string[], io: Io): Promise<num
   mod.assertIdentityId(id);
   if (!mod.identityExists(id, io.env)) return fail(`browser identity "${id}" does not exist`);
   const out = str(p, "out");
-  if (!out) return fail("give the file to write with --out (for example --out school.session)");
+  if (!out) return fail("give the file to write with --out (for example --out work.session)");
   const expiresInMs = parseExpiry(str(p, "expires") ?? "7d");
   const file = resolve(out);
   const withVault = bool(p, "with-vault");

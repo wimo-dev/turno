@@ -65,7 +65,7 @@ describe("the glide and the geometry", () => {
   });
 
   it("labels a cursor with the client's name and the identity", () => {
-    expect(cursorLabel("Claude Code", "school")).toBe("Claude Code · school");
+    expect(cursorLabel("Claude Code", "work")).toBe("Claude Code · work");
     expect(cursorLabel("  ", undefined)).toBe("Agent");
   });
 
@@ -118,19 +118,19 @@ function fakePage(report: Partial<OverlayReport> = {}) {
 
 describe("AgentCursor", () => {
   it("gives each agent session its own color and label, in order, and keeps them", () => {
-    const cursor = new AgentCursor({ title: "Claude Code", identity: "school" });
+    const cursor = new AgentCursor({ title: "Claude Code", identity: "work" });
     const a = cursor.actor("s1");
     const b = cursor.actor("s2");
-    expect(a).toMatchObject({ name: "Claude Code", label: "Claude Code · school", color: CURSOR_COLORS[0] });
-    expect(b).toMatchObject({ name: "Claude Code (2)", label: "Claude Code (2) · school", color: CURSOR_COLORS[1] });
+    expect(a).toMatchObject({ name: "Claude Code", label: "Claude Code · work", color: CURSOR_COLORS[0] });
+    expect(b).toMatchObject({ name: "Claude Code (2)", label: "Claude Code (2) · work", color: CURSOR_COLORS[1] });
     expect(cursor.actor("s1")).toBe(a);
   });
 
   it("names a session after its own agent when the call says it, numbering two of the same", () => {
-    const cursor = new AgentCursor({ title: "turno-mcpd", identity: "school" });
-    expect(cursor.actor("s1", "claude-code").label).toBe("Claude Code · school");
+    const cursor = new AgentCursor({ title: "turno-mcpd", identity: "work" });
+    expect(cursor.actor("s1", "claude-code").label).toBe("Claude Code · work");
     expect(cursor.actor("s2", "codex-mcp-client")).toMatchObject({ name: "Codex", color: CURSOR_COLORS[1] });
-    expect(cursor.actor("s3", "claude-code").label).toBe("Claude Code (2) · school");
+    expect(cursor.actor("s3", "claude-code").label).toBe("Claude Code (2) · work");
   });
 
   it("tells every page it drew on how many other sessions are at work, wherever they work", async () => {
@@ -417,13 +417,13 @@ describe("the cursor setting", () => {
   afterEach(() => sb.cleanup());
 
   it("writes identity.json cursor as format 12, checks its value and drops back when removed", () => {
-    const on = writeIdentitySettings("school", { cursor: "off" }, sb.env);
+    const on = writeIdentitySettings("work", { cursor: "off" }, sb.env);
     expect(on.version).toBe(12);
-    expect(readIdentitySettings("school", sb.env)?.cursor).toBe("off");
-    expect(() => writeIdentitySettings("school", { cursor: "maybe" as "on" }, sb.env)).toThrow(
+    expect(readIdentitySettings("work", sb.env)?.cursor).toBe("off");
+    expect(() => writeIdentitySettings("work", { cursor: "maybe" as "on" }, sb.env)).toThrow(
       'cursor must be "auto" (the default, while a window is shown or someone has the live view or panel open), "on" or "off"',
     );
-    expect(writeIdentitySettings("school", { cursor: null }, sb.env).version).toBe(1);
+    expect(writeIdentitySettings("work", { cursor: null }, sb.env).version).toBe(1);
   });
 
   it("keeps camoufox at format 11 and goes to 12 with the cursor", () => {

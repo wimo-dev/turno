@@ -10,7 +10,7 @@ Esta página te lleva de una instalación nueva a un agente que abre con la cuen
 # arranca el gateway y apunta cada perfil a él
 turno init
 # inicia sesión una vez por perfil (/login)
-claude-trabajo
+claude-work
 # Claude Code, con la cuenta de esta carpeta
 cd ~/code/acme && turno auto
 # dónde estás: esta carpeta, cuentas, gateway y qué sigue
@@ -41,10 +41,10 @@ Cada perfil tiene un lanzador con su nombre. Córrelo e inicia sesión con esa c
 
 ```sh
 # y luego /login dentro de Claude Code
-claude-trabajo
+claude-work
 ```
 
-Los lanzadores van en `~/.local/bin`. Si esa carpeta no está en tu `PATH`, `turno profile add` te da la línea que hay que agregar, y mientras tanto funciona `turno trabajo`.
+Los lanzadores van en `~/.local/bin`. Si esa carpeta no está en tu `PATH`, `turno profile add` te da la línea que hay que agregar, y mientras tanto funciona `turno work`.
 
 </Step>
 <Step>
@@ -74,13 +74,13 @@ cd ~/code/acme && turno auto
 Si prefieres hacer cada parte a mano:
 
 ```sh
-# ~/.claude-trabajo y el comando claude-trabajo
-turno profile add trabajo --color violet
+# ~/.claude-work y el comando claude-work
+turno profile add work --color blue
 turno profile add personal
 # inicia sesión una vez por perfil (/login)
-claude-trabajo
+claude-work
 # esta carpeta y todo lo que tiene adentro
-turno profile assign ~/code/acme trabajo
+turno profile assign ~/code/acme work
 # carpetas sin regla
 turno config set default personal
 # mcp.toml a partir de los servidores que ya tienes

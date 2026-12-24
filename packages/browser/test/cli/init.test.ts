@@ -87,7 +87,7 @@ describe("turno-browser init", () => {
 
   it("asks the name, signs in on the first site and runs the agent's command on a yes", async () => {
     sb.agent("claude");
-    const io = asking(sb.env, ["school", "mail.example.com", "", "", ""]);
+    const io = asking(sb.env, ["client", "mail.example.com", "", "", ""]);
     const c = ctx(api, { interactive: () => true });
     expect(await init(c, [], io, run)).toBe(0);
     expect(io.asked).toEqual([
@@ -97,14 +97,14 @@ describe("turno-browser init", () => {
       "Agent [claude-code]: ",
       "Run it now? [Y/n] ",
     ]);
-    expect(api.identityExists("school", sb.env)).toBe(true);
-    expect(logins).toEqual([{ id: "school", url: "https://mail.example.com" }]);
+    expect(api.identityExists("client", sb.env)).toBe(true);
+    expect(logins).toEqual([{ id: "client", url: "https://mail.example.com" }]);
     expect(runs).toHaveLength(1);
-    expect(runs[0]!.slice(0, 6)).toEqual(["claude", "mcp", "add", "--scope", "user", "browser-school"]);
-    expect(runs[0]!.slice(-2)).toEqual(["--identity", "school"]);
+    expect(runs[0]!.slice(0, 6)).toEqual(["claude", "mcp", "add", "--scope", "user", "browser-client"]);
+    expect(runs[0]!.slice(-2)).toEqual(["--identity", "client"]);
     const out = io.lines.join("\n");
     expect(out).toContain("Saved. Sites you opened: mail.example.com.");
-    expect(out).toContain('Done: Claude Code has the browser "school".');
+    expect(out).toContain('Done: Claude Code has the browser "client".');
     expect(out).toContain("Start a new Claude Code session and ask it to open https://mail.example.com.");
   });
 
@@ -124,17 +124,17 @@ describe("turno-browser init", () => {
     mkdirSync(join(sb.env.HOME!, ".cursor"));
     const io = asking(sb.env, []);
     const c = ctx(api, { interactive: () => true });
-    expect(await init(c, ["--identity", "school", "--agent", "cursor", "--no-login", "--yes"], io, run)).toBe(0);
+    expect(await init(c, ["--identity", "client", "--agent", "cursor", "--no-login", "--yes"], io, run)).toBe(0);
     expect(runs).toEqual([]);
     const out = io.lines.join("\n");
-    expect(out).toContain('"browser-school"');
+    expect(out).toContain('"browser-client"');
     expect(out).toContain("Once it is added, start a new Cursor session");
   });
 
   it("names any MCP client as your MCP client in the next steps", async () => {
     const io = asking(sb.env, []);
     const c = ctx(api, { interactive: () => true });
-    expect(await init(c, ["--identity", "school", "--agent", "json", "--no-login", "--yes"], io, run)).toBe(0);
+    expect(await init(c, ["--identity", "client", "--agent", "json", "--no-login", "--yes"], io, run)).toBe(0);
     const out = io.lines.join("\n");
     expect(out).toContain("Once it is added, start a new session of your MCP client and ask it to open");
     expect(out).not.toContain("a new any MCP client session");
@@ -149,22 +149,22 @@ describe("turno-browser init", () => {
     await expect(init(ctx(api, { interactive: () => true }), ["--json"], asking(sb.env, []), run)).rejects.toThrow(
       /--identity and --agent/,
     );
-    expect(await init(c, ["--identity", "school", "--agent", "claude-code"], io, run)).toBe(0);
+    expect(await init(c, ["--identity", "client", "--agent", "claude-code"], io, run)).toBe(0);
     expect(logins).toEqual([]);
     expect(runs).toEqual([]);
     expect(io.lines.join("\n")).toContain("Skipped: only a person can sign in.");
-    expect(io.lines.join("\n")).toContain("claude mcp add --scope user browser-school");
+    expect(io.lines.join("\n")).toContain("claude mcp add --scope user browser-client");
   });
 
   it("--dry-run creates nothing, opens nothing and runs nothing", async () => {
     sb.agent("claude");
     const io = fakeIo(sb.env);
     const c = ctx(api, { interactive: () => true });
-    expect(await init(c, ["--identity", "school", "--agent", "claude-code", "--dry-run"], io, run)).toBe(0);
-    expect(api.identityExists("school", sb.env)).toBe(false);
+    expect(await init(c, ["--identity", "client", "--agent", "claude-code", "--dry-run"], io, run)).toBe(0);
+    expect(api.identityExists("client", sb.env)).toBe(false);
     expect(logins).toEqual([]);
     expect(runs).toEqual([]);
-    expect(io.lines.join("\n")).toContain('(dry run) would create the identity "school"');
+    expect(io.lines.join("\n")).toContain('(dry run) would create the identity "client"');
   });
 
   it("refuses an unknown agent with the closest name", async () => {
@@ -197,7 +197,7 @@ describe("turno-browser init without a terminal", () => {
   afterEach(() => sb.done());
 
   const report = (io: { lines: string[] }) => JSON.parse(io.lines.join("\n"));
-  const flags = ["--identity", "school", "--agent", "claude-code", "--yes", "--json"];
+  const flags = ["--identity", "client", "--agent", "claude-code", "--yes", "--json"];
 
   it("--yes runs the agent's command, reports it as JSON and records it; a second run changes nothing", async () => {
     sb.agent("claude");
@@ -209,24 +209,24 @@ describe("turno-browser init without a terminal", () => {
     expect(first).toMatchObject({
       schemaVersion: 1,
       dryRun: false,
-      identity: { id: "school", created: true, existed: false },
+      identity: { id: "client", created: true, existed: false },
       login: { status: "skipped", reason: "no terminal: only a person can sign in" },
       mcp: {
         status: "added",
         agent: "claude-code",
-        server: "browser-school",
+        server: "browser-client",
         file: join("~", ".claude.json"),
         exitCode: 0,
-        output: "add browser-school",
+        output: "add browser-client",
       },
     });
-    expect(first.mcp.register.slice(0, 6)).toEqual(["claude", "mcp", "add", "--scope", "user", "browser-school"]);
-    expect(first.mcp.run.slice(-2)).toEqual(["--identity", "school"]);
-    expect(first.next.join("\n")).toContain("turno-browser login school");
+    expect(first.mcp.register.slice(0, 6)).toEqual(["claude", "mcp", "add", "--scope", "user", "browser-client"]);
+    expect(first.mcp.run.slice(-2)).toEqual(["--identity", "client"]);
+    expect(first.next.join("\n")).toContain("turno-browser login client");
     expect(agent.calls).toHaveLength(1);
-    expect(agent.config().mcpServers["browser-school"]!.args.slice(-2)).toEqual(["--identity", "school"]);
-    expect(readRegistrations("school", sb.env)).toMatchObject([
-      { agent: "claude-code", server: "browser-school", file: join(sb.env.HOME!, ".claude.json") },
+    expect(agent.config().mcpServers["browser-client"]!.args.slice(-2)).toEqual(["--identity", "client"]);
+    expect(readRegistrations("client", sb.env)).toMatchObject([
+      { agent: "claude-code", server: "browser-client", file: join(sb.env.HOME!, ".claude.json") },
     ]);
 
     const again = fakeIo(sb.env);
@@ -236,15 +236,15 @@ describe("turno-browser init without a terminal", () => {
       mcp: { status: "already", exitCode: null },
     });
     expect(agent.calls).toHaveLength(1);
-    expect(readRegistrations("school", sb.env)).toHaveLength(1);
-    expect(Object.keys(agent.config().mcpServers)).toEqual(["browser-school"]);
+    expect(readRegistrations("client", sb.env)).toHaveLength(1);
+    expect(Object.keys(agent.config().mcpServers)).toEqual(["browser-client"]);
   });
 
   it("leaves a server of the same name with another command as it is", async () => {
     sb.agent("claude");
     writeFileSync(
       join(sb.env.HOME!, ".claude.json"),
-      JSON.stringify({ mcpServers: { "browser-school": { command: "/old/mcp.js", args: ["--identity", "school"] } } }),
+      JSON.stringify({ mcpServers: { "browser-client": { command: "/old/mcp.js", args: ["--identity", "client"] } } }),
     );
     const agent = fakeAgentCli(sb.env);
     const io = fakeIo(sb.env);
@@ -255,12 +255,12 @@ describe("turno-browser init without a terminal", () => {
   });
 
   it.each([
-    [{ url: "http://127.0.0.1:8765/mcp/browser-school" }, "uses turno's gateway"],
+    [{ url: "http://127.0.0.1:8765/mcp/browser-client" }, "uses turno's gateway"],
     [{ url: "https://example.com/mcp" }, "uses a remote server"],
     [{ args: [42] }, "could not be read"],
   ] as const)("reports %s without suggesting removal", async (entry, detail) => {
     sb.agent("claude");
-    writeFileSync(join(sb.env.HOME!, ".claude.json"), JSON.stringify({ mcpServers: { "browser-school": entry } }));
+    writeFileSync(join(sb.env.HOME!, ".claude.json"), JSON.stringify({ mcpServers: { "browser-client": entry } }));
     const agent = fakeAgentCli(sb.env);
     const io = fakeIo(sb.env);
     expect(await init(ctx(api, { exec: agent.exec }), flags, io)).toBe(0);
@@ -287,7 +287,7 @@ describe("turno-browser init without a terminal", () => {
   });
 
   it.each([
-    { code: 1, output: "MCP server browser-school already exists in user config", exit: 0, status: "already" },
+    { code: 1, output: "MCP server browser-client already exists in user config", exit: 0, status: "already" },
     { code: 3, output: "not signed in", exit: 1, status: "failed" },
   ])("reports the agent's exit $code as $status and exits $exit", async ({ code, output, exit, status }) => {
     sb.agent("claude");
@@ -296,7 +296,7 @@ describe("turno-browser init without a terminal", () => {
     expect(await init(ctx(api, { exec: agent.exec }), flags, io)).toBe(exit);
     expect(report(io).mcp).toMatchObject({ status, exitCode: code, output });
     expect(io.errors).toEqual([]);
-    expect(readRegistrations("school", sb.env)).toHaveLength(exit === 0 ? 1 : 0);
+    expect(readRegistrations("client", sb.env)).toHaveLength(exit === 0 ? 1 : 0);
   });
 
   it("exits 127 when --yes names an agent whose program is not on the PATH", async () => {
@@ -307,10 +307,10 @@ describe("turno-browser init without a terminal", () => {
     expect(agent.calls).toEqual([]);
   });
 
-  const antigravity = ["--identity", "school", "--agent", "antigravity", "--yes"];
+  const antigravity = ["--identity", "client", "--agent", "antigravity", "--yes"];
   // On Windows setup starts the npm shim through cmd.exe.
   const mcp = process.platform === "win32" ? ["cmd", "/c", "turno-browser-mcp"] : ["turno-browser-mcp"];
-  const ours = { command: mcp[0], args: [...mcp.slice(1), "--identity", "school"] };
+  const ours = { command: mcp[0], args: [...mcp.slice(1), "--identity", "client"] };
 
   it("gives Antigravity CLI the browser with agy mcp add, its words in order", async () => {
     expect(
@@ -338,7 +338,7 @@ describe("turno-browser init without a terminal", () => {
       status: "added",
       file: join("~", ".gemini", "config", "mcp_config.json"),
     });
-    expect(agent.calls).toEqual([["agy", "mcp", "add", "browser-school", "--", ...mcp, "--identity", "school"]]);
+    expect(agent.calls).toEqual([["agy", "mcp", "add", "browser-client", "--", ...mcp, "--identity", "client"]]);
   });
 
   it("without agy, prints the entry to paste, reports it, and says whether gemini is there", async () => {
@@ -349,13 +349,13 @@ describe("turno-browser init without a terminal", () => {
     const r = report(missing);
     expect(r.mcp.status).toBe("not_installed");
     expect(r.mcp.notes.at(-1)).toBe("gemini (Gemini CLI) is not on the PATH either.");
-    const entry = { mcpServers: { "browser-school": ours } };
+    const entry = { mcpServers: { "browser-client": ours } };
     expect(JSON.parse(r.mcp.config)).toEqual(entry);
     const text = fakeIo(sb.env);
     expect(await init(ctx(api, { exec: agent.exec }), antigravity, text)).toBe(127);
     const printed = text.lines.join("\n");
     expect(printed).toContain(JSON.stringify(entry, null, 2));
-    expect(printed).toContain(`Or run${pasteIn()}: agy mcp add browser-school -- ${mcp.join(" ")} --identity school`);
+    expect(printed).toContain(`Or run${pasteIn()}: agy mcp add browser-client -- ${mcp.join(" ")} --identity client`);
     expect(text.errors).toEqual([
       `agy is not on the PATH, so Antigravity CLI cannot be given the browser now; run the line above${pasteIn()} once it is. gemini (Gemini CLI) is not on the PATH either.`,
     ]);
@@ -371,7 +371,7 @@ describe("turno-browser init without a terminal", () => {
   it("says agy is there when --agent gemini finds no gemini", async () => {
     sb.agent("agy");
     const io = fakeIo(sb.env);
-    const gemini = ["--identity", "school", "--agent", "gemini", "--yes", "--json"];
+    const gemini = ["--identity", "client", "--agent", "gemini", "--yes", "--json"];
     expect(await init(ctx(api, { exec: fakeAgentCli(sb.env).exec }), gemini, io)).toBe(127);
     expect(report(io).mcp.notes.at(-1)).toBe(
       "agy is on the PATH: --agent antigravity gives the browser to Antigravity CLI.",
@@ -385,7 +385,7 @@ describe("turno-browser init without a terminal", () => {
     const agent = fakeAgentCli(sb.env);
     const write = (file: string, entry: object) => {
       mkdirSync(join(file, ".."), { recursive: true });
-      writeFileSync(file, JSON.stringify({ mcpServers: { "browser-school": entry } }));
+      writeFileSync(file, JSON.stringify({ mcpServers: { "browser-client": entry } }));
     };
     const run = async (flags: string[]) => {
       const io = fakeIo(sb.env);
@@ -397,19 +397,19 @@ describe("turno-browser init without a terminal", () => {
     const off = await run([...antigravity, "--json"]).then((x) => ({ r: x.r! }));
     expect(off.r.mcp.status).toBe("disabled");
     expect(off.r.mcp.notes.at(-1)).toBe(
-      `Antigravity CLI has the browser "school" (browser-school in ${join("~", ".gemini", "config", "mcp_config.json")}), but it is disabled there; it was left as it is. To turn it on: agy mcp enable browser-school.`,
+      `Antigravity CLI has the browser "client" (browser-client in ${join("~", ".gemini", "config", "mcp_config.json")}), but it is disabled there; it was left as it is. To turn it on: agy mcp enable browser-client.`,
     );
     expect(off.r.next[0]).toMatch(/^Once it is enabled, start a new Antigravity CLI session/);
     const offText = await run(antigravity);
     expect(offText.io.lines).toContain(off.r.next[0]);
-    write(agy, { command: "other-tool", args: ["--identity", "school"], disabled: true });
+    write(agy, { command: "other-tool", args: ["--identity", "client"], disabled: true });
     const other = await run([...antigravity, "--json"]).then((x) => ({ r: x.r! }));
     expect(other.r.mcp.status).toBe("differs");
     expect(other.r.mcp.notes.join("\n")).not.toContain("enable");
     write(agy, { ...ours, disabled: false });
     expect((await run([...antigravity, "--json"])).r?.mcp.status).toBe("already");
     write(join(sb.env.HOME!, ".gemini", "settings.json"), { ...ours, disabled: true });
-    const gemini = await run(["--identity", "school", "--agent", "gemini", "--yes", "--json"]);
+    const gemini = await run(["--identity", "client", "--agent", "gemini", "--yes", "--json"]);
     expect(gemini.r?.mcp.status).toBe("already");
     expect(agent.calls).toEqual([]);
   });
@@ -419,7 +419,7 @@ describe("turno-browser init without a terminal", () => {
     const agent = fakeAgentCli(sb.env);
     const io = fakeIo(sb.env);
     expect(
-      await init(ctx(api, { exec: agent.exec }), ["--identity", "school", "--agent", "cursor", "--yes", "--json"], io),
+      await init(ctx(api, { exec: agent.exec }), ["--identity", "client", "--agent", "cursor", "--yes", "--json"], io),
     ).toBe(0);
     expect(agent.calls).toEqual([]);
     expect(report(io).mcp).toMatchObject({ status: "manual", register: null, file: join("~", ".cursor", "mcp.json") });
@@ -427,10 +427,10 @@ describe("turno-browser init without a terminal", () => {
 
   it("reports the block to paste for an agent without an add command", async () => {
     const io = fakeIo(sb.env);
-    expect(await init(ctx(api), ["--identity", "school", "--agent", "cursor", "--yes", "--json"], io)).toBe(0);
+    expect(await init(ctx(api), ["--identity", "client", "--agent", "cursor", "--yes", "--json"], io)).toBe(0);
     const r = report(io);
     expect(r.mcp).toMatchObject({ status: "manual", register: null, file: join("~", ".cursor", "mcp.json") });
-    expect(JSON.parse(r.mcp.config).mcpServers["browser-school"].args.slice(-2)).toEqual(["--identity", "school"]);
+    expect(JSON.parse(r.mcp.config).mcpServers["browser-client"].args.slice(-2)).toEqual(["--identity", "client"]);
   });
 
   it("--json --dry-run creates nothing and says what it would run", async () => {
@@ -444,7 +444,7 @@ describe("turno-browser init without a terminal", () => {
       login: { status: "skipped" },
       mcp: { status: "would_add" },
     });
-    expect(api.identityExists("school", sb.env)).toBe(false);
+    expect(api.identityExists("client", sb.env)).toBe(false);
     expect(agent.calls).toEqual([]);
   });
 });
@@ -468,13 +468,13 @@ describe("the words of the first steps", () => {
   });
 
   it("says what a login saved, or that it saved nothing", () => {
-    expect(loginSummary(c, "school", [])).toBe(
-      "Closed. No site was opened, so no new sign-in was saved. Open one directly with turno-browser login school --url https://mail.example.com",
+    expect(loginSummary(c, "client", [])).toBe(
+      "Closed. No site was opened, so no new sign-in was saved. Open one directly with turno-browser login client --url https://mail.example.com",
     );
-    expect(loginSummary(c, "school", ["a.com", "b.com"])).toBe(
+    expect(loginSummary(c, "client", ["a.com", "b.com"])).toBe(
       "Saved. Sites you opened: a.com, b.com. The agent starts with the same cookies on them.",
     );
-    expect(loginSummary(c, "school", ["a", "b", "c", "d", "e", "f"])).toContain("a, b, c, d and 2 more");
+    expect(loginSummary(c, "client", ["a", "b", "c", "d", "e", "f"])).toContain("a, b, c, d and 2 more");
   });
 
   it("names the sites a login opened and skips internal pages", () => {

@@ -7,9 +7,9 @@ With `"sharing": "tabs"` several agent sessions use one identity's Chrome at onc
 
 ```sh
 # one session at a time (or the server's --sharing session)
-turno-browser set school --sharing session
+turno-browser set work --sharing session
 # back to the default
-turno-browser set school --sharing ""
+turno-browser set work --sharing ""
 ```
 
 Each session shows on the page with its own color and its own [agent cursor](/docs/browser/agent-cursor), so you can tell them apart.
@@ -17,15 +17,15 @@ Each session shows on the page with its own color and its own [agent cursor](/do
 Sessions share a browser when they reach the same server. Without turno, that is the identity's [background server](/docs/browser/actions#the-background-server), where each `turno-browser do` session gets its own tabs. With turno, it is the server mcpd runs for the identity; let mcpd send every session to it:
 
 ```toml title="~/.config/turno/mcp.toml"
-[server.browser-school]
+[server.browser-work]
 command = "turno-browser-mcp"
-args = ["--identity", "school"]
+args = ["--identity", "work"]
 scope = "shared"
 exclusive = false  # every agent session at once, each in its own tabs
 idle = "30m"
 ```
 
-Then run `turno mcp sync`. `turno identity add browser:school` prints that block. A block written
+Then run `turno mcp sync`. `turno identity add browser:work` prints that block. A block written
 before tabs became the default says `exclusive = true` and `lease = "10m"`: it still works, one
 session at a time, and `turno-browser doctor` says how to let every session in. It warns about the
 opposite mistake: a server with `exclusive = false` for an identity that serves one session at a
@@ -49,7 +49,7 @@ The 10 seconds and the 5 minutes are the defaults. Change them per identity (ide
 format 9; `"0"` makes a call fail at once, or frees a session's tabs between its calls):
 
 ```sh
-turno-browser set school --tab-lock-wait 30s --tab-lock-release 10m
+turno-browser set work --tab-lock-wait 30s --tab-lock-release 10m
 ```
 
 ```json
@@ -67,7 +67,7 @@ itself ends (`do end`, its owner exits, its idle limit), every tab goes back to 
 session's tabs as soon as it ends (identity.json format 15):
 
 ```sh
-turno-browser set school --tab-lock-ended close
+turno-browser set work --tab-lock-ended close
 ```
 
 ```json

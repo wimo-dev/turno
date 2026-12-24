@@ -48,7 +48,7 @@ function fake(): Fake {
   const state = (): BackgroundState => ({
     v: 1,
     pid: f.server!.pid,
-    identity: "school",
+    identity: "work",
     version: f.version,
     startedAt: "2026-11-19T10:00:00.000Z",
     idleMs: 900_000,
@@ -61,7 +61,7 @@ function fake(): Fake {
       f.named.push(named);
       return OWNER;
     },
-    identityExists: (id) => id === "school",
+    identityExists: (id) => id === "work",
     cwd: () => f.cwd,
     backgroundStatus: () => (f.server ? state() : undefined),
     async openBackgroundSession(_id, options = {}) {
@@ -111,7 +111,7 @@ const savedFile = (name = "default") =>
     "turno",
     "browser",
     "identities",
-    "school",
+    "work",
     "background",
     "do",
     `${OWNER.pid}.${name}.json`,
@@ -122,18 +122,18 @@ describe("the background transport of do", () => {
     const f = fake();
     const io = fakeIo(sb.env);
     const t = backgroundTransport(f.deps);
-    const first = await t.target("school", p(), io);
-    expect(first.head).toEqual({ identity: "school", server: "background", profile: null });
+    const first = await t.target("work", p(), io);
+    expect(first.head).toEqual({ identity: "work", server: "background", profile: null });
     expect(await first.session(async (s) => [s.resumed, (await s.call("browser_navigate", {}, 1000)).content])).toEqual(
       [false, [{ type: "text", text: "### Result\nok" }]],
     );
     expect(f.opened[0]).toMatchObject({ owner: OWNER.pid, env: sb.env });
     expect(f.opened[0]!.session).toBeUndefined();
     const saved = JSON.parse(readFileSync(savedFile(), "utf8"));
-    expect(saved).toMatchObject({ v: 1, identity: "school", serverPid: 4242, sessionId: "s1", name: "default" });
+    expect(saved).toMatchObject({ v: 1, identity: "work", serverPid: 4242, sessionId: "s1", name: "default" });
     expectMode(savedFile(), 0o600);
 
-    const second = await backgroundTransport(f.deps).target("school", p(), io);
+    const second = await backgroundTransport(f.deps).target("work", p(), io);
     expect(second.describe(io).open).toBe(true);
     expect(await second.session(async (s) => (await s.call("browser_snapshot", {}, 1000), s.resumed))).toBe(true);
     expect(f.opened[1]!.session).toEqual({ id: "s1", protocolVersion: "2025-06-18" });
@@ -151,7 +151,7 @@ describe("the background transport of do", () => {
     const run = async (cwd: string) => {
       f.cwd = cwd;
       const io = fakeIo(sb.env);
-      const t = await backgroundTransport(f.deps).target("school", p(), io);
+      const t = await backgroundTransport(f.deps).target("work", p(), io);
       await t.session(async (s) => await s.call("browser_snapshot", {}, 1000));
       return io.errors;
     };
@@ -165,7 +165,7 @@ describe("the background transport of do", () => {
     expect(await run("/work/a")).toEqual([]);
     f.cwd = "/work/b";
     const transport = backgroundTransport(f.deps);
-    const close = await transport.target("school", p(), fakeIo(sb.env), "close");
+    const close = await transport.target("work", p(), fakeIo(sb.env), "close");
     await close.session(async (s) => {
       await s.call("browser_close", {}, 1000);
       await s.end();
@@ -173,14 +173,14 @@ describe("the background transport of do", () => {
     expect(existsSync(savedFile())).toBe(false);
     await run("/work/a");
     f.cwd = "/work/b";
-    expect(await (await transport.target("school", p(), fakeIo(sb.env), "end")).end()).toBe(true);
+    expect(await (await transport.target("work", p(), fakeIo(sb.env), "end")).end()).toBe(true);
   });
 
   it("tells the owner lookup whether the session is named", async () => {
     const f = fake();
-    await backgroundTransport(f.deps).target("school", p(), fakeIo(sb.env));
-    await backgroundTransport(f.deps).target("school", p(["--session", "review"]), fakeIo(sb.env));
-    await backgroundTransport(f.deps).target("school", p(), fakeIo({ ...sb.env, TURNO_BROWSER_SESSION: "review" }));
+    await backgroundTransport(f.deps).target("work", p(), fakeIo(sb.env));
+    await backgroundTransport(f.deps).target("work", p(["--session", "review"]), fakeIo(sb.env));
+    await backgroundTransport(f.deps).target("work", p(), fakeIo({ ...sb.env, TURNO_BROWSER_SESSION: "review" }));
     expect(f.named).toEqual([false, true, true]);
   });
 
@@ -212,7 +212,7 @@ describe("the background transport of do", () => {
       },
     };
     const io = fakeIo(sb.env);
-    const t = await backgroundTransport(deps).target("school", p(), io);
+    const t = await backgroundTransport(deps).target("work", p(), io);
     await t.session((s) => s.call("browser_navigate", {}, 1000)); // opens: a status check, then a connection
     t.describe(io); // a status check twice
     await t.session((s) => s.call("browser_snapshot", {}, 1000)); // continues
@@ -221,14 +221,14 @@ describe("the background transport of do", () => {
     expect(without).toEqual([]);
     expect(reads).toBe(1);
     // The next command reads it anew.
-    await backgroundTransport(deps).target("school", p(), io);
+    await backgroundTransport(deps).target("work", p(), io);
     expect(reads).toBe(2);
   });
 
   it("does not continue a session of a server that is gone", async () => {
     const f = fake();
     const io = fakeIo(sb.env);
-    const t = await backgroundTransport(f.deps).target("school", p(), io);
+    const t = await backgroundTransport(f.deps).target("work", p(), io);
     await t.session((s) => s.call("browser_navigate", {}, 1000));
     f.server = { pid: 9999 }; // another server now
     expect(t.describe(io).open).toBe(false);
@@ -243,7 +243,7 @@ describe("the background transport of do", () => {
   it("keeps sessions apart by name, and ends a new session whose first call fails", async () => {
     const f = fake();
     const io = fakeIo(sb.env);
-    const t = await backgroundTransport(f.deps).target("school", p(["--session", "two"]), io);
+    const t = await backgroundTransport(f.deps).target("work", p(["--session", "two"]), io);
     f.failNext = true;
     await expect(t.session((s) => s.call("browser_navigate", {}, 1000))).rejects.toThrow(
       /^browser_navigate: the identity's one-session lease is held by another session$/,
@@ -259,11 +259,11 @@ describe("the background transport of do", () => {
     const f = fake();
     const io = fakeIo(sb.env);
     const run = async () =>
-      await (await backgroundTransport(f.deps).target("school", p(), io)).session((s) =>
+      await (await backgroundTransport(f.deps).target("work", p(), io)).session((s) =>
         s.call("browser_snapshot", {}, 1000),
       );
     const note = (pid: number) =>
-      `note: the background server of school (pid ${pid}) runs turno-browser 0.0.0, another version than the installed ${PACKAGE_VERSION}; turno-browser background restart school --when-idle starts the installed one once its calls end`;
+      `note: the background server of work (pid ${pid}) runs turno-browser 0.0.0, another version than the installed ${PACKAGE_VERSION}; turno-browser background restart work --when-idle starts the installed one once its calls end`;
     await run();
     await run();
     expect(io.errors).toEqual([note(4242)]);
@@ -283,7 +283,7 @@ describe("the background transport of do", () => {
     // An owner pid above any pid limit is gone; a command killed while it held the lock leaves it behind.
     for (const f of ["999999999.default.json", "999999999.default.json.lock", `${OWNER.pid}.default.json.lock`])
       writeFileSync(join(dir, f), "");
-    await backgroundTransport(fake().deps).target("school", p(), fakeIo(sb.env));
+    await backgroundTransport(fake().deps).target("work", p(), fakeIo(sb.env));
     expect(readdirSync(dir)).toEqual([`${OWNER.pid}.default.json.lock`]);
   });
 
@@ -292,11 +292,11 @@ describe("the background transport of do", () => {
     const io = fakeIo(sb.env);
     // A folder where the marker file goes: the write fails.
     mkdirSync(join(dirname(savedFile()), "version-noted"), { recursive: true });
-    const t = await backgroundTransport(f.deps).target("school", p(), io);
+    const t = await backgroundTransport(f.deps).target("work", p(), io);
     await t.session((s) => s.call("browser_snapshot", {}, 1000));
     await t.session((s) => s.call("browser_snapshot", {}, 1000));
     expect(io.errors).toHaveLength(2);
-    expect(io.errors[0]).toMatch(/^note: the background server of school \(pid 4242\) runs turno-browser 0\.0\.0/);
+    expect(io.errors[0]).toMatch(/^note: the background server of work \(pid 4242\) runs turno-browser 0\.0\.0/);
     expect(io.lines).toEqual([]);
   });
 
@@ -307,7 +307,7 @@ describe("the background transport of do", () => {
     await expect(backgroundTransport(f.deps).target("nobody", p(), io)).rejects.toThrow(
       'browser identity "nobody" does not exist (turno-browser add nobody)',
     );
-    const t = await backgroundTransport(f.deps).target("school", p(), io);
+    const t = await backgroundTransport(f.deps).target("work", p(), io);
     const { open, lines } = t.describe(io);
     expect(open).toBe(false);
     expect(lines).toContain("server: not running; the next action starts it");

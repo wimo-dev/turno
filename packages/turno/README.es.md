@@ -131,11 +131,11 @@ Los detalles de cada agente están en [docs/agents.md](https://github.com/wimo-d
 # paquete aparte, no se instala con turno
 npm install --global turno-browser
 # una identidad; imprime su bloque de mcp.toml
-turno identity add browser:escuela
+turno identity add browser:work
 # sírvela a tus agentes: escribe el bloque en mcp.toml y sincroniza
-turno browser serve escuela
+turno browser serve work
 # inicia sesión a mano una vez; las cookies se conservan
-turno identity login browser:escuela
+turno identity login browser:work
 ```
 
 `turno-browser` es su propio servidor MCP. Maneja Google Chrome, o Brave o Edge, con ventana y

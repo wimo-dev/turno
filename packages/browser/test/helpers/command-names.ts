@@ -117,8 +117,8 @@ export function hostOnly(n: Named): (typeof HOST_ONLY)[number] | undefined {
 /** The lines `do`'s errorHint prints for the two errors it knows, with `browser` as the host's name. */
 export function hintLines(browser: string): string[] {
   return [
-    errorHint("Ref e99 not found in the current page snapshot.", browser, "school"),
-    errorHint('"Learn more" does not match any elements.', browser, "school"),
+    errorHint("Ref e99 not found in the current page snapshot.", browser, "work"),
+    errorHint('"Learn more" does not match any elements.', browser, "work"),
   ].filter((l) => l !== undefined);
 }
 

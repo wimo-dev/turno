@@ -45,14 +45,14 @@ describe("turno identity add/show/set for browser identities", () => {
     const add = fakeIo(sb.env);
     expect(
       await identity.run(
-        ["add", "browser:school", "--timezone", "Europe/Madrid", "--languages", "es-ES, es", "--region", "es"],
+        ["add", "browser:client", "--timezone", "Europe/Madrid", "--languages", "es-ES, es", "--region", "es"],
         add,
       ),
     ).toBe(0);
     expect(add.lines.join("\n")).toMatch(
-      /settings \(time zone, languages, health check\) in ~\/\.local\/share\/turno\/browser\/identities\/school\.json/,
+      /settings \(time zone, languages, health check\) in ~\/\.local\/share\/turno\/browser\/identities\/client\.json/,
     );
-    expect(JSON.parse(readFileSync(settingsFile("school"), "utf8"))).toMatchObject({
+    expect(JSON.parse(readFileSync(settingsFile("client"), "utf8"))).toMatchObject({
       version: 1,
       timezone: "Europe/Madrid",
       languages: ["es-ES", "es"],
@@ -64,7 +64,7 @@ describe("turno identity add/show/set for browser identities", () => {
       await identity.run(
         [
           "set",
-          "browser:school",
+          "browser:client",
           "--health-url",
           "https://mail.example.com/",
           "--health-text",
@@ -78,12 +78,12 @@ describe("turno identity add/show/set for browser identities", () => {
     expect(set.lines.join("\n")).toMatch(/health check +https:\/\/mail\.example\.com\/ shows "Inbox"/);
 
     const show = fakeIo(sb.env);
-    expect(await identity.run(["show", "browser:school", "--json"], show)).toBe(0);
+    expect(await identity.run(["show", "browser:client", "--json"], show)).toBe(0);
     const json = JSON.parse(show.lines.join("\n"));
     expect(json).toMatchObject({
       schemaVersion: 1,
-      id: "browser:school",
-      settingsFile: "~/.local/share/turno/browser/identities/school.json",
+      id: "browser:client",
+      settingsFile: "~/.local/share/turno/browser/identities/client.json",
       settings: {
         timezone: "Europe/Madrid",
         languages: ["es-ES", "es"],
@@ -97,47 +97,47 @@ describe("turno identity add/show/set for browser identities", () => {
     expect(json.settings.region).toBeUndefined();
 
     // Only the text changes; the URL stays.
-    expect(await identity.run(["set", "browser:school", "--health-text", "Mailbox"], fakeIo(sb.env))).toBe(0);
-    expect(JSON.parse(readFileSync(settingsFile("school"), "utf8")).health).toEqual({
+    expect(await identity.run(["set", "browser:client", "--health-text", "Mailbox"], fakeIo(sb.env))).toBe(0);
+    expect(JSON.parse(readFileSync(settingsFile("client"), "utf8")).health).toEqual({
       url: "https://mail.example.com/",
       text: "Mailbox",
     });
-    expect(await identity.run(["set", "browser:school", "--no-health"], fakeIo(sb.env))).toBe(0);
-    expect(JSON.parse(readFileSync(settingsFile("school"), "utf8")).health).toBeUndefined();
+    expect(await identity.run(["set", "browser:client", "--no-health"], fakeIo(sb.env))).toBe(0);
+    expect(JSON.parse(readFileSync(settingsFile("client"), "utf8")).health).toBeUndefined();
   });
 
   it("refuses bad values, unknown identities, empty sets and service accounts", async () => {
     prev = setBrowserDeps(deps(real));
-    await identity.run(["add", "browser:school"], fakeIo(sb.env));
-    const before = readFileSync(settingsFile("school"), "utf8");
-    await expect(identity.run(["set", "browser:school", "--timezone", "Mars/Base"], fakeIo(sb.env))).rejects.toThrow(
+    await identity.run(["add", "browser:client"], fakeIo(sb.env));
+    const before = readFileSync(settingsFile("client"), "utf8");
+    await expect(identity.run(["set", "browser:client", "--timezone", "Mars/Base"], fakeIo(sb.env))).rejects.toThrow(
       /not an IANA time zone/,
     );
-    await expect(identity.run(["set", "browser:school"], fakeIo(sb.env))).rejects.toThrow(/nothing to set/);
-    await expect(identity.run(["set", "browser:school", "--health-text", "Inbox"], fakeIo(sb.env))).rejects.toThrow(
+    await expect(identity.run(["set", "browser:client"], fakeIo(sb.env))).rejects.toThrow(/nothing to set/);
+    await expect(identity.run(["set", "browser:client", "--health-text", "Inbox"], fakeIo(sb.env))).rejects.toThrow(
       /needs --health-url/,
     );
     await expect(identity.run(["set", "browser:nope", "--region", "MX"], fakeIo(sb.env))).rejects.toThrow(
       /identity "nope" does not exist/,
     );
     await expect(identity.run(["show", "linear:work"], fakeIo(sb.env))).rejects.toThrow(/works on browser identities/);
-    expect(readFileSync(settingsFile("school"), "utf8")).toBe(before);
+    expect(readFileSync(settingsFile("client"), "utf8")).toBe(before);
     const dry = fakeIo(sb.env);
-    expect(await identity.run(["set", "browser:school", "--region", "MX", "--dry-run"], dry)).toBe(0);
-    expect(dry.lines.join("\n")).toMatch(/\(dry run\) would update identity\.json of "school"/);
-    expect(readFileSync(settingsFile("school"), "utf8")).toBe(before);
+    expect(await identity.run(["set", "browser:client", "--region", "MX", "--dry-run"], dry)).toBe(0);
+    expect(dry.lines.join("\n")).toMatch(/\(dry run\) would update identity\.json of "client"/);
+    expect(readFileSync(settingsFile("client"), "utf8")).toBe(before);
   });
 
   it("sets the tab governor, throttling, settle, blocking and cache keys", async () => {
     prev = setBrowserDeps(deps(real));
-    await identity.run(["add", "browser:school"], fakeIo(sb.env));
-    const file = () => JSON.parse(readFileSync(settingsFile("school"), "utf8"));
+    await identity.run(["add", "browser:client"], fakeIo(sb.env));
+    const file = () => JSON.parse(readFileSync(settingsFile("client"), "utf8"));
     const set = fakeIo(sb.env);
     expect(
       await identity.run(
         [
           "set",
-          "browser:school",
+          "browser:client",
           ...["--tabs-max", "8", "--tabs-popups", "keep", "--tabs-park", "5m", "--tabs-close", "1h"],
           ...["--background-throttling", "true", "--settle", "250ms"],
           ...["--block-trackers", "true", "--block-types", "image, font", "--block-patterns", "ads.example,*/promo/*"],
@@ -164,7 +164,7 @@ describe("turno identity add/show/set for browser identities", () => {
     // One part of a group changes; the rest of it stays. An empty value removes that part.
     expect(
       await identity.run(
-        ["set", "browser:school", "--tabs-max", "0", "--tabs-park", "", "--block-patterns", ""],
+        ["set", "browser:client", "--tabs-max", "0", "--tabs-park", "", "--block-patterns", ""],
         fakeIo(sb.env),
       ),
     ).toBe(0);
@@ -172,13 +172,13 @@ describe("turno identity add/show/set for browser identities", () => {
     expect(file().block).toEqual({ trackers: true, types: ["image", "font"] });
 
     // --cache alone turns the cache on with its default size; --no-* removes a whole group.
-    expect(await identity.run(["set", "browser:school", "--cache-max-size", ""], fakeIo(sb.env))).toBe(0);
+    expect(await identity.run(["set", "browser:client", "--cache-max-size", ""], fakeIo(sb.env))).toBe(0);
     expect(file().cache).toEqual({});
     expect(
       await identity.run(
         [
           "set",
-          "browser:school",
+          "browser:client",
           "--no-tabs",
           "--no-block",
           "--no-cache",
@@ -193,48 +193,48 @@ describe("turno identity add/show/set for browser identities", () => {
     expect(file()).toMatchObject({ version: 1 });
     for (const key of ["tabs", "backgroundThrottling", "settle", "block", "cache"])
       expect(file()[key], key).toBeUndefined();
-    expect(await identity.run(["set", "browser:school", "--cache"], fakeIo(sb.env))).toBe(0);
+    expect(await identity.run(["set", "browser:client", "--cache"], fakeIo(sb.env))).toBe(0);
     expect(file()).toMatchObject({ version: 2, cache: {} });
     // Removing the last part of a group removes the group.
-    expect(await identity.run(["set", "browser:school", "--block-trackers", "true"], fakeIo(sb.env))).toBe(0);
-    expect(await identity.run(["set", "browser:school", "--block-trackers", ""], fakeIo(sb.env))).toBe(0);
+    expect(await identity.run(["set", "browser:client", "--block-trackers", "true"], fakeIo(sb.env))).toBe(0);
+    expect(await identity.run(["set", "browser:client", "--block-trackers", ""], fakeIo(sb.env))).toBe(0);
     expect(file().block).toBeUndefined();
   });
 
   it("sets and removes human-like input with --humanize, keeping a seed written by hand", async () => {
     prev = setBrowserDeps(deps(real));
-    await identity.run(["add", "browser:school"], fakeIo(sb.env));
-    const file = () => JSON.parse(readFileSync(settingsFile("school"), "utf8"));
+    await identity.run(["add", "browser:client"], fakeIo(sb.env));
+    const file = () => JSON.parse(readFileSync(settingsFile("client"), "utf8"));
     const set = fakeIo(sb.env);
-    expect(await identity.run(["set", "browser:school", "--humanize", "light"], set)).toBe(0);
+    expect(await identity.run(["set", "browser:client", "--humanize", "light"], set)).toBe(0);
     expect(file()).toMatchObject({ version: 4, humanize: { level: "light" } });
     expect(set.lines.join("\n")).toMatch(/input +human-like pointer and typing \(light\)/);
     const api = await real();
-    api.writeIdentitySettings("school", { humanize: { level: "light", seed: 9 } }, sb.env);
+    api.writeIdentitySettings("client", { humanize: { level: "light", seed: 9 } }, sb.env);
     const shown = fakeIo(sb.env);
-    expect(await identity.run(["set", "browser:school", "--humanize", "adaptive"], shown)).toBe(0);
+    expect(await identity.run(["set", "browser:client", "--humanize", "adaptive"], shown)).toBe(0);
     expect(file().humanize).toEqual({ level: "adaptive", seed: 9 });
     expect(shown.lines.join("\n")).toMatch(
       /input +light, full on sites that showed a challenge \(adaptive\) \(seed 9\)/,
     );
-    await expect(identity.run(["set", "browser:school", "--humanize", "max"], fakeIo(sb.env))).rejects.toThrow(
+    await expect(identity.run(["set", "browser:client", "--humanize", "max"], fakeIo(sb.env))).rejects.toThrow(
       /^--humanize must be "off", "light", "full", "adaptive", "auto"$/,
     );
-    expect(await identity.run(["set", "browser:school", "--humanize", ""], fakeIo(sb.env))).toBe(0);
+    expect(await identity.run(["set", "browser:client", "--humanize", ""], fakeIo(sb.env))).toBe(0);
     expect(file().humanize).toBeUndefined();
     expect(file().version).toBe(1);
   });
 
   it("refuses bad tuning values with the flag's name, and writes nothing", async () => {
     prev = setBrowserDeps(deps(real));
-    await identity.run(["add", "browser:school"], fakeIo(sb.env));
-    const before = readFileSync(settingsFile("school"), "utf8");
+    await identity.run(["add", "browser:client"], fakeIo(sb.env));
+    const before = readFileSync(settingsFile("client"), "utf8");
     const bad = async (args: string[], message: RegExp) => {
-      await expect(identity.run(["set", "browser:school", ...args], fakeIo(sb.env)), args.join(" ")).rejects.toThrow(
+      await expect(identity.run(["set", "browser:client", ...args], fakeIo(sb.env)), args.join(" ")).rejects.toThrow(
         message,
       );
       await expect(
-        identity.run(["set", "browser:school", ...args, "--dry-run"], fakeIo(sb.env)),
+        identity.run(["set", "browser:client", ...args, "--dry-run"], fakeIo(sb.env)),
         `${args.join(" ")} --dry-run`,
       ).rejects.toThrow(message);
     };
@@ -258,7 +258,7 @@ describe("turno identity add/show/set for browser identities", () => {
       ["--sharing", "all"],
       /^--sharing must be "tabs" \(the default, each agent session in its own tabs\) or "session" \(one at a time\)$/,
     );
-    expect(readFileSync(settingsFile("school"), "utf8")).toBe(before);
+    expect(readFileSync(settingsFile("client"), "utf8")).toBe(before);
   });
 
   it("sets tab sharing with --sharing, and says what mcp.toml needs", async () => {
@@ -352,34 +352,34 @@ describe("turno identity add/show/set for browser identities", () => {
 
   it("reports what set changed with --json, and what it would change with --dry-run --json", async () => {
     prev = setBrowserDeps(deps(real));
-    await identity.run(["add", "browser:school"], fakeIo(sb.env));
-    const before = readFileSync(settingsFile("school"), "utf8");
+    await identity.run(["add", "browser:client"], fakeIo(sb.env));
+    const before = readFileSync(settingsFile("client"), "utf8");
     const dry = fakeIo(sb.env);
-    expect(await identity.run(["set", "browser:school", "--tabs-max", "6", "--dry-run", "--json"], dry)).toBe(0);
+    expect(await identity.run(["set", "browser:client", "--tabs-max", "6", "--dry-run", "--json"], dry)).toBe(0);
     const planned = JSON.parse(dry.lines.join("\n"));
     expect(planned).toMatchObject({
       schemaVersion: 1,
-      id: "browser:school",
-      settingsFile: "~/.local/share/turno/browser/identities/school.json",
+      id: "browser:client",
+      settingsFile: "~/.local/share/turno/browser/identities/client.json",
       dryRun: true,
       changes: { tabs: { max: 6 } },
       settings: { version: 2, tabs: { max: 6 } },
     });
-    expect(readFileSync(settingsFile("school"), "utf8")).toBe(before);
+    expect(readFileSync(settingsFile("client"), "utf8")).toBe(before);
 
     const io = fakeIo(sb.env);
-    expect(await browserCommand(deps(real)).run(["set", "school", "--settle", "500ms", "--json"], io)).toBe(0);
+    expect(await browserCommand(deps(real)).run(["set", "client", "--settle", "500ms", "--json"], io)).toBe(0);
     const done = JSON.parse(io.lines.join("\n"));
     expect(done).toMatchObject({
       dryRun: false,
       changes: { settle: "500ms" },
       settings: { version: 2, settle: "500ms" },
     });
-    expect(JSON.parse(readFileSync(settingsFile("school"), "utf8")).settle).toBe("500ms");
+    expect(JSON.parse(readFileSync(settingsFile("client"), "utf8")).settle).toBe("500ms");
 
     // The fields come from turno-browser, which the registry loads with the command.
     const fields = fakeIo(sb.env);
-    expect(await (await loadCommand()).run(["set", "browser:school", "--json=fields"], fields)).toBe(0);
+    expect(await (await loadCommand()).run(["set", "browser:client", "--json=fields"], fields)).toBe(0);
     expect(fields.lines.join("\n")).toMatch(/changes/);
   });
 
@@ -388,18 +388,18 @@ describe("turno identity add/show/set for browser identities", () => {
     const old = { ...pkg, API_VERSION: undefined };
     const newer = { ...pkg, API_VERSION: { major: pkg.API_VERSION.major + 1, minor: 0 } };
     prev = setBrowserDeps(deps(() => loadBrowser({ importer: async () => old })));
-    await expect(identity.run(["show", "browser:school"], fakeIo(sb.env))).rejects.toThrow(
+    await expect(identity.run(["show", "browser:client"], fakeIo(sb.env))).rejects.toThrow(
       "turno-browser is too old for this turno (it has no API_VERSION, this turno needs 1.19 or a later 1.x); update it: npm install --global turno-browser@latest",
     );
     // 1.11 has no `cli`: the commands were turno-cli's own.
     setBrowserDeps(
       deps(() => loadBrowser({ importer: async () => ({ ...pkg, API_VERSION: { major: 1, minor: 11 } }) })),
     );
-    await expect(identity.run(["show", "browser:school"], fakeIo(sb.env))).rejects.toThrow(
+    await expect(identity.run(["show", "browser:client"], fakeIo(sb.env))).rejects.toThrow(
       /its API is 1\.11, this turno needs 1\.19 or a later 1\.x/,
     );
     setBrowserDeps(deps(() => loadBrowser({ importer: async () => newer })));
-    await expect(identity.run(["show", "browser:school"], fakeIo(sb.env))).rejects.toThrow(
+    await expect(identity.run(["show", "browser:client"], fakeIo(sb.env))).rejects.toThrow(
       /^turno-browser is too new for this turno \(its API is 2\.0, this turno speaks 1\.x\); update turno: turno upgrade$/,
     );
   });
@@ -415,9 +415,9 @@ describe("turno browser doctor", () => {
   const checks = [
     { area: "chrome", level: "ok", text: "Google Chrome 157.0.8103.79 at /Applications/Google Chrome.app" },
     { area: "chrome", level: "info", text: "smoke launch skipped (--no-launch)" },
-    { area: "identity school", level: "ok", text: "free: no process holds it" },
+    { area: "identity client", level: "ok", text: "free: no process holds it" },
     {
-      area: "identity school",
+      area: "identity client",
       level: "warn",
       text: "stale runtime lock of pid 12 (that process is gone)",
       fix: "turno browser doctor --fix",
@@ -449,7 +449,7 @@ describe("turno browser doctor", () => {
     expect(seen).toEqual([{ env: sb.env, fix: false, launch: false, servers: [] }]);
     const text = io.lines.join("\n");
     expect(text).toMatch(/^Browsers\n/m);
-    expect(text).toMatch(/^Identities\n {2}browser:school\n/m);
+    expect(text).toMatch(/^Identities\n {2}browser:client\n/m);
     expect(text).toMatch(/stale runtime lock of pid 12.*\n +fix: turno browser doctor --fix \(runs with --fix\)/);
     expect(text).toMatch(/NEEDS_AUTH.*\n +fix: turno browser login bank/);
     expect(io.lines.at(-1)).toBe("2 ok, 1 warning, 1 failure");
@@ -485,9 +485,9 @@ describe("turno browser doctor and mcp.toml", () => {
     sb.write(
       ".config/turno/mcp.toml",
       [
-        "[server.browser-school]",
+        "[server.browser-client]",
         'command = "turno-browser-mcp"',
-        'args = ["--identity", "school"]',
+        'args = ["--identity", "client"]',
         'scope = "shared"',
         "exclusive = false",
         "",
@@ -504,26 +504,26 @@ describe("turno browser doctor and mcp.toml", () => {
       ].join("\n"),
     );
     expect(servedIdentities(sb.env)).toEqual([
-      { name: "browser-school", identity: "school", exclusive: false, scope: "shared" },
+      { name: "browser-client", identity: "client", exclusive: false, scope: "shared" },
       { name: "bank", identity: "bank", exclusive: true, scope: "shared", sharing: "tabs" },
     ]);
   });
 
   it("warns, through the real package, when sessions of a one-session identity would share a tab", async () => {
     const mod = await real();
-    mod.addIdentity("school", sb.env, { sharing: "session" });
+    mod.addIdentity("client", sb.env, { sharing: "session" });
     sb.write(
       ".config/turno/mcp.toml",
-      '[server.browser-school]\ncommand = "turno-browser-mcp"\nargs = ["--identity", "school"]\nexclusive = false\n',
+      '[server.browser-client]\ncommand = "turno-browser-mcp"\nargs = ["--identity", "client"]\nexclusive = false\n',
     );
     const report = await mod.runDoctor({ env: sb.env, launch: false, servers: servedIdentities(sb.env) });
-    expect(report.checks.find((c) => c.area === "identity school" && c.level === "warn")).toMatchObject({
+    expect(report.checks.find((c) => c.area === "identity client" && c.level === "warn")).toMatchObject({
       text: expect.stringMatching(
-        /^\[server\.browser-school\] in mcp\.toml lets several sessions in \(exclusive = false\)/,
+        /^\[server\.browser-client\] in mcp\.toml lets several sessions in \(exclusive = false\)/,
       ),
-      fix: "turno browser set school --sharing tabs",
+      fix: "turno browser set client --sharing tabs",
     });
-    mod.writeIdentitySettings("school", { sharing: "tabs" }, sb.env);
+    mod.writeIdentitySettings("client", { sharing: "tabs" }, sb.env);
     const after = await mod.runDoctor({ env: sb.env, launch: false, servers: servedIdentities(sb.env) });
     expect(after.checks.some((c) => c.text.includes("lets several sessions in"))).toBe(false);
   });
@@ -532,34 +532,34 @@ describe("turno browser doctor and mcp.toml", () => {
 describe("turno browser reputation", () => {
   it("shows counts and the trend per site from the identity's log", async () => {
     const mod = await real();
-    mod.addIdentity("school", sb.env);
+    mod.addIdentity("client", sb.env);
     const now = Date.now();
     const line = (days: number, site: string, kind: string) =>
       JSON.stringify({ ts: new Date(now - days * 86_400_000).toISOString(), site, kind, markers: [] });
     const log = [line(1, "a.example", "captcha"), line(2, "a.example", "verify"), line(9, "b.example", "block")].join(
       "\n",
     );
-    sb.write(".local/state/turno/browser/identities/school/reputation.jsonl", `${log}\n`);
+    sb.write(".local/state/turno/browser/identities/client/reputation.jsonl", `${log}\n`);
     const cmd = browserCommand(deps(real));
 
     const io = fakeIo(sb.env);
-    expect(await cmd.run(["reputation", "school"], io)).toBe(0);
+    expect(await cmd.run(["reputation", "client"], io)).toBe(0);
     const text = io.lines.join("\n");
-    expect(text).toMatch(/^browser:school$/m);
+    expect(text).toMatch(/^browser:client$/m);
     expect(text).toMatch(/a\.example +2 +1 +1 +0 +2 +0 +up/);
     expect(text).toMatch(/b\.example +1 +0 +0 +1 +0 +1 +down/);
 
     const json = fakeIo(sb.env);
-    expect(await cmd.run(["reputation", "browser:school", "--json"], json)).toBe(0);
+    expect(await cmd.run(["reputation", "browser:client", "--json"], json)).toBe(0);
     expect(JSON.parse(json.lines.join("\n"))[0]).toMatchObject({
       schemaVersion: 1,
-      id: "browser:school",
+      id: "browser:client",
       total: 3,
-      file: "~/.local/state/turno/browser/identities/school/reputation.jsonl",
+      file: "~/.local/state/turno/browser/identities/client/reputation.jsonl",
     });
     const picked = fakeIo(sb.env);
-    expect(await cmd.run(["reputation", "school", "--json=id,total"], picked)).toBe(0);
-    expect(JSON.parse(picked.lines.join("\n"))).toEqual([{ schemaVersion: 1, id: "browser:school", total: 3 }]);
+    expect(await cmd.run(["reputation", "client", "--json=id,total"], picked)).toBe(0);
+    expect(JSON.parse(picked.lines.join("\n"))).toEqual([{ schemaVersion: 1, id: "browser:client", total: 3 }]);
     await expect(cmd.run(["reputation", "nope"], fakeIo(sb.env))).rejects.toThrow(/identity "nope" does not exist/);
 
     // The api column shows once a refused fetch or XHR is logged.
@@ -571,9 +571,9 @@ describe("turno browser reputation", () => {
       host: "c.example",
       status: 429,
     };
-    sb.write(".local/state/turno/browser/identities/school/reputation.jsonl", `${log}\n${JSON.stringify(api)}\n`);
+    sb.write(".local/state/turno/browser/identities/client/reputation.jsonl", `${log}\n${JSON.stringify(api)}\n`);
     const withApi = fakeIo(sb.env);
-    expect(await cmd.run(["reputation", "school"], withApi)).toBe(0);
+    expect(await cmd.run(["reputation", "client"], withApi)).toBe(0);
     expect(withApi.lines.join("\n")).toMatch(/^ +site +total +captcha +verify +block +api +7d/m);
     expect(withApi.lines.join("\n")).toMatch(/c\.example +1 +0 +0 +0 +1 +1 +0 +up/);
   });

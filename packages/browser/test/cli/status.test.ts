@@ -18,29 +18,29 @@ beforeEach(async () => {
 });
 afterEach(() => sb.cleanup());
 
-function school(): void {
-  api.addIdentity("school", sb.env);
+function client(): void {
+  api.addIdentity("client", sb.env);
   api.writeIdentitySettings(
-    "school",
+    "client",
     { timezone: "Europe/Madrid", languages: ["es-ES", "en"], humanize: { level: "light" }, resources: "low" },
     sb.env,
   );
-  mkdirSync(identityStateDir("school", sb.env), { recursive: true });
+  mkdirSync(identityStateDir("client", sb.env), { recursive: true });
   writeFileSync(
-    join(identityStateDir("school", sb.env), "login.json"),
+    join(identityStateDir("client", sb.env), "login.json"),
     JSON.stringify({ at: "2026-11-19T15:00:00.000Z", sites: ["canvas.example.edu"] }),
   );
-  mkdirSync(join(identityDir("school", sb.env), "Default", "Network"), { recursive: true });
-  const db = new DatabaseSync(join(identityDir("school", sb.env), "Default", "Network", "Cookies"));
+  mkdirSync(join(identityDir("client", sb.env), "Default", "Network"), { recursive: true });
+  const db = new DatabaseSync(join(identityDir("client", sb.env), "Default", "Network", "Cookies"));
   db.exec("CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT)");
   db.exec("INSERT INTO cookies VALUES ('.canvas.example.edu', 'sid', 'cookie-value-never-shown')");
   db.close();
-  touchLastUsed("school", sb.env, new Date("2026-11-20T18:00:00.000Z"));
+  touchLastUsed("client", sb.env, new Date("2026-11-20T18:00:00.000Z"));
   sb.write(
     ".claude.json",
     JSON.stringify({
       mcpServers: {
-        "browser-school": { command: "turno-browser-mcp", args: ["--identity", "school"] },
+        "browser-client": { command: "turno-browser-mcp", args: ["--identity", "client"] },
         "browser-use": { command: "uvx", args: ["browser-use", "--mcp"] },
       },
     }),
@@ -49,7 +49,7 @@ function school(): void {
 
 describe("turno-browser status", () => {
   it("reports each identity as JSON (settings, sign-ins, cookie hosts, last use, agents), or the one asked for", async () => {
-    school();
+    client();
     api.addIdentity("work", sb.env);
     const io = fakeIo(sb.env);
     expect(await cli(api).run("status", ["--json"], io)).toBe(0);
@@ -58,10 +58,10 @@ describe("turno-browser status", () => {
     const r = JSON.parse(text);
     expect(r.schemaVersion).toBeDefined();
     expect(r.version).toMatch(/^\d+\.\d+\.\d+/);
-    expect(r.identities.map((i: { id: string }) => i.id)).toEqual(["school", "work"]);
+    expect(r.identities.map((i: { id: string }) => i.id)).toEqual(["client", "work"]);
     expect(r.identities[0]).toMatchObject({
-      id: "school",
-      profile: join("~", identityDir("school", sb.env).slice(sb.home.length + 1)),
+      id: "client",
+      profile: join("~", identityDir("client", sb.env).slice(sb.home.length + 1)),
       settings: {
         timezone: "Europe/Madrid",
         languages: ["es-ES", "en"],
@@ -75,7 +75,7 @@ describe("turno-browser status", () => {
       signedIn: { at: "2026-11-19T15:00:00.000Z", sites: ["canvas.example.edu"] },
       cookieHosts: ["canvas.example.edu"],
       lastUsed: "2026-11-20T18:00:00.000Z",
-      agents: [{ agent: "claude-code", server: "browser-school", file: join("~", ".claude.json") }],
+      agents: [{ agent: "claude-code", server: "browser-client", file: join("~", ".claude.json") }],
     });
     // Without the key, the preset is decided at launch, and the default says where it came from.
     expect(r.identities[1].settings.resources).toBe("auto");
@@ -88,10 +88,10 @@ describe("turno-browser status", () => {
     expect(r.identities[1]).toMatchObject({ id: "work", signedIn: null, cookieHosts: [], lastUsed: null, agents: [] });
 
     const one = fakeIo(sb.env);
-    expect(await cli(api).run("status", ["school", "--json"], one)).toBe(0);
-    expect(JSON.parse(one.lines.join("\n")).identities.map((i: { id: string }) => i.id)).toEqual(["school"]);
+    expect(await cli(api).run("status", ["client", "--json"], one)).toBe(0);
+    expect(JSON.parse(one.lines.join("\n")).identities.map((i: { id: string }) => i.id)).toEqual(["client"]);
     const human = fakeIo(sb.env);
-    expect(await cli(api).run("status", ["school"], human)).toBe(0);
+    expect(await cli(api).run("status", ["client"], human)).toBe(0);
     expect(human.lines.join("\n")).toContain("low-resource preset");
     await expect(cli(api).run("status", ["nobody"], fakeIo(sb.env))).rejects.toThrow(/does not exist/);
   });

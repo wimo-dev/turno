@@ -10,7 +10,7 @@ let api: BrowserFunctions;
 beforeEach(async () => {
   sb = sandbox();
   api = await real();
-  api.addIdentity("school", sb.env);
+  api.addIdentity("work", sb.env);
 });
 afterEach(() => sb.cleanup());
 
@@ -25,22 +25,22 @@ async function run(...args: string[]) {
 describe("reputation: who saw a site's lines, and one site", () => {
   it("names the engine and browser per site, unknown for lines from before, and keeps one site with --site", async () => {
     const cap = { kind: "captcha" as const, markers: ["captcha"] };
-    recordChallenge("school", sb.env, { site: "mail.example.com", ...cap });
-    recordChallenge("school", sb.env, { site: "mail.example.com", ...cap, engine: "chrome", browser: "chrome" });
-    recordChallenge("school", sb.env, { site: "example.com", ...cap, engine: "camoufox" });
+    recordChallenge("work", sb.env, { site: "mail.example.com", ...cap });
+    recordChallenge("work", sb.env, { site: "mail.example.com", ...cap, engine: "chrome", browser: "chrome" });
+    recordChallenge("work", sb.env, { site: "example.com", ...cap, engine: "camoufox" });
     const block = { host: "other.example", path: "/a", status: 429, confidence: "possible" as const };
-    recordApiBlock("school", sb.env, {
+    recordApiBlock("work", sb.env, {
       site: "other.example",
       kind: "api-block",
       ...block,
       engine: "chrome",
       browser: "other",
     });
-    const text = await run("school");
+    const text = await run("work");
     expect(text.out).toMatch(/mail\.example\.com .*unknown 1, Google Chrome 1$/m);
     expect(text.out).toMatch(/^ *example\.com .*camoufox 1$/m);
     expect(text.out).toMatch(/other\.example .*another browser 1$/m);
-    const one = await run("school", "--site", "https://www.Example.com/x", "--json");
+    const one = await run("work", "--site", "https://www.Example.com/x", "--json");
     expect(JSON.parse(one.out)[0].sites.map((s: { site: string; seenBy: unknown }) => [s.site, s.seenBy])).toEqual([
       ["example.com", [{ engine: "camoufox", browser: null, count: 1 }]],
       [
@@ -51,14 +51,14 @@ describe("reputation: who saw a site's lines, and one site", () => {
         ],
       ],
     ]);
-    expect((await run("school", "--site", "nothing.example")).out).toContain(
+    expect((await run("work", "--site", "nothing.example")).out).toContain(
       "no challenges recorded for nothing.example",
     );
-    expect((await run("school", "--site", "http://")).code).toMatch(/--site takes a host like example\.com/);
+    expect((await run("work", "--site", "http://")).code).toMatch(/--site takes a host like example\.com/);
   });
 
   it("counts a line whose engine or browser is not a known value as unknown, and never prints it", async () => {
-    recordChallenge("school", sb.env, {
+    recordChallenge("work", sb.env, {
       site: "example.com",
       kind: "captcha",
       markers: ["captcha"],
@@ -80,10 +80,10 @@ describe("reputation: who saw a site's lines, and one site", () => {
         ...seen,
       }),
     );
-    appendFileSync(reputationPath("school", sb.env), `${lines.join("\n")}\n`);
-    const text = await run("school");
+    appendFileSync(reputationPath("work", sb.env), `${lines.join("\n")}\n`);
+    const text = await run("work");
     expect(text.out).toMatch(/example\.com .*Microsoft Edge 1, unknown 4$/m);
-    const json = await run("school", "--json");
+    const json = await run("work", "--json");
     expect(JSON.parse(json.out)[0].sites[0].seenBy).toEqual([
       { engine: "chrome", browser: "edge", count: 1 },
       { engine: null, browser: null, count: 4 },

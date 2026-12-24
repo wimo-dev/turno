@@ -55,12 +55,12 @@ gets back, not the CLI's own system context.
 
 ```sh
 # a chat completions API, used when the client does not offer sampling
-turno-browser set school --act-provider chat-completions \
+turno-browser set work --act-provider chat-completions \
   --act-endpoint https://models.example.com/v1 --act-model <model> --act-key keychain:act-model
 # the key, asked with a hidden prompt
 turno-browser secret set act-model
 # back to the default order
-turno-browser set school --no-act
+turno-browser set work --no-act
 ```
 
 A provider in identity.json replaces steps 2 and 3: MCP sampling still comes first unless

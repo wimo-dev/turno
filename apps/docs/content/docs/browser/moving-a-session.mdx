@@ -4,8 +4,8 @@ description: "Take an identity's signed-in session to another machine in one enc
 ---
 
 ```sh
-turno-browser export school --out school.session --expires 2d
-turno-browser import school.session --as school-laptop
+turno-browser export work --out work.session --expires 2d
+turno-browser import work.session --as work-laptop
 ```
 
 The export holds the identity's cookies, localStorage and IndexedDB, and its settings (identity.json), encrypted with a passphrase of 12 characters or more that you type (asked twice, and asked again when it is too short or the two differ), or the first line of stdin. It is refused after its expiry (7 days by default, at most 90). It holds the vault only with `--with-vault` (see below). Importing into an identity that exists replaces its session and settings, so turno asks first (or needs `--yes`). The file's header is part of what is checked: import takes the scrypt parameters `r` 8 and `p` 1 as export writes them, `N` a power of 2 up to export's 2^17 (about 128 MiB of memory), a 12-byte IV and a 16-byte tag, and refuses any other header before it derives a key.
@@ -15,8 +15,8 @@ Import restores the settings (locale, languages, region, time zone, humanize lev
 ## Moving the vault too
 
 ```sh
-turno-browser export school --out school.session --with-vault
-turno-browser import school.session
+turno-browser export work --out work.session --with-vault
+turno-browser import work.session
 ```
 
 With `--with-vault` the file also holds the identity's vault: each site's username, password, TOTP secret and passkeys, with each passkey's sign count, last use and revoked state. Before it asks for the passphrase, export warns that the file and its passphrase together sign in to every site in the vault, and its summary counts the sites and passkeys it holds. Keep the file and the passphrase apart, and delete the file once it is imported.

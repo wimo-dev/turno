@@ -37,17 +37,17 @@ function sleeper(): { pid: number; kill(): void } {
 
 describe("runtime lock", () => {
   it("is written under the identity's state folder, mode 600, and removed on release", () => {
-    const held = acquireRuntimeLock("school", sb.env, { holder: "mcp", now: T0 });
-    const file = runtimeLockPath("school", sb.env);
-    expect(file).toBe(join(sb.home, ".local", "state", "turno", "browser", "identities", "school", "lock.json"));
+    const held = acquireRuntimeLock("client", sb.env, { holder: "mcp", now: T0 });
+    const file = runtimeLockPath("client", sb.env);
+    expect(file).toBe(join(sb.home, ".local", "state", "turno", "browser", "identities", "client", "lock.json"));
     expectMode(file, 0o600);
-    expect(readRuntimeLock("school", sb.env)).toEqual({
+    expect(readRuntimeLock("client", sb.env)).toEqual({
       nodePid: process.pid,
       holder: "mcp",
       startedAt: T0.toISOString(),
     });
     held.update({ chromePid: 4242, pgid: 4242 });
-    expect(readRuntimeLock("school", sb.env)).toEqual({
+    expect(readRuntimeLock("client", sb.env)).toEqual({
       nodePid: process.pid,
       chromePid: 4242,
       pgid: 4242,
@@ -62,21 +62,21 @@ describe("runtime lock", () => {
   it("refuses a second holder while the first is alive, naming it and how to stop it", () => {
     const other = sleeper();
     try {
-      const file = runtimeLockPath("school", sb.env);
-      acquireRuntimeLock("school", sb.env, { holder: "mcp", nodePid: other.pid, now: T0 }).update({
+      const file = runtimeLockPath("client", sb.env);
+      acquireRuntimeLock("client", sb.env, { holder: "mcp", nodePid: other.pid, now: T0 }).update({
         chromePid: 777,
         pgid: 777,
       });
       let error: unknown;
       try {
-        acquireRuntimeLock("school", sb.env, { holder: "mcp" });
+        acquireRuntimeLock("client", sb.env, { holder: "mcp" });
       } catch (err) {
         error = err;
       }
       expect(error).toBeInstanceOf(IdentityInUseError);
       const message = (error as Error).message;
       expect(message).toContain(
-        `browser identity "school" is in use by turno-browser-mcp (pid ${other.pid}, Chrome pid 777) since ${T0.toISOString()}`,
+        `browser identity "client" is in use by turno-browser-mcp (pid ${other.pid}, Chrome pid 777) since ${T0.toISOString()}`,
       );
       expect(message).toContain(stopCommand(other.pid!));
       expect(JSON.parse(readFileSync(file, "utf8")).nodePid).toBe(other.pid);
@@ -94,39 +94,39 @@ describe("runtime lock", () => {
 
   it("takes over a lock whose process is gone, or a file that is not a lock", async () => {
     const gone = sleeper();
-    acquireRuntimeLock("school", sb.env, { holder: "mcp", nodePid: gone.pid });
+    acquireRuntimeLock("client", sb.env, { holder: "mcp", nodePid: gone.pid });
     gone.kill();
     await new Promise((r) => setTimeout(r, 200));
-    expect(runtimeLockAlive(readRuntimeLock("school", sb.env)!)).toBe(false);
-    const held = acquireRuntimeLock("school", sb.env, { holder: "mcp" });
-    expect(readRuntimeLock("school", sb.env)!.nodePid).toBe(process.pid);
+    expect(runtimeLockAlive(readRuntimeLock("client", sb.env)!)).toBe(false);
+    const held = acquireRuntimeLock("client", sb.env, { holder: "mcp" });
+    expect(readRuntimeLock("client", sb.env)!.nodePid).toBe(process.pid);
     held.release();
 
-    writeFileSync(runtimeLockPath("school", sb.env), "garbage");
-    expect(readRuntimeLock("school", sb.env)).toBeUndefined();
-    acquireRuntimeLock("school", sb.env, { holder: "mcp" }).release();
+    writeFileSync(runtimeLockPath("client", sb.env), "garbage");
+    expect(readRuntimeLock("client", sb.env)).toBeUndefined();
+    acquireRuntimeLock("client", sb.env, { holder: "mcp" }).release();
   });
 
   it("lets the same process take its own lock again (a relaunch after the idle close)", () => {
-    const first = acquireRuntimeLock("school", sb.env, { holder: "mcp" });
-    const second = acquireRuntimeLock("school", sb.env, { holder: "mcp" });
+    const first = acquireRuntimeLock("client", sb.env, { holder: "mcp" });
+    const second = acquireRuntimeLock("client", sb.env, { holder: "mcp" });
     first.release();
-    expect(readRuntimeLock("school", sb.env), "a stale handle does not remove the current lock").toBeDefined();
+    expect(readRuntimeLock("client", sb.env), "a stale handle does not remove the current lock").toBeDefined();
     second.release();
-    expect(readRuntimeLock("school", sb.env)).toBeUndefined();
+    expect(readRuntimeLock("client", sb.env)).toBeUndefined();
   });
 
   it("does not remove or rewrite a lock another process took meanwhile", () => {
     const other = sleeper();
     try {
-      const mine = acquireRuntimeLock("school", sb.env, { holder: "mcp" });
+      const mine = acquireRuntimeLock("client", sb.env, { holder: "mcp" });
       writeFileSync(
-        runtimeLockPath("school", sb.env),
+        runtimeLockPath("client", sb.env),
         JSON.stringify({ nodePid: other.pid, holder: "mcp", startedAt: T0.toISOString() }),
       );
       mine.update({ chromePid: 1 });
       mine.release();
-      expect(readRuntimeLock("school", sb.env)).toEqual({
+      expect(readRuntimeLock("client", sb.env)).toEqual({
         nodePid: other.pid,
         holder: "mcp",
         startedAt: T0.toISOString(),
@@ -137,14 +137,14 @@ describe("runtime lock", () => {
   });
 
   it("makes the identity count as in use, with who holds it", () => {
-    addIdentity("school", sb.env);
-    expect(isInUse("school", sb.env)).toBe(false);
-    expect(inUseBy("school", sb.env)).toBeUndefined();
-    const held = acquireRuntimeLock("school", sb.env, { holder: "login", now: T0 });
-    expect(isInUse("school", sb.env)).toBe(true);
-    expect(inUseBy("school", sb.env)).toMatch(/in use by turno-browser login/);
+    addIdentity("client", sb.env);
+    expect(isInUse("client", sb.env)).toBe(false);
+    expect(inUseBy("client", sb.env)).toBeUndefined();
+    const held = acquireRuntimeLock("client", sb.env, { holder: "login", now: T0 });
+    expect(isInUse("client", sb.env)).toBe(true);
+    expect(inUseBy("client", sb.env)).toMatch(/in use by turno-browser login/);
     held.release();
-    expect(isInUse("school", sb.env)).toBe(false);
+    expect(isInUse("client", sb.env)).toBe(false);
   });
 });
 

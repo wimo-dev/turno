@@ -36,7 +36,7 @@ export const HELP_SUMMARY: Record<string, string> = {
   open: "open a claude.ai link with an account (default: the session's)",
   host: "other machines turno reaches over SSH or Orca: add, list, remove, doctor",
   mcp: "MCP servers behind the lazy gateway, and the gateway daemon itself",
-  identity: "who acts on outside services: service accounts (linear:work) and browser identities (browser:school)",
+  identity: "who acts on outside services: service accounts (linear:work) and browser identities (browser:client)",
   secret: "store MCP secrets in the Keychain (macOS) or the Secret Service (Linux)",
   ui: "the status line, its font and icons in every terminal",
   status: "one screen with everything: this folder, profiles and usage, sessions, mcpd and the look",

@@ -27,8 +27,8 @@ describe("cookie hosts", () => {
   it("lists each host once, without its leading dot, sorted, from either location", async () => {
     expect(await cookieHosts(join(sb.home, "none"), false)).toEqual({ hosts: [] });
     const older = join(sb.home, "older");
-    store(older, "Default/Cookies", ["school.example.edu"]);
-    expect(await cookieHosts(older, false)).toEqual({ hosts: ["school.example.edu"] });
+    store(older, "Default/Cookies", ["work.example.com"]);
+    expect(await cookieHosts(older, false)).toEqual({ hosts: ["work.example.com"] });
     const profile = join(sb.home, "profile");
     store(profile, "Default/Network/Cookies", [".github.com", "github.com", "accounts.google.com", ".example.org"]);
     const r = await cookieHosts(profile, false);

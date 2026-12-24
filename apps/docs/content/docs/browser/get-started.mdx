@@ -140,8 +140,8 @@ Ctrl-C stops at any step; each step that is done stays done.
 
 Step 1 of 3  the identity
 An identity is one Chrome profile your agent uses, with your sign-ins. Name it after what it is for.
-Name [personal]: school
-Created "school" at ~/.local/share/turno/browser/identities/school
+Name [personal]: work
+Created "work" at ~/.local/share/turno/browser/identities/work
 
 Step 2 of 3  sign in by hand once
 Chrome opens on this identity's profile. Sign in to the sites your agent needs, then close the window.
@@ -154,13 +154,13 @@ Agents found here: claude-code (Claude Code)
 Agents: claude-code, codex, cursor, copilot, gemini, antigravity, json, or none.
 Agent [claude-code]:
 This adds the browser to Claude Code:
-  claude mcp add --scope user browser-school -- turno-browser-mcp --identity school
+  claude mcp add --scope user browser-work -- turno-browser-mcp --identity work
 Run it now? [Y/n]
-Done: Claude Code has the browser "school".
+Done: Claude Code has the browser "work".
 
 Next
 Start a new Claude Code session and ask it to open https://mail.example.com.
-turno-browser doctor checks Chrome and the identity; turno-browser show school shows its settings.
+turno-browser doctor checks Chrome and the identity; turno-browser show work shows its settings.
 ```
 
 It runs the agent's own `mcp add` command only if you say yes. Cursor and `json` have no such command, so `init` prints the block to paste. `--identity`, `--agent`, `--url`, `--no-login`, `--yes` and `--dry-run` answer the questions ahead; without a terminal (a pipe, or an agent's session) it needs `--identity` and `--agent`, skips the sign-in and prints the agent's command instead of running it.
@@ -172,25 +172,25 @@ The rest of this page does the same three steps one command at a time.
 An identity is one persistent Chrome profile. Give it a name you will recognize:
 
 ```sh
-turno-browser add school
+turno-browser add work
 ```
 
 ```text
-identity "school" ready at ~/.local/share/turno/browser/identities/school
-settings (time zone, languages, health check) in ~/.local/share/turno/browser/identities/school.json
+identity "work" ready at ~/.local/share/turno/browser/identities/work
+settings (time zone, languages, health check) in ~/.local/share/turno/browser/identities/work.json
 
 Next:
-  turno-browser login school
+  turno-browser login work
       sign in to your sites by hand once; the cookies stay in the profile
-  turno-browser setup claude-code --identity school
+  turno-browser setup claude-code --identity work
       prints how Claude Code gets this browser (also codex, cursor, copilot, gemini, antigravity, json)
-Any other MCP client runs: turno-browser-mcp --identity school
+Any other MCP client runs: turno-browser-mcp --identity work
 ```
 
 ## Sign in once
 
 ```sh
-turno-browser login school
+turno-browser login work
 ```
 
 The identity's Chrome opens on a short page that says what to do. Sign in to your sites by hand, then close the window. `--url https://mail.example.com` opens a site directly.
@@ -206,17 +206,17 @@ The cookies stay in that profile, so the agent starts signed in. The profile now
 `turno-browser setup` prints how one agent gets the identity. It writes nothing: you run the command or paste the block yourself.
 
 ```sh
-turno-browser setup claude-code --identity school
+turno-browser setup claude-code --identity work
 ```
 
 ```text
-Run this once to give Claude Code the browser identity "school":
+Run this once to give Claude Code the browser identity "work":
 
-claude mcp add --scope user browser-school -- turno-browser-mcp --identity school
+claude mcp add --scope user browser-work -- turno-browser-mcp --identity work
 
 --scope user adds it to every project; leave it out to add it to the current folder only.
-Subagents that run turno-browser do share the agent's session and tab; give each its own: TURNO_BROWSER_SESSION=<subagent> turno-browser do school <action>.
-Start a new agent session to load it. Sign in to your sites once with turno-browser login school.
+Subagents that run turno-browser do share the agent's session and tab; give each its own: TURNO_BROWSER_SESSION=<subagent> turno-browser do work <action>.
+Start a new agent session to load it. Sign in to your sites once with turno-browser login work.
 ```
 
 | Agent | `setup` prints |
@@ -243,10 +243,10 @@ You can also try it from a terminal, without an agent:
 
 ```sh
 # starts the background server if needed
-turno-browser do school open https://example.com
+turno-browser do work open https://example.com
 # the page's tree, with refs like e12
-turno-browser do school snapshot
-turno-browser do school end
+turno-browser do work snapshot
+turno-browser do work end
 ```
 
 [Actions and the shell](/docs/browser/actions#from-the-shell) has every action of `do`.
@@ -266,8 +266,8 @@ If you use turno, its gateway runs the browser server for you: one server for ev
 ```sh
 npm install --global turno-cli turno-browser
 # the identity, and its mcp.toml entry
-turno identity add browser:school
-turno identity login browser:school
+turno identity add browser:work
+turno identity login browser:work
 ```
 
 With turno installed, most `turno-browser <command>` on these pages also run as `turno browser <command>`, and `turno browser --help` lists them. Both CLIs accept `list` and `identities`; `turno browser --help` shows `identities`. `setup`, `init`, `secret`, `sessions`, `tabs`, `background` and `completion` do not run under turno. The guide [Let an agent use my signed-in browser](/docs/guides/signed-in-browser) goes through it.

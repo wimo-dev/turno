@@ -6,7 +6,7 @@ import { ctx, fakeIo, real } from "./helpers.js";
 
 afterEach(() => void vi.useRealTimers());
 
-const old = { v: 1, pid: 3131, identity: "school", version: "0.0.0", startedAt: "2026-12-13T10:00:00.000Z" };
+const old = { v: 1, pid: 3131, identity: "work", version: "0.0.0", startedAt: "2026-12-13T10:00:00.000Z" };
 const state = { ...old, idleMs: 420_000, headless: true, transport: "socket", socket: "s" } as BackgroundState;
 
 /**
@@ -29,7 +29,7 @@ async function restartWith(startedAgain: (old: BackgroundState) => BackgroundSta
     },
   };
   const io = fakeIo({});
-  return { run: backgroundCommand(ctx(api)).run(["restart", "school"], io), io, starts };
+  return { run: backgroundCommand(ctx(api)).run(["restart", "work"], io), io, starts };
 }
 
 describe("background restart", () => {
@@ -56,7 +56,7 @@ describe("background restart", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
     const { run, starts } = await restartWith((s) => s);
     const failed = expect(run).rejects.toThrow(
-      `the background server of "school" (pid ${old.pid}) was stopped and has not exited 10 s later`,
+      `the background server of "work" (pid ${old.pid}) was stopped and has not exited 10 s later`,
     );
     await vi.advanceTimersByTimeAsync(10_100);
     await failed;

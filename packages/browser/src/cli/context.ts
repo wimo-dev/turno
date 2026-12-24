@@ -166,7 +166,7 @@ export function standaloneHost(doDeps: BackgroundDoDeps = defaultBackgroundDoDep
   return {
     names: STANDALONE_NAMES,
     footer: `Identities are persistent Chrome profiles that turno-browser-mcp serves to your coding agents.
-Ids use lowercase letters, digits, "-" and "_", for example "school". Every identity keeps its
+Ids use lowercase letters, digits, "-" and "_", for example "work". Every identity keeps its
 settings in identity.json (turno-browser show <id>), its sign-ins in its own profile, and its
 credentials in the secret store (turno-browser vault).`,
     addSummary: "create an identity (pinned to this time zone) and print how an agent uses it",

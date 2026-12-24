@@ -2,7 +2,7 @@ import { BROWSER_NAMES_VAR, TURNO_NAMES as CORE_TURNO_NAMES, withTurnoNames } fr
 
 /**
  * How the commands a message suggests are typed. turno-browser's own commands work for every
- * install, so messages name them by default (`turno-browser login school`), the MCP server's
+ * install, so messages name them by default (`turno-browser login work`), the MCP server's
  * included. When turno-cli runs the identity commands as `turno browser <cmd>` and
  * `turno identity ... browser:<id>`, its host sets turno's names for that process, so its
  * hints, errors and doctor fixes keep naming the commands the person typed. A server turno
@@ -17,7 +17,7 @@ export interface CliNames {
   browser: string;
   /** The word messages put before a subcommand name: "" or "browser ". */
   subject: string;
-  /** How a command on one identity is typed: `turno-browser add school`, `turno identity add browser:school`. */
+  /** How a command on one identity is typed: `turno-browser add work`, `turno identity add browser:work`. */
   identity(sub: string, id: string): string;
   /** How a person stores a secret store item that a `keychain:<item>` reference names. */
   secretSet(item: string): string;

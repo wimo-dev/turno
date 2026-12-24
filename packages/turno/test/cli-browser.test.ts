@@ -108,9 +108,9 @@ describe("turno browser", () => {
   it("rejects unknown flags and extra arguments", async () => {
     const { cmd } = setup();
     await expect(cmd.run(["bench", "--bogus", "--yes"], fakeIo(sb.env))).rejects.toThrow(/unknown option --bogus/);
-    await expect(cmd.run(["add", "school", "--bogus"], fakeIo(sb.env))).rejects.toThrow(/unknown option --bogus/);
-    await expect(cmd.run(["add", "school", "extra"], fakeIo(sb.env))).rejects.toThrow(/unexpected argument/);
-    await expect(cmd.run(["login", "school", "--url"], fakeIo(sb.env))).rejects.toThrow(/--url needs a value/);
+    await expect(cmd.run(["add", "work", "--bogus"], fakeIo(sb.env))).rejects.toThrow(/unknown option --bogus/);
+    await expect(cmd.run(["add", "work", "extra"], fakeIo(sb.env))).rejects.toThrow(/unexpected argument/);
+    await expect(cmd.run(["login", "work", "--url"], fakeIo(sb.env))).rejects.toThrow(/--url needs a value/);
     await expect(cmd.run(["nope"], fakeIo(sb.env))).rejects.toThrow(/unknown browser command/);
   });
 
@@ -185,10 +185,10 @@ describe("turno browser", () => {
   it("adds an identity, and --dry-run writes nothing", async () => {
     const { cmd, calls } = setup();
     const io = fakeIo(sb.env);
-    expect(await cmd.run(["add", "school", "--dry-run"], io)).toBe(0);
+    expect(await cmd.run(["add", "work", "--dry-run"], io)).toBe(0);
     expect(calls.added).toEqual([]);
-    expect(await cmd.run(["add", "school"], io)).toBe(0);
-    expect(calls.added).toEqual(["school"]);
+    expect(await cmd.run(["add", "work"], io)).toBe(0);
+    expect(calls.added).toEqual(["work"]);
     await expect(cmd.run(["add", "Bad Id"], fakeIo(sb.env))).rejects.toThrow(/invalid identity/);
   });
 });
@@ -202,15 +202,15 @@ describe("turno identity with browser identities", () => {
   it("passes --yes and --json of a browser identity's remove on to turno-browser", async () => {
     const { deps } = setup({ load: async () => browserPackage });
     prev = setBrowserDeps(deps);
-    expect(await identity.run(["add", "browser:school"], fakeIo(sb.env))).toBe(0);
-    await expect(identity.run(["remove", "browser:school"], fakeIo(sb.env))).rejects.toThrow(/pass --yes/);
+    expect(await identity.run(["add", "browser:work"], fakeIo(sb.env))).toBe(0);
+    await expect(identity.run(["remove", "browser:work"], fakeIo(sb.env))).rejects.toThrow(/pass --yes/);
     const dry = fakeIo(sb.env);
-    expect(await identity.run(["remove", "browser:school", "--dry-run"], dry)).toBe(0);
-    expect(dry.lines.join("\n")).toContain('(dry run) This deletes browser identity "school"');
+    expect(await identity.run(["remove", "browser:work", "--dry-run"], dry)).toBe(0);
+    expect(dry.lines.join("\n")).toContain('(dry run) This deletes browser identity "work"');
     const io = fakeIo(sb.env);
-    expect(await identity.run(["remove", "browser:school", "--yes", "--json"], io)).toBe(0);
-    expect(JSON.parse(io.lines.join("\n"))).toMatchObject({ identity: "school", complete: true });
-    expect(browserPackage.identityExists("school", sb.env)).toBe(false);
+    expect(await identity.run(["remove", "browser:work", "--yes", "--json"], io)).toBe(0);
+    expect(JSON.parse(io.lines.join("\n"))).toMatchObject({ identity: "work", complete: true });
+    expect(browserPackage.identityExists("work", sb.env)).toBe(false);
   });
 
   it("suggests turno identity add in the empty state", async () => {
@@ -231,21 +231,21 @@ describe("turno identity with browser identities", () => {
     expect(await identity.run(["list"], io)).toBe(0);
     expect(io.lines.join("\n")).toMatch(/turno-browser is not installed: npm install --global turno-browser/);
     const add = fakeIo(sb.env);
-    await expect(identity.run(["add", "browser:school"], add)).rejects.toThrow(/turno-browser/);
+    await expect(identity.run(["add", "browser:work"], add)).rejects.toThrow(/turno-browser/);
     expect(add.errors.join("\n")).toBe(`turno: ${NOT_INSTALLED}`);
   });
 
   it("parses browser flags strictly and passes --url to login", async () => {
     const { deps, calls } = setup();
     prev = setBrowserDeps(deps);
-    await expect(identity.run(["add", "browser:school", "--bogus"], fakeIo(sb.env))).rejects.toThrow(
+    await expect(identity.run(["add", "browser:work", "--bogus"], fakeIo(sb.env))).rejects.toThrow(
       /unknown option --bogus/,
     );
-    await expect(identity.run(["login", "browser:school", "--bogus"], fakeIo(sb.env))).rejects.toThrow(
+    await expect(identity.run(["login", "browser:work", "--bogus"], fakeIo(sb.env))).rejects.toThrow(
       /unknown option --bogus/,
     );
-    expect(await identity.run(["login", "browser:school", "--url", "https://example.com"], fakeIo(sb.env))).toBe(0);
-    expect(calls.login).toEqual([{ id: "school", url: "https://example.com" }]);
+    expect(await identity.run(["login", "browser:work", "--url", "https://example.com"], fakeIo(sb.env))).toBe(0);
+    expect(calls.login).toEqual([{ id: "work", url: "https://example.com" }]);
     const help = fakeIo(sb.env);
     expect(await identity.run(["add", "--help"], help)).toBe(0);
     expect(help.lines.join("\n")).toMatch(/turno identity add/);

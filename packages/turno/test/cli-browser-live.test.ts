@@ -25,7 +25,7 @@ const LINK = "http://127.0.0.1:43210/?code=one-time-code-for-the-test";
 
 function status(over: Partial<LiveStatus> = {}): LiveStatus {
   return {
-    identity: "school",
+    identity: "work",
     pid: 4242,
     port: 43210,
     started: "2026-11-19T06:00:00.000Z",
@@ -99,63 +99,63 @@ async function browser(args: string[], f?: Fake) {
 
 describe("turno browser set --live", () => {
   it("turns the live view on with a wait, refuses a bad wait as its flag, shows it, and turns it off", async () => {
-    expect((await browser(["add", "school"])).code).toBe("0");
-    expect((await browser(["set", "school", "--live", "true", "--live-wait", "90s"])).code).toBe("0");
-    expect(JSON.parse(readFileSync(settingsFile("school"), "utf8"))).toMatchObject({
+    expect((await browser(["add", "work"])).code).toBe("0");
+    expect((await browser(["set", "work", "--live", "true", "--live-wait", "90s"])).code).toBe("0");
+    expect(JSON.parse(readFileSync(settingsFile("work"), "utf8"))).toMatchObject({
       version: 10,
       live: { enabled: true, wait: "90s" },
     });
-    expect((await browser(["show", "school"])).out).toMatch(
-      /live view\s+on \(turno browser live school\); a paused call waits up to 90s/,
+    expect((await browser(["show", "work"])).out).toMatch(
+      /live view\s+on \(turno browser live work\); a paused call waits up to 90s/,
     );
-    expect((await browser(["set", "school", "--live-wait", "1s"])).code).toMatch(
+    expect((await browser(["set", "work", "--live-wait", "1s"])).code).toMatch(
       /^--live-wait must be a duration from "5s" to "30m"/,
     );
-    expect((await browser(["set", "school", "--live", "maybe"])).code).toMatch(/--live must be true or false/);
-    expect((await browser(["set", "school", "--no-live", "--live", "true"])).code).toMatch(/--no-live does not go/);
-    expect((await browser(["set", "school", "--no-live"])).code).toBe("0");
-    expect(JSON.parse(readFileSync(settingsFile("school"), "utf8")).live).toBeUndefined();
+    expect((await browser(["set", "work", "--live", "maybe"])).code).toMatch(/--live must be true or false/);
+    expect((await browser(["set", "work", "--no-live", "--live", "true"])).code).toMatch(/--no-live does not go/);
+    expect((await browser(["set", "work", "--no-live"])).code).toBe("0");
+    expect(JSON.parse(readFileSync(settingsFile("work"), "utf8")).live).toBeUndefined();
   });
 });
 
 describe("turno browser live, pause and resume", () => {
   it("says that no server runs, or how to turn the view on, when there is nothing to talk to", async () => {
-    await browser(["add", "school"]);
+    await browser(["add", "work"]);
     // On by default: without a server there is just nothing to talk to yet.
-    expect((await browser(["pause", "school"])).code).toMatch(/^no turno-browser-mcp serves "school" right now/);
-    await browser(["set", "school", "--live", "false"]);
-    expect((await browser(["live", "school"])).code).toBe(
-      'the live view is off for "school". Turn it on with turno browser set school --live true; it starts with the next turno-browser-mcp for this identity.',
+    expect((await browser(["pause", "work"])).code).toMatch(/^no turno-browser-mcp serves "work" right now/);
+    await browser(["set", "work", "--live", "false"]);
+    expect((await browser(["live", "work"])).code).toBe(
+      'the live view is off for "work". Turn it on with turno browser set work --live true; it starts with the next turno-browser-mcp for this identity.',
     );
     expect((await browser(["live", "nobody"])).code).toMatch(/identity "nobody" does not exist/);
   });
 
   it("opens the view with a one-time link it never prints, and --no-open and --json leave it shut", async () => {
-    await browser(["add", "school"]);
+    await browser(["add", "work"]);
     const f = await fake(status());
-    const out = await browser(["live", "school"], f);
+    const out = await browser(["live", "work"], f);
     expect(out.code).toBe("0");
     expect(f.opened).toEqual([LINK]);
-    expect(out.out).toMatch(/school\s+the agent is idle/);
+    expect(out.out).toMatch(/work\s+the agent is idle/);
     expect(out.out).toContain("Inbox");
     expect(`${out.out}\n${out.err}`).not.toContain("code=");
     expect(out.err).toContain("the link works once");
 
     const shut = await fake(status());
-    expect((await browser(["live", "school", "--no-open"], shut)).code).toBe("0");
+    expect((await browser(["live", "work", "--no-open"], shut)).code).toBe("0");
     expect(shut.opened).toEqual([]);
     expect(shut.calls).not.toContain("link");
-    const json = await browser(["live", "school", "--json"], shut);
-    expect(JSON.parse(json.out)).toMatchObject({ identity: "school", view: { available: true }, wait: 120_000 });
+    const json = await browser(["live", "work", "--json"], shut);
+    expect(JSON.parse(json.out)).toMatchObject({ identity: "work", view: { available: true }, wait: 120_000 });
     expect(shut.opened).toEqual([]);
   });
 
   it("does not open a view in read mode or attach mode, and says why", async () => {
-    await browser(["add", "school"]);
+    await browser(["add", "work"]);
     const reason =
       "Read mode (Lightpanda) renders no pixels, so there is nothing to show. Pause and resume still work.";
     const f = await fake(status({ engine: "lightpanda", view: { available: false, reason, headless: true } }));
-    const out = await browser(["live", "school"], f);
+    const out = await browser(["live", "work"], f);
     expect(out.code).toBe("0");
     expect(out.out).toContain(reason);
     expect(f.opened).toEqual([]);
@@ -163,17 +163,17 @@ describe("turno browser live, pause and resume", () => {
   });
 
   it("pauses and resumes, and says what the agent does meanwhile", async () => {
-    await browser(["add", "school"]);
+    await browser(["add", "work"]);
     const f = await fake(status());
-    const paused = await browser(["pause", "school"], f);
+    const paused = await browser(["pause", "work"], f);
     expect(paused.out).toBe(
-      'paused "school": the agent\'s next call waits up to 2m for you. Act in the browser or the live view (turno browser live school), then: turno browser resume school',
+      'paused "work": the agent\'s next call waits up to 2m for you. Act in the browser or the live view (turno browser live work), then: turno browser resume work',
     );
-    expect((await browser(["live", "school", "--no-open"], f)).out).toMatch(/paused for \d+s \(turno browser pause\)/);
-    expect((await browser(["resume", "school"], f)).out).toBe(
-      'resumed "school": the agent\'s waiting calls go on, and each is told what changed.',
+    expect((await browser(["live", "work", "--no-open"], f)).out).toMatch(/paused for \d+s \(turno browser pause\)/);
+    expect((await browser(["resume", "work"], f)).out).toBe(
+      'resumed "work": the agent\'s waiting calls go on, and each is told what changed.',
     );
-    expect((await browser(["resume", "school"], f)).out).toBe('"school" was not paused.');
+    expect((await browser(["resume", "work"], f)).out).toBe('"work" was not paused.');
     expect(f.calls.filter((c) => c === "pause" || c === "resume")).toEqual(["pause", "resume", "resume"]);
   });
 });
