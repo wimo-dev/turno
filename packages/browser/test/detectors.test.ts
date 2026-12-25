@@ -671,7 +671,7 @@ describe("attributes read by name", () => {
       expect(() => classifyChallenge(signin("alert"), { width }), String(width)).toThrow(RangeError);
   });
 
-  it("counts a page's length at any width: contents hidden on a wide window keep an article long", () => {
+  it("counts a page's length at its widest width: contents hidden on a wide window keep an article long", () => {
     const toc = Array.from({ length: 60 }, (_, i) => `<li>Section ${i + 1}: configuring the client</li>`).join("");
     const docs = (cls: string) =>
       `<html><head><title>Guide</title></head><body><nav class="${cls}"><ul>${toc}</ul></nav>` +
@@ -689,6 +689,20 @@ describe("attributes read by name", () => {
       )?.kind;
     expect(challenge(1280)).toBe("captcha");
     expect(challenge(1200)).toBe("captcha");
+    // A block page that repeats its help list for phones and desktops is as long as one copy.
+    const help = Array.from(
+      { length: 10 },
+      (_, k) =>
+        `<li><button>Topic ${k + 1}</button><p>Answers about orders, returns and delivery for region ${k + 1}.</p></li>`,
+    ).join("");
+    const block =
+      `<html><head><title>Store</title></head><body><header><div class="md:hidden"><button>Menu</button><ul>${help}</ul></div>` +
+      `<div class="hidden md:block"><ul>${help}</ul></div></header>` +
+      "<main><h1>Access denied</h1><p>Please verify you are human to continue.</p></main></body></html>";
+    for (const width of [375, 1280]) expect(classifyChallenge(block, { width }), String(width)).toBeDefined();
+    // Text nested so that it shows at no width does not make a page long.
+    const nested = `<html><body><div class="hidden md:block"><p class="md:hidden">${"x".repeat(1600)}</p></div><h1>Please verify you are human</h1></body></html>`;
+    expect(classifyChallenge(nested, { width: 1280 })).toBeDefined();
     // Text hidden at every width (a hidden block, a d-none with no breakpoint) still does not count.
     const hiddenBlock = (cls: string) =>
       classifyChallenge(

@@ -272,7 +272,8 @@ const CAPTCHA_IMAGE_MARKER = "captcha image";
 
 /**
  * Challenge pages are short: past this much visible text a phrase in the body is an article. The
- * text is counted at any window width (`textAtSomeWidth`), not only at the one the page is read at.
+ * text is counted at the widest of the common window widths (`longAtSomeWidth`), not only at the
+ * one the page is read at.
  */
 const SHORT_PAGE = 1500;
 
@@ -353,26 +354,6 @@ function hasField(shown: string): boolean {
  * link, and a script's tag without its code.
  */
 function shownOf(html: string, width: number): string {
-  return withoutElements(html, (attrs) => isHidden(attrs, width));
-}
-
-/**
- * Windows wide enough for each common breakpoint, a phone's included: a class list that shows its
- * element at one of them gives the page that text at some width.
- */
-const ANY_WIDTH = [320, 480, 576, 640, 768, 992, 1024, 1200, 1280, 1400, 1536, 1920];
-
-/**
- * The text a page has at some window width: an element its breakpoint classes hide at one width
- * and show at another counts. How long a page is does not change with the window: a docs page
- * whose contents are shown only on narrow screens is as long at 1280 as on a phone.
- */
-function textAtSomeWidth(html: string): string {
-  return withoutElements(html, (attrs) => ANY_WIDTH.every((w) => isHidden(attrs, w)));
-}
-
-/** The page's body without links, a script's code, and the elements `hidden` names. */
-function withoutElements(html: string, hidden: (attrs: string) => boolean): string {
   // A link's text names where it goes. A vendor's script is known by its src.
   const page = bodyOf(html) ?? html;
   const head = throughLast(page, /<\/script\s*>/gi);
@@ -385,7 +366,7 @@ function withoutElements(html: string, hidden: (attrs: string) => boolean): stri
   const whole = stripInvisible(code + page.slice(from));
   let shown = "";
   from = 0;
-  for (const e of elementsWhere(whole, (tag, attrs) => tag === "a" || hidden(attrs))) {
+  for (const e of elementsWhere(whole, (tag, attrs) => tag === "a" || isHidden(attrs, width))) {
     shown += `${whole.slice(from, e.from)} `;
     from = e.to;
   }
@@ -564,6 +545,36 @@ function hidingClass(value: string, at: number): boolean {
     if (beats) won.set(r.property, r);
   }
   return [...won.values()].some((r) => !r.shown);
+}
+
+/**
+ * Windows wide enough for each common breakpoint, a phone's included. A page is as long as its
+ * text at the widest of them: a docs page whose contents show only on narrow screens is long at
+ * 1280 too, and a block page that repeats its menu for phones and desktops is no longer for it.
+ */
+const ANY_WIDTH = [320, 480, 576, 640, 768, 992, 1024, 1200, 1280, 1400, 1536, 1920];
+
+/** A class attribute's value, quoted or not. */
+const CLASS_ATTR = /\sclass\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
+
+/**
+ * Whether the page has more than `limit` characters of visible text at some window width. `here`
+ * is its length at `width`. A width is read again only when the page's classes hide a different
+ * set of elements there than at every width read so far, so a page without breakpoint classes is
+ * read once.
+ */
+function longAtSomeWidth(html: string, width: number, here: number, limit: number): boolean {
+  if (here > limit) return true;
+  const classes = [...new Set(Array.from(html.matchAll(CLASS_ATTR), (m) => m[1] ?? m[2] ?? m[3] ?? ""))];
+  const hidesAt = (w: number) => classes.map((c) => (hidingClass(c, w) ? "1" : "0")).join("");
+  const read = new Set([hidesAt(width)]);
+  for (const w of ANY_WIDTH) {
+    const hides = hidesAt(w);
+    if (read.has(hides)) continue;
+    read.add(hides);
+    if (plain(textOf(shownOf(html, w))).length > limit) return true;
+  }
+  return false;
 }
 
 /** An element a person does not see: `hidden`, `aria-hidden="true"`, a hiding class, or hidden by its style. */
@@ -782,8 +793,8 @@ export function readChallenge(
       .join(" . "),
   );
   const form = passwordField(shown);
-  // A page is short at every width or at none: text its breakpoint classes hide here still counts.
-  const short = body.length <= SHORT_PAGE && plain(textOf(textAtSomeWidth(html))).length <= SHORT_PAGE;
+  // A page long at some width is long at every width: its classes may hide most of it here.
+  const short = !longAtSomeWidth(html, width, body.length, SHORT_PAGE);
   const vendors = short
     ? BLOCK_VENDORS.filter((v) => v.markup && openingRuns(shown, v.markup).some((r) => v.pattern.test(r.first))).map(
         (v) => v.marker,
