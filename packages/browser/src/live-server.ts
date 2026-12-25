@@ -500,11 +500,7 @@ export class LiveServer implements BrowserWatch {
   /** The tabs now, as the note compares them. */
   async tabStates(): Promise<TabState[]> {
     return await Promise.all(
-      this.pages().map(async (p) => {
-        // The URL after the title: both are then of the same document.
-        const title = await titleOf(p);
-        return { id: this.idOf(p), url: this.urlOf(p), title };
-      }),
+      this.pages().map(async (p) => ({ id: this.idOf(p), url: this.urlOf(p), title: await titleOf(p) })),
     );
   }
 
