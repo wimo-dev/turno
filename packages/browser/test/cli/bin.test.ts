@@ -394,6 +394,8 @@ describe("shell completion", () => {
     expect(complete("background", "stop", "s")).toEqual(["school"]);
     expect(complete("do", "school", "snap")).toEqual(["snapshot"]);
     expect(complete("show", "school", "--")).toEqual(["--json", "--help"]);
+    expect(complete("set", "work", "--color", "o")).toEqual(["ocean", "orchid"]);
+    expect(complete("--no-input", "set", "work", "--color", "o")).toEqual(["ocean", "orchid"]);
     expect(complete("import", "")).toEqual([":file"]);
     expect(complete("completion", "")).toEqual(["zsh", "bash", "fish"]);
     // Secret names come from the secret store, which completion never reads.

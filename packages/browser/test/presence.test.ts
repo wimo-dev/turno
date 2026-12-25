@@ -137,6 +137,8 @@ describe("identity color", () => {
     });
     expect(takeGlobals(["set", "work", "--color", "never"]).color).toBe("never");
     expect(() => takeGlobals(["--color", "ocean", "list"])).toThrow("use auto, always or never");
+    // A command with no --color of its own keeps the global flag's own error.
+    expect(() => takeGlobals(["list", "--color", "pink"])).toThrow("use auto, always or never");
   });
 });
 

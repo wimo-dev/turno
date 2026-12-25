@@ -59,7 +59,7 @@ import {
   systemTimezone,
 } from "./settings.js";
 import { extensionReport } from "./extensions.js";
-import { PRESENCE_OF_CURSOR, presenceOf } from "./presence.js";
+import { PALETTE_NAMES, PRESENCE_OF_CURSOR, presenceOf } from "./presence.js";
 import { mcpCommand, setupConfig } from "./cli/setup.js";
 import { type CliNames, names } from "./names.js";
 import {
@@ -492,6 +492,7 @@ function settingsFix(id: string, problem: string): string | undefined {
       ["health", "--health-url <url> --health-text <text>"],
       ["presence", "--presence auto|visual|balanced|fast|off"],
       ["cursor", "--presence auto|visual|balanced|fast|off"],
+      ["color", `--color ${PALETTE_NAMES.join("|")}`],
     ] as const
   ).find(([key]) => problem.startsWith(key))?.[1];
   return flag ? `turno identity set browser:${id} ${flag}` : undefined;

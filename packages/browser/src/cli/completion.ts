@@ -78,7 +78,7 @@ export function complete(words: readonly string[], subs: Record<string, Sub>, en
   const [name, ...rest] = before as [string, ...string[]];
   const prev = before[before.length - 1]!;
   // After set or add, --color is the identity's palette; the global one goes before the command.
-  if (prev === "--color" && (name === "set" || name === "add")) return match(PALETTE_NAMES);
+  if (prev === "--color" && before.slice(0, -1).some((w) => w === "set" || w === "add")) return match(PALETTE_NAMES);
   const value = FLAG_VALUES[prev];
   if (value && before.length > 1) {
     if (value === "file") return [":file"];
