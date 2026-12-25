@@ -221,12 +221,19 @@ describe.skipIf(reason !== undefined)(
       writeIdentitySettings("lit", { color: "fern" }, sb.env);
       const client = await start("lit", ["--cursor", "on"]);
       await call(client, "browser_navigate", { url: web.url });
-      // browser_evaluate is itself a call: the light is on and turns while it runs.
-      const light = await evaluate<{ colors: string[]; turning: string } | null>(
-        client,
-        "() => { const p = window.__turnoAgentCursor; if (!p) return null; const s = p.halo.style; return { colors: [1, 2, 3].map((i) => s.getPropertyValue('--l' + i)), turning: p.turn?.playState ?? 'none' }; }",
-      );
-      expect(light).toEqual({ colors: ["#0B7A5E", "#2EA8C9", "#8FD66A"], turning: "running" });
+      // browser_evaluate is itself a call: once its batch has reached the page, the light is on and
+      // turns, unless the system asks for reduced motion (a Windows runner can), where it stands still.
+      type Light = { colors: string[]; on: boolean; reduced: boolean; turning: string };
+      const read = () =>
+        evaluate<Light | null>(
+          client,
+          "() => { const p = window.__turnoAgentCursor; if (!p) return null; const s = p.halo.style; return { colors: [1, 2, 3].map((i) => s.getPropertyValue('--l' + i)), on: p.shell.classList.contains('on'), reduced: p.reduced, turning: p.turn?.playState ?? 'none' }; }",
+        );
+      let light = await read();
+      for (let i = 0; i < 10 && !light?.on; i++) light = await read();
+      expect(light?.on).toBe(true);
+      expect(light?.colors).toEqual(["#0B7A5E", "#2EA8C9", "#8FD66A"]);
+      expect(light?.turning).toBe(light?.reduced ? "none" : "running");
       expect((await pageLog(client)).animations).toBe(0);
     });
 
