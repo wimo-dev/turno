@@ -249,8 +249,9 @@ describe.skipIf(reason !== undefined)(
       const clicked = await call(client, "browser_click", { target: "#order", element: "Place order button" });
       expect(clicked.isError, clicked.text).toBe(true);
       expect(clicked.text).toContain('"#order" does not match any elements');
-      // The 2 s are the check's alone: the flow capture adds no read of its own.
-      expect(clicked.ms).toBeLessThan(2_900);
+      // The 2 s are the check's alone: the flow capture adds no read of its own, which would make
+      // it 4 s or more. A slow runner has taken 2942 ms for the check's 2 s.
+      expect(clicked.ms).toBeLessThan(3_500);
       await settle(2_000);
       expect(await evaluate(client, "() => document.title")).toContain('"checkout"');
     }, 60_000);
