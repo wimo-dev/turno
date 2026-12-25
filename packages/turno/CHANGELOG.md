@@ -1,5 +1,11 @@
 # turno-cli
 
+## 0.14.3
+
+### Patch Changes
+
+- dd29a09: Examples in help text and messages use the identities work, personal and client.
+
 ## 0.14.2
 
 ### Patch Changes
