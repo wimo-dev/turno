@@ -2514,7 +2514,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   ): ToolResult {
     if (!this.touchesBrowser(name)) return result;
     // The live view's timeline, else one of this server's own: it says when a session looks stuck.
-    const timeline = this.host.live?.timeline ?? (this.ownSteps ??= new Timeline(this.host.redactor));
+    if (!this.host.live && !this.ownSteps) this.ownSteps = new Timeline(this.host.redactor);
+    const timeline = this.host.live?.timeline ?? (this.ownSteps as Timeline);
     const key = session ?? DIRECT_SESSION;
     const client = this.clients.get(key) ?? this.clientInfo?.clientName;
     const ms = performance.now() - started;
