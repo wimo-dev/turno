@@ -329,7 +329,11 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     parts.shell.classList.toggle("yours", parts.paused && parts.yours);
     parts.shell.classList.toggle("stuck", stuck);
     parts.shell.classList.toggle("thinking", thinking);
-    const key = parts.busy.has(parts.lastBusy) ? parts.lastBusy : ([...parts.busy][0] ?? parts.lastBusy);
+    // Whose light it is: a session at work, else one that thinks.
+    const key = parts.busy.has(parts.lastBusy)
+      ? parts.lastBusy
+      : ([...parts.busy][0] ??
+        (parts.thinking.has(parts.lastBusy) ? parts.lastBusy : ([...parts.thinking][0] ?? parts.lastBusy)));
     // The person's turn, or their controls: sun, the same at every identity.
     const color = parts.paused ? "#F5B93A" : stuck ? "#D23C3C" : colorOf(key);
     // The colors change only while it shows: one that fades out keeps the colors it had.
@@ -350,7 +354,8 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       });
       parts.turn.play();
       // Thinking, it turns more than twice as slowly: once every 24 s (the angle it reached stays).
-      parts.turn.playbackRate = thinking ? 11 / 24 : 1;
+      const rate = thinking ? 11 / 24 : 1;
+      if (parts.turn.playbackRate !== rate) parts.turn.playbackRate = rate;
     } else if (!on && !parts.reduced) later("still", 400, () => parts.turn?.pause());
     else parts.turn?.pause();
     parts.badge.style.setProperty("--c", color);
@@ -552,7 +557,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       paused: parts.paused,
       yours: parts.yours,
       stuck: parts.stuck,
-      thinking: parts.thinking.size > 0 && parts.busy.size === 0,
+      thinking: parts.shell.classList.contains("thinking"),
       badge: parts.badgeText.textContent ?? "",
       light: [1, 2, 3].map((i) => parts.halo.style.getPropertyValue(`--l${i}`)),
       turning: parts.turn?.playState === "running",

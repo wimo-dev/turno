@@ -315,8 +315,10 @@ export class AgentCursor {
     page: Page,
     commands: OverlayCommand[],
     key: string = this.ownerOf(page),
+    /** Sent even for a session no one watches (the screenshot's hide: the page may still show light). */
+    force = false,
   ): Promise<OverlayReport | undefined> {
-    if (page.isClosed() || this.options.blocked?.(page) || this.isQuiet(key)) return undefined;
+    if (page.isClosed() || this.options.blocked?.(page) || (!force && this.isQuiet(key))) return undefined;
     // The direct session's key is "" (`DIRECT_SESSION`): every key, that one too, is an actor.
     const a = this.actor(key);
     const { working, workingAs, paused, yourTurn, stuck } = this.text;
@@ -389,7 +391,7 @@ export class AgentCursor {
     if (draws) await this.send(page, [{ op: "busy", key, on: true }], key);
   }
 
-  /** The call ended (on this page, which may be a new one): the light fades after a moment. */
+  /** The call ended (on this page, which may be a new one): the agent thinks, then the light fades. */
   async end(page: Page | undefined, key: string, failed = false): Promise<void> {
     this.busy.delete(key);
     this.recount(page);
@@ -487,12 +489,15 @@ export class AgentCursor {
 
   /** Runs `fn` with the page's overlay hidden: the model's screenshot shows the page alone. */
   async hiddenDuring<T>(page: Page | undefined, fn: () => Promise<T>): Promise<T> {
-    if (!page || !this.draws(page) || !this.reports.has(page)) return await fn();
-    await this.send(page, [{ op: "visible", on: false }]);
+    if (!page || !this.reports.has(page)) return await fn();
+    // A page drawn while someone watched may still show the light (thinking lasts 20 s) after the
+    // viewer left: it is hidden for the shot all the same.
+    const force = !this.draws(page);
+    await this.send(page, [{ op: "visible", on: false }], this.ownerOf(page), force);
     try {
       return await fn();
     } finally {
-      await this.send(page, [{ op: "visible", on: true }]);
+      await this.send(page, [{ op: "visible", on: true }], this.ownerOf(page), force);
     }
   }
 }

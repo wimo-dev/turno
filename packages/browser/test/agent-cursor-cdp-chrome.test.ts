@@ -179,6 +179,7 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
 
   it("with light, turns slowly and breathes between calls while the agent thinks", async () => {
     const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.setContent("<p>a page</p>");
     const cursor = new BrowserDrawnCursor({
       title: "claude-code",
@@ -215,6 +216,30 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
     await cursor.end(page, "s1");
     await thinks();
     expect(await read()).toMatchObject({ thinking: true, pulse: [], turning: false });
+    await page.close();
+  });
+
+  it("with light, hides the light for the model's screenshot after the viewer left while the agent thinks", async () => {
+    const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    await page.setContent("<p>a page</p>");
+    let watched = true;
+    const cursor = new BrowserDrawnCursor({ title: "claude-code", light: true, watched: () => watched });
+    const shown = () =>
+      page.evaluate(() => {
+        const p = (window as unknown as Record<string, any>).__turnoAgentCursor;
+        return { thinking: p.shell.classList.contains("thinking"), hidden: p.host.style.visibility === "hidden" };
+      });
+    await cursor.begin(page, "s1");
+    await cursor.end(page, "s1");
+    await page.waitForFunction(() =>
+      (window as unknown as Record<string, any>).__turnoAgentCursor?.shell.classList.contains("thinking"),
+    );
+    // The viewer leaves; the next call draws nothing, and the page still shows the thinking light.
+    watched = false;
+    await cursor.begin(page, "s1");
+    expect(await shown()).toEqual({ thinking: true, hidden: false });
+    expect(await cursor.hiddenDuring(page, shown)).toEqual({ thinking: true, hidden: true });
+    expect((await shown()).hidden).toBe(false);
     await page.close();
   });
 });

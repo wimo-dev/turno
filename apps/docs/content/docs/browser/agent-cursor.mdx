@@ -37,7 +37,7 @@ When a step needs you (a [person step](/docs/browser/live-view), a last click to
 
 When a session looks stuck (the same call on the same target failed three times in a row, as the [live view](/docs/browser/live-view) timeline counts it), the light on its pages turns red, stops turning and pulses slowly, and the badge says `looks stuck`, until an action of that session works (a read that works does not count), the session fails on another target, or another session looks stuck instead. With reduced motion the red edge stands still and the badge stays.
 
-Between calls the agent is thinking: from a moment after a call until the next one starts, or 20 seconds with none, the light keeps the identity's colors, turns more slowly (once every 24 seconds) and breathes. With reduced motion it stands still.
+Between calls the agent is thinking: from a moment after a call until the next one starts, or 20 seconds with none, the light keeps the identity's colors, turns more slowly (once every 24 seconds) and breathes; at `visual` the badge still says the agent is at work. With reduced motion it stands still. The model's screenshot never shows it, even after the last viewer left.
 
 ## When it is drawn
 
@@ -47,7 +47,7 @@ Between calls the agent is thinking: from a moment after a call until the next o
 |---|---|
 | `off` (default) | the page is left untouched; Chrome draws its highlight when the browser can be seen: Chrome has a window, or someone has the live view or the side panel open |
 | `auto` | the same as `off` for now: drawn by Chrome while someone can see the browser |
-| `balanced` | Chrome's highlight as with `auto`, and in the page only the light around the window's edge while the agent works |
+| `balanced` | Chrome's highlight as with `auto`, and in the page only the light around the window's edge while the agent works and thinks |
 | `visual` | the cursor in the page, always drawn |
 | `fast` | never drawn, not even by Chrome |
 
