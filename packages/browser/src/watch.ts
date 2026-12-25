@@ -48,7 +48,8 @@ export async function titleOf(page: Page): Promise<string> {
     timer = setTimeout(() => r(""), 1_000);
   });
   const read = async () => {
-    await page.waitForLoadState("domcontentloaded", { timeout: 1_000 }).catch(() => {});
+    // Shorter than the bound below, so a slow page still has its title read in time.
+    await page.waitForLoadState("domcontentloaded", { timeout: 750 }).catch(() => {});
     return await page.title().catch(() => "");
   };
   try {
@@ -123,11 +124,11 @@ export class PlainWatch implements BrowserWatch {
 
   async tabStates(): Promise<TabState[]> {
     return await Promise.all(
-      this.pages().map(async (p) => ({
-        id: this.idOf(p),
-        url: this.browser?.urlOf?.(p) ?? p.url(),
-        title: await titleOf(p),
-      })),
+      this.pages().map(async (p) => {
+        // The URL after the title: both are then of the same document.
+        const title = await titleOf(p);
+        return { id: this.idOf(p), url: this.browser?.urlOf?.(p) ?? p.url(), title };
+      }),
     );
   }
 
