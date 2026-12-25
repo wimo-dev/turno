@@ -157,7 +157,9 @@ function colorValue(v: string | undefined): ColorMode {
 
 /**
  * Take the global flags out of argv: `--no-input` and `--color auto|always|never` (or
- * `--color=<mode>`), before the command or among its flags, never after `--`.
+ * `--color=<mode>`), before the command or among its flags, never after `--`. Among the flags of
+ * set and add, whose own --color is the identity's palette, only those three values count, so
+ * `set work --color ocean` keeps its --color.
  */
 export function takeGlobals(argv: readonly string[]): { argv: string[]; noInput: boolean; color?: ColorMode } {
   const end = argv.indexOf("--");
@@ -167,9 +169,11 @@ export function takeGlobals(argv: readonly string[]): { argv: string[]; noInput:
   let color: ColorMode | undefined;
   for (let i = 0; i < own.length; i++) {
     const a = own[i]!;
+    const always = kept.length === 0 || (kept[0] !== "set" && kept[0] !== "add");
+    const inline = a.startsWith("--color=") ? a.slice("--color=".length) : undefined;
     if (a === "--no-input") noInput = true;
-    else if (a === "--color") color = colorValue(own[++i]);
-    else if (a.startsWith("--color=")) color = colorValue(a.slice("--color=".length));
+    else if (a === "--color" && (always || isColorMode(own[i + 1]))) color = colorValue(own[++i]);
+    else if (inline !== undefined && (always || isColorMode(inline))) color = colorValue(inline);
     else kept.push(a);
   }
   return { argv: [...kept, ...(end < 0 ? [] : argv.slice(end))], noInput, ...(color ? { color } : {}) };

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BrowserFunctions } from "../src/api.js";
 import { extractTuning } from "../src/argv.js";
-import { CURSOR_DEPRECATED, cursorModeOf, presenceOf } from "../src/presence.js";
+import { takeGlobals } from "../src/cli/main.js";
+import { CURSOR_DEPRECATED, PALETTES, PALETTE_NAMES, cursorModeOf, paletteOf, presenceOf } from "../src/presence.js";
 import { readIdentitySettings, writeIdentitySettings } from "../src/settings.js";
 import { resolveTuning } from "../src/tuning.js";
 import { cli, fakeIo, real } from "./cli/helpers.js";
@@ -93,5 +94,78 @@ describe("presence on the command line", () => {
     const io = fakeIo(sb.env);
     expect(await cli(api).run("show", ["site"], io)).toBe(0);
     expect(io.lines.join("\n")).toMatch(/presence\s+never shown: pages stay as they are \(fast\) \(from cursor off/);
+  });
+});
+
+describe("identity color", () => {
+  it("has six palettes of three distinct colors, none of them the state colors", () => {
+    expect(new Set(PALETTE_NAMES).size).toBe(6);
+    expect(Object.keys(PALETTES)).toEqual([...PALETTE_NAMES]);
+    const colors = Object.values(PALETTES).flat();
+    expect(colors).toHaveLength(18);
+    for (const c of colors) expect(c).toMatch(/^#[0-9A-F]{6}$/);
+    expect(new Set(colors).size).toBe(18);
+    expect(colors).not.toContain("#F5B93A");
+    expect(colors).not.toContain("#D23C3C");
+    expect(Object.isFrozen(PALETTES) && Object.isFrozen(PALETTES.ocean)).toBe(true);
+  });
+
+  it("hashes the id to the same palette every time, and reaches all six", () => {
+    expect(paletteOf("work")).toEqual({ name: "ocean", colors: PALETTES.ocean, pinned: false });
+    expect(paletteOf("personal").name).toBe("slate");
+    expect(paletteOf("client").name).toBe("moss");
+    const reached = new Set(Array.from({ length: 40 }, (_, i) => paletteOf(`id-${i}`).name));
+    expect(reached.size).toBe(6);
+  });
+
+  it("a pinned palette wins over the hash", () => {
+    expect(paletteOf("work", "orchid")).toEqual({ name: "orchid", colors: PALETTES.orchid, pinned: true });
+  });
+
+  it("writes identity.json color as format 19 and refuses an unknown name", () => {
+    expect(writeIdentitySettings("school", { color: "fern" }, sb.env).version).toBe(19);
+    expect(readIdentitySettings("school", sb.env)?.color).toBe("fern");
+    expect(() => writeIdentitySettings("school", { color: "sun" as "fern" }, sb.env)).toThrow(
+      'color must be "ocean", "fern", "violet", "orchid", "moss", "slate"',
+    );
+  });
+
+  it("leaves --color to a command when the value is not an output mode", () => {
+    expect(takeGlobals(["set", "work", "--color", "ocean"])).toEqual({
+      argv: ["set", "work", "--color", "ocean"],
+      noInput: false,
+    });
+    expect(takeGlobals(["set", "work", "--color", "never"]).color).toBe("never");
+    expect(() => takeGlobals(["--color", "ocean", "list"])).toThrow("use auto, always or never");
+    // A command with no --color of its own keeps the global flag's own error.
+    expect(() => takeGlobals(["list", "--color", "pink"])).toThrow("use auto, always or never");
+  });
+});
+
+describe("identity color on the command line", () => {
+  let api: BrowserFunctions;
+  beforeEach(async () => {
+    api = await real();
+    api.addIdentity("site", sb.env);
+  });
+
+  it("set --color pins a palette, show names it, and an empty value unpins it", async () => {
+    const io = fakeIo(sb.env);
+    expect(await cli(api).run("set", ["site", "--color", "violet"], io)).toBe(0);
+    expect(readIdentitySettings("site", sb.env)?.color).toBe("violet");
+    expect(io.lines.join("\n")).toMatch(/color\s+violet #7A3FE0 #5B5BF5 #B94FE0 \(pinned with --color\)/);
+    const cleared = fakeIo(sb.env);
+    expect(await cli(api).run("set", ["site", "--color", ""], cleared)).toBe(0);
+    expect(readIdentitySettings("site", sb.env)?.color).toBeUndefined();
+    expect(cleared.lines.join("\n")).toMatch(new RegExp(`color\\s+${paletteOf("site").name} .*\\(from the id\\)`));
+  });
+
+  it("an unknown name is a usage error that lists the six", async () => {
+    await expect(cli(api).run("set", ["site", "--color", "sun"], fakeIo(sb.env))).rejects.toMatchObject({
+      name: "UsageError",
+      message:
+        '--color must be ocean, fern, violet, orchid, moss, slate, or empty for the one the id hashes to, not "sun"',
+    });
+    expect(readIdentitySettings("site", sb.env)?.color).toBeUndefined();
   });
 });

@@ -28,10 +28,10 @@ Usage:
       [--block-patterns <host|glob>,...] [--no-block] [--cache]
       [--cache-max-size <size>] [--no-cache] [--humanize
       auto|off|light|full|adaptive] [--presence auto|visual|balanced|fast|off]
-      [--notify true|false] [--last-click true|false] [--side-panel true|false]
-      [--keep-session-cookies true|false] [--permissions
-      <name>=grant@<site>|deny|ask|default,...] [--sharing session|tabs]
-      [--tab-lock-wait <duration>] [--tab-lock-release <duration>]
+      [--color <palette>] [--notify true|false] [--last-click true|false]
+      [--side-panel true|false] [--keep-session-cookies true|false]
+      [--permissions <name>=grant@<site>|deny|ask|default,...] [--sharing
+      session|tabs] [--tab-lock-wait <duration>] [--tab-lock-release <duration>]
       [--tab-lock-ended keep|close] [--engine chrome|lightpanda] [--attach
       auto|<dir>|<url>] [--record-flows true|false] [--record-traces true|false]
       [--record-screenshots true|false] [--record-max-size <size>] [--no-record]
@@ -140,10 +140,10 @@ Usage:
       [--block-patterns <host|glob>,...] [--no-block] [--cache]
       [--cache-max-size <size>] [--no-cache] [--humanize
       auto|off|light|full|adaptive] [--presence auto|visual|balanced|fast|off]
-      [--notify true|false] [--last-click true|false] [--side-panel true|false]
-      [--keep-session-cookies true|false] [--permissions
-      <name>=grant@<site>|deny|ask|default,...] [--sharing session|tabs]
-      [--tab-lock-wait <duration>] [--tab-lock-release <duration>]
+      [--color <palette>] [--notify true|false] [--last-click true|false]
+      [--side-panel true|false] [--keep-session-cookies true|false]
+      [--permissions <name>=grant@<site>|deny|ask|default,...] [--sharing
+      session|tabs] [--tab-lock-wait <duration>] [--tab-lock-release <duration>]
       [--tab-lock-ended keep|close] [--engine chrome|lightpanda] [--attach
       auto|<dir>|<url>] [--record-flows true|false] [--record-traces true|false]
       [--record-screenshots true|false] [--record-max-size <size>] [--no-record]
@@ -223,6 +223,9 @@ Input:
                                   what it acts on, a ring, click ripples and a frame with a badge,
                                   drawn as an element in each page that a page script can see.
                                   fast: nothing drawn
+  --color <palette>               the identity's color: ocean, fern, violet, orchid, moss or
+                                  slate. By default the one its id hashes to; an empty value
+                                  unpins it
   --cursor auto|on|off            deprecated: written as --presence (on is visual, off is fast,
                                   auto is auto)
   --notify true|false             the system's notifications when the agent waits for you (a

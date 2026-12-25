@@ -12,7 +12,7 @@ import { type ActKey, describeAct } from "../act-chain.js";
 import { type Effective, type EffectiveSettings, SAID_APART, defaultLines } from "../defaults.js";
 import { effectiveSettings, exitProblems, proxyInUse } from "../effective.js";
 import { type SystemProxy, systemProxy } from "../system-proxy.js";
-import { cursorModeOf, presenceOf } from "../presence.js";
+import { cursorModeOf, paletteOf, presenceOf } from "../presence.js";
 import { captchaJson, describePolicy, localTime, serverLine } from "./identity.js";
 
 /**
@@ -50,6 +50,8 @@ function settingsSummary(
     presence: presenceOf(s),
     /** Deprecated: the agent cursor the presence runs, for readers of the older field. */
     cursor: cursorModeOf(presenceOf(s)),
+    /** The identity's palette: pinned with identity.json `color`, or the one its id hashes to. */
+    color: paletteOf(id, s?.color),
     /** "auto" until a launch reads the memory pressure. */
     resources: e.resources.value ?? "auto",
     keychain: e.keychain.value ?? "mock",

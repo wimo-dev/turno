@@ -17,6 +17,7 @@ import {
   str,
   style,
 } from "turno-core/cli";
+import { PALETTE_NAMES } from "../presence.js";
 import { isAbsolute, parse } from "node:path";
 import { browserPaths, tildify } from "turno-core/paths";
 import { execCommand } from "../agent-mcp.js";
@@ -676,6 +677,7 @@ function subcommands(c: Ctx): Record<string, Sub> {
       synopsis:
         "<id> [--timezone <zone>] [--locale <tag>] [--languages <tag,...>] [--region <CC>] [--health-url <url> --health-text <text>] [--browser <name|path>] [--dry-run]",
       flags: ["--dry-run", ...ident.SETTINGS_FLAG_NAMES],
+      values: PALETTE_VALUES,
       run: run("add"),
     },
     ...(c.host.serve
@@ -701,6 +703,7 @@ function subcommands(c: Ctx): Record<string, Sub> {
       synopsis: `<id> ${ident.SET_SYNOPSIS}`,
       details: ident.setDetails(c.names),
       flags: ident.SET_FLAG_NAMES,
+      values: PALETTE_VALUES,
       json: ident.SET_JSON,
       run: run("set"),
     },
@@ -916,6 +919,9 @@ The live view's Hand back button does the same.`,
     },
   };
 }
+
+/** The palettes `--color` takes in add and set, for a host's shell completion. */
+const PALETTE_VALUES = { "--color": PALETTE_NAMES };
 
 /** The identity commands for one host. */
 export interface BrowserCli {
