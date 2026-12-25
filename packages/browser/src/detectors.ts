@@ -272,8 +272,8 @@ const CAPTCHA_IMAGE_MARKER = "captcha image";
 
 /**
  * Challenge pages are short: past this much visible text a phrase in the body is an article. The
- * text is counted at the widest of the common window widths (`longAtSomeWidth`), not only at the
- * one the page is read at.
+ * text is counted at the common window width that shows the most (`longAtSomeWidth`), not only at
+ * the one the page is read at.
  */
 const SHORT_PAGE = 1500;
 
@@ -549,7 +549,7 @@ function hidingClass(value: string, at: number): boolean {
 
 /**
  * Windows wide enough for each common breakpoint, a phone's included. A page is as long as its
- * text at the widest of them: a docs page whose contents show only on narrow screens is long at
+ * text at the one of them that shows the most: a docs page whose contents show only on narrow screens is long at
  * 1280 too, and a block page that repeats its menu for phones and desktops is no longer for it.
  */
 const ANY_WIDTH = [320, 480, 576, 640, 768, 992, 1024, 1200, 1280, 1400, 1536, 1920];

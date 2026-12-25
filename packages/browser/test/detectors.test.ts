@@ -671,7 +671,7 @@ describe("attributes read by name", () => {
       expect(() => classifyChallenge(signin("alert"), { width }), String(width)).toThrow(RangeError);
   });
 
-  it("counts a page's length at its widest width: contents hidden on a wide window keep an article long", () => {
+  it("counts a page's length at the width that shows the most: contents hidden on a wide window keep an article long", () => {
     const toc = Array.from({ length: 60 }, (_, i) => `<li>Section ${i + 1}: configuring the client</li>`).join("");
     const docs = (cls: string) =>
       `<html><head><title>Guide</title></head><body><nav class="${cls}"><ul>${toc}</ul></nav>` +
