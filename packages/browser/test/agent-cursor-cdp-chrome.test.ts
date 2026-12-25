@@ -92,4 +92,48 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
     await cursor.end(page, "s1");
     await page.close();
   });
+
+  it("with light, says in sun and words when it is the person's turn and when they have the controls", async () => {
+    const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    await page.setContent("<p>a page</p>");
+    const cursor = new BrowserDrawnCursor({
+      title: "claude-code",
+      light: true,
+      palette: ["#0B7A5E", "#2EA8C9", "#8FD66A"],
+    });
+    const read = () =>
+      page.evaluate(async () => {
+        const p = (window as unknown as Record<string, any>).__turnoAgentCursor;
+        await Promise.all(p.halo.getAnimations().map((a: Animation) => a.finished));
+        return {
+          badge: getComputedStyle(p.badge).display === "none" ? "" : p.badgeText.textContent,
+          colors: [1, 2, 3].map((i) => p.halo.style.getPropertyValue(`--l${i}`)),
+          shown: getComputedStyle(p.halo).opacity,
+          turning: p.turn?.playState === "running",
+        };
+      });
+    // A step waits for the person on a page the agent has not worked in yet: it gets the light.
+    await cursor.setPaused([page], true, { kind: "step", page });
+    expect(await read()).toEqual({ badge: "your turn", colors: Array(3).fill("#F5B93A"), shown: "1", turning: false });
+    await cursor.setPaused([page], false);
+    // The person takes the controls: a faint sun, still, and the badge says so.
+    await cursor.setPaused([page], true);
+    expect(await read()).toEqual({
+      badge: "you have the controls",
+      colors: Array(3).fill("#F5B93A"),
+      shown: "0.45",
+      turning: false,
+    });
+    await cursor.setPaused([page], false);
+    // With reduced motion the step's light arrives with no flash: the still sun and the badge.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await cursor.setPaused([page], true, { kind: "step", page });
+    const still = await page.evaluate(() => {
+      const p = (window as unknown as Record<string, any>).__turnoAgentCursor;
+      return { animations: p.halo.getAnimations().length, badge: p.badgeText.textContent };
+    });
+    expect(still).toEqual({ animations: 0, badge: "your turn" });
+    await cursor.setPaused([page], false);
+    await page.close();
+  });
 });
