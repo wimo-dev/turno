@@ -1120,10 +1120,13 @@ Input:
   --presence <level>              how the agent shows itself. off (default): the page stays
                                   untouched; while a window is shown, or someone has the live
                                   view or the side panel open, Chrome itself highlights what the
-                                  agent acts on and shows its clicks. auto and balanced: the same
-                                  for now. visual: an arrow with the agent's name that glides to
-                                  what it acts on, a ring, click ripples and a frame with a badge,
-                                  drawn as an element in each page that a page script can see.
+                                  agent acts on and shows its clicks. auto: the same for now.
+                                  balanced: Chrome's highlight, and light around the window's edge
+                                  in the identity's colors while the agent works, drawn as an
+                                  element in each page that a page script can see. visual: an
+                                  arrow with the agent's name that glides to what it acts on, a
+                                  ring, click ripples, the edge light and a badge, drawn the same
+                                  way.
                                   fast: nothing drawn
   --color <palette>               the identity's color: ocean, fern, violet, orchid, moss or
                                   slate. By default the one its id hashes to; an empty value

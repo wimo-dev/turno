@@ -1399,6 +1399,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             locale,
             ...(identity ? { identity: identity.id } : {}),
             ...(palette ? { palette: palette.colors } : {}),
+            // Balanced: Chrome draws the marks, and the page gets the edge light alone.
+            ...(tuning.presence === "balanced" ? { light: true } : {}),
             ...(liveServer ? { ownOrigin: (origin: string) => liveServer.ownsOrigin(origin) } : {}),
             blocked: (page) => this.dialogIn(page) !== undefined,
             ...(this.host.live ? { onMark: this.host.live.mark.bind(this.host.live) } : {}),

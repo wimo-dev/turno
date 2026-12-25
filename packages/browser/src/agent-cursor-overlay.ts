@@ -38,6 +38,8 @@ export type OverlayCommand =
   | { op: "text"; text: OverlayText }
   /** The identity's palette (`presence.ts`): the edge light's three colors. */
   | { op: "light"; colors: readonly [string, string, string] }
+  /** The light alone, with no arrow, badge or marks (`presence: balanced`, where Chrome draws the marks). */
+  | { op: "only"; on: boolean }
   | { op: "actor"; key: string; label: string; name: string; color: string }
   | { op: "move"; key: string; x: number; y: number; ms: number }
   /** `kind`: the action the element is the target of; the Chrome-drawn cursor colors its box by it. */
@@ -69,6 +71,8 @@ export interface OverlayReport {
     /** The edge light's colors now, and whether it turns. */
     light: string[];
     turning: boolean;
+    /** The light is all it shows (`only`). */
+    lightOnly: boolean;
     /** `moves`: how many times the arrow was sent somewhere; `pill`: the side its label is on. */
     cursors: { key: string; label: string; x: number; y: number; moves: number; pill: "right" | "left" }[];
     /** The sessions whose typing bubble shows. */
@@ -102,6 +106,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     spin: HTMLElement;
     turn?: Animation;
     light?: readonly [string, string, string];
+    lightOnly: boolean;
     badge: HTMLElement;
     badgeText: HTMLElement;
     layer: HTMLElement;
@@ -130,6 +135,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     .badge{position:fixed;top:10px;left:50%;display:flex;align-items:center;gap:7px;padding:5px 11px 5px 9px;border-radius:999px;background:var(--c);color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.22),0 0 0 1px rgba(255,255,255,.25);white-space:nowrap;opacity:0;transform:translate(-50%,-8px);transition:opacity .35s ease,transform .35s ease}
     .dot{width:7px;height:7px;border-radius:50%;background:#fff;box-shadow:0 0 0 0 rgba(255,255,255,.7);animation:pulse 1.4s ease-out infinite}
     .on .halo{opacity:1}
+    .only .layer,.only .badge{display:none}
     .on .badge{opacity:1;transform:translate(-50%,0)}
     .paused .dot{animation:none;border-radius:1px;width:6px;height:8px;background:linear-gradient(90deg,#fff 0 35%,transparent 35% 65%,#fff 65%)}
     .cursor{position:fixed;left:0;top:0;transform:translate(var(--x),var(--y));transition:transform var(--ms) cubic-bezier(.22,.61,.36,1),opacity .4s ease;will-change:transform}
@@ -199,6 +205,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     const badgeText = document.createElement("span");
     badge.append(dot, badgeText);
     const layer = document.createElement("div");
+    layer.className = "layer";
     shell.append(halo, layer, badge);
     root.append(shell);
     document.documentElement.append(host);
@@ -210,6 +217,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       shell,
       halo,
       spin,
+      lightOnly: false,
       badge,
       badgeText,
       layer,
@@ -290,8 +298,11 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     parts.shell.classList.toggle("paused", parts.paused);
     const key = parts.busy.has(parts.lastBusy) ? parts.lastBusy : ([...parts.busy][0] ?? parts.lastBusy);
     const color = parts.paused ? "#5c5f66" : colorOf(key);
-    const light = parts.paused ? [color, color, color] : (parts.light ?? [color, color, color]);
-    for (const [i, c] of light.entries()) parts.halo.style.setProperty(`--l${i + 1}`, c);
+    // The colors change only while it shows: one that fades out keeps the colors it had.
+    if (on) {
+      const light = parts.paused ? [color, color, color] : (parts.light ?? [color, color, color]);
+      for (const [i, c] of light.entries()) parts.halo.style.setProperty(`--l${i + 1}`, c);
+    }
     // It turns only while it shows (and while it fades out); standing still it costs nothing.
     const still = parts.timers.get("still");
     if (still !== undefined) {
@@ -334,6 +345,10 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       case "light":
         parts.light = cmd.colors;
         paintBadge();
+        break;
+      case "only":
+        parts.lightOnly = cmd.on;
+        parts.shell.classList.toggle("only", cmd.on);
         break;
       case "actor": {
         const c = cursorFor(cmd.key);
@@ -483,6 +498,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       badge: parts.badgeText.textContent ?? "",
       light: [1, 2, 3].map((i) => parts.halo.style.getPropertyValue(`--l${i}`)),
       turning: parts.turn?.playState === "running",
+      lightOnly: parts.lightOnly,
       cursors: [...parts.cursors.entries()].map(([key, c]) => ({
         key,
         label: c.label,
