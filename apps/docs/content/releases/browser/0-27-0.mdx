@@ -1,0 +1,21 @@
+---
+title: turno-browser 0.27.0
+description: "The challenge detector reads breakpoint classes at the page's own width."
+product: browser
+version: 0.27.0
+date: 2026-12-25
+---
+
+The challenge detector reads breakpoint classes at the page's own width.
+
+## Changes
+
+- The challenge detector reads breakpoint classes at the page's own width: `classifyPage` uses the page's viewport width (1200 pixels, as before, when the page has no viewport of its own), and `classifyChallenge(html, { width })` takes one. So a message in `hidden xl:block` counts on a page 1280 pixels wide, as on a page opened with Playwright's default viewport. Bootstrap 3's `visible-*` and `hidden-*` classes are read as the ranges they are (xs below 768, sm to 991, md to 1199, lg from 1200). A variant named after a member every JavaScript object has (`constructor:hidden`, `toString:hidden`) is no breakpoint, so it no longer hides the element.
+
+## Fixes
+
+- The note an agent gets after a live view pause no longer says a tab's title went blank when the person navigated and resumed right away: a tab still loading its new document is read once that document is parsed, within the same one second as before.
+
+## Links
+
+- Full changelog: [turno-browser](https://github.com/wimo-dev/turno/blob/turno-browser%400.27.0/packages/browser/CHANGELOG.md).
