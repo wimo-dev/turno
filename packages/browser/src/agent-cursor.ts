@@ -157,6 +157,13 @@ export interface AgentCursorOptions {
    * alone, or the call that answers the dialog would wait on its own page.
    */
   blocked?: (page: Page) => boolean;
+  /** The identity's palette (`presence.ts`): the edge light's colors. Without it, the agent's color. */
+  palette?: readonly [string, string, string];
+  /**
+   * A page of turno's own (the live view): the overlay never goes on it. Chrome's own pages and
+   * extension pages are left alone without it (`ownPage`).
+   */
+  ownOrigin?: (origin: string) => boolean;
   /** Told each mark the cursor makes on a page (the live view draws it); `key` is the session. */
   onMark?: (page: Page, key: string, mark: CursorMark) => void;
   /**
@@ -168,6 +175,20 @@ export interface AgentCursorOptions {
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Chrome's own pages, its extensions' (the side panel) and DevTools: no overlay goes on them. */
+const OWN_SCHEMES = new Set(["chrome:", "chrome-extension:", "chrome-untrusted:", "devtools:", "edge:"]);
+
+/** Whether `url` is a page the overlay leaves alone: one of Chrome's, or of turno's (`ownOrigin`). */
+export function ownPage(url: string, ownOrigin?: (origin: string) => boolean): boolean {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  return OWN_SCHEMES.has(u.protocol) || (ownOrigin?.(u.origin) ?? false);
+}
 
 /** Lets a drawing step go on by itself: nothing waits for it, and a failure of it is not the call's. */
 export function detach(step: Promise<unknown> | undefined): void {
@@ -270,11 +291,13 @@ export class AgentCursor {
     const prelude: OverlayCommand[] = [
       { op: "text", text: { working, workingAs, paused } },
       { op: "actor", key, label: a.label, name: a.name, color: a.color },
+      ...(this.options.palette ? [{ op: "light" as const, colors: this.options.palette }] : []),
     ];
     const at = this.pointOf(page, key);
     if (at) prelude.push({ op: "move", key, x: at.x, y: at.y, ms: 0 });
     prelude.push({ op: "paused", on: this.paused }, { op: "others", n: this.othersThan(key) });
     try {
+      if (ownPage(page.url(), this.options.ownOrigin)) return undefined;
       const report = await page.evaluate(cursorOverlay, [...prelude, ...commands]);
       this.reports.set(page, report);
       this.pages.add(page);

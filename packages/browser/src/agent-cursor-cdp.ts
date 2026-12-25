@@ -160,7 +160,17 @@ export class BrowserDrawnCursor extends AgentCursor {
         width: m.cssVisualViewport.clientWidth,
         height: m.cssVisualViewport.clientHeight,
         ...(scroll ? { scroll } : {}),
-        state: { connected: false, visible: false, busy: false, paused: false, badge: "", cursors: [], typing: [] },
+        state: {
+          connected: false,
+          visible: false,
+          busy: false,
+          paused: false,
+          badge: "",
+          light: [],
+          turning: false,
+          cursors: [],
+          typing: [],
+        },
       } as OverlayReport;
     } catch {
       return undefined;

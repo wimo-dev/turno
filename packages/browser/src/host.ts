@@ -1227,6 +1227,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       this.notifier = new Notifier({ enabled: effective.notify.value === true, redactor: this.host.redactor });
       const tuning = resolveTuning(settings, this.host.tuning, effective);
       const locale = uiLocale(settings);
+      const palette = identity ? paletteOf(identity.id, settings?.color) : undefined;
       // The low-resource preset's idle limit, unless the user set one (`resolveTuning`).
       const config =
         tuning.browserIdleMs === undefined
@@ -1397,6 +1398,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             title,
             locale,
             ...(identity ? { identity: identity.id } : {}),
+            ...(palette ? { palette: palette.colors } : {}),
+            ...(liveServer ? { ownOrigin: (origin: string) => liveServer.ownsOrigin(origin) } : {}),
             blocked: (page) => this.dialogIn(page) !== undefined,
             ...(this.host.live ? { onMark: this.host.live.mark.bind(this.host.live) } : {}),
             // A headless Chrome draws for the live view and the side panel, and for no one else: a
@@ -1715,7 +1718,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         launched,
         governor,
         tuning,
-        ...(identity ? { palette: paletteOf(identity.id, settings?.color) } : {}),
+        ...(palette ? { palette } : {}),
         ...(attachTabs ? { attachTabs } : {}),
         ...(tuning.lowResources ? { memory: new MemoryWatch() } : {}),
         ...(idle ? { idle } : {}),

@@ -211,6 +211,21 @@ describe.skipIf(reason !== undefined)(
       expect(text).not.toMatch(/turno|at work|Cursor Test Agent/);
     });
 
+    it("lights the window's edge in the identity's palette, turning while the agent works", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("lit", sb.env);
+      writeIdentitySettings("lit", { color: "fern" }, sb.env);
+      const client = await start("lit", ["--cursor", "on"]);
+      await call(client, "browser_navigate", { url: web.url });
+      // browser_evaluate is itself a call: the light is on and turns while it runs.
+      const light = await evaluate<{ colors: string[]; turning: string; border: string } | null>(
+        client,
+        "() => { const p = window.__turnoAgentCursor; if (!p) return null; const s = p.halo.style; return { colors: [1, 2, 3].map((i) => s.getPropertyValue('--l' + i)), turning: p.turn?.playState ?? 'none', border: getComputedStyle(p.halo).borderTopWidth }; }",
+      );
+      expect(light).toEqual({ colors: ["#0B7A5E", "#2EA8C9", "#8FD66A"], turning: "running", border: "0px" });
+    });
+
     it("hides the overlay while the model's screenshot is taken, then shows it again", async () => {
       const web = await site();
       onTestFinished(() => web.close());
