@@ -109,6 +109,7 @@ function fakePage(report: Partial<OverlayReport> = {}, url = "https://example.te
           busy: false,
           paused: false,
           yours: false,
+          stuck: false,
           badge: "",
           light: [],
           turning: false,
@@ -391,6 +392,26 @@ describe("the light of presence balanced", () => {
     // A step that needs the person reaches its own page, even one the agent never worked in.
     await cursor.setPaused([worked.page, idle.page], true, { kind: "step", page: idle.page });
     expect(idle.batches.flat()).toContainEqual({ op: "paused", on: true, yours: true });
+  });
+
+  it("says on a session's page when it looks stuck, and again once it does not", async () => {
+    const cursor = new BrowserDrawnCursor({ title: "Codex", light: true });
+    const p = fakeChromePage();
+    await cursor.begin(p.page, "s1");
+    await cursor.end(p.page, "s1");
+    let before = p.batches.length;
+    await cursor.setStuck(p.page, "s1", true);
+    expect(p.batches.slice(before).flat()).toContainEqual({ op: "stuck", on: true });
+    // Unchanged, nothing is sent; another session's batch on the page says it is not stuck.
+    before = p.batches.length;
+    await cursor.setStuck(p.page, "s1", true);
+    expect(p.batches.length).toBe(before);
+    await cursor.begin(p.page, "s2");
+    expect(p.batches.slice(before).flat()).toContainEqual({ op: "stuck", on: false });
+    await cursor.end(p.page, "s2");
+    before = p.batches.length;
+    await cursor.setStuck(p.page, "s1", false);
+    expect(p.batches.slice(before).flat()).toContainEqual({ op: "stuck", on: false });
   });
 });
 

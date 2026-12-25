@@ -232,6 +232,8 @@ export class AgentCursor {
   private paused = false;
   /** The pause is a person step's: the light and the badge say it is their turn. */
   private yours = false;
+  /** The sessions that look stuck (`live-timeline.ts`), until one of their calls works. */
+  private readonly stuck = new Set<string>();
   /** The sessions whose call in flight began with no one watching: they draw nothing. */
   private readonly quiet = new Set<string>();
   /** The sessions with a call in flight on this browser, whatever their page. */
@@ -317,15 +319,19 @@ export class AgentCursor {
     if (page.isClosed() || this.options.blocked?.(page) || this.isQuiet(key)) return undefined;
     // The direct session's key is "" (`DIRECT_SESSION`): every key, that one too, is an actor.
     const a = this.actor(key);
-    const { working, workingAs, paused, yourTurn } = this.text;
+    const { working, workingAs, paused, yourTurn, stuck } = this.text;
     const prelude: OverlayCommand[] = [
-      { op: "text", text: { working, workingAs, paused, yourTurn } },
+      { op: "text", text: { working, workingAs, paused, yourTurn, stuck } },
       { op: "actor", key, label: a.label, name: a.name, color: a.color },
       ...(this.options.palette ? [{ op: "light" as const, colors: this.options.palette }] : []),
     ];
     const at = this.pointOf(page, key);
     if (at) prelude.push({ op: "move", key, x: at.x, y: at.y, ms: 0 });
-    prelude.push({ op: "paused", on: this.paused, yours: this.yours }, { op: "others", n: this.othersThan(key) });
+    prelude.push(
+      { op: "paused", on: this.paused, yours: this.yours },
+      { op: "stuck", on: this.stuck.has(key) },
+      { op: "others", n: this.othersThan(key) },
+    );
     try {
       if (onOwnPage(page, this.options.ownOrigin)) return undefined;
       const report = await page.evaluate(cursorOverlay, [...prelude, ...commands]);
@@ -461,6 +467,14 @@ export class AgentCursor {
     this.paused = on;
     this.yours = on && cue !== undefined;
     await Promise.all(pages.map((page) => this.send(page, [])));
+  }
+
+  /** Session `key` looks stuck, or no longer does: its page's light and badge say so. */
+  async setStuck(page: Page | undefined, key: string, on: boolean): Promise<void> {
+    if (this.stuck.has(key) === on) return;
+    if (on) this.stuck.add(key);
+    else this.stuck.delete(key);
+    if (page && !page.isClosed()) await this.send(page, [], key);
   }
 
   /** Runs `fn` with the page's overlay hidden: the model's screenshot shows the page alone. */

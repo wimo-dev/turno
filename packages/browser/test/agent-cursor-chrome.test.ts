@@ -237,6 +237,28 @@ describe.skipIf(reason !== undefined)(
       expect((await pageLog(client)).animations).toBe(0);
     });
 
+    it("turns the light red with the words when the same call fails again and again, until one works", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const client = await start("stuck", ["--cursor", "on"]);
+      await call(client, "browser_navigate", { url: web.url });
+      type Seen = { stuck: boolean; badge: string } | null;
+      const seen = () =>
+        evaluate<Seen>(
+          client,
+          "() => { const p = window.__turnoAgentCursor; return p ? { stuck: p.shell.classList.contains('stuck'), badge: p.badgeText.textContent } : null; }",
+        );
+      // The same click on the same element fails three times (STUCK_AFTER): the session looks stuck.
+      // Nothing reads the page in between, as browser_evaluate is a call that works.
+      for (let i = 0; i < 3; i++) {
+        const res = await client.callTool({ name: "browser_click", arguments: { element: "Gone", target: "e9999" } });
+        expect(res.isError).toBe(true);
+      }
+      expect(await seen()).toEqual({ stuck: true, badge: "looks stuck" });
+      // That read was itself a call of the session that worked: the light is the agent's again.
+      expect((await seen())?.stuck).toBe(false);
+    });
+
     it("hides the overlay while the model's screenshot is taken, then shows it again", async () => {
       const web = await site();
       onTestFinished(() => web.close());

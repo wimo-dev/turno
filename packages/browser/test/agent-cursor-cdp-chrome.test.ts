@@ -136,4 +136,41 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
     await cursor.setPaused([page], false);
     await page.close();
   });
+
+  it("with light, says in red and words when a session looks stuck, pulsing without turning", async () => {
+    const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    await page.setContent("<p>a page</p>");
+    const cursor = new BrowserDrawnCursor({
+      title: "claude-code",
+      light: true,
+      palette: ["#0B7A5E", "#2EA8C9", "#8FD66A"],
+    });
+    const read = () =>
+      page.evaluate(() => {
+        const p = (window as unknown as Record<string, any>).__turnoAgentCursor;
+        return {
+          badge: getComputedStyle(p.badge).display === "none" ? "" : p.badgeText.textContent,
+          colors: [1, 2, 3].map((i) => p.halo.style.getPropertyValue(`--l${i}`)),
+          pulse: p.halo.getAnimations().map((a: CSSAnimation) => a.animationName),
+          turning: p.turn?.playState === "running",
+        };
+      });
+    await cursor.begin(page, "s1");
+    await cursor.end(page, "s1");
+    await cursor.setStuck(page, "s1", true);
+    expect(await read()).toEqual({
+      badge: "looks stuck",
+      colors: Array(3).fill("#D23C3C"),
+      pulse: ["breathe"],
+      turning: false,
+    });
+    // A call of that session works: the light goes back to the agent's, and the badge away.
+    await cursor.setStuck(page, "s1", false);
+    expect((await read()).badge).toBe("");
+    // With reduced motion the red edge stands still, and the badge stays.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await cursor.setStuck(page, "s1", true);
+    expect(await read()).toEqual({ badge: "looks stuck", colors: Array(3).fill("#D23C3C"), pulse: [], turning: false });
+    await page.close();
+  });
 });

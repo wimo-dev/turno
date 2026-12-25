@@ -96,6 +96,7 @@ import {
   viewRefusal,
 } from "./live.js";
 import { LiveServer } from "./live-server.js";
+import { Timeline } from "./live-timeline.js";
 import { SidePanel } from "./side-panel.js";
 import { appWindowCommand } from "./cli/app-window.js";
 import { type LastClick, classifyClick, lastClickRefusal, unreadClickRefusal } from "./last-click.js";
@@ -996,6 +997,8 @@ type Held = { part?: string; step?: CallPhase; limitMs: number; script?: ScriptP
 
 class SessionBackend extends EventEmitter implements ServerBackend {
   private clientInfo: ClientInfo | undefined;
+  /** The steps of this server's sessions when there is no live view: they say when one looks stuck. */
+  private ownSteps: Timeline | undefined;
   private current: Promise<Running> | undefined;
   /** The backend of the running browser, for the WebMCP tools a page registers. */
   private live: BrowserBackendInstance | undefined;
@@ -2509,13 +2512,14 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     trace: GateTrace,
     result: ToolResult,
   ): ToolResult {
-    const live = this.host.live;
-    if (!live || !this.touchesBrowser(name)) return result;
+    if (!this.touchesBrowser(name)) return result;
+    // The live view's timeline, else one of this server's own: it says when a session looks stuck.
+    const timeline = this.host.live?.timeline ?? (this.ownSteps ??= new Timeline(this.host.redactor));
     const key = session ?? DIRECT_SESSION;
     const client = this.clients.get(key) ?? this.clientInfo?.clientName;
     const ms = performance.now() - started;
     const timing = currentClock()?.snapshot();
-    live.timeline.call({
+    const entry = timeline.call({
       // When it ended: a call held for the person lands after the hand-back, in order.
       at: at + ms,
       ms,
@@ -2528,6 +2532,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       ...(trace.held ? { held: trace.held } : {}),
       ...(timing ? { timing } : {}),
     });
+    // A call that was not run says nothing about the target (the person changed the page), and a
+    // read that worked leaves the count as it was, as the timeline does.
+    const readOk = this.readsOnly(name) && entry.kind === "call" && entry.outcome === "ok";
+    if (entry.kind === "call" && entry.outcome !== "not-run" && !readOk) {
+      const stuck = entry.stuck !== undefined;
+      detach(this.current?.then((running) => running?.cursor?.setStuck(this.watch.lastPage(key), key, stuck)));
+    }
     return result;
   }
 
