@@ -12,7 +12,7 @@ import type { HumanCue } from "./live-effects.js";
  * stay as they would be without turno. They show in the window and in the live view, and the
  * highlight is hidden while the model's screenshot is taken.
  *
- * What it does not draw: the named arrow that glides to the target, the frame and badge around
+ * What it does not draw: the named arrow that glides to the target, the light and badge around
  * the page, and the typing bubble. Those are elements in the page (`agent-cursor-overlay.ts`),
  * drawn with `cursor: "on"`, and as a fallback here when Chrome refuses the protocol calls (an
  * engine without them, or a Chrome too old for the ripple keeps the highlight).
@@ -207,7 +207,7 @@ export class BrowserDrawnCursor extends AgentCursor {
       } else if (c.op === "remove") await this.show(d, null);
     }
     // What the page reports (its viewport and scroll) is asked for by an empty batch, and goes with
-    // each mark to the live view. The arrow's moves and the frame draw nothing here and read nothing.
+    // each mark to the live view. The arrow's moves and the light draw nothing here and read nothing.
     const reads =
       commands.length === 0 || commands.some((c) => c.op === "ring" || c.op === "ripple" || c.op === "typing");
     return reads ? await this.report(d) : undefined;

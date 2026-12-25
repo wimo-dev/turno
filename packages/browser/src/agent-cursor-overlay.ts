@@ -229,7 +229,8 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
   };
 
   let p = w[GLOBAL];
-  if (!p || p.doc !== document) {
+  const fresh = !p || p.doc !== document;
+  if (!p || fresh) {
     p = build();
     w[GLOBAL] = p;
   } else if (!p.host.isConnected) {
@@ -291,14 +292,20 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     const color = parts.paused ? "#5c5f66" : colorOf(key);
     const light = parts.paused ? [color, color, color] : (parts.light ?? [color, color, color]);
     for (const [i, c] of light.entries()) parts.halo.style.setProperty(`--l${i + 1}`, c);
-    // It turns only while it shows; standing still it costs nothing.
+    // It turns only while it shows (and while it fades out); standing still it costs nothing.
+    const still = parts.timers.get("still");
+    if (still !== undefined) {
+      clearTimeout(still);
+      parts.timers.delete("still");
+    }
     if (on && !parts.paused && !parts.reduced) {
       parts.turn ??= parts.spin.animate([{ transform: "rotate(0turn)" }, { transform: "rotate(1turn)" }], {
         duration: 11_000,
         iterations: Number.POSITIVE_INFINITY,
       });
       parts.turn.play();
-    } else parts.turn?.pause();
+    } else if (!on && !parts.reduced) later("still", 400, () => parts.turn?.pause());
+    else parts.turn?.pause();
     parts.badge.style.setProperty("--c", color);
     const name = parts.cursors.get(key)?.name;
     // The other sessions at work: those on this page, or on the browser's other pages (shared
@@ -309,6 +316,14 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       ? parts.text.paused
       : `${name ? parts.text.workingAs.split("{name}").join(name) : parts.text.working}${others}`;
   };
+
+  // Reduced motion turned on or off while the page is open: the light follows it.
+  if (fresh) {
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").addEventListener?.("change", (e) => {
+      parts.reduced = e.matches;
+      if (w[GLOBAL] === parts) paintBadge();
+    });
+  }
 
   for (const cmd of commands) {
     switch (cmd.op) {

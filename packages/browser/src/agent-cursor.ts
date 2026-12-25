@@ -17,8 +17,8 @@ import type { UpstreamTool } from "./upstream.js";
  * `agent-cursor-cdp.ts`): while an agent drives a browser someone can see (a headed Chrome
  * window, or any browser with the live view on), each page shows who is at work and where. A Figma-like
  * arrow with the agent's name glides to each element it acts on, a ring marks the element, a
- * click leaves a ripple, a field being typed into gets a typing bubble, and a thin frame with a
- * badge ("turno · Claude Code at work", "paused · you have the controls") goes around the page
+ * click leaves a ripple, a field being typed into gets a typing bubble, and light around the
+ * window's edge with a badge ("turno · Claude Code at work", "paused · you have the controls") goes around the page
  * while calls run. Several agent sessions on one identity's Chrome (`"sharing": "tabs"`) each
  * get a cursor and a color of their own.
  *
@@ -177,7 +177,16 @@ export interface AgentCursorOptions {
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Chrome's own pages, its extensions' (the side panel) and DevTools: no overlay goes on them. */
-const OWN_SCHEMES = new Set(["chrome:", "chrome-extension:", "chrome-untrusted:", "devtools:", "edge:"]);
+const OWN_SCHEMES = new Set([
+  "chrome:",
+  "chrome-error:",
+  "chrome-extension:",
+  "chrome-search:",
+  "chrome-untrusted:",
+  "devtools:",
+  "edge:",
+  "view-source:",
+]);
 
 /** Whether `url` is a page the overlay leaves alone: one of Chrome's, or of turno's (`ownOrigin`). */
 export function ownPage(url: string, ownOrigin?: (origin: string) => boolean): boolean {
@@ -335,7 +344,7 @@ export class AgentCursor {
   }
 
   /**
-   * A call of session `key` begins on this page: the frame and badge come on. `client` names the
+   * A call of session `key` begins on this page: the light and badge come on. `client` names the
    * session's own agent when the call said it.
    */
   async begin(page: Page | undefined, key: string, client?: string): Promise<void> {
@@ -353,7 +362,7 @@ export class AgentCursor {
     if (draws) await this.send(page, [{ op: "busy", key, on: true }], key);
   }
 
-  /** The call ended (on this page, which may be a new one): the frame fades after a moment. */
+  /** The call ended (on this page, which may be a new one): the light fades after a moment. */
   async end(page: Page | undefined, key: string, failed = false): Promise<void> {
     this.busy.delete(key);
     this.recount(page);

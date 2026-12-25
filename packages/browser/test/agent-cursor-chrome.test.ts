@@ -95,7 +95,7 @@ const PAGE = `<title>cursor</title>
 #edge { position: absolute; right: 4px; top: 320px; width: 70px; height: 32px }</style>
 <input id="name" aria-label="Your name"><button id="go">Sign in</button><button id="edge">Help</button>
 <script>
-  const log = { clicks: 0, hosts: 0, visibility: [] };
+  const log = { clicks: 0, hosts: 0, visibility: [], animations: 0 };
   // Kept in a data attribute: the observer below watches only children and style.
   const save = () => { document.body.dataset.log = JSON.stringify(log); };
   document.getElementById("go").addEventListener("click", () => { log.clicks++; save(); });
@@ -106,6 +106,8 @@ const PAGE = `<title>cursor</title>
     }
     save();
   }).observe(document.documentElement, { childList: true, attributes: true, attributeFilter: ["style"], subtree: true });
+  // The most animations the page's own script ever sees: the light's are not its to see.
+  setInterval(() => { const n = document.getAnimations().length; if (n > log.animations) { log.animations = n; save(); } }, 50);
   save();
 </script>`;
 
@@ -123,6 +125,7 @@ interface PageLog {
   clicks: number;
   hosts: number;
   visibility: string[];
+  animations: number;
 }
 
 const pageLog = (client: Client) => evaluate<PageLog>(client, "() => JSON.parse(document.body.dataset.log)");
@@ -219,11 +222,12 @@ describe.skipIf(reason !== undefined)(
       const client = await start("lit", ["--cursor", "on"]);
       await call(client, "browser_navigate", { url: web.url });
       // browser_evaluate is itself a call: the light is on and turns while it runs.
-      const light = await evaluate<{ colors: string[]; turning: string; border: string } | null>(
+      const light = await evaluate<{ colors: string[]; turning: string } | null>(
         client,
-        "() => { const p = window.__turnoAgentCursor; if (!p) return null; const s = p.halo.style; return { colors: [1, 2, 3].map((i) => s.getPropertyValue('--l' + i)), turning: p.turn?.playState ?? 'none', border: getComputedStyle(p.halo).borderTopWidth }; }",
+        "() => { const p = window.__turnoAgentCursor; if (!p) return null; const s = p.halo.style; return { colors: [1, 2, 3].map((i) => s.getPropertyValue('--l' + i)), turning: p.turn?.playState ?? 'none' }; }",
       );
-      expect(light).toEqual({ colors: ["#0B7A5E", "#2EA8C9", "#8FD66A"], turning: "running", border: "0px" });
+      expect(light).toEqual({ colors: ["#0B7A5E", "#2EA8C9", "#8FD66A"], turning: "running" });
+      expect((await pageLog(client)).animations).toBe(0);
     });
 
     it("hides the overlay while the model's screenshot is taken, then shows it again", async () => {
@@ -254,7 +258,7 @@ describe.skipIf(reason !== undefined)(
         const snapshot = await call(client, "browser_snapshot");
         await call(client, "browser_click", { element: "Sign in", target: refOf(snapshot, "Sign in") });
         const log = await pageLog(client);
-        expect(log).toEqual({ clicks: 1, hosts: 0, visibility: [] });
+        expect(log).toEqual({ clicks: 1, hosts: 0, visibility: [], animations: 0 });
         expect(await overlayState(client)).toBeNull();
         expect(await evaluate<boolean>(client, "() => document.querySelector('turno-agent-cursor') === null")).toBe(
           true,
