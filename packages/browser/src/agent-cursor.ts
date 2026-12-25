@@ -18,7 +18,7 @@ import type { UpstreamTool } from "./upstream.js";
  * window, or any browser with the live view on), each page shows who is at work and where. A Figma-like
  * arrow with the agent's name glides to each element it acts on, a ring marks the element, a
  * click leaves a ripple, a field being typed into gets a typing bubble, and light around the
- * window's edge with a badge ("turno · Claude Code at work", "paused · you have the controls") goes around the page
+ * window's edge with a badge ("turno · Claude Code at work", "your turn", "you have the controls") goes around the page
  * while calls run. Several agent sessions on one identity's Chrome (`"sharing": "tabs"`) each
  * get a cursor and a color of their own.
  *
@@ -230,6 +230,8 @@ export class AgentCursor {
   private readonly maxGlideMs: number;
   private lastKey = "";
   private paused = false;
+  /** The pause is a person step's: the light and the badge say it is their turn. */
+  private yours = false;
   /** The sessions whose call in flight began with no one watching: they draw nothing. */
   private readonly quiet = new Set<string>();
   /** The sessions with a call in flight on this browser, whatever their page. */
@@ -315,15 +317,15 @@ export class AgentCursor {
     if (page.isClosed() || this.options.blocked?.(page) || this.isQuiet(key)) return undefined;
     // The direct session's key is "" (`DIRECT_SESSION`): every key, that one too, is an actor.
     const a = this.actor(key);
-    const { working, workingAs, paused } = this.text;
+    const { working, workingAs, paused, yourTurn } = this.text;
     const prelude: OverlayCommand[] = [
-      { op: "text", text: { working, workingAs, paused } },
+      { op: "text", text: { working, workingAs, paused, yourTurn } },
       { op: "actor", key, label: a.label, name: a.name, color: a.color },
       ...(this.options.palette ? [{ op: "light" as const, colors: this.options.palette }] : []),
     ];
     const at = this.pointOf(page, key);
     if (at) prelude.push({ op: "move", key, x: at.x, y: at.y, ms: 0 });
-    prelude.push({ op: "paused", on: this.paused }, { op: "others", n: this.othersThan(key) });
+    prelude.push({ op: "paused", on: this.paused, yours: this.yours }, { op: "others", n: this.othersThan(key) });
     try {
       if (onOwnPage(page, this.options.ownOrigin)) return undefined;
       const report = await page.evaluate(cursorOverlay, [...prelude, ...commands]);
@@ -451,11 +453,13 @@ export class AgentCursor {
   }
 
   /**
-   * A pause: every page says the user has the controls. `cue` is the person step it is for, when
-   * it is one (the Chrome-drawn cursor marks its target).
+   * A pause: every page says the person has the browser. `cue` is the person step it is for, when
+   * it is one: then it is their turn (the Chrome-drawn cursor also marks the step's target);
+   * without it they took the controls.
    */
-  async setPaused(pages: readonly Page[], on: boolean, _cue?: HumanCue): Promise<void> {
+  async setPaused(pages: readonly Page[], on: boolean, cue?: HumanCue): Promise<void> {
     this.paused = on;
+    this.yours = on && cue !== undefined;
     await Promise.all(pages.map((page) => this.send(page, [])));
   }
 

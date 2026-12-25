@@ -30,7 +30,10 @@ export interface OverlayBox {
 export interface OverlayText {
   working: string;
   workingAs: string;
+  /** The person has the browser (a live view pause). */
   paused: string;
+  /** A step waits for the person. */
+  yourTurn: string;
 }
 
 /** One instruction for the overlay. `key` names a cursor (one per agent session). */
@@ -50,7 +53,8 @@ export type OverlayCommand =
   | { op: "busy"; key: string; on: boolean; failed?: boolean }
   /** How many other sessions have a call in flight on this browser, on any page: the badge's "+N". */
   | { op: "others"; n: number }
-  | { op: "paused"; on: boolean }
+  /** The browser waits for the person: `yours` for a step that needs them, else they took the controls. */
+  | { op: "paused"; on: boolean; yours?: boolean }
   | { op: "visible"; on: boolean }
   | { op: "remove" };
 
@@ -67,6 +71,8 @@ export interface OverlayReport {
     visible: boolean;
     busy: boolean;
     paused: boolean;
+    /** The pause is a step that waits for the person. */
+    yours: boolean;
     badge: string;
     /** The edge light's colors now, and whether it turns. */
     light: string[];
@@ -119,6 +125,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     others: number;
     lastBusy: string;
     paused: boolean;
+    yours: boolean;
     visible: boolean;
     reduced: boolean;
     text: OverlayText;
@@ -135,9 +142,13 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     .badge{position:fixed;top:10px;left:50%;display:flex;align-items:center;gap:7px;padding:5px 11px 5px 9px;border-radius:999px;background:var(--c);color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.22),0 0 0 1px rgba(255,255,255,.25);white-space:nowrap;opacity:0;transform:translate(-50%,-8px);transition:opacity .35s ease,transform .35s ease}
     .dot{width:7px;height:7px;border-radius:50%;background:#fff;box-shadow:0 0 0 0 rgba(255,255,255,.7);animation:pulse 1.4s ease-out infinite}
     .on .halo{opacity:1}
-    .only .layer,.only .badge{display:none}
+    .only .layer,.only:not(.paused) .badge{display:none}
+    .paused .halo{opacity:.45}
+    .yours .halo{opacity:1;--band:linear-gradient(to right,#000,transparent 28px),linear-gradient(to left,#000,transparent 28px),linear-gradient(to bottom,#000,transparent 28px),linear-gradient(to top,#000,transparent 28px);animation:arrive .7s ease-out}
+    .paused .badge{color:#2a2110}
     .on .badge{opacity:1;transform:translate(-50%,0)}
-    .paused .dot{animation:none;border-radius:1px;width:6px;height:8px;background:linear-gradient(90deg,#fff 0 35%,transparent 35% 65%,#fff 65%)}
+    .paused .dot{animation:none;border-radius:1px;width:6px;height:8px;background:linear-gradient(90deg,currentColor 0 35%,transparent 35% 65%,currentColor 65%)}
+    .yours .dot{border-radius:50%;width:7px;height:7px;background:currentColor}
     .cursor{position:fixed;left:0;top:0;transform:translate(var(--x),var(--y));transition:transform var(--ms) cubic-bezier(.22,.61,.36,1),opacity .4s ease;will-change:transform}
     .cursor svg{display:block;overflow:visible;filter:drop-shadow(0 2px 3px rgba(0,0,0,.3))}
     .pill{position:absolute;left:15px;top:19px;padding:3px 8px;border-radius:3px 10px 10px 10px;background:var(--c);color:#fff;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.2)}
@@ -153,10 +164,11 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     .typing i:nth-child(2){animation-delay:.15s}
     .typing i:nth-child(3){animation-delay:.3s}
     @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(255,255,255,.7)}70%{box-shadow:0 0 0 6px rgba(255,255,255,0)}100%{box-shadow:0 0 0 0 rgba(255,255,255,0)}}
+    @keyframes arrive{0%{opacity:0;filter:brightness(1.9)}35%{opacity:1;filter:brightness(1.7)}100%{filter:none}}
     @keyframes ripple{to{transform:scale(3.4);opacity:0}}
     @keyframes blink{0%,100%{opacity:.35}50%{opacity:1}}
     @media (prefers-reduced-motion: reduce){
-      .halo,.badge,.cursor,.ring{transition:none}
+      .halo,.badge,.cursor,.ring{transition:none;animation:none}
       .dot,.typing i{animation:none}
       .ripple{animation-duration:.01s}
     }`;
@@ -229,10 +241,11 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       others: 0,
       lastBusy: "",
       paused: false,
+      yours: false,
       visible: true,
       reduced,
       // Every batch from the host starts with the words (`text`).
-      text: { working: "", workingAs: "", paused: "" },
+      text: { working: "", workingAs: "", paused: "", yourTurn: "" },
     };
   };
 
@@ -296,8 +309,10 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     parts.shell.classList.toggle("on", on);
     parts.shell.classList.toggle("idle", !on);
     parts.shell.classList.toggle("paused", parts.paused);
+    parts.shell.classList.toggle("yours", parts.paused && parts.yours);
     const key = parts.busy.has(parts.lastBusy) ? parts.lastBusy : ([...parts.busy][0] ?? parts.lastBusy);
-    const color = parts.paused ? "#5c5f66" : colorOf(key);
+    // The person's turn, or their controls: sun, the same at every identity.
+    const color = parts.paused ? "#F5B93A" : colorOf(key);
     // The colors change only while it shows: one that fades out keeps the colors it had.
     if (on) {
       const light = parts.paused ? [color, color, color] : (parts.light ?? [color, color, color]);
@@ -324,7 +339,9 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     const n = Math.max(parts.busy.size - 1, parts.others);
     const others = n > 0 ? ` +${n}` : "";
     parts.badgeText.textContent = parts.paused
-      ? parts.text.paused
+      ? parts.yours
+        ? parts.text.yourTurn
+        : parts.text.paused
       : `${name ? parts.text.workingAs.split("{name}").join(name) : parts.text.working}${others}`;
   };
 
@@ -463,6 +480,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       }
       case "paused":
         parts.paused = cmd.on;
+        parts.yours = cmd.on && cmd.yours === true;
         paintBadge();
         break;
       case "others":
@@ -495,6 +513,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       visible: parts.visible,
       busy: parts.busy.size > 0,
       paused: parts.paused,
+      yours: parts.yours,
       badge: parts.badgeText.textContent ?? "",
       light: [1, 2, 3].map((i) => parts.halo.style.getPropertyValue(`--l${i}`)),
       turning: parts.turn?.playState === "running",

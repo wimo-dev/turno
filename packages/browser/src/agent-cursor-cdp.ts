@@ -103,6 +103,8 @@ export class BrowserDrawnCursor extends AgentCursor {
   private readonly blocked: AgentCursorOptions["blocked"];
   private readonly ownOrigin: AgentCursorOptions["ownOrigin"];
   private readonly light: boolean;
+  /** The page of the person step a pause is for: at the balanced level it gets the light and the badge. */
+  private stepPage: Page | undefined;
 
   constructor(options: AgentCursorOptions) {
     super({ ...options, maxGlideMs: 0 });
@@ -172,6 +174,7 @@ export class BrowserDrawnCursor extends AgentCursor {
           visible: false,
           busy: false,
           paused: false,
+          yours: false,
           badge: "",
           light: [],
           turning: false,
@@ -208,9 +211,11 @@ export class BrowserDrawnCursor extends AgentCursor {
     const d = await this.session(page);
     if (!d) return await super.send(page, commands, key);
     // The edge light goes in the page, alone. An empty batch (a pause) reaches only a page that has
-    // the light already: a tab the agent never worked in gets no element for a pause.
+    // the light already, or the page of the step that needs the person: a tab the agent never
+    // worked in gets no element for a pause.
     const forward = commands.filter((c) => LIGHT_OPS.has(c.op));
-    if (this.light && (forward.length > 0 || (commands.length === 0 && this.hasOverlay(page))))
+    const pause = commands.length === 0 && (this.hasOverlay(page) || page === this.stepPage);
+    if (this.light && (forward.length > 0 || pause))
       await super.send(page, [{ op: "only", on: true }, ...forward], key);
     for (const c of commands) {
       if (c.op === "ring") await this.show(d, c.box, c.kind === "type" ? "type" : "agent");
@@ -264,6 +269,7 @@ export class BrowserDrawnCursor extends AgentCursor {
    * the step's own page.
    */
   override async setPaused(pages: readonly Page[], on: boolean, cue?: HumanCue): Promise<void> {
+    this.stepPage = on ? cue?.page : undefined;
     await super.setPaused(pages, on, cue);
     for (const page of pages) {
       if (page.isClosed() || this.blocked?.(page) || this.own(page)) continue;

@@ -108,6 +108,7 @@ function fakePage(report: Partial<OverlayReport> = {}, url = "https://example.te
           visible: true,
           busy: false,
           paused: false,
+          yours: false,
           badge: "",
           light: [],
           turning: false,
@@ -255,8 +256,13 @@ describe("AgentCursor", () => {
     const b = fakePage();
     b.close();
     await cursor.setPaused([a.page, b.page], true);
-    expect(a.batches.at(-1)).toContainEqual({ op: "paused", on: true });
+    expect(a.batches.at(-1)).toContainEqual({ op: "paused", on: true, yours: false });
     expect(b.batches).toEqual([]);
+    // A step that needs the person: it is their turn.
+    await cursor.setPaused([a.page], true, { kind: "step", page: a.page });
+    expect(a.batches.at(-1)).toContainEqual({ op: "paused", on: true, yours: true });
+    await cursor.setPaused([a.page], false);
+    expect(a.batches.at(-1)).toContainEqual({ op: "paused", on: false, yours: false });
     const broken = { isClosed: () => false, evaluate: async () => Promise.reject(new Error("navigated")) };
     await expect(cursor.begin(broken as unknown as Page, "s1")).resolves.toBeUndefined();
   });
@@ -379,8 +385,12 @@ describe("the light of presence balanced", () => {
     const before = worked.batches.length;
     await cursor.setPaused([worked.page, idle.page], true);
     expect(worked.batches.slice(before).flat()).toContainEqual({ op: "only", on: true });
-    expect(worked.batches.length).toBeGreaterThan(before);
+    expect(worked.batches.slice(before).flat()).toContainEqual({ op: "paused", on: true, yours: false });
     expect(idle.batches).toEqual([]);
+    await cursor.setPaused([worked.page, idle.page], false);
+    // A step that needs the person reaches its own page, even one the agent never worked in.
+    await cursor.setPaused([worked.page, idle.page], true, { kind: "step", page: idle.page });
+    expect(idle.batches.flat()).toContainEqual({ op: "paused", on: true, yours: true });
   });
 });
 
