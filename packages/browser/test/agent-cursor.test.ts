@@ -352,10 +352,35 @@ describe("the light of presence balanced", () => {
     const plain = fakeChromePage();
     await new BrowserDrawnCursor({ title: "Codex" }).begin(plain.page, "s1");
     expect(plain.batches).toEqual([]);
+    // A click, the model's screenshot and a pause on the browser's own page open no session either.
     const own = fakeChromePage([], "chrome-extension://abc/panel.html");
-    await new BrowserDrawnCursor({ title: "Codex", light: true }).begin(own.page, "s1");
+    const cursor = new BrowserDrawnCursor({ title: "Codex", light: true });
+    const { locator, seen } = fakeLocator();
+    await cursor.begin(own.page, "s1");
+    await new CursorInput(cursor, false).wrapLocator(locator, own.page).click();
+    expect(await cursor.hiddenDuring(own.page, async () => "shot")).toBe("shot");
+    await cursor.setPaused([own.page], true, {
+      kind: "step",
+      page: own.page,
+      box: { x: 1, y: 1, width: 10, height: 10 },
+    });
+    await cursor.end(own.page, "s1");
+    expect(seen.clicks).toBe(1);
     expect(own.batches).toEqual([]);
     expect(own.sessions()).toBe(0);
+  });
+
+  it("puts a pause's grey light only in a page that has the light already", async () => {
+    const cursor = new BrowserDrawnCursor({ title: "Codex", light: true });
+    const worked = fakeChromePage();
+    const idle = fakeChromePage();
+    await cursor.begin(worked.page, "s1");
+    await cursor.end(worked.page, "s1");
+    const before = worked.batches.length;
+    await cursor.setPaused([worked.page, idle.page], true);
+    expect(worked.batches.slice(before).flat()).toContainEqual({ op: "only", on: true });
+    expect(worked.batches.length).toBeGreaterThan(before);
+    expect(idle.batches).toEqual([]);
   });
 });
 

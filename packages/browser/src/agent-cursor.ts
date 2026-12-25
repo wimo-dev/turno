@@ -297,6 +297,11 @@ export class AgentCursor {
     return this.reports.get(page);
   }
 
+  /** Whether the overlay is in `page` already (it has answered a batch). */
+  protected hasOverlay(page: Page): boolean {
+    return this.reports.has(page);
+  }
+
   /**
    * Sends commands to the page's overlay, with the actor and the arrow's last place first, so a
    * document the overlay has not been on yet shows the same thing. Never throws: a page that

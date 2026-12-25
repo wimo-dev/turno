@@ -66,9 +66,12 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
     await cursor.begin(page, "s1");
     await cursor.ring(page, { x: 100, y: 100, width: 120, height: 40 });
     // The overlay's state lives in the utility world, where page.evaluate runs by default.
-    const drawn = await page.evaluate(() => {
+    const drawn = await page.evaluate(async () => {
       const p = (window as unknown as Record<string, any>).__turnoAgentCursor;
+      // Once its fade in is over, the light is fully shown.
+      await Promise.all(p.halo.getAnimations().map((a: Animation) => a.finished));
       return {
+        shown: getComputedStyle(p.halo).opacity,
         only: p.shell.classList.contains("only"),
         on: p.shell.classList.contains("on"),
         colors: [1, 2, 3].map((i) => p.halo.style.getPropertyValue(`--l${i}`)),
@@ -77,6 +80,7 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
       };
     });
     expect(drawn).toEqual({
+      shown: "1",
       only: true,
       on: true,
       colors: ["#0B7A5E", "#2EA8C9", "#8FD66A"],
