@@ -114,7 +114,8 @@ Input (wins over the identity's identity.json):
                            identity's colors while the agent works, as an element in each
                            page that a page script can see. visual: a named arrow, a ring,
                            click ripples, the edge light and a badge, drawn the same way.
-                           fast: nothing drawn
+                           fast: nothing drawn while the agent works; a still light and
+                           a badge only while a person is needed
   --cursor <auto|on|off>   deprecated: use --presence (on is visual, off is fast, auto is auto)
 
 Engines (these flags win over the identity's identity.json; all off by default):

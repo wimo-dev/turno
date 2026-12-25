@@ -1391,29 +1391,34 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       // the humanized tools, so it is the layer next to the page: humanize's pointer path runs
       // through the cursor's mouse and the arrow follows it step by step.
       const seenWindow = config.browser?.launchOptions?.headless !== true || launched.userBrowser === true;
-      const cursor = resolveCursor(tuning.cursor, {
-        headless: config.browser?.launchOptions?.headless === true && !launched.userBrowser,
-        live: this.host.live !== undefined,
-        engine: launched.engine,
-      })
-        ? // `on` draws the named arrow and the badge in the page; `auto` lets Chrome draw (`agent-cursor-cdp.ts`).
-          new (tuning.cursor === "on" ? AgentCursor : BrowserDrawnCursor)({
-            title,
-            locale,
-            ...(identity ? { identity: identity.id } : {}),
-            ...(palette ? { palette: palette.colors } : {}),
-            // Balanced: Chrome draws the marks, and the page gets the edge light alone.
-            ...(tuning.presence === "balanced" ? { light: true } : {}),
-            ...(liveServer ? { ownOrigin: (origin: string) => liveServer.ownsOrigin(origin) } : {}),
-            blocked: (page) => this.dialogIn(page) !== undefined,
-            ...(this.host.live ? { onMark: this.host.live.mark.bind(this.host.live) } : {}),
-            // A headless Chrome draws for the live view and the side panel, and for no one else: a
-            // call that begins while neither is connected draws nothing. `on` and a window always draw.
-            ...(tuning.cursor !== "on" && !seenWindow
-              ? { watched: () => (liveServer ? liveServer.viewerCount + liveServer.panelCount > 0 : false) }
-              : {}),
-          })
-        : undefined;
+      // Fast: no cursor while the agent works, only the still light when a person is needed.
+      const fast = tuning.presence === "fast" && launched.engine !== "lightpanda";
+      const cursor =
+        fast ||
+        resolveCursor(tuning.cursor, {
+          headless: config.browser?.launchOptions?.headless === true && !launched.userBrowser,
+          live: this.host.live !== undefined,
+          engine: launched.engine,
+        })
+          ? // `on` draws the named arrow and the badge in the page; `auto` lets Chrome draw (`agent-cursor-cdp.ts`).
+            new (tuning.cursor === "on" || fast ? AgentCursor : BrowserDrawnCursor)({
+              ...(fast ? { personOnly: true, maxGlideMs: 0 } : {}),
+              title,
+              locale,
+              ...(identity ? { identity: identity.id } : {}),
+              ...(palette ? { palette: palette.colors } : {}),
+              // Balanced: Chrome draws the marks, and the page gets the edge light alone.
+              ...(tuning.presence === "balanced" ? { light: true } : {}),
+              ...(liveServer ? { ownOrigin: (origin: string) => liveServer.ownsOrigin(origin) } : {}),
+              blocked: (page) => this.dialogIn(page) !== undefined,
+              ...(this.host.live ? { onMark: this.host.live.mark.bind(this.host.live) } : {}),
+              // A headless Chrome draws for the live view and the side panel, and for no one else: a
+              // call that begins while neither is connected draws nothing. `on` and a window always draw.
+              ...(tuning.cursor !== "on" && !seenWindow
+                ? { watched: () => (liveServer ? liveServer.viewerCount + liveServer.panelCount > 0 : false) }
+                : {}),
+            })
+          : undefined;
       const humanized = aim ? humanizeTools(stock, aim) : stock;
       // Every backend of this browser (each session's too, with "sharing": "tabs") runs these tools.
       const pathsOn = () => (currentCallLevel() ?? tuning.humanize.level) !== "off";

@@ -38,7 +38,10 @@ export function presenceOf(...sources: (PresenceSource | undefined)[]): Presence
   return "off";
 }
 
-/** The agent cursor a level runs: `visual` the in-page arrow, `fast` nothing, the rest Chrome's own. */
+/**
+ * The agent cursor a level runs: `visual` the in-page arrow, `fast` none while the agent works (the
+ * host gives it the still light for a person, `personOnly`), the rest Chrome's own.
+ */
 export function cursorModeOf(level: PresenceLevel): CursorMode {
   return level === "visual" ? "on" : level === "fast" ? "off" : "auto";
 }

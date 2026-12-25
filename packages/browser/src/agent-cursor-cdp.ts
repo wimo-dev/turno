@@ -103,8 +103,6 @@ export class BrowserDrawnCursor extends AgentCursor {
   private readonly blocked: AgentCursorOptions["blocked"];
   private readonly ownOrigin: AgentCursorOptions["ownOrigin"];
   private readonly light: boolean;
-  /** The page of the person step a pause is for: at the balanced level it gets the light and the badge. */
-  private stepPage: Page | undefined;
 
   constructor(options: AgentCursorOptions) {
     super({ ...options, maxGlideMs: 0 });
@@ -271,7 +269,6 @@ export class BrowserDrawnCursor extends AgentCursor {
    * the step's own page.
    */
   override async setPaused(pages: readonly Page[], on: boolean, cue?: HumanCue): Promise<void> {
-    this.stepPage = on ? cue?.page : undefined;
     await super.setPaused(pages, on, cue);
     for (const page of pages) {
       if (page.isClosed() || this.blocked?.(page) || this.own(page)) continue;

@@ -33,7 +33,7 @@ It does not show who is at work: no arrow with the agent's name, no badge, no ty
 
 With [several agents in one browser](/docs/browser/sharing), each session gets its own cursor in its own color; the edge light is the identity's when there is one. With [human-like input](/docs/browser/actions#human-like-input) on, the arrow follows the real curved path of the pointer. When your system asks for reduced motion, the cursor does not glide and the light stands still.
 
-When a step needs you (a [person step](/docs/browser/live-view), a last click to confirm), the light turns sun yellow, wider, with a flash as it arrives, and the badge says `your turn`. During a [live view](/docs/browser/live-view) pause the light turns a faint sun and stands still, and the badge says `you have the controls`. Both show at `visual` and `balanced`; at `balanced` they bring the badge, which is otherwise left out, to the step's page even if the agent has not worked in it.
+When a step needs you (a [person step](/docs/browser/live-view), a last click to confirm), the light turns sun yellow, wider, with a flash as it arrives, and the badge says `your turn`. During a [live view](/docs/browser/live-view) pause the light turns a faint sun and stands still, and the badge says `you have the controls`. Both show at `visual` and `balanced`; at `balanced` they bring the badge, which is otherwise left out, to the step's page even if the agent has not worked in it. At `fast` they, and `looks stuck`, are the only thing it draws: a still light with no flash, no pulse and no turn, and the badge.
 
 When a session looks stuck (the same call on the same target failed three times in a row, as the [live view](/docs/browser/live-view) timeline counts it), the light on its pages turns red, stops turning and pulses slowly, and the badge says `looks stuck`, until an action of that session works (a read that works does not count), the session fails on another target, or another session looks stuck instead. With reduced motion the red edge stands still and the badge stays.
 
@@ -49,7 +49,7 @@ Between calls the agent is thinking: from a moment after a call until the next o
 | `auto` | the same as `off` for now: drawn by Chrome while someone can see the browser |
 | `balanced` | Chrome's highlight as with `auto`, and in the page only the light around the window's edge while the agent works and thinks |
 | `visual` | the cursor in the page, always drawn |
-| `fast` | never drawn, not even by Chrome |
+| `fast` | nothing while the agent works, not even by Chrome; while a person is needed (their turn, their controls, a session that looks stuck), a still light with its badge on the page that needs them |
 
 ```sh
 turno-browser set school --presence visual

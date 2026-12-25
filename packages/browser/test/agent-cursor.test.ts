@@ -461,6 +461,39 @@ describe("the light of presence balanced", () => {
   });
 });
 
+describe("the still light of presence fast", () => {
+  it("adds nothing while the agent works, and a still light only where a person is needed", async () => {
+    const cursor = new AgentCursor({ title: "Codex", personOnly: true, maxGlideMs: 0 });
+    const worked = fakeChromePage();
+    const other = fakeChromePage();
+    const { locator, seen } = fakeLocator();
+    await cursor.begin(worked.page, "s1");
+    await new CursorInput(cursor, false).wrapLocator(locator, worked.page).click();
+    await cursor.end(worked.page, "s1");
+    // The click ran as it is: nothing measured, nothing sent to the page.
+    expect(seen).toEqual({ boxes: 0, clicks: 1 });
+    expect(worked.batches).toEqual([]);
+    // The person's controls: the page the last call worked on, and no other.
+    await cursor.setPaused([worked.page, other.page], true);
+    expect(worked.batches.flat()).toContainEqual({ op: "only", on: true, still: true });
+    expect(worked.batches.flat()).toContainEqual({ op: "paused", on: true, yours: false });
+    expect(other.batches).toEqual([]);
+    await cursor.setPaused([worked.page, other.page], false);
+    expect(worked.batches.at(-1)).toContainEqual({ op: "paused", on: false, yours: false });
+    // A step that needs the person: its own page.
+    await cursor.setPaused([worked.page, other.page], true, { kind: "step", page: other.page });
+    expect(other.batches.flat()).toContainEqual({ op: "paused", on: true, yours: true });
+    await cursor.setPaused([worked.page, other.page], false);
+    // A session that looks stuck: its last page.
+    const fresh = fakeChromePage();
+    await cursor.begin(fresh.page, "s2");
+    await cursor.end(fresh.page, "s2");
+    expect(fresh.batches).toEqual([]);
+    await cursor.setStuck("s2");
+    expect(fresh.batches.flat()).toContainEqual({ op: "stuck", on: true });
+  });
+});
+
 describe("the cursor when no one watches", () => {
   it("draws nothing headless while no one watches, and starts drawing on the next call after a viewer connects", async () => {
     let watched = false;
