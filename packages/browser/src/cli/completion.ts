@@ -7,7 +7,7 @@ import { SHELLS, type Sub, completionScripts } from "turno-core/cli";
 import { BROWSER_IDS } from "../browsers.js";
 import { listIdentities } from "../identities.js";
 import { CURSOR_MODES, RESOURCE_MODES } from "../settings.js";
-import { PALETTE_NAMES, PRESENCE_LEVELS } from "../presence.js";
+import { PRESENCE_LEVELS } from "../presence.js";
 import { ACTION_NAMES } from "./do.js";
 import { SETUP_AGENTS } from "./setup.js";
 
@@ -66,6 +66,18 @@ function identities(env: NodeJS.ProcessEnv): string[] {
   }
 }
 
+/** Where the command is among the words: past `--no-input` and `--color <mode>` or `--color=<mode>`. */
+function commandIndex(words: readonly string[]): number {
+  let i = 0;
+  while (i < words.length) {
+    const w = words[i]!;
+    if (w === "--color") i += 2;
+    else if (w === "--no-input" || w.startsWith("--color=")) i += 1;
+    else break;
+  }
+  return i;
+}
+
 /** Candidates for the last word, given the words before it (both after `turno-browser`). */
 export function complete(words: readonly string[], subs: Record<string, Sub>, env: NodeJS.ProcessEnv): string[] {
   const cur = words[words.length - 1] ?? "";
@@ -77,8 +89,11 @@ export function complete(words: readonly string[], subs: Record<string, Sub>, en
 
   const [name, ...rest] = before as [string, ...string[]];
   const prev = before[before.length - 1]!;
-  // After set or add, --color is the identity's palette; the global one goes before the command.
-  if (prev === "--color" && before.slice(0, -1).some((w) => w === "set" || w === "add")) return match(PALETTE_NAMES);
+  // A command's own flag values (set's and add's --color), found past the global flags as
+  // takeGlobals finds the command.
+  const at = commandIndex(before);
+  const own = at < before.length - 1 ? subs[before[at]!]?.values?.[prev] : undefined;
+  if (own) return match(own);
   const value = FLAG_VALUES[prev];
   if (value && before.length > 1) {
     if (value === "file") return [":file"];

@@ -177,7 +177,7 @@ export interface Completion {
   args?: ArgKind[];
   /** Long flags, with the leading dashes. */
   flags?: string[];
-  /** Values of this command's own flags, completed after the flag before any shared list. */
+  /** Values of this command's own flags (each also in `flags`), completed after the flag before any shared list. */
   values?: Record<string, readonly string[]>;
 }
 

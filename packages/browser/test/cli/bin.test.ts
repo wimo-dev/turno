@@ -396,6 +396,8 @@ describe("shell completion", () => {
     expect(complete("show", "school", "--")).toEqual(["--json", "--help"]);
     expect(complete("set", "work", "--color", "o")).toEqual(["ocean", "orchid"]);
     expect(complete("--no-input", "set", "work", "--color", "o")).toEqual(["ocean", "orchid"]);
+    // vault add and secret set have no --color of their own: there it is the output flag.
+    expect(complete("vault", "add", "work", "--color", "")).toEqual(["auto", "always", "never"]);
     expect(complete("import", "")).toEqual([":file"]);
     expect(complete("completion", "")).toEqual(["zsh", "bash", "fish"]);
     // Secret names come from the secret store, which completion never reads.

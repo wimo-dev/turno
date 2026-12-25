@@ -71,12 +71,14 @@ Each identity has a color: one of six palettes tuned by hand, each the identity'
 | `moss` | `#5A8F14` |
 | `slate` | `#56617A` |
 
-By default it is the palette the identity's id hashes to (32-bit FNV-1a of its UTF-8 bytes, modulo six), so it is the same on every machine. `--color <name>` on `set` or `add` pins one (`color` in `identity.json`), and `--color ""` goes back to the hashed one. The in-page cursor keeps its own color for each agent session:
+By default it is the palette the identity's id hashes to (32-bit FNV-1a of its UTF-8 bytes, modulo six), so it is the same on every machine. `--color <name>` on `set` or `add` pins one (`color` in `identity.json`), and `--color ""` goes back to the hashed one:
 
 ```sh
 turno-browser set work --color fern
 turno-browser set work --color ""
 ```
+
+The in-page cursor keeps its own color for each agent session.
 
 `turno-browser show` and `status --json` give the palette and whether it is pinned.
 
