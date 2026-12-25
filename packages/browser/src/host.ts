@@ -211,6 +211,7 @@ import { type SnapshotForm, compactResultText, compactSnapshot, snapshotForm } f
 import { SnapshotDeltas } from "./snapshot-delta.js";
 import { CallClock, type CallPhase, currentClock, resultTokens, timed, withClock, withLastText } from "./timing.js";
 import { type Tuning, type TuningFlags, resolveTuning } from "./tuning.js";
+import { type Palette, paletteOf } from "./presence.js";
 import { type UiLocale, uiLocale, uiStrings } from "./ui-strings.js";
 import { codeHelper } from "./code-helper.js";
 import { VaultRedaction, vaultHasSites, vaultHostsWithoutTotp, vaultTotpHosts } from "./vault.js";
@@ -909,6 +910,8 @@ interface Running {
   launched: LaunchedBrowser;
   governor: TabGovernor;
   tuning: Tuning;
+  /** The identity's palette (`presence.ts`), shared by every agent session on it. */
+  palette?: Palette;
   /** Attach mode: the file chooser, console log and downloads of each tab (`attach-tabs.ts`). */
   attachTabs?: AttachTabs;
   /** With the low-resource preset: the note for tool results when memory runs low. */
@@ -1712,6 +1715,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         launched,
         governor,
         tuning,
+        ...(identity ? { palette: paletteOf(identity.id, settings?.color) } : {}),
         ...(attachTabs ? { attachTabs } : {}),
         ...(tuning.lowResources ? { memory: new MemoryWatch() } : {}),
         ...(idle ? { idle } : {}),

@@ -34,7 +34,16 @@ import { sessionCookieSummary } from "../session-cookies-summary.js";
 import { findCamoufox } from "../engine-camoufox.js";
 import { findLightpanda } from "../engine-lightpanda.js";
 import { FEATURE_NAMES } from "../policy.js";
-import { CURSOR_DEPRECATED, PRESENCE_OF_CURSOR, type PresenceLevel, presenceOf } from "../presence.js";
+import {
+  CURSOR_DEPRECATED,
+  PALETTE_NAMES,
+  PRESENCE_OF_CURSOR,
+  type PaletteName,
+  type PresenceLevel,
+  isPaletteName,
+  paletteOf,
+  presenceOf,
+} from "../presence.js";
 import { type ActKey, describeAct } from "../act-chain.js";
 import { captchaSourceLabel, resolveCaptchaSource } from "../captcha.js";
 import type { CliNames, Ctx } from "./context.js";
@@ -172,6 +181,8 @@ export const SETTINGS_FLAGS: FlagSpec = {
   "component-updates": { type: "string" },
   // How the agent shows itself (format 19): auto, visual, balanced, fast or off.
   presence: { type: "string" },
+  // The identity's palette (format 19): one of PALETTE_NAMES, empty for the one the id hashes to.
+  color: { type: "string" },
   // Deprecated (format 12): auto, on or off, written as the presence it stands for.
   cursor: { type: "string" },
   // Notifications and the last click (format 14): true or false.
@@ -213,6 +224,7 @@ const KEY_FLAGS: readonly (readonly [string, string])[] = [
   ["humanize.level", "--humanize"],
   ["sharing", "--sharing"],
   ["presence", "--presence"],
+  ["color", "--color"],
   ["cursor", "--cursor"],
   ["notify", "--notify"],
   ["lastClick", "--last-click"],
@@ -575,6 +587,11 @@ function tuningPatch(
     ) as PresenceLevel | null;
     patch.cursor = null;
   }
+  // An empty --color unpins: the palette goes back to the one the id hashes to.
+  const color = value("color");
+  if (color !== undefined && color !== null && !isPaletteName(color))
+    fail(`--color must be ${PALETTE_NAMES.join(", ")}, or empty for the one the id hashes to, not "${color}"`);
+  if (color !== undefined) patch.color = color as PaletteName | null;
   const notify = value("notify");
   if (notify !== undefined) patch.notify = notify === null ? null : booleanValue("--notify", notify);
   const lastClick = value("last-click");
@@ -920,6 +937,11 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
       "presence",
       `${PRESENCE_TEXT[presence]}${old ? s.muted(` (from cursor ${settings.cursor}, deprecated)`) : ""}`,
     ]);
+    const palette = paletteOf(id, settings.color);
+    rows.push([
+      "color",
+      `${palette.name} ${palette.colors.join(" ")} ${s.muted(palette.pinned ? "(pinned with --color)" : "(from the id)")}`,
+    ]);
     if (settings.notify === false) rows.push(["notifications", "off (--notify false)"]);
     if (settings.lastClick === false)
       rows.push(["last click", "the agent may buy, send, publish and delete itself (--last-click false)"]);
@@ -1032,7 +1054,7 @@ const SET_FLAGS: FlagSpec = {
 export const SET_SYNOPSIS =
   "[--timezone <zone>] [--locale <tag>] [--languages <tag,...>] [--region <CC>] [--health-url <url>] [--health-text <text>] [--health-selector <css>] [--health off] [--no-health] " +
   "[--tabs-max <n>] [--tabs-popups close|keep] [--tabs-park <duration>] [--tabs-close <duration>] [--no-tabs] [--background-throttling true|false] [--settle <duration>] [--resources normal|low|auto] " +
-  "[--block-trackers true|false] [--block-types image,media,font] [--block-patterns <host|glob>,...] [--no-block] [--cache] [--cache-max-size <size>] [--no-cache] [--humanize auto|off|light|full|adaptive] [--presence auto|visual|balanced|fast|off] [--notify true|false] [--last-click true|false] [--side-panel true|false] [--keep-session-cookies true|false] [--permissions <name>=grant@<site>|deny|ask|default,...] [--sharing session|tabs] [--tab-lock-wait <duration>] [--tab-lock-release <duration>] [--tab-lock-ended keep|close] " +
+  "[--block-trackers true|false] [--block-types image,media,font] [--block-patterns <host|glob>,...] [--no-block] [--cache] [--cache-max-size <size>] [--no-cache] [--humanize auto|off|light|full|adaptive] [--presence auto|visual|balanced|fast|off] [--color <palette>] [--notify true|false] [--last-click true|false] [--side-panel true|false] [--keep-session-cookies true|false] [--permissions <name>=grant@<site>|deny|ask|default,...] [--sharing session|tabs] [--tab-lock-wait <duration>] [--tab-lock-release <duration>] [--tab-lock-ended keep|close] " +
   "[--engine chrome|lightpanda] [--attach auto|<dir>|<url>] [--record-flows true|false] [--record-traces true|false] [--record-screenshots true|false] [--record-max-size <size>] [--no-record] " +
   "[--act] [--act-sampling true|false] [--act-provider chat-completions] [--act-endpoint <url>] [--act-model <name>] [--act-key keychain:<item>] [--act-max-steps <n>] [--act-max-tokens <n>] [--act-timeout <duration>] [--no-act] " +
   "[--captcha-provider task-api] [--captcha-endpoint <url>] [--captcha-key keychain:<item>] [--captcha-timeout <duration>] [--no-captcha] [--live true|false|auto] [--live-wait <duration>] [--no-live] " +
@@ -1103,6 +1125,9 @@ Input:
                                   what it acts on, a ring, click ripples and a frame with a badge,
                                   drawn as an element in each page that a page script can see.
                                   fast: nothing drawn
+  --color <palette>               the identity's color, shared by its agent sessions: ocean,
+                                  fern, violet, orchid, moss or slate. By default the one its id
+                                  hashes to; an empty value unpins it
   --cursor auto|on|off            deprecated: written as --presence (on is visual, off is fast,
                                   auto is auto)
   --notify true|false             the system's notifications when the agent waits for you (a

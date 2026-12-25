@@ -10,7 +10,7 @@ import { HUMANIZE_LEVELS, type HumanizeSettings } from "./humanize.js";
 import { type ProxySettings, type UserAgentMode, networkEngineClash, networkProblems } from "./network.js";
 import { type IdentityPolicy, policyProblems } from "./policy.js";
 import { type PaceSettings, paceProblems } from "./pace.js";
-import { PRESENCE_LEVELS, type PresenceLevel } from "./presence.js";
+import { PALETTE_NAMES, PRESENCE_LEVELS, type PaletteName, type PresenceLevel, isPaletteName } from "./presence.js";
 import { extensionProblems, extensionsEngineClash } from "./extensions.js";
 import { type Geolocation, geolocationEngineClash, geolocationProblems } from "./geolocation.js";
 import { type Permissions, permissionProblems } from "./permissions.js";
@@ -116,6 +116,8 @@ import { parseDuration, parseSize } from "./units.js";
  * - `geolocation` (format 18): where pages are told they are (`geolocation.ts`); command line only.
  * - `presence` (format 19): how the agent shows itself (`presence.ts`): `"off"` (the default)
  *   keeps the page untouched, `"visual"`, `"balanced"`, `"fast"` or `"auto"`.
+ * - `color` (format 19): the identity's palette, one of `PALETTE_NAMES` (`presence.ts`); absent,
+ *   the palette its id hashes to.
  *
  * A key that is not in the file takes the default the code resolves at launch (`defaults.ts`),
  * from the context: headless or windowed, the live view, memory pressure, the engine, the policy.
@@ -204,8 +206,8 @@ const FORMAT_16_KEYS = ["pace"] as const;
 const FORMAT_17_KEYS = ["typeCodes", "consent"] as const;
 /** The keys format 18 added: the person's own extensions and the geolocation. */
 const FORMAT_18_KEYS = ["extensions", "geolocation"] as const;
-/** The keys format 19 added: how the agent shows itself (`presence.ts`). */
-const FORMAT_19_KEYS = ["presence"] as const;
+/** The keys format 19 added: how the agent shows itself and in which colors (`presence.ts`). */
+const FORMAT_19_KEYS = ["presence", "color"] as const;
 
 /** The values of `componentUpdates` (`network.ts`). */
 const COMPONENT_UPDATE_MODES = ["proxy", "off"] as const;
@@ -345,6 +347,8 @@ export interface IdentitySettings {
   cursor?: CursorMode;
   /** How the agent shows itself (`presence.ts`); wins over `cursor`; `"off"` when neither is set. */
   presence?: PresenceLevel;
+  /** The identity's palette (`presence.ts`); absent, the one its id hashes to. */
+  color?: PaletteName;
   /** `"low"`: the low-resource preset (fewer tabs, Chrome closed sooner); default `"auto"`. */
   resources?: ResourceMode;
   /** What the identity may do: allowed hosts, disabled features, auto submit (`policy.ts`). */
@@ -526,6 +530,8 @@ function browserProblems(v: Record<string, unknown>, out: string[], enabling: Se
     out.push(
       `presence must be ${PRESENCE_LEVELS.map((l) => `"${l}"`).join(", ")} ("off", the default, keeps the page untouched)`,
     );
+  if (v.color !== undefined && !isPaletteName(v.color))
+    out.push(`color must be ${PALETTE_NAMES.map((n) => `"${n}"`).join(", ")} (absent, the one the id hashes to)`);
   for (const key of [...FORMAT_14_KEYS, "keepSessionCookies"] as const)
     if (v[key] !== undefined && typeof v[key] !== "boolean") out.push(`${key} must be true or false`);
   out.push(...permissionProblems(v.permissions));

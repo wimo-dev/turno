@@ -42,3 +42,48 @@ export function presenceOf(...sources: (PresenceSource | undefined)[]): Presence
 export function cursorModeOf(level: PresenceLevel): CursorMode {
   return level === "visual" ? "on" : level === "fast" ? "off" : "auto";
 }
+
+/**
+ * The identity colors: six palettes tuned by hand, each the identity's color and its two
+ * neighbours on the wheel. Sun and red are the state colors and belong to no identity. The hash
+ * picks by position (`paletteOf`): adding, removing or moving one changes every unpinned identity.
+ */
+export const PALETTE_NAMES = ["ocean", "fern", "violet", "orchid", "moss", "slate"] as const;
+export type PaletteName = (typeof PALETTE_NAMES)[number];
+export type PaletteColors = readonly [primary: string, neighbour: string, neighbour: string];
+
+export const PALETTES: Readonly<Record<PaletteName, PaletteColors>> = Object.freeze({
+  ocean: Object.freeze(["#2457F5", "#19B6E6", "#45E0C0"] as const),
+  fern: Object.freeze(["#0B7A5E", "#2EA8C9", "#8FD66A"] as const),
+  violet: Object.freeze(["#7A3FE0", "#5B5BF5", "#B94FE0"] as const),
+  orchid: Object.freeze(["#C2267E", "#E54FA8", "#9A3BD0"] as const),
+  moss: Object.freeze(["#5A8F14", "#8CC63F", "#2FA36B"] as const),
+  slate: Object.freeze(["#56617A", "#8E9AB5", "#3D4A6B"] as const),
+});
+
+/** An identity's palette, and whether identity.json `color` pinned it. */
+export interface Palette {
+  name: PaletteName;
+  colors: PaletteColors;
+  pinned: boolean;
+}
+
+export function isPaletteName(v: unknown): v is PaletteName {
+  return (PALETTE_NAMES as readonly unknown[]).includes(v);
+}
+
+/** FNV-1a, 32 bits, over the UTF-8 bytes of the text: the same number on every machine. */
+function fnv1a(text: string): number {
+  let h = 0x811c9dc5;
+  for (const byte of new TextEncoder().encode(text)) h = Math.imul(h ^ byte, 0x01000193) >>> 0;
+  return h;
+}
+
+/**
+ * The palette of an identity: the pinned one (identity.json `color`), or else the one its id
+ * hashes to (FNV-1a modulo the number of palettes). Every agent session on the identity shares it.
+ */
+export function paletteOf(identityId: string, pinned?: PaletteName): Palette {
+  const name = pinned ?? PALETTE_NAMES[fnv1a(identityId) % PALETTE_NAMES.length]!;
+  return { name, colors: PALETTES[name], pinned: pinned !== undefined };
+}
