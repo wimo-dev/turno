@@ -94,14 +94,7 @@ interface Drawn {
 }
 
 /** What the edge light of `presence: balanced` reads from a batch: whether a call runs, the pause, the shot. */
-const LIGHT_OPS: ReadonlySet<OverlayCommand["op"]> = new Set([
-  "busy",
-  "paused",
-  "stuck",
-  "others",
-  "visible",
-  "remove",
-]);
+const LIGHT_OPS: ReadonlySet<OverlayCommand["op"]> = new Set(["busy", "paused", "others", "visible", "remove"]);
 
 export class BrowserDrawnCursor extends AgentCursor {
   /** Each page's protocol session, or false when Chrome refused it (then the DOM cursor draws). */

@@ -232,8 +232,8 @@ export class AgentCursor {
   private paused = false;
   /** The pause is a person step's: the light and the badge say it is their turn. */
   private yours = false;
-  /** The sessions that look stuck (`live-timeline.ts`), until one of their calls works. */
-  private readonly stuck = new Set<string>();
+  /** The session that looks stuck now, as the step timeline says (`live-timeline.ts`). */
+  private stuck: string | undefined;
   /** The sessions whose call in flight began with no one watching: they draw nothing. */
   private readonly quiet = new Set<string>();
   /** The sessions with a call in flight on this browser, whatever their page. */
@@ -329,7 +329,7 @@ export class AgentCursor {
     if (at) prelude.push({ op: "move", key, x: at.x, y: at.y, ms: 0 });
     prelude.push(
       { op: "paused", on: this.paused, yours: this.yours },
-      { op: "stuck", on: this.stuck.has(key) },
+      { op: "stuck", on: this.stuck === key },
       { op: "others", n: this.othersThan(key) },
     );
     try {
@@ -469,12 +469,20 @@ export class AgentCursor {
     await Promise.all(pages.map((page) => this.send(page, [])));
   }
 
-  /** Session `key` looks stuck, or no longer does: its page's light and badge say so. */
-  async setStuck(page: Page | undefined, key: string, on: boolean): Promise<void> {
-    if (this.stuck.has(key) === on) return;
-    if (on) this.stuck.add(key);
-    else this.stuck.delete(key);
-    if (page && !page.isClosed()) await this.send(page, [], key);
+  /**
+   * The session that looks stuck now (`undefined`: none). Every page of the session that was and of
+   * the one that is says so: their light and badge.
+   */
+  async setStuck(key: string | undefined): Promise<void> {
+    const was = this.stuck;
+    if (was === key) return;
+    this.stuck = key;
+    const pages = [...this.pages].filter((page) => {
+      if (page.isClosed()) return false;
+      const owner = this.ownerOf(page);
+      return owner === was || owner === key;
+    });
+    await Promise.all(pages.map((page) => this.send(page, [], this.ownerOf(page))));
   }
 
   /** Runs `fn` with the page's overlay hidden: the model's screenshot shows the page alone. */

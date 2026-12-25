@@ -2533,12 +2533,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       ...(trace.held ? { held: trace.held } : {}),
       ...(timing ? { timing } : {}),
     });
-    // A call that was not run says nothing about the target (the person changed the page), and a
-    // read that worked leaves the count as it was, as the timeline does.
-    const readOk = this.readsOnly(name) && entry.kind === "call" && entry.outcome === "ok";
-    if (entry.kind === "call" && entry.outcome !== "not-run" && !readOk) {
-      const stuck = entry.stuck !== undefined;
-      detach(this.current?.then((running) => running?.cursor?.setStuck(this.watch.lastPage(key), key, stuck)));
+    // The page shows what the timeline says: this call's session stuck, none, or another (as was).
+    const now = timeline.stuck;
+    if (entry.kind === "call" && (!now || now.session === entry.session)) {
+      const stuck = now ? key : undefined;
+      detach(this.current?.then((running) => running?.cursor?.setStuck(stuck)));
     }
     return result;
   }

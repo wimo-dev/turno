@@ -151,13 +151,16 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
         return {
           badge: getComputedStyle(p.badge).display === "none" ? "" : p.badgeText.textContent,
           colors: [1, 2, 3].map((i) => p.halo.style.getPropertyValue(`--l${i}`)),
-          pulse: p.halo.getAnimations().map((a: CSSAnimation) => a.animationName),
+          pulse: p.halo
+            .getAnimations()
+            .filter((a: Animation) => a instanceof CSSAnimation)
+            .map((a: CSSAnimation) => a.animationName),
           turning: p.turn?.playState === "running",
         };
       });
     await cursor.begin(page, "s1");
     await cursor.end(page, "s1");
-    await cursor.setStuck(page, "s1", true);
+    await cursor.setStuck("s1");
     expect(await read()).toEqual({
       badge: "looks stuck",
       colors: Array(3).fill("#D23C3C"),
@@ -165,11 +168,11 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
       turning: false,
     });
     // A call of that session works: the light goes back to the agent's, and the badge away.
-    await cursor.setStuck(page, "s1", false);
+    await cursor.setStuck(undefined);
     expect((await read()).badge).toBe("");
     // With reduced motion the red edge stands still, and the badge stays.
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await cursor.setStuck(page, "s1", true);
+    await cursor.setStuck("s1");
     expect(await read()).toEqual({ badge: "looks stuck", colors: Array(3).fill("#D23C3C"), pulse: [], turning: false });
     await page.close();
   });

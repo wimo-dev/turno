@@ -394,24 +394,38 @@ describe("the light of presence balanced", () => {
     expect(idle.batches.flat()).toContainEqual({ op: "paused", on: true, yours: true });
   });
 
-  it("says on a session's page when it looks stuck, and again once it does not", async () => {
+  it("says on every page of a stuck session that it looks stuck, and clears them all", async () => {
     const cursor = new BrowserDrawnCursor({ title: "Codex", light: true });
     const p = fakeChromePage();
-    await cursor.begin(p.page, "s1");
-    await cursor.end(p.page, "s1");
-    let before = p.batches.length;
-    await cursor.setStuck(p.page, "s1", true);
-    expect(p.batches.slice(before).flat()).toContainEqual({ op: "stuck", on: true });
-    // Unchanged, nothing is sent; another session's batch on the page says it is not stuck.
-    before = p.batches.length;
-    await cursor.setStuck(p.page, "s1", true);
-    expect(p.batches.length).toBe(before);
-    await cursor.begin(p.page, "s2");
-    expect(p.batches.slice(before).flat()).toContainEqual({ op: "stuck", on: false });
-    await cursor.end(p.page, "s2");
-    before = p.batches.length;
-    await cursor.setStuck(p.page, "s1", false);
-    expect(p.batches.slice(before).flat()).toContainEqual({ op: "stuck", on: false });
+    const q = fakeChromePage();
+    const other = fakeChromePage();
+    for (const [page, key] of [
+      [p, "s1"],
+      [q, "s1"],
+      [other, "s2"],
+    ] as const) {
+      await cursor.begin(page.page, key);
+      await cursor.end(page.page, key);
+    }
+    const since = () => [p, q, other].map((x) => x.batches.length);
+    const sent = (x: typeof p, from: number) => x.batches.slice(from).flat();
+    let at = since();
+    await cursor.setStuck("s1");
+    expect(sent(p, at[0])).toContainEqual({ op: "stuck", on: true });
+    expect(sent(q, at[1])).toContainEqual({ op: "stuck", on: true });
+    expect(other.batches.length).toBe(at[2]);
+    // Unchanged, nothing is sent.
+    at = since();
+    await cursor.setStuck("s1");
+    expect(since()).toEqual(at);
+    // Another session is stuck now: the first one's pages clear, the second one's turn red.
+    await cursor.setStuck("s2");
+    expect(sent(p, at[0])).toContainEqual({ op: "stuck", on: false });
+    expect(sent(q, at[1])).toContainEqual({ op: "stuck", on: false });
+    expect(sent(other, at[2])).toContainEqual({ op: "stuck", on: true });
+    at = since();
+    await cursor.setStuck(undefined);
+    expect(sent(other, at[2])).toContainEqual({ op: "stuck", on: false });
   });
 });
 
