@@ -93,7 +93,9 @@ describe("presence on the command line", () => {
     writeIdentitySettings("site", { cursor: "off" }, sb.env);
     const io = fakeIo(sb.env);
     expect(await cli(api).run("show", ["site"], io)).toBe(0);
-    expect(io.lines.join("\n")).toMatch(/presence\s+nothing while the agent works; a still light only when a person is needed \(fast\) \(from cursor off/);
+    expect(io.lines.join("\n")).toMatch(
+      /presence\s+nothing while the agent works; a still light only when a person is needed \(fast\) \(from cursor off/,
+    );
   });
 });
 
