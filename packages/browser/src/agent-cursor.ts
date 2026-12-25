@@ -160,6 +160,11 @@ export interface AgentCursorOptions {
   /** The identity's palette (`presence.ts`): the edge light's colors. Without it, the agent's color. */
   palette?: readonly [string, string, string];
   /**
+   * The cursor Chrome draws (`BrowserDrawnCursor`) also puts the edge light in the page, and nothing
+   * else of the overlay: `presence: balanced`.
+   */
+  light?: boolean;
+  /**
    * A page of turno's own (the live view): the overlay never goes on it. Chrome's own pages and
    * extension pages are left alone without it (`ownPage`).
    */
@@ -197,6 +202,15 @@ export function ownPage(url: string, ownOrigin?: (origin: string) => boolean): b
     return false;
   }
   return OWN_SCHEMES.has(u.protocol) || (ownOrigin?.(u.origin) ?? false);
+}
+
+/** Whether `page` is one the overlay leaves alone (`ownPage`); a page whose URL cannot be read is not. */
+export function onOwnPage(page: Page, ownOrigin?: (origin: string) => boolean): boolean {
+  try {
+    return ownPage(page.url(), ownOrigin);
+  } catch {
+    return false;
+  }
 }
 
 /** Lets a drawing step go on by itself: nothing waits for it, and a failure of it is not the call's. */
@@ -283,6 +297,11 @@ export class AgentCursor {
     return this.reports.get(page);
   }
 
+  /** Whether the overlay is in `page` already (it has answered a batch). */
+  protected hasOverlay(page: Page): boolean {
+    return this.reports.has(page);
+  }
+
   /**
    * Sends commands to the page's overlay, with the actor and the arrow's last place first, so a
    * document the overlay has not been on yet shows the same thing. Never throws: a page that
@@ -306,7 +325,7 @@ export class AgentCursor {
     if (at) prelude.push({ op: "move", key, x: at.x, y: at.y, ms: 0 });
     prelude.push({ op: "paused", on: this.paused }, { op: "others", n: this.othersThan(key) });
     try {
-      if (ownPage(page.url(), this.options.ownOrigin)) return undefined;
+      if (onOwnPage(page, this.options.ownOrigin)) return undefined;
       const report = await page.evaluate(cursorOverlay, [...prelude, ...commands]);
       this.reports.set(page, report);
       this.pages.add(page);

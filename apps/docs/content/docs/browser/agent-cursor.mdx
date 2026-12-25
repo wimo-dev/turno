@@ -43,7 +43,7 @@ During a [live view](/docs/browser/live-view) pause the light stops and turns gr
 |---|---|
 | `off` (default) | the page is left untouched; Chrome draws its highlight when the browser can be seen: Chrome has a window, or someone has the live view or the side panel open |
 | `auto` | the same as `off` for now: drawn by Chrome while someone can see the browser |
-| `balanced` | the same as `auto` for now |
+| `balanced` | Chrome's highlight as with `auto`, and in the page only the light around the window's edge while the agent works |
 | `visual` | the cursor in the page, always drawn |
 | `fast` | never drawn, not even by Chrome |
 
@@ -78,7 +78,7 @@ turno-browser set work --color fern
 turno-browser set work --color ""
 ```
 
-With `presence` set to `visual` the light around the window's edge is the palette's three colors. The arrows keep a color for each agent session. Chrome's own pages, the side panel and the live view never get the light or the cursor.
+With `presence` set to `visual` or `balanced` the light around the window's edge is the palette's three colors. The arrows keep a color for each agent session. Chrome's own pages, the side panel and the live view never get the light or the cursor.
 
 `turno-browser show` and `status --json` give the palette and whether it is pinned.
 
@@ -88,4 +88,4 @@ The cursor in the page is drawn in a closed shadow root that is `aria-hidden`, i
 
 ## What it costs
 
-The cursor in the page (`visual`) is an extra element on the page, and a script of the page can notice it. The default adds nothing to the page; `fast` does not draw at all.
+The cursor in the page (`visual`) and the edge light of `balanced` are an extra element on the page, and a script of the page can notice it. The default adds nothing to the page; `fast` does not draw at all.

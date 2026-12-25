@@ -111,6 +111,7 @@ function fakePage(report: Partial<OverlayReport> = {}, url = "https://example.te
           badge: "",
           light: [],
           turning: false,
+          lightOnly: false,
           cursors: [],
         },
         ...report,
@@ -151,7 +152,13 @@ describe("AgentCursor", () => {
     const site = fakePage();
     await cursor.begin(site.page, "s1");
     expect(site.batches[0]).toContainEqual({ op: "light", colors: palette });
-    for (const url of ["http://127.0.0.1:4100/?code=x", "chrome-extension://abc/panel.html", "chrome://newtab/"]) {
+    for (const url of [
+      "http://127.0.0.1:4100/?code=x",
+      "chrome-extension://abc/panel.html",
+      "chrome://newtab/",
+      "chrome-error://chromewebdata/",
+      "view-source:https://example.test/",
+    ]) {
       const own = fakePage({}, url);
       await cursor.begin(own.page, "s1");
       expect(own.batches, url).toEqual([]);
@@ -263,8 +270,9 @@ const METRICS = {
 };
 
 /** A page with a protocol session that counts its calls; the methods in `hang` never answer. */
-function fakeChromePage(hang: readonly string[] = []) {
+function fakeChromePage(hang: readonly string[] = [], url = "https://example.test/") {
   const calls: string[] = [];
+  const batches: OverlayCommand[][] = [];
   let sessions = 0;
   const cdp = {
     send: (method: string) => {
@@ -275,6 +283,12 @@ function fakeChromePage(hang: readonly string[] = []) {
   };
   const page = {
     isClosed: () => false,
+    url: () => url,
+    // The overlay in the page, for the edge light of `light`.
+    evaluate: async (_fn: unknown, commands: OverlayCommand[]) => {
+      batches.push(commands);
+      return { reducedMotion: false, width: 1200, height: 800, state: {} };
+    },
     context: () => ({
       newCDPSession: async () => {
         sessions++;
@@ -282,7 +296,7 @@ function fakeChromePage(hang: readonly string[] = []) {
       },
     }),
   };
-  return { page: page as unknown as Page, calls, sessions: () => sessions };
+  return { page: page as unknown as Page, calls, batches, sessions: () => sessions };
 }
 
 /** A locator that counts how often it is measured and clicked. */
@@ -314,6 +328,61 @@ async function within<T>(ms: number, work: Promise<T>): Promise<T> {
     clearTimeout(timer);
   }
 }
+
+describe("the light of presence balanced", () => {
+  it("puts the edge light alone in the page while Chrome draws the marks, and hides it for the shot", async () => {
+    const cursor = new BrowserDrawnCursor({ title: "Codex", light: true, palette: ["#0B7A5E", "#2EA8C9", "#8FD66A"] });
+    const p = fakeChromePage();
+    const { locator } = fakeLocator();
+    const click = new CursorInput(cursor, false).wrapLocator(locator, p.page);
+    await cursor.begin(p.page, "s1");
+    await click.click();
+    await cursor.hiddenDuring(p.page, async () => "shot");
+    await cursor.end(p.page, "s1");
+    await vi.waitFor(() => expect(p.calls).toContain("Overlay.highlightRect"));
+    const ops = p.batches.flat();
+    // Every batch is the light alone: no ring, ripple or move goes to the page.
+    for (const b of p.batches) expect(b).toContainEqual({ op: "only", on: true });
+    expect(ops).toContainEqual({ op: "light", colors: ["#0B7A5E", "#2EA8C9", "#8FD66A"] });
+    expect(ops.map((c) => c.op)).toEqual(expect.arrayContaining(["busy", "visible"]));
+    expect(ops.some((c) => c.op === "ring" || c.op === "ripple")).toBe(false);
+  });
+
+  it("draws nothing in the page without light, and nothing at all on a page of its own", async () => {
+    const plain = fakeChromePage();
+    await new BrowserDrawnCursor({ title: "Codex" }).begin(plain.page, "s1");
+    expect(plain.batches).toEqual([]);
+    // A click, the model's screenshot and a pause on the browser's own page open no session either.
+    const own = fakeChromePage([], "chrome-extension://abc/panel.html");
+    const cursor = new BrowserDrawnCursor({ title: "Codex", light: true });
+    const { locator, seen } = fakeLocator();
+    await cursor.begin(own.page, "s1");
+    await new CursorInput(cursor, false).wrapLocator(locator, own.page).click();
+    expect(await cursor.hiddenDuring(own.page, async () => "shot")).toBe("shot");
+    await cursor.setPaused([own.page], true, {
+      kind: "step",
+      page: own.page,
+      box: { x: 1, y: 1, width: 10, height: 10 },
+    });
+    await cursor.end(own.page, "s1");
+    expect(seen.clicks).toBe(1);
+    expect(own.batches).toEqual([]);
+    expect(own.sessions()).toBe(0);
+  });
+
+  it("puts a pause's grey light only in a page that has the light already", async () => {
+    const cursor = new BrowserDrawnCursor({ title: "Codex", light: true });
+    const worked = fakeChromePage();
+    const idle = fakeChromePage();
+    await cursor.begin(worked.page, "s1");
+    await cursor.end(worked.page, "s1");
+    const before = worked.batches.length;
+    await cursor.setPaused([worked.page, idle.page], true);
+    expect(worked.batches.slice(before).flat()).toContainEqual({ op: "only", on: true });
+    expect(worked.batches.length).toBeGreaterThan(before);
+    expect(idle.batches).toEqual([]);
+  });
+});
 
 describe("the cursor when no one watches", () => {
   it("draws nothing headless while no one watches, and starts drawing on the next call after a viewer connects", async () => {

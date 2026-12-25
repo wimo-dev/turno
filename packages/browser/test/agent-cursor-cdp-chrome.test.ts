@@ -51,4 +51,45 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
     expect(seen).toEqual({ added: 0, children: ["HEAD", "BODY"] });
     await page.close();
   });
+
+  it("with light, adds the edge light alone to the page and hides it with the highlight for the screenshot", async () => {
+    const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    await page.setContent(
+      `<button id="b" style="position:absolute;left:100px;top:100px;width:120px;height:40px">Go</button>`,
+    );
+    const cursor = new BrowserDrawnCursor({
+      title: "claude-code",
+      light: true,
+      palette: ["#0B7A5E", "#2EA8C9", "#8FD66A"],
+    });
+    const plain = await page.screenshot();
+    await cursor.begin(page, "s1");
+    await cursor.ring(page, { x: 100, y: 100, width: 120, height: 40 });
+    // The overlay's state lives in the utility world, where page.evaluate runs by default.
+    const drawn = await page.evaluate(async () => {
+      const p = (window as unknown as Record<string, any>).__turnoAgentCursor;
+      // Once its fade in is over, the light is fully shown.
+      await Promise.all(p.halo.getAnimations().map((a: Animation) => a.finished));
+      return {
+        shown: getComputedStyle(p.halo).opacity,
+        only: p.shell.classList.contains("only"),
+        on: p.shell.classList.contains("on"),
+        colors: [1, 2, 3].map((i) => p.halo.style.getPropertyValue(`--l${i}`)),
+        badge: getComputedStyle(p.badge).display,
+        arrows: getComputedStyle(p.layer).display,
+      };
+    });
+    expect(drawn).toEqual({
+      shown: "1",
+      only: true,
+      on: true,
+      colors: ["#0B7A5E", "#2EA8C9", "#8FD66A"],
+      badge: "none",
+      arrows: "none",
+    });
+    const hidden = await cursor.hiddenDuring(page, () => page.screenshot());
+    expect(hidden.equals(plain)).toBe(true);
+    await cursor.end(page, "s1");
+    await page.close();
+  });
 });

@@ -109,9 +109,11 @@ Input (wins over the identity's identity.json):
                            how the agent shows itself. off (default): the page stays
                            untouched; while a window is shown, or someone has the live view
                            or the side panel open, Chrome highlights what the agent acts on
-                           and shows its clicks. auto and balanced: the same for now.
-                           visual: a named arrow, a ring, click ripples and a frame with a
-                           badge, as an element in each page that a page script can see.
+                           and shows its clicks. auto: the same for now. balanced:
+                           Chrome's highlight, and light around the window's edge in the
+                           identity's colors while the agent works, as an element in each
+                           page that a page script can see. visual: a named arrow, a ring,
+                           click ripples, the edge light and a badge, drawn the same way.
                            fast: nothing drawn
   --cursor <auto|on|off>   deprecated: use --presence (on is visual, off is fast, auto is auto)
 

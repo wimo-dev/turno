@@ -1,5 +1,5 @@
 import type { CDPSession, Page } from "patchright-core";
-import { AgentCursor, type AgentCursorOptions, type Point, detach } from "./agent-cursor.js";
+import { AgentCursor, type AgentCursorOptions, type Point, detach, onOwnPage } from "./agent-cursor.js";
 import type { OverlayBox, OverlayCommand, OverlayReport } from "./agent-cursor-overlay.js";
 import type { HumanCue } from "./live-effects.js";
 
@@ -93,15 +93,22 @@ interface Drawn {
   outline: boolean;
 }
 
+/** What the edge light of `presence: balanced` reads from a batch: whether a call runs, the pause, the shot. */
+const LIGHT_OPS: ReadonlySet<OverlayCommand["op"]> = new Set(["busy", "paused", "others", "visible", "remove"]);
+
 export class BrowserDrawnCursor extends AgentCursor {
   /** Each page's protocol session, or false when Chrome refused it (then the DOM cursor draws). */
   private readonly sessions = new WeakMap<Page, Promise<Drawn | false>>();
 
   private readonly blocked: AgentCursorOptions["blocked"];
+  private readonly ownOrigin: AgentCursorOptions["ownOrigin"];
+  private readonly light: boolean;
 
   constructor(options: AgentCursorOptions) {
     super({ ...options, maxGlideMs: 0 });
     this.blocked = options.blocked;
+    this.ownOrigin = options.ownOrigin;
+    this.light = options.light === true;
   }
 
   private session(page: Page): Promise<Drawn | false> {
@@ -168,6 +175,7 @@ export class BrowserDrawnCursor extends AgentCursor {
           badge: "",
           light: [],
           turning: false,
+          lightOnly: false,
           cursors: [],
           typing: [],
         },
@@ -196,8 +204,14 @@ export class BrowserDrawnCursor extends AgentCursor {
   override async send(page: Page, commands: OverlayCommand[], key?: string): Promise<OverlayReport | undefined> {
     // A page's dialog holds its renderer, and the protocol calls with it.
     if (page.isClosed() || this.blocked?.(page) || this.isQuiet(key ?? this.ownerOf(page))) return undefined;
+    if (this.own(page)) return undefined;
     const d = await this.session(page);
     if (!d) return await super.send(page, commands, key);
+    // The edge light goes in the page, alone. An empty batch (a pause) reaches only a page that has
+    // the light already: a tab the agent never worked in gets no element for a pause.
+    const forward = commands.filter((c) => LIGHT_OPS.has(c.op));
+    if (this.light && (forward.length > 0 || (commands.length === 0 && this.hasOverlay(page))))
+      await super.send(page, [{ op: "only", on: true }, ...forward], key);
     for (const c of commands) {
       if (c.op === "ring") await this.show(d, c.box, c.kind === "type" ? "type" : "agent");
       // The call ended: the element is no longer the agent's (a failed one shows red a moment).
@@ -213,10 +227,16 @@ export class BrowserDrawnCursor extends AgentCursor {
     return reads ? await this.report(d) : undefined;
   }
 
+  /** Chrome's own pages, extension pages and the live view: nothing is drawn there, and no session opens. */
+  private own(page: Page): boolean {
+    return onOwnPage(page, this.ownOrigin);
+  }
+
   /** The arrow is not drawn here: a move is only remembered (it places the next ripple), unless the page draws it. */
   private async arrowless(page: Page): Promise<boolean> {
-    // A closed page, or one a dialog holds, has no session to ask, and no overlay to draw either.
-    if (page.isClosed() || this.blocked?.(page)) return true;
+    // A closed page, one a dialog holds, or one of the browser's own has no session to ask, and no
+    // overlay to draw either.
+    if (page.isClosed() || this.blocked?.(page) || this.own(page)) return true;
     return (await this.session(page)) !== false;
   }
 
@@ -246,7 +266,7 @@ export class BrowserDrawnCursor extends AgentCursor {
   override async setPaused(pages: readonly Page[], on: boolean, cue?: HumanCue): Promise<void> {
     await super.setPaused(pages, on, cue);
     for (const page of pages) {
-      if (page.isClosed() || this.blocked?.(page)) continue;
+      if (page.isClosed() || this.blocked?.(page) || this.own(page)) continue;
       const mine = cue?.page === page;
       if (!mine && !this.sessions.has(page)) continue;
       const d = await this.session(page);
@@ -268,14 +288,18 @@ export class BrowserDrawnCursor extends AgentCursor {
     // A call that began with no one watching opens no session for the shot. A box drawn earlier on
     // a session that exists (a failed call's red box after the viewer left, a person step's
     // outline) is still hidden, so the model's screenshot shows the page alone.
+    // A page of the browser's own with no session from before gets nothing to hide.
+    if (page && this.own(page) && !this.sessions.has(page)) return await fn();
     const quiet = page !== undefined && !this.draws(page);
     const d = page ? (quiet ? await this.sessions.get(page) : await this.session(page)) : false;
-    if (quiet && !(d && d.box)) return await fn();
+    // The edge light in the page (`light`) is hidden for the shot as the overlay always was.
+    const shot = this.light ? () => super.hiddenDuring(page, fn) : fn;
+    if (quiet && !(d && d.box)) return await shot();
     if (!d) return await super.hiddenDuring(page, fn);
     const { box, tone, outline } = d;
     if (box) await this.show(d, null);
     try {
-      return await fn();
+      return await shot();
     } finally {
       if (box && d.box === null) await this.show(d, box, tone, outline);
     }
