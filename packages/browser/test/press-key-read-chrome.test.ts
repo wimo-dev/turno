@@ -511,8 +511,9 @@ describe.skipIf(reason !== undefined)(
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
       };
-      // A loaded runner may take longer than 4 s to load the nested page.
-      const before = await inner("after the navigation", 10_000);
+      // A loaded runner may take longer than 4 s to load the nested page, and Chrome may leave the
+      // focus on the top page's body: the field's own focus call then reaches no focused frame.
+      const before = await inner("after the navigation", 10_000, true);
       // As the walk reads the main frame's focused frame, that frame is replaced by a new one whose
       // page is held back. The walk starts again and finds no field; only then is the new frame let
       // load, and the read after that waits until its inner field has the focus.
