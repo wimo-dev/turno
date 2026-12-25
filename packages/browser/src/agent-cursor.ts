@@ -255,7 +255,7 @@ async function takenDown(page: Page): Promise<void> {
       for (const t of p.timers.values()) clearTimeout(t);
       p.turn?.cancel();
       p.host.remove();
-      w.__turnoAgentCursor = undefined;
+      delete w.__turnoAgentCursor;
     })
     .catch(() => {});
 }
@@ -368,7 +368,14 @@ export class AgentCursor {
     key: string = this.ownerOf(page),
   ): Promise<OverlayReport | undefined> {
     if (page.isClosed() || this.options.blocked?.(page) || this.isQuiet(key)) return undefined;
-    if (this.options.personOnly && !this.needsPerson(page, key, commands)) return undefined;
+    if (this.options.personOnly) {
+      // No mark ever; a page with no person state gets no batch, and loses the layer it still has.
+      if (commands.some((c) => c.op !== "visible" && c.op !== "remove")) return undefined;
+      if (!this.personState(page, key)) {
+        await this.takeDown(page);
+        return undefined;
+      }
+    }
     // The direct session's key is "" (`DIRECT_SESSION`): every key, that one too, is an actor.
     const a = this.actor(key);
     const { working, workingAs, paused, yourTurn, stuck } = this.text;
@@ -396,35 +403,36 @@ export class AgentCursor {
     }
   }
 
-  /**
-   * With `personOnly`, what reaches a page: a person state on the page that needs the person (the
-   * step's page, else the page the last call worked on for a pause; the stuck session's last page),
-   * and an update to a page that already has the light (to take it down). No mark ever.
-   */
-  private needsPerson(page: Page, key: string, commands: readonly OverlayCommand[]): boolean {
-    if (commands.some((c) => c.op !== "visible" && c.op !== "remove")) return false;
-    return this.reports.has(page) || this.personState(page, key);
-  }
-
   /** Whether a person state is on this page now (`personOnly`). */
   private personState(page: Page, key: string): boolean {
     const pausedHere = this.paused && page === (this.stepPage ?? this.lastPageOf.get(this.lastKey));
     return pausedHere || (this.stuck === key && this.lastPageOf.get(key) === page);
   }
 
-  /** With `personOnly`, takes the layer out of each page whose person state ended, and forgets it. */
+  /**
+   * Takes the layer out of a page and forgets the page first, so a call that begins meanwhile
+   * sends it nothing (`personOnly`). A batch already on its way puts the page back in `reports`,
+   * and the next send to it takes the layer out again.
+   */
+  private async takeDown(page: Page): Promise<void> {
+    if (!this.reports.has(page)) return;
+    this.reports.delete(page);
+    this.pages.delete(page);
+    if (!page.isClosed()) await takenDown(page);
+  }
+
+  /**
+   * With `personOnly`, takes the layer out of each page whose person state ended. A page a dialog
+   * holds keeps it (no script runs there), and the first send once the dialog is answered takes
+   * it out.
+   */
   private async lightDown(): Promise<void> {
     if (!this.options.personOnly) return;
-    const done = [...this.pages].filter((page) => !this.personState(page, this.ownerOf(page)));
-    await Promise.all(
-      done.map(async (page) => {
-        // A page a dialog holds keeps its layer until the next change; it is not waited on.
-        if (!page.isClosed() && this.options.blocked?.(page)) return;
-        if (!page.isClosed()) await takenDown(page);
-        this.reports.delete(page);
-        this.pages.delete(page);
-      }),
+    const done = [...this.pages].filter(
+      (page) =>
+        !this.personState(page, this.ownerOf(page)) && (page.isClosed() || this.options.blocked?.(page) !== true),
     );
+    await Promise.all(done.map((page) => this.takeDown(page)));
   }
 
   protected remember(page: Page, key: string, point: Point): void {
@@ -484,6 +492,9 @@ export class AgentCursor {
     this.lastPageOf.set(key, page);
     // A call that began with no one watching drew nothing to take down.
     if (this.isQuiet(key)) return;
+    // `personOnly` has no busy light: an empty batch brings a still-stuck session's light to the
+    // page it worked on last, and costs nothing on a page with no person state and no layer.
+    if (this.options.personOnly) return void (await this.send(page, [], key));
     await this.send(page, [{ op: "busy", key, on: false, ...(failed ? { failed } : {}) }], key);
   }
 

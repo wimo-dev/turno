@@ -281,7 +281,7 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
     await cursor.end(page, "s1");
     expect(
       await page.evaluate(() => ({
-        global: (window as unknown as Record<string, unknown>).__turnoAgentCursor !== undefined,
+        global: "__turnoAgentCursor" in window,
         hosts: document.documentElement.children.length,
       })),
     ).toEqual({ global: false, hosts: 2 });

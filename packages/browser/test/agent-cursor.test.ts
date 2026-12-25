@@ -502,6 +502,61 @@ describe("the still light of presence fast", () => {
   });
 });
 
+describe("the still light of presence fast, taken down", () => {
+  it("takes the light out once a dialog is answered, and never puts it back", async () => {
+    let dialog = false;
+    const cursor = new AgentCursor({ title: "Codex", personOnly: true, maxGlideMs: 0, blocked: () => dialog });
+    const lit = fakeChromePage();
+    const other = fakeChromePage();
+    await cursor.begin(lit.page, "s1");
+    await cursor.end(lit.page, "s1");
+    await cursor.setPaused([lit.page, other.page], true);
+    const shown = lit.batches.length;
+    // The person opened a confirm and handed back: no script runs in that page now.
+    dialog = true;
+    await cursor.setPaused([lit.page, other.page], false);
+    expect(lit.batches.length).toBe(shown);
+    dialog = false;
+    for (let i = 0; i < 3; i++) {
+      await cursor.begin(other.page, "s1");
+      await cursor.end(other.page, "s1");
+    }
+    // One take-down (a call with no commands), then nothing.
+    expect(lit.batches.slice(shown)).toEqual([undefined]);
+  });
+
+  it("sends nothing to a page whose light is being taken out", async () => {
+    const cursor = new AgentCursor({ title: "Codex", personOnly: true, maxGlideMs: 0 });
+    const lit = fakeChromePage();
+    await cursor.begin(lit.page, "s1");
+    await cursor.end(lit.page, "s1");
+    await cursor.setPaused([lit.page], true);
+    const shown = lit.batches.length;
+    // A call begins while the take-down is still on its way.
+    const resumed = cursor.setPaused([lit.page], false);
+    await cursor.begin(lit.page, "s1");
+    await cursor.end(lit.page, "s1");
+    await resumed;
+    expect(lit.batches.slice(shown)).toEqual([undefined]);
+  });
+
+  it("moves the stuck light to the page the stuck session works on next", async () => {
+    const cursor = new AgentCursor({ title: "Codex", personOnly: true, maxGlideMs: 0 });
+    const first = fakeChromePage();
+    const next = fakeChromePage();
+    await cursor.begin(first.page, "s1");
+    await cursor.end(first.page, "s1");
+    await cursor.setStuck("s1");
+    expect(first.batches.flat()).toContainEqual({ op: "stuck", on: true });
+    await cursor.begin(next.page, "s1");
+    await cursor.end(next.page, "s1");
+    expect(next.batches.flat()).toContainEqual({ op: "stuck", on: true });
+    expect(first.batches.at(-1)).toBeUndefined();
+    await cursor.setStuck(undefined);
+    expect(next.batches.at(-1)).toBeUndefined();
+  });
+});
+
 describe("the cursor when no one watches", () => {
   it("draws nothing headless while no one watches, and starts drawing on the next call after a viewer connects", async () => {
     let watched = false;
