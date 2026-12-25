@@ -461,6 +461,102 @@ describe("the light of presence balanced", () => {
   });
 });
 
+describe("the still light of presence fast", () => {
+  it("adds nothing while the agent works, and a still light only where a person is needed", async () => {
+    const cursor = new AgentCursor({ title: "Codex", personOnly: true, maxGlideMs: 0 });
+    const worked = fakeChromePage();
+    const other = fakeChromePage();
+    const { locator, seen } = fakeLocator();
+    await cursor.begin(worked.page, "s1");
+    await new CursorInput(cursor, false).wrapLocator(locator, worked.page).click();
+    await cursor.end(worked.page, "s1");
+    // The click ran as it is: nothing measured, nothing sent to the page.
+    expect(seen).toEqual({ boxes: 0, clicks: 1 });
+    expect(worked.batches).toEqual([]);
+    // The person's controls: the page the last call worked on, and no other.
+    await cursor.setPaused([worked.page, other.page], true);
+    expect(worked.batches.flat()).toContainEqual({ op: "only", on: true, still: true });
+    expect(worked.batches.flat()).toContainEqual({ op: "paused", on: true, yours: false });
+    expect(other.batches).toEqual([]);
+    await cursor.setPaused([worked.page, other.page], false);
+    // The person state ended: the layer is taken out (one call with no commands) and forgotten, so
+    // calls on another tab reach that page no more.
+    expect(worked.batches.at(-1)).toBeUndefined();
+    const lit = worked.batches.length;
+    await cursor.begin(other.page, "s1");
+    await cursor.end(other.page, "s1");
+    await cursor.begin(worked.page, "s1");
+    await cursor.end(worked.page, "s1");
+    expect(worked.batches.length).toBe(lit);
+    // A step that needs the person: its own page.
+    await cursor.setPaused([worked.page, other.page], true, { kind: "step", page: other.page });
+    expect(other.batches.flat()).toContainEqual({ op: "paused", on: true, yours: true });
+    await cursor.setPaused([worked.page, other.page], false);
+    // A session that looks stuck: its last page.
+    const fresh = fakeChromePage();
+    await cursor.begin(fresh.page, "s2");
+    await cursor.end(fresh.page, "s2");
+    expect(fresh.batches).toEqual([]);
+    await cursor.setStuck("s2");
+    expect(fresh.batches.flat()).toContainEqual({ op: "stuck", on: true });
+  });
+});
+
+describe("the still light of presence fast, taken down", () => {
+  it("takes the light out once a dialog is answered, and never puts it back", async () => {
+    let dialog = false;
+    const cursor = new AgentCursor({ title: "Codex", personOnly: true, maxGlideMs: 0, blocked: () => dialog });
+    const lit = fakeChromePage();
+    const other = fakeChromePage();
+    await cursor.begin(lit.page, "s1");
+    await cursor.end(lit.page, "s1");
+    await cursor.setPaused([lit.page, other.page], true);
+    const shown = lit.batches.length;
+    // The person opened a confirm and handed back: no script runs in that page now.
+    dialog = true;
+    await cursor.setPaused([lit.page, other.page], false);
+    expect(lit.batches.length).toBe(shown);
+    dialog = false;
+    for (let i = 0; i < 3; i++) {
+      await cursor.begin(other.page, "s1");
+      await cursor.end(other.page, "s1");
+    }
+    // One take-down (a call with no commands), then nothing.
+    expect(lit.batches.slice(shown)).toEqual([undefined]);
+  });
+
+  it("sends nothing to a page whose light is being taken out", async () => {
+    const cursor = new AgentCursor({ title: "Codex", personOnly: true, maxGlideMs: 0 });
+    const lit = fakeChromePage();
+    await cursor.begin(lit.page, "s1");
+    await cursor.end(lit.page, "s1");
+    await cursor.setPaused([lit.page], true);
+    const shown = lit.batches.length;
+    // A call begins while the take-down is still on its way.
+    const resumed = cursor.setPaused([lit.page], false);
+    await cursor.begin(lit.page, "s1");
+    await cursor.end(lit.page, "s1");
+    await resumed;
+    expect(lit.batches.slice(shown)).toEqual([undefined]);
+  });
+
+  it("moves the stuck light to the page the stuck session works on next", async () => {
+    const cursor = new AgentCursor({ title: "Codex", personOnly: true, maxGlideMs: 0 });
+    const first = fakeChromePage();
+    const next = fakeChromePage();
+    await cursor.begin(first.page, "s1");
+    await cursor.end(first.page, "s1");
+    await cursor.setStuck("s1");
+    expect(first.batches.flat()).toContainEqual({ op: "stuck", on: true });
+    await cursor.begin(next.page, "s1");
+    await cursor.end(next.page, "s1");
+    expect(next.batches.flat()).toContainEqual({ op: "stuck", on: true });
+    expect(first.batches.at(-1)).toBeUndefined();
+    await cursor.setStuck(undefined);
+    expect(next.batches.at(-1)).toBeUndefined();
+  });
+});
+
 describe("the cursor when no one watches", () => {
   it("draws nothing headless while no one watches, and starts drawing on the next call after a viewer connects", async () => {
     let watched = false;

@@ -838,7 +838,7 @@ const PRESENCE_TEXT: Readonly<Record<PresenceLevel, string>> = {
   auto: "drawn by Chrome while a window is shown or someone has the live view or panel open (auto)",
   balanced: "drawn by Chrome while a window is shown or someone has the live view or panel open (balanced)",
   visual: "the named arrow and badge, drawn in each page (visual)",
-  fast: "never shown: pages stay as they are (fast)",
+  fast: "nothing while the agent works; a still light only when a person is needed (fast)",
 };
 
 /** The deprecation warning, when the flags have `--cursor`. */
@@ -1127,7 +1127,8 @@ Input:
                                   arrow with the agent's name that glides to what it acts on, a
                                   ring, click ripples, the edge light and a badge, drawn the same
                                   way.
-                                  fast: nothing drawn
+                                  fast: nothing drawn while the agent works; a still light
+                                  and a badge only while a person is needed
   --color <palette>               the identity's color: ocean, fern, violet, orchid, moss or
                                   slate. By default the one its id hashes to; an empty value
                                   unpins it

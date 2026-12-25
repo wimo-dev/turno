@@ -1,6 +1,7 @@
 import { type Browser, chromium } from "patchright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { BrowserDrawnCursor } from "../src/agent-cursor-cdp.js";
+import { AgentCursor } from "../src/agent-cursor.js";
 import { chromeEnv } from "../src/settings.js";
 import { chromeUnavailable } from "./helpers/chrome.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
@@ -252,6 +253,38 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
     await page.goto("data:text/html,<p>another page</p>");
     await cursor.hiddenDuring(page, async () => {});
     expect(await page.evaluate(() => "__turnoAgentCursor" in window)).toBe(false);
+    await page.close();
+  });
+
+  it("at fast, shows a person's turn as a still sun with its badge, and nothing while the agent works", async () => {
+    const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.setContent("<p>a page</p>");
+    const cursor = new AgentCursor({ title: "claude-code", personOnly: true, maxGlideMs: 0 });
+    await cursor.begin(page, "s1");
+    await cursor.end(page, "s1");
+    expect(await page.evaluate(() => "__turnoAgentCursor" in window)).toBe(false);
+    await cursor.setPaused([page], true, { kind: "step", page });
+    const seen = await page.evaluate(() => {
+      const p = (window as unknown as Record<string, any>).__turnoAgentCursor;
+      return {
+        badge: getComputedStyle(p.badge).display === "none" ? "" : p.badgeText.textContent,
+        arrows: getComputedStyle(p.layer).display,
+        animations: p.halo.getAnimations().filter((a: Animation) => a instanceof CSSAnimation).length,
+        turning: p.turn?.playState === "running",
+      };
+    });
+    expect(seen).toEqual({ badge: "your turn", arrows: "none", animations: 0, turning: false });
+    // The person is done: the layer leaves the page, and the next calls add nothing back.
+    await cursor.setPaused([page], false);
+    await cursor.begin(page, "s1");
+    await cursor.end(page, "s1");
+    expect(
+      await page.evaluate(() => ({
+        global: "__turnoAgentCursor" in window,
+        hosts: document.documentElement.children.length,
+      })),
+    ).toEqual({ global: false, hosts: 2 });
     await page.close();
   });
 });

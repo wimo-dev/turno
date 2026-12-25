@@ -177,6 +177,12 @@ export interface AgentCursorOptions {
    * nothing.
    */
   watched?: () => boolean;
+  /**
+   * `presence: fast`: nothing in the page while the agent works; a still light with its badge only
+   * while a person is needed (their turn, their controls, a session that looks stuck), on the page
+   * that needs them.
+   */
+  personOnly?: boolean;
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -235,6 +241,25 @@ async function shownOnly(page: Page, on: boolean): Promise<void> {
     .catch(() => {});
 }
 
+/**
+ * Takes the page's layer out, as the overlay's own `remove` does, and sends nothing else: no
+ * words, no state, whoever's session it is (`personOnly`, once the person state ended).
+ */
+async function takenDown(page: Page): Promise<void> {
+  await page
+    .evaluate(() => {
+      type Layer = { host: HTMLElement; timers: Map<string, number>; turn?: Animation };
+      const w = window as unknown as Record<string, Layer | undefined>;
+      const p = w.__turnoAgentCursor;
+      if (!p) return;
+      for (const t of p.timers.values()) clearTimeout(t);
+      p.turn?.cancel();
+      p.host.remove();
+      delete w.__turnoAgentCursor;
+    })
+    .catch(() => {});
+}
+
 /** The agent cursor of one running browser: its actors and what each page shows. */
 export class AgentCursor {
   private readonly actors = new Map<string, Actor>();
@@ -249,6 +274,13 @@ export class AgentCursor {
   private paused = false;
   /** The pause is a person step's: the light and the badge say it is their turn. */
   private yours = false;
+  /**
+   * The page of the step that waits for the person, while it waits: at `balanced` and with
+   * `personOnly` it gets the light and the badge even if the agent has not worked in it.
+   */
+  protected stepPage: Page | undefined;
+  /** The page each session's last call worked on, for `personOnly`. */
+  private readonly lastPageOf = new Map<string, Page>();
   /** The session that looks stuck now, as the step timeline says (`live-timeline.ts`). */
   private stuck: string | undefined;
   /** The sessions whose call in flight began with no one watching: they draw nothing. */
@@ -305,6 +337,8 @@ export class AgentCursor {
 
   /** Whether the call acting on this page draws now: not one that began with no one watching. */
   draws(page: Page): boolean {
+    // `personOnly` draws no mark: the input tools act as they are, measured by nothing.
+    if (this.options.personOnly) return false;
     return !this.isQuiet(this.ownerOf(page));
   }
 
@@ -334,10 +368,19 @@ export class AgentCursor {
     key: string = this.ownerOf(page),
   ): Promise<OverlayReport | undefined> {
     if (page.isClosed() || this.options.blocked?.(page) || this.isQuiet(key)) return undefined;
+    if (this.options.personOnly) {
+      // No mark ever; a page with no person state gets no batch, and loses the layer it still has.
+      if (commands.some((c) => c.op !== "visible" && c.op !== "remove")) return undefined;
+      if (!this.personState(page, key)) {
+        await this.takeDown(page);
+        return undefined;
+      }
+    }
     // The direct session's key is "" (`DIRECT_SESSION`): every key, that one too, is an actor.
     const a = this.actor(key);
     const { working, workingAs, paused, yourTurn, stuck } = this.text;
     const prelude: OverlayCommand[] = [
+      ...(this.options.personOnly ? [{ op: "only" as const, on: true, still: true }] : []),
       { op: "text", text: { working, workingAs, paused, yourTurn, stuck } },
       { op: "actor", key, label: a.label, name: a.name, color: a.color },
       ...(this.options.palette ? [{ op: "light" as const, colors: this.options.palette }] : []),
@@ -358,6 +401,38 @@ export class AgentCursor {
     } catch {
       return undefined;
     }
+  }
+
+  /** Whether a person state is on this page now (`personOnly`). */
+  private personState(page: Page, key: string): boolean {
+    const pausedHere = this.paused && page === (this.stepPage ?? this.lastPageOf.get(this.lastKey));
+    return pausedHere || (this.stuck === key && this.lastPageOf.get(key) === page);
+  }
+
+  /**
+   * Takes the layer out of a page and forgets the page first, so a call that begins meanwhile
+   * sends it nothing (`personOnly`). A batch already on its way puts the page back in `reports`,
+   * and the next send to it takes the layer out again.
+   */
+  private async takeDown(page: Page): Promise<void> {
+    if (!this.reports.has(page)) return;
+    this.reports.delete(page);
+    this.pages.delete(page);
+    if (!page.isClosed()) await takenDown(page);
+  }
+
+  /**
+   * With `personOnly`, takes the layer out of each page whose person state ended. A page a dialog
+   * holds keeps it (no script runs there), and the first send once the dialog is answered takes
+   * it out.
+   */
+  private async lightDown(): Promise<void> {
+    if (!this.options.personOnly) return;
+    const done = [...this.pages].filter(
+      (page) =>
+        !this.personState(page, this.ownerOf(page)) && (page.isClosed() || this.options.blocked?.(page) !== true),
+    );
+    await Promise.all(done.map((page) => this.takeDown(page)));
   }
 
   protected remember(page: Page, key: string, point: Point): void {
@@ -402,6 +477,8 @@ export class AgentCursor {
     this.recount(page);
     if (!page) return;
     this.owners.set(page, key);
+    this.lastPageOf.set(key, page);
+    for (const [k, p] of this.lastPageOf) if (p.isClosed()) this.lastPageOf.delete(k);
     this.lastKey = key;
     if (draws) await this.send(page, [{ op: "busy", key, on: true }], key);
   }
@@ -412,8 +489,12 @@ export class AgentCursor {
     this.recount(page);
     if (!page) return;
     this.owners.set(page, key);
+    this.lastPageOf.set(key, page);
     // A call that began with no one watching drew nothing to take down.
     if (this.isQuiet(key)) return;
+    // `personOnly` has no busy light: an empty batch brings a still-stuck session's light to the
+    // page it worked on last, and costs nothing on a page with no person state and no layer.
+    if (this.options.personOnly) return void (await this.send(page, [], key));
     await this.send(page, [{ op: "busy", key, on: false, ...(failed ? { failed } : {}) }], key);
   }
 
@@ -483,7 +564,9 @@ export class AgentCursor {
   async setPaused(pages: readonly Page[], on: boolean, cue?: HumanCue): Promise<void> {
     this.paused = on;
     this.yours = on && cue !== undefined;
+    this.stepPage = on ? cue?.page : undefined;
     await Promise.all(pages.map((page) => this.send(page, [])));
+    await this.lightDown();
   }
 
   /**
@@ -494,12 +577,14 @@ export class AgentCursor {
     const was = this.stuck;
     if (was === key) return;
     this.stuck = key;
-    const pages = [...this.pages].filter((page) => {
+    const last = key !== undefined && this.options.personOnly ? this.lastPageOf.get(key) : undefined;
+    const pages = [...new Set([...this.pages, ...(last ? [last] : [])])].filter((page) => {
       if (page.isClosed()) return false;
       const owner = this.ownerOf(page);
       return owner === was || owner === key;
     });
     await Promise.all(pages.map((page) => this.send(page, [], this.ownerOf(page))));
+    await this.lightDown();
   }
 
   /** Runs `fn` with the page's overlay hidden: the model's screenshot shows the page alone. */
