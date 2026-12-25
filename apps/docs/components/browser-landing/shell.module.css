@@ -1,7 +1,8 @@
 /*
  * The frame of the landing (shell.tsx). The shell is the container every @container rule and
- * cqw unit of the landing measures, except the rules of the named container `agents` (the top
- * layer of the drawing in compare.module.css).
+ * cqw unit of the landing measures, with two exceptions: the rules of the named container
+ * `agents` (the top layer of the drawing in compare.module.css) and the rule of the row of the
+ * two machines in box.module.css, which is its own container (`.ship`).
  */
 
 /* Where the landing differs from the docs: a light code block, a lighter glass in light and a
@@ -50,15 +51,26 @@
   scroll-margin-top: calc(var(--tb-header-h) + 24px);
 }
 
-/* The light behind the page: three washes of the identity, the first one drifting (tb-veil). */
+/* The light behind the page: three washes of the identity, the first one drifting (tb-veil).
+   The first one is placed in pixels from the top of the page. A percentage there is a share of
+   the whole page's height, so the wash moved up as the page grew and its lower edge showed as a
+   line across the hero. The warm light ends inside the box, and the violet one is cut only by
+   the box's top and left edges, which stay off the page, so no edge of it can show. */
 .page .veil {
-  inset: -10% -10% auto -10%;
-  height: 1500px;
+  inset: -120px -10% auto -10%;
+  height: 1020px;
   opacity: 1;
   background:
-    radial-gradient(42% 36% at 70% 24%, color-mix(in srgb, var(--a) 34%, transparent), transparent 70%),
-    radial-gradient(38% 40% at 18% 58%, color-mix(in srgb, var(--a2) 30%, transparent), transparent 70%),
-    radial-gradient(30% 26% at 60% 92%, color-mix(in srgb, var(--a3) 30%, transparent), transparent 70%);
+    radial-gradient(30% 390px at 60% 371px, color-mix(in srgb, var(--a3) 30%, transparent), transparent 70%),
+    radial-gradient(38% 600px at 18% -139px, color-mix(in srgb, var(--a2) 30%, transparent), transparent 70%);
+}
+/* On a narrow shell 30% of the width is a thin column, so the warm light keeps a width of its own. */
+@container (max-width: 780px) {
+  .page .veil {
+    background:
+      radial-gradient(280px 390px at 60% 371px, color-mix(in srgb, var(--a3) 30%, transparent), transparent 70%),
+      radial-gradient(38% 600px at 18% -139px, color-mix(in srgb, var(--a2) 30%, transparent), transparent 70%);
+  }
 }
 .veil2,
 .veil3 {

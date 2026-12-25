@@ -224,14 +224,15 @@
   justify-items: center;
   align-content: center;
 }
+/* The squares shrink with the picture, so the last column stays inside it on a narrow card. */
 .batch {
   display: grid;
-  grid-template-columns: repeat(10, 16px);
+  grid-template-columns: repeat(10, minmax(0, 16px));
   gap: 6px;
+  max-width: 100%;
 }
 .batch > i {
-  width: 16px;
-  height: 16px;
+  aspect-ratio: 1;
   border-radius: 5px;
   background: color-mix(in srgb, var(--a) 26%, var(--win));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--a) 40%, transparent);
@@ -293,9 +294,13 @@
 .cookie {
   display: flex;
   justify-content: space-between;
+  gap: 12px;
   border-bottom: 1px solid var(--line);
 }
+/* The site goes under the label when the two do not fit on one line. */
 .cookieHead {
+  flex-wrap: wrap;
+  row-gap: 6px;
   padding: 11px 14px;
   color: var(--muted);
 }
@@ -354,9 +359,14 @@
   flex-direction: column;
   gap: 16px;
 }
+/* The row is its own container: where the lane between the two machines is shorter than the
+   file, the lane takes a line of its own under them and the file still travels along it. */
 .ship {
+  container-type: inline-size;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: 10px;
   font: 500 12px/1 var(--mono);
 }
@@ -380,6 +390,12 @@
   color: var(--page);
   white-space: nowrap;
   will-change: transform;
+}
+@container (max-width: 280px) {
+  .lane {
+    order: 1;
+    flex-basis: 100%;
+  }
 }
 
 .foot {
