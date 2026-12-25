@@ -109,6 +109,7 @@ function fakePage(report: Partial<OverlayReport> = {}, url = "https://example.te
           busy: false,
           paused: false,
           yours: false,
+          stuck: false,
           badge: "",
           light: [],
           turning: false,
@@ -391,6 +392,40 @@ describe("the light of presence balanced", () => {
     // A step that needs the person reaches its own page, even one the agent never worked in.
     await cursor.setPaused([worked.page, idle.page], true, { kind: "step", page: idle.page });
     expect(idle.batches.flat()).toContainEqual({ op: "paused", on: true, yours: true });
+  });
+
+  it("says on every page of a stuck session that it looks stuck, and clears them all", async () => {
+    const cursor = new BrowserDrawnCursor({ title: "Codex", light: true });
+    const p = fakeChromePage();
+    const q = fakeChromePage();
+    const other = fakeChromePage();
+    for (const [page, key] of [
+      [p, "s1"],
+      [q, "s1"],
+      [other, "s2"],
+    ] as const) {
+      await cursor.begin(page.page, key);
+      await cursor.end(page.page, key);
+    }
+    const since = (): [number, number, number] => [p.batches.length, q.batches.length, other.batches.length];
+    const sent = (x: typeof p, from: number) => x.batches.slice(from).flat();
+    let at = since();
+    await cursor.setStuck("s1");
+    expect(sent(p, at[0])).toContainEqual({ op: "stuck", on: true });
+    expect(sent(q, at[1])).toContainEqual({ op: "stuck", on: true });
+    expect(other.batches.length).toBe(at[2]);
+    // Unchanged, nothing is sent.
+    at = since();
+    await cursor.setStuck("s1");
+    expect(since()).toEqual(at);
+    // Another session is stuck now: the first one's pages clear, the second one's turn red.
+    await cursor.setStuck("s2");
+    expect(sent(p, at[0])).toContainEqual({ op: "stuck", on: false });
+    expect(sent(q, at[1])).toContainEqual({ op: "stuck", on: false });
+    expect(sent(other, at[2])).toContainEqual({ op: "stuck", on: true });
+    at = since();
+    await cursor.setStuck(undefined);
+    expect(sent(other, at[2])).toContainEqual({ op: "stuck", on: false });
   });
 });
 

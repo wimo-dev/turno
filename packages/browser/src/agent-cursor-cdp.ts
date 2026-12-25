@@ -175,6 +175,7 @@ export class BrowserDrawnCursor extends AgentCursor {
           busy: false,
           paused: false,
           yours: false,
+          stuck: false,
           badge: "",
           light: [],
           turning: false,
