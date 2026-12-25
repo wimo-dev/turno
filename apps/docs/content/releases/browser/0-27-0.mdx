@@ -1,20 +1,37 @@
 ---
 title: turno-browser 0.27.0
-description: "The challenge detector reads breakpoint classes at the page's own width."
+description: "The challenge detector reads a page's breakpoint classes at the page's own viewport width."
 product: browser
 version: 0.27.0
 date: 2026-12-25
 ---
 
-The challenge detector reads breakpoint classes at the page's own width.
+The [challenge detector](/docs/browser/library#tell-a-challenge-page-from-your-own-code) can now read breakpoint classes at the width the page is shown at: `classifyPage` uses the page's viewport width, and `classifyChallenge` takes one. The note an agent gets after a live view pause also reads a tab's title correctly when the person navigated and resumed right away. Read [Changed behavior](#changed-behavior) if you call `classifyPage` on pages with a viewport or pass a width of your own.
+
+## Upgrade
+
+Update turno-browser on its own with `npm install --global turno-browser`, or with the tool that installed it. `turno upgrade` brings it too; if that run also updates turno, run it once more. turno-cli has no new version this time. A background server started before the upgrade picks up the new version with:
+
+```sh
+turno-browser background restart <id> --when-idle
+```
+
+An agent's `turno-browser-mcp` keeps its version until the agent session that started it ends.
 
 ## Changes
 
-- The challenge detector reads breakpoint classes at the page's own width: `classifyPage` uses the page's viewport width (1200 pixels, as before, when the page has no viewport of its own), and `classifyChallenge(html, { width })` takes one. So a message in `hidden xl:block` counts on a page 1280 pixels wide, as on a page opened with Playwright's default viewport. Bootstrap 3's `visible-*` and `hidden-*` classes are read as the ranges they are (xs below 768, sm to 991, md to 1199, lg from 1200). A variant named after a member every JavaScript object has (`constructor:hidden`, `toString:hidden`) is no breakpoint, so it no longer hides the element.
+- **[Breakpoint classes at the page's width](/docs/browser/library#tell-a-challenge-page-from-your-own-code)**: `classifyPage(page)` reads the main frame at `page.viewportSize().width`. A page with no viewport of its own, as in a windowed Chrome, and every child frame are read at 1200 pixels, as before. `classifyChallenge(html, { width })` reads HTML at the width it was shown at; without `width` it reads at 1200, as before. So a message in `hidden xl:block` counts on a page 1280 pixels wide, as on a page opened with Playwright's default viewport. Bootstrap 3's `visible-*` and `hidden-*` classes are read as the ranges they are: xs below 768, sm to 991, md to 1199 and lg from 1200.
+
+## Changed behavior
+
+- **`classifyPage` on a page with a viewport**: a page opened with Playwright's defaults has a 1280-pixel viewport, and its main frame's breakpoint classes are now read there, so a verdict can change. A message in `hidden xl:block` now counts, so `classifyPage` can return a kind where 0.26.0 returned `undefined`, and a message in `xl:hidden` no longer counts. At other widths, `alert hidden lg:block` reads hidden at 1023 where it read shown, and classes that hide from a width on (`md:hidden`, `d-lg-none`) and Bootstrap 3's `hidden-*` and `visible-*` classes can read differently. The server's own reads pass no width and read at 1200 as before. To read HTML at 1200 as before, call `classifyChallenge(html)` without `width`.
+- **A width that is not a positive finite number throws**: `classifyChallenge(html, { width })` with a width such as 0, `NaN` or `Infinity`, and `classifyPage` on a page whose viewport width is one of those, throw a `RangeError`, where the width was ignored before.
+- **Variants named after an object's member**: a class such as `constructor:hidden` or `toString:hidden` is no breakpoint, so the element now reads shown at any width, as a browser shows it, since no stylesheet rule exists for that class.
+- **Tab titles while a tab loads**: the pause note, the person's steps and the live view's tab list wait up to 750 milliseconds for a loading tab's new document before they read its title, where they answered at once. The read still answers within one second, with an empty title when the page does not answer in time.
 
 ## Fixes
 
-- The note an agent gets after a live view pause no longer says a tab's title went blank when the person navigated and resumed right away: a tab still loading its new document is read once that document is parsed, within the same one second as before.
+- **The title after a live view pause**: the note an agent gets after a live view pause no longer says a tab's title went blank when the person navigated and resumed right away. A tab still loading its new document is read once that document is parsed, within the same one second as before; a document that takes longer can still give an empty title.
 
 ## Links
 
