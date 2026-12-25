@@ -125,6 +125,15 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
       turning: false,
     });
     await cursor.setPaused([page], false);
+    // With reduced motion the step's light arrives with no flash: the still sun and the badge.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await cursor.setPaused([page], true, { kind: "step", page });
+    const still = await page.evaluate(() => {
+      const p = (window as unknown as Record<string, any>).__turnoAgentCursor;
+      return { animations: p.halo.getAnimations().length, badge: p.badgeText.textContent };
+    });
+    expect(still).toEqual({ animations: 0, badge: "your turn" });
+    await cursor.setPaused([page], false);
     await page.close();
   });
 });

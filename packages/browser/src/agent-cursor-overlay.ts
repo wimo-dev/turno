@@ -168,7 +168,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     @keyframes ripple{to{transform:scale(3.4);opacity:0}}
     @keyframes blink{0%,100%{opacity:.35}50%{opacity:1}}
     @media (prefers-reduced-motion: reduce){
-      .halo,.badge,.cursor,.ring{transition:none;animation:none}
+      .halo,.badge,.cursor,.ring,.yours .halo{transition:none;animation:none}
       .dot,.typing i{animation:none}
       .ripple{animation-duration:.01s}
     }`;

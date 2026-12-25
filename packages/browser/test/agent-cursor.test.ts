@@ -376,7 +376,7 @@ describe("the light of presence balanced", () => {
     expect(own.sessions()).toBe(0);
   });
 
-  it("puts a pause's grey light only in a page that has the light already", async () => {
+  it("puts a pause's light only in a page that has the light already, or the step's own page", async () => {
     const cursor = new BrowserDrawnCursor({ title: "Codex", light: true });
     const worked = fakeChromePage();
     const idle = fakeChromePage();
