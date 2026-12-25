@@ -240,6 +240,18 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
     expect(await shown()).toEqual({ thinking: true, hidden: false });
     expect(await cursor.hiddenDuring(page, shown)).toEqual({ thinking: true, hidden: true });
     expect((await shown()).hidden).toBe(false);
+    // The hide carries nothing else: a session stuck while no one watches stays undrawn.
+    await cursor.setStuck("s1");
+    await cursor.hiddenDuring(page, async () => {});
+    expect(
+      await page.evaluate(() =>
+        (window as unknown as Record<string, any>).__turnoAgentCursor.shell.classList.contains("stuck"),
+      ),
+    ).toBe(false);
+    // A document with no layer (the page navigated) gets none for the shot.
+    await page.goto("data:text/html,<p>another page</p>");
+    await cursor.hiddenDuring(page, async () => {});
+    expect(await page.evaluate(() => "__turnoAgentCursor" in window)).toBe(false);
     await page.close();
   });
 });

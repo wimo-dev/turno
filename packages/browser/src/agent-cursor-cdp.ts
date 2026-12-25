@@ -206,17 +206,10 @@ export class BrowserDrawnCursor extends AgentCursor {
     timer.unref?.();
   }
 
-  override async send(
-    page: Page,
-    commands: OverlayCommand[],
-    key?: string,
-    force = false,
-  ): Promise<OverlayReport | undefined> {
+  override async send(page: Page, commands: OverlayCommand[], key?: string): Promise<OverlayReport | undefined> {
     // A page's dialog holds its renderer, and the protocol calls with it.
-    if (page.isClosed() || this.blocked?.(page) || this.own(page)) return undefined;
-    // Forced (the screenshot's hide while no one watches): the page's own layer only, no session.
-    if (force) return await super.send(page, commands, key, true);
-    if (this.isQuiet(key ?? this.ownerOf(page))) return undefined;
+    if (page.isClosed() || this.blocked?.(page) || this.isQuiet(key ?? this.ownerOf(page))) return undefined;
+    if (this.own(page)) return undefined;
     const d = await this.session(page);
     if (!d) return await super.send(page, commands, key);
     // The edge light goes in the page, alone. An empty batch (a pause) reaches only a page that has
@@ -309,7 +302,9 @@ export class BrowserDrawnCursor extends AgentCursor {
     const d = page ? (quiet ? await this.sessions.get(page) : await this.session(page)) : false;
     // The edge light in the page (`light`) is hidden for the shot as the overlay always was.
     const shot = this.light ? () => super.hiddenDuring(page, fn) : fn;
-    if (quiet && !(d && d.box)) return await shot();
+    // The layer in the page (the light, or the whole cursor where the protocol is refused) is hidden
+    // for the shot even when no one watches now: it may still show from before.
+    if (quiet && !(d && d.box)) return await super.hiddenDuring(page, fn);
     if (!d) return await super.hiddenDuring(page, fn);
     const { box, tone, outline } = d;
     if (box) await this.show(d, null);

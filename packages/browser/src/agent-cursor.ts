@@ -218,6 +218,23 @@ export function detach(step: Promise<unknown> | undefined): void {
   step?.catch(() => {});
 }
 
+/**
+ * Shows or hides the layer the page already has, and nothing else: no words, no state, and no
+ * layer built in a document that has none (the page navigated since it was drawn).
+ */
+async function shownOnly(page: Page, on: boolean): Promise<void> {
+  if (page.isClosed()) return;
+  await page
+    .evaluate((on) => {
+      const p = (window as unknown as Record<string, { visible: boolean; host: HTMLElement } | undefined>)
+        .__turnoAgentCursor;
+      if (!p) return;
+      p.visible = on;
+      p.host.style.setProperty("visibility", on ? "visible" : "hidden", "important");
+    }, on)
+    .catch(() => {});
+}
+
 /** The agent cursor of one running browser: its actors and what each page shows. */
 export class AgentCursor {
   private readonly actors = new Map<string, Actor>();
@@ -315,10 +332,8 @@ export class AgentCursor {
     page: Page,
     commands: OverlayCommand[],
     key: string = this.ownerOf(page),
-    /** Sent even for a session no one watches (the screenshot's hide: the page may still show light). */
-    force = false,
   ): Promise<OverlayReport | undefined> {
-    if (page.isClosed() || this.options.blocked?.(page) || (!force && this.isQuiet(key))) return undefined;
+    if (page.isClosed() || this.options.blocked?.(page) || this.isQuiet(key)) return undefined;
     // The direct session's key is "" (`DIRECT_SESSION`): every key, that one too, is an actor.
     const a = this.actor(key);
     const { working, workingAs, paused, yourTurn, stuck } = this.text;
@@ -491,13 +506,14 @@ export class AgentCursor {
   async hiddenDuring<T>(page: Page | undefined, fn: () => Promise<T>): Promise<T> {
     if (!page || !this.reports.has(page)) return await fn();
     // A page drawn while someone watched may still show the light (thinking lasts 20 s) after the
-    // viewer left: it is hidden for the shot all the same.
-    const force = !this.draws(page);
-    await this.send(page, [{ op: "visible", on: false }], this.ownerOf(page), force);
+    // viewer left: it is hidden for the shot all the same, and nothing else reaches it.
+    const quiet = !this.draws(page);
+    const shown = (on: boolean) => (quiet ? shownOnly(page, on) : this.send(page, [{ op: "visible", on }]));
+    await shown(false);
     try {
       return await fn();
     } finally {
-      await this.send(page, [{ op: "visible", on: true }], this.ownerOf(page), force);
+      await shown(true);
     }
   }
 }
