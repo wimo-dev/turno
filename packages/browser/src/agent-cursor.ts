@@ -508,7 +508,13 @@ export class AgentCursor {
     // A page drawn while someone watched may still show the light (thinking lasts 20 s) after the
     // viewer left: it is hidden for the shot all the same, and nothing else reaches it.
     const quiet = !this.draws(page);
-    const shown = (on: boolean) => (quiet ? shownOnly(page, on) : this.send(page, [{ op: "visible", on }]));
+    // As `send` does: a page a dialog holds (its renderer would not answer) or one of the browser's
+    // own is left alone.
+    const untouched = () => this.options.blocked?.(page) === true || onOwnPage(page, this.options.ownOrigin);
+    const shown = async (on: boolean) => {
+      if (!quiet) await this.send(page, [{ op: "visible", on }]);
+      else if (!untouched()) await shownOnly(page, on);
+    };
     await shown(false);
     try {
       return await fn();

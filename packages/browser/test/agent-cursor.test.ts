@@ -395,6 +395,32 @@ describe("the light of presence balanced", () => {
     expect(idle.batches.flat()).toContainEqual({ op: "paused", on: true, yours: true });
   });
 
+  it("hides the layer for the shot of a session no one watches, but not on a page a dialog holds", async () => {
+    let watched = true;
+    let blocked = false;
+    const cursor = new BrowserDrawnCursor({
+      title: "Codex",
+      light: true,
+      watched: () => watched,
+      blocked: () => blocked,
+    });
+    const p = fakeChromePage();
+    await cursor.begin(p.page, "s1");
+    await cursor.end(p.page, "s1");
+    watched = false;
+    await cursor.begin(p.page, "s1");
+    // A dialog holds the page: the shot runs, and nothing waits on its renderer.
+    blocked = true;
+    let at = p.batches.length;
+    expect(await cursor.hiddenDuring(p.page, async () => "shot")).toBe("shot");
+    expect(p.batches.length).toBe(at);
+    // Without the dialog the layer is hidden for the shot and shown after, and nothing else is sent.
+    blocked = false;
+    at = p.batches.length;
+    expect(await cursor.hiddenDuring(p.page, async () => "shot")).toBe("shot");
+    expect(p.batches.slice(at)).toEqual([false, true]);
+  });
+
   it("says on every page of a stuck session that it looks stuck, and clears them all", async () => {
     const cursor = new BrowserDrawnCursor({ title: "Codex", light: true });
     const p = fakeChromePage();
