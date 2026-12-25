@@ -176,4 +176,82 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
     expect(await read()).toEqual({ badge: "looks stuck", colors: Array(3).fill("#D23C3C"), pulse: [], turning: false });
     await page.close();
   });
+
+  it("with light, turns slowly and breathes between calls while the agent thinks", async () => {
+    const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.setContent("<p>a page</p>");
+    const cursor = new BrowserDrawnCursor({
+      title: "claude-code",
+      light: true,
+      palette: ["#0B7A5E", "#2EA8C9", "#8FD66A"],
+    });
+    const read = () =>
+      page.evaluate(() => {
+        const p = (window as unknown as Record<string, any>).__turnoAgentCursor;
+        return {
+          thinking: p.shell.classList.contains("thinking"),
+          rate: Math.round((p.turn?.playbackRate ?? 0) * 1000) / 1000,
+          pulse: p.halo
+            .getAnimations()
+            .filter((a: Animation) => a instanceof CSSAnimation)
+            .map((a: CSSAnimation) => a.animationName),
+          turning: p.turn?.playState === "running",
+        };
+      });
+    const thinks = () =>
+      page.waitForFunction(() =>
+        (window as unknown as Record<string, any>).__turnoAgentCursor?.shell.classList.contains("thinking"),
+      );
+    await cursor.begin(page, "s1");
+    expect(await read()).toEqual({ thinking: false, rate: 1, pulse: [], turning: true });
+    await cursor.end(page, "s1");
+    await thinks();
+    expect(await read()).toEqual({ thinking: true, rate: 0.458, pulse: ["breathe"], turning: true });
+    // The next call: at work again, at full speed.
+    await cursor.begin(page, "s1");
+    expect(await read()).toEqual({ thinking: false, rate: 1, pulse: [], turning: true });
+    // With reduced motion, thinking stands still: no turn, no breath.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await cursor.end(page, "s1");
+    await thinks();
+    expect(await read()).toMatchObject({ thinking: true, pulse: [], turning: false });
+    await page.close();
+  });
+
+  it("with light, hides the light for the model's screenshot after the viewer left while the agent thinks", async () => {
+    const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    await page.setContent("<p>a page</p>");
+    let watched = true;
+    const cursor = new BrowserDrawnCursor({ title: "claude-code", light: true, watched: () => watched });
+    const shown = () =>
+      page.evaluate(() => {
+        const p = (window as unknown as Record<string, any>).__turnoAgentCursor;
+        return { thinking: p.shell.classList.contains("thinking"), hidden: p.host.style.visibility === "hidden" };
+      });
+    await cursor.begin(page, "s1");
+    await cursor.end(page, "s1");
+    await page.waitForFunction(() =>
+      (window as unknown as Record<string, any>).__turnoAgentCursor?.shell.classList.contains("thinking"),
+    );
+    // The viewer leaves; the next call draws nothing, and the page still shows the thinking light.
+    watched = false;
+    await cursor.begin(page, "s1");
+    expect(await shown()).toEqual({ thinking: true, hidden: false });
+    expect(await cursor.hiddenDuring(page, shown)).toEqual({ thinking: true, hidden: true });
+    expect((await shown()).hidden).toBe(false);
+    // The hide carries nothing else: a session stuck while no one watches stays undrawn.
+    await cursor.setStuck("s1");
+    await cursor.hiddenDuring(page, async () => {});
+    expect(
+      await page.evaluate(() =>
+        (window as unknown as Record<string, any>).__turnoAgentCursor.shell.classList.contains("stuck"),
+      ),
+    ).toBe(false);
+    // A document with no layer (the page navigated) gets none for the shot.
+    await page.goto("data:text/html,<p>another page</p>");
+    await cursor.hiddenDuring(page, async () => {});
+    expect(await page.evaluate(() => "__turnoAgentCursor" in window)).toBe(false);
+    await page.close();
+  });
 });

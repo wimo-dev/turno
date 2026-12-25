@@ -78,6 +78,8 @@ export interface OverlayReport {
     /** The pause is a step that waits for the person. */
     yours: boolean;
     stuck: boolean;
+    /** No call runs, and one ended a moment ago: the agent is thinking. */
+    thinking: boolean;
     badge: string;
     /** The edge light's colors now, and whether it turns. */
     light: string[];
@@ -126,6 +128,8 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     typing: Map<string, HTMLElement>;
     timers: Map<string, number>;
     busy: Set<string>;
+    /** The sessions whose call ended a moment ago, until one starts or a while passes. */
+    thinking: Set<string>;
     /** The other sessions at work on this browser's other pages (`others`). */
     others: number;
     lastBusy: string;
@@ -150,6 +154,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     .on .halo{opacity:1}
     .only .layer,.only:not(.paused):not(.stuck) .badge{display:none}
     .stuck .halo{animation:breathe 2.4s ease-in-out infinite}
+    .thinking .halo{animation:breathe 4s ease-in-out infinite}
     .paused .halo{opacity:.45}
     .yours .halo{opacity:1;--band:linear-gradient(to right,#000,transparent 28px),linear-gradient(to left,#000,transparent 28px),linear-gradient(to bottom,#000,transparent 28px),linear-gradient(to top,#000,transparent 28px);animation:arrive .7s ease-out}
     .paused .badge{color:#2a2110}
@@ -176,7 +181,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     @keyframes ripple{to{transform:scale(3.4);opacity:0}}
     @keyframes blink{0%,100%{opacity:.35}50%{opacity:1}}
     @media (prefers-reduced-motion: reduce){
-      .halo,.badge,.cursor,.ring,.yours .halo,.stuck .halo{transition:none;animation:none}
+      .halo,.badge,.cursor,.ring,.yours .halo,.stuck .halo,.thinking .halo{transition:none;animation:none}
       .dot,.typing i{animation:none}
       .ripple{animation-duration:.01s}
     }`;
@@ -246,6 +251,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       typing: new Map(),
       timers: new Map(),
       busy: new Set(),
+      thinking: new Set(),
       others: 0,
       lastBusy: "",
       paused: false,
@@ -314,14 +320,20 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
   const colorOf = (key: string) => parts.cursors.get(key)?.color ?? "#2b59ff";
 
   const paintBadge = () => {
-    const on = parts.busy.size > 0 || parts.paused || parts.stuck;
+    const on = parts.busy.size > 0 || parts.thinking.size > 0 || parts.paused || parts.stuck;
     const stuck = parts.stuck && !parts.paused;
+    const thinking = parts.busy.size === 0 && parts.thinking.size > 0 && !parts.paused && !stuck;
     parts.shell.classList.toggle("on", on);
     parts.shell.classList.toggle("idle", !on);
     parts.shell.classList.toggle("paused", parts.paused);
     parts.shell.classList.toggle("yours", parts.paused && parts.yours);
     parts.shell.classList.toggle("stuck", stuck);
-    const key = parts.busy.has(parts.lastBusy) ? parts.lastBusy : ([...parts.busy][0] ?? parts.lastBusy);
+    parts.shell.classList.toggle("thinking", thinking);
+    // Whose light it is: a session at work, else one that thinks.
+    const key = parts.busy.has(parts.lastBusy)
+      ? parts.lastBusy
+      : ([...parts.busy][0] ??
+        (parts.thinking.has(parts.lastBusy) ? parts.lastBusy : ([...parts.thinking][0] ?? parts.lastBusy)));
     // The person's turn, or their controls: sun, the same at every identity.
     const color = parts.paused ? "#F5B93A" : stuck ? "#D23C3C" : colorOf(key);
     // The colors change only while it shows: one that fades out keeps the colors it had.
@@ -341,6 +353,9 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
         iterations: Number.POSITIVE_INFINITY,
       });
       parts.turn.play();
+      // Thinking, it turns more than twice as slowly: once every 24 s (the angle it reached stays).
+      const rate = thinking ? 11 / 24 : 1;
+      if (parts.turn.playbackRate !== rate) parts.turn.playbackRate = rate;
     } else if (!on && !parts.reduced) later("still", 400, () => parts.turn?.pause());
     else parts.turn?.pause();
     parts.badge.style.setProperty("--c", color);
@@ -475,17 +490,27 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       case "busy": {
         if (cmd.on) {
           parts.busy.add(cmd.key);
+          parts.thinking.delete(cmd.key);
           parts.lastBusy = cmd.key;
-          const t = parts.timers.get(`idle:${cmd.key}`);
-          if (t !== undefined) {
-            clearTimeout(t);
-            parts.timers.delete(`idle:${cmd.key}`);
+          for (const name of [`think:${cmd.key}`, `idle:${cmd.key}`]) {
+            const t = parts.timers.get(name);
+            if (t !== undefined) {
+              clearTimeout(t);
+              parts.timers.delete(name);
+            }
           }
           paintBadge();
         } else {
-          // The light stays a moment after a call, so a run of calls reads as one stretch of work.
-          later(`idle:${cmd.key}`, 2500, () => {
+          // A run of calls reads as one stretch of work; between calls the agent thinks, as the
+          // live view says (450 ms after a call, until 20 s pass with none).
+          later(`think:${cmd.key}`, 450, () => {
             parts.busy.delete(cmd.key);
+            parts.thinking.add(cmd.key);
+            paintBadge();
+          });
+          later(`idle:${cmd.key}`, 20_000, () => {
+            parts.busy.delete(cmd.key);
+            parts.thinking.delete(cmd.key);
             paintBadge();
           });
         }
@@ -532,6 +557,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       paused: parts.paused,
       yours: parts.yours,
       stuck: parts.stuck,
+      thinking: parts.shell.classList.contains("thinking"),
       badge: parts.badgeText.textContent ?? "",
       light: [1, 2, 3].map((i) => parts.halo.style.getPropertyValue(`--l${i}`)),
       turning: parts.turn?.playState === "running",

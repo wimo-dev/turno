@@ -176,6 +176,7 @@ export class BrowserDrawnCursor extends AgentCursor {
           paused: false,
           yours: false,
           stuck: false,
+          thinking: false,
           badge: "",
           light: [],
           turning: false,
@@ -301,7 +302,9 @@ export class BrowserDrawnCursor extends AgentCursor {
     const d = page ? (quiet ? await this.sessions.get(page) : await this.session(page)) : false;
     // The edge light in the page (`light`) is hidden for the shot as the overlay always was.
     const shot = this.light ? () => super.hiddenDuring(page, fn) : fn;
-    if (quiet && !(d && d.box)) return await shot();
+    // The layer in the page (the light, or the whole cursor where the protocol is refused) is hidden
+    // for the shot even when no one watches now: it may still show from before.
+    if (quiet && !(d && d.box)) return await super.hiddenDuring(page, fn);
     if (!d) return await super.hiddenDuring(page, fn);
     const { box, tone, outline } = d;
     if (box) await this.show(d, null);

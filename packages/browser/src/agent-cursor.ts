@@ -218,6 +218,23 @@ export function detach(step: Promise<unknown> | undefined): void {
   step?.catch(() => {});
 }
 
+/**
+ * Shows or hides the layer the page already has, and nothing else: no words, no state, and no
+ * layer built in a document that has none (the page navigated since it was drawn).
+ */
+async function shownOnly(page: Page, on: boolean): Promise<void> {
+  if (page.isClosed()) return;
+  await page
+    .evaluate((on) => {
+      const p = (window as unknown as Record<string, { visible: boolean; host: HTMLElement } | undefined>)
+        .__turnoAgentCursor;
+      if (!p) return;
+      p.visible = on;
+      p.host.style.setProperty("visibility", on ? "visible" : "hidden", "important");
+    }, on)
+    .catch(() => {});
+}
+
 /** The agent cursor of one running browser: its actors and what each page shows. */
 export class AgentCursor {
   private readonly actors = new Map<string, Actor>();
@@ -389,7 +406,7 @@ export class AgentCursor {
     if (draws) await this.send(page, [{ op: "busy", key, on: true }], key);
   }
 
-  /** The call ended (on this page, which may be a new one): the light fades after a moment. */
+  /** The call ended (on this page, which may be a new one): the agent thinks, then the light fades. */
   async end(page: Page | undefined, key: string, failed = false): Promise<void> {
     this.busy.delete(key);
     this.recount(page);
@@ -487,12 +504,22 @@ export class AgentCursor {
 
   /** Runs `fn` with the page's overlay hidden: the model's screenshot shows the page alone. */
   async hiddenDuring<T>(page: Page | undefined, fn: () => Promise<T>): Promise<T> {
-    if (!page || !this.draws(page) || !this.reports.has(page)) return await fn();
-    await this.send(page, [{ op: "visible", on: false }]);
+    if (!page || !this.reports.has(page)) return await fn();
+    // A page drawn while someone watched may still show the light (thinking lasts 20 s) after the
+    // viewer left: it is hidden for the shot all the same, and nothing else reaches it.
+    const quiet = !this.draws(page);
+    // As `send` does: a page a dialog holds (its renderer would not answer) or one of the browser's
+    // own is left alone.
+    const untouched = () => this.options.blocked?.(page) === true || onOwnPage(page, this.options.ownOrigin);
+    const shown = async (on: boolean) => {
+      if (!quiet) await this.send(page, [{ op: "visible", on }]);
+      else if (!untouched()) await shownOnly(page, on);
+    };
+    await shown(false);
     try {
       return await fn();
     } finally {
-      await this.send(page, [{ op: "visible", on: true }]);
+      await shown(true);
     }
   }
 }

@@ -110,6 +110,7 @@ function fakePage(report: Partial<OverlayReport> = {}, url = "https://example.te
           paused: false,
           yours: false,
           stuck: false,
+          thinking: false,
           badge: "",
           light: [],
           turning: false,
@@ -394,6 +395,32 @@ describe("the light of presence balanced", () => {
     expect(idle.batches.flat()).toContainEqual({ op: "paused", on: true, yours: true });
   });
 
+  it("hides the layer for the shot of a session no one watches, but not on a page a dialog holds", async () => {
+    let watched = true;
+    let blocked = false;
+    const cursor = new BrowserDrawnCursor({
+      title: "Codex",
+      light: true,
+      watched: () => watched,
+      blocked: () => blocked,
+    });
+    const p = fakeChromePage();
+    await cursor.begin(p.page, "s1");
+    await cursor.end(p.page, "s1");
+    watched = false;
+    await cursor.begin(p.page, "s1");
+    // A dialog holds the page: the shot runs, and nothing waits on its renderer.
+    blocked = true;
+    let at = p.batches.length;
+    expect(await cursor.hiddenDuring(p.page, async () => "shot")).toBe("shot");
+    expect(p.batches.length).toBe(at);
+    // Without the dialog the layer is hidden for the shot and shown after, and nothing else is sent.
+    blocked = false;
+    at = p.batches.length;
+    expect(await cursor.hiddenDuring(p.page, async () => "shot")).toBe("shot");
+    expect(p.batches.slice(at)).toEqual([false, true]);
+  });
+
   it("says on every page of a stuck session that it looks stuck, and clears them all", async () => {
     const cursor = new BrowserDrawnCursor({ title: "Codex", light: true });
     const p = fakeChromePage();
@@ -423,6 +450,11 @@ describe("the light of presence balanced", () => {
     expect(sent(p, at[0])).toContainEqual({ op: "stuck", on: false });
     expect(sent(q, at[1])).toContainEqual({ op: "stuck", on: false });
     expect(sent(other, at[2])).toContainEqual({ op: "stuck", on: true });
+    // A batch of the first session on its page says it is not the stuck one.
+    at = since();
+    await cursor.begin(p.page, "s1");
+    expect(sent(p, at[0])).toContainEqual({ op: "stuck", on: false });
+    await cursor.end(p.page, "s1");
     at = since();
     await cursor.setStuck(undefined);
     expect(sent(other, at[2])).toContainEqual({ op: "stuck", on: false });
