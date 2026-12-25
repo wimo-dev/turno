@@ -9,14 +9,21 @@
  * The names and shapes here follow semver with the package.
  */
 import { BLOCK_VENDORS } from "./challenge-markers.js";
-import { type ChallengeKind, RANK, readChallenge } from "./detectors.js";
+import { type ChallengeKind, DESKTOP_WIDTH, RANK, readChallenge } from "./detectors.js";
 
 export { CHALLENGE_MARKERS, type ChallengeKind, classifyChallenge } from "./detectors.js";
 
 /** The frame methods `classifyPage` reads. A Playwright or patchright `Frame` is one as it is. */
 export type ChallengeFrame = { url(): string; content(): Promise<string> };
-/** The page methods `classifyPage` reads. A Playwright or patchright `Page` is one as it is. */
-export type ChallengePage = { mainFrame(): ChallengeFrame; frames(): ChallengeFrame[] };
+/**
+ * The page methods `classifyPage` reads. A Playwright or patchright `Page` is one as it is;
+ * `viewportSize` is optional, for a page object without it.
+ */
+export type ChallengePage = {
+  mainFrame(): ChallengeFrame;
+  frames(): ChallengeFrame[];
+  viewportSize?(): { width: number; height: number } | null;
+};
 /** A verdict, with the raw URL of the frame it came from. */
 export type PageChallenge = { kind: ChallengeKind; markers: string[]; frame: string };
 
@@ -31,6 +38,7 @@ const VENDOR_MARKERS = new Set(BLOCK_VENDORS.map((v) => v.marker));
 async function read(
   frame: ChallengeFrame,
   frameMs: number,
+  width: number,
 ): Promise<{ found: PageChallenge | undefined; fields: boolean } | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -43,7 +51,7 @@ async function read(
     ]);
     if (html === undefined) return undefined;
     if (!html.trim()) return { found: undefined, fields: false };
-    const { found, fields } = readChallenge(html);
+    const { found, fields } = readChallenge(html, { width });
     return { found: found && { ...found, frame: url }, fields };
   } catch {
     // A frame can detach or navigate while it is read.
@@ -67,7 +75,10 @@ async function read(
  * 20 other frames in `page.frames()` order at once, each for at most `frameMs` (a positive number
  * of milliseconds, or it throws); a child that fails or does not answer is skipped, and a main
  * frame that does gives undefined, whatever the children show. `frame` in the result is the raw URL
- * of the frame the verdict came from.
+ * of the frame the verdict came from. The main frame's breakpoint classes are read at the page's
+ * viewport width (`page.viewportSize()`), or at 1200 pixels when the page has no viewport of its
+ * own (a windowed Chrome) or no such method; child frames, whose own width is not known here, at
+ * 1200. A viewport width that is not a positive finite number throws a `RangeError`.
  */
 export async function classifyPage(
   page: ChallengePage,
@@ -81,7 +92,14 @@ export async function classifyPage(
     .frames()
     .filter((f) => f !== main)
     .slice(0, MAX_CHILDREN);
-  const [first, ...others] = await Promise.all([main, ...children].map((f) => read(f, frameMs)));
+  const width = page.viewportSize?.()?.width ?? DESKTOP_WIDTH;
+  // A frame read throws away its error; a bad width must not turn every verdict into undefined.
+  if (!(Number.isFinite(width) && width > 0))
+    throw new RangeError(`the page's viewport width must be a positive finite number, got ${width}`);
+  const [first, ...others] = await Promise.all([
+    read(main, frameMs, width),
+    ...children.map((f) => read(f, frameMs, DESKTOP_WIDTH)),
+  ]);
   const top = first?.found;
   // A site that says it is down, with a form in one of its frames, is a working page.
   if (top?.kind === "unavailable" && others.some((o) => o?.fields)) return undefined;

@@ -345,8 +345,11 @@ function hasField(shown: string): boolean {
   return inputField(shown) || editable(shown);
 }
 
-/** What a person reads of a page's body: no hidden element, no link, and a script's tag without its code. */
-function shownOf(html: string): string {
+/**
+ * What a person reads of a page's body at a window `width` pixels wide: no hidden element, no
+ * link, and a script's tag without its code.
+ */
+function shownOf(html: string, width: number): string {
   // A link's text names where it goes. A vendor's script is known by its src.
   const page = bodyOf(html) ?? html;
   const head = throughLast(page, /<\/script\s*>/gi);
@@ -359,7 +362,7 @@ function shownOf(html: string): string {
   const whole = stripInvisible(code + page.slice(from));
   let shown = "";
   from = 0;
-  for (const e of elementsWhere(whole, (tag, attrs) => tag === "a" || isHidden(attrs))) {
+  for (const e of elementsWhere(whole, (tag, attrs) => tag === "a" || isHidden(attrs, width))) {
     shown += `${whole.slice(from, e.from)} `;
     from = e.to;
   }
@@ -409,27 +412,35 @@ function elementsWhere(html: string, pick: (tag: string, attrs: string) => boole
 const HIDING_CLASSES = new Set(["hide", "is-hidden", "u-hidden", "display-none", "js-hidden", "ng-hide"]);
 
 /**
- * The width the detector reads a page at: the window Chrome opens on a desktop (`display.ts` caps it
- * at 1200). A breakpoint wider than this does not apply; one at exactly 1200 does.
+ * The width the detector reads a page at unless told the page's own: the window Chrome opens on a
+ * desktop (`display.ts` caps it at 1200). A breakpoint wider than the width does not apply; one
+ * at exactly the width does.
  */
-const DESKTOP_WIDTH = 1200;
-const TAILWIND: Record<string, number> = { sm: 640, md: 768, lg: 1024, xl: 1280, "2xl": 1536 };
-const CONTAINER: Record<string, number> = {
-  "3xs": 256,
-  "2xs": 288,
-  xs: 320,
-  sm: 384,
-  md: 448,
-  lg: 512,
-  xl: 576,
-  "2xl": 672,
-  "3xl": 768,
-  "4xl": 896,
-  "5xl": 1024,
-  "6xl": 1152,
-  "7xl": 1280,
-};
+export const DESKTOP_WIDTH = 1200;
+// Maps, not objects: a variant named after a member every object inherits (`constructor:hidden`) is no breakpoint.
+const TAILWIND = new Map(Object.entries({ sm: 640, md: 768, lg: 1024, xl: 1280, "2xl": 1536 }));
+const CONTAINER = new Map(
+  Object.entries({
+    "3xs": 256,
+    "2xs": 288,
+    xs: 320,
+    sm: 384,
+    md: 448,
+    lg: 512,
+    xl: 576,
+    "2xl": 672,
+    "3xl": 768,
+    "4xl": 896,
+    "5xl": 1024,
+    "6xl": 1152,
+    "7xl": 1280,
+  }),
+);
 const BOOTSTRAP: Record<string, number> = { sm: 576, md: 768, lg: 992, xl: 1200, xxl: 1400 };
+// xs starts just above 0, so a size shown inside its range beats another size hidden outside its own
+// (at 0) as it does in Bootstrap's CSS: `visible-xs visible-sm` shows below 768.
+const BOOTSTRAP3: Record<string, number> = { xs: Number.MIN_VALUE, sm: 768, md: 992, lg: 1200 };
+const BOOTSTRAP3_NEXT: Record<string, number> = { xs: 768, sm: 992, md: 1200 };
 const SHOWN =
   "block|inline|inline-block|flex|inline-flex|grid|inline-grid|table|table-row|table-cell|contents|flow-root|list-item";
 const SHOWN_UTILITY = new RegExp(`^(?:${SHOWN})$`);
@@ -444,34 +455,48 @@ type ClassRule = { width: number; property: "display" | "visibility"; shown: boo
 /**
  * From which width a Tailwind variant applies, or undefined when it is not a width. A `max-` variant
  * that still applies at the desktop width counts from 1, above a class with no variant, as its CSS
- * comes later; one that does not apply returns Infinity.
+ * comes later; one that does not apply returns Infinity. A container variant (`@md`) is compared
+ * with the window's width too, as the container's own width is not known from the HTML.
  */
-function variantWidth(v: string): number | undefined {
+function variantWidth(v: string, at: number): number | undefined {
   const px = (n: string, unit: string) => Number(n) * (unit === "px" ? 1 : 16);
-  if (v in TAILWIND) return TAILWIND[v];
-  if (v.startsWith("@") && v.slice(1) in CONTAINER) return CONTAINER[v.slice(1)];
+  if (TAILWIND.has(v)) return TAILWIND.get(v);
+  if (v.startsWith("@")) return CONTAINER.get(v.slice(1));
   let m = /^min-(?:\[(\d+(?:\.\d+)?)(px|rem|em)\]|([a-z0-9]+))$/.exec(v);
-  if (m) return m[3] !== undefined ? TAILWIND[m[3]] : px(m[1]!, m[2]!);
+  if (m) return m[3] !== undefined ? TAILWIND.get(m[3]) : px(m[1]!, m[2]!);
   m = /^max-(?:\[(\d+(?:\.\d+)?)(px|rem|em)\]|([a-z0-9]+))$/.exec(v);
   if (!m) return undefined;
-  const below = m[3] !== undefined ? TAILWIND[m[3]] : px(m[1]!, m[2]!);
+  const below = m[3] !== undefined ? TAILWIND.get(m[3]) : px(m[1]!, m[2]!);
   if (below === undefined) return undefined;
-  return below > DESKTOP_WIDTH ? 1 : Number.POSITIVE_INFINITY;
+  return below > at ? 1 : Number.POSITIVE_INFINITY;
 }
 
-/** What one class sets in a desktop window; undefined for a class that sets neither property or does not apply there. */
-function classRule(name: string): ClassRule | undefined {
+/**
+ * What one class sets in a window `at` pixels wide; undefined for a class that sets neither
+ * property or does not apply there.
+ */
+function classRule(name: string, at: number): ClassRule | undefined {
   const rule = (width: number, property: ClassRule["property"], shown: boolean, important: boolean) =>
-    width > DESKTOP_WIDTH ? undefined : { width, property, shown, important };
+    width > at ? undefined : { width, property, shown, important };
   // Most of these are important where they are defined (hide, is-hidden, u-hidden, ng-hide); read
   // all as important, since a page's own rule beats a Tailwind utility that is not.
   if (HIDING_CLASSES.has(name)) return rule(0, "display", false, true);
-  // Bootstrap 3: hidden-lg hides on a wide screen; visible-xs/sm/md show only on narrower ones.
-  // visible-print shows only on paper, and its rule comes after visible-lg's, so it wins at every width.
-  if (name === "hidden-lg") return rule(1200, "display", false, true);
-  const b3 = /^visible-(xs|sm|md|lg|print)(?:-(?:block|inline|inline-block))?$/.exec(name);
-  if (b3?.[1] === "print") return rule(DESKTOP_WIDTH, "display", false, true);
-  if (b3) return b3[1] === "lg" ? rule(1200, "display", true, true) : rule(0, "display", false, true);
+  // Bootstrap 3: each of xs, sm, md and lg is a range of widths. visible-<size> hides outside its
+  // range and shows inside it; hidden-<size> hides inside its range and comes later in the CSS, so
+  // it wins a tie. visible-print shows only on paper and comes after both: it wins at every width.
+  const b3 = /^(?:visible-(xs|sm|md|lg|print)(?:-(?:block|inline|inline-block))?|hidden-(xs|sm|md|lg|print))$/.exec(
+    name,
+  );
+  if (b3) {
+    const [, shows, hides] = b3;
+    const size = (shows ?? hides)!;
+    // hidden-print hides only on paper.
+    if (size === "print") return shows ? rule(at, "display", false, true) : undefined;
+    const from = BOOTSTRAP3[size]!;
+    const inside = at >= from && at < (BOOTSTRAP3_NEXT[size] ?? Number.POSITIVE_INFINITY);
+    if (hides) return inside ? rule(from, "display", false, true) : undefined;
+    return inside ? rule(from, "display", true, true) : rule(0, "display", false, true);
+  }
   // Bootstrap 5 puts d-none last in each breakpoint and wins a tie with it, as here; Bootstrap 4 puts it first.
   const bs = BOOTSTRAP_DISPLAY.exec(name);
   if (bs) return rule(bs[1] ? BOOTSTRAP[bs[1]]! : 0, "display", bs[2] !== "none", true);
@@ -482,7 +507,7 @@ function classRule(name: string): ClassRule | undefined {
   const important = utility !== last;
   let width = 0;
   for (const variant of parts) {
-    const w = variantWidth(variant);
+    const w = variantWidth(variant, at);
     if (w === undefined) return undefined;
     width = Math.max(width, w);
   }
@@ -496,14 +521,14 @@ function classRule(name: string): ClassRule | undefined {
 }
 
 /**
- * Whether a class list hides its element in a desktop window. Per property (display, visibility),
- * an important class beats one that is not, then the widest breakpoint that applies wins, and a
- * hiding class wins a tie.
+ * Whether a class list hides its element in a window `at` pixels wide. Per property (display,
+ * visibility), an important class beats one that is not, then the widest breakpoint that applies
+ * wins, and a hiding class wins a tie.
  */
-function hidingClass(value: string): boolean {
+function hidingClass(value: string, at: number): boolean {
   const won = new Map<string, ClassRule>();
   for (const name of value.split(/[\t\n\f\r ]+/)) {
-    const r = classRule(name);
+    const r = classRule(name, at);
     if (!r) continue;
     const best = won.get(r.property);
     const beats =
@@ -519,12 +544,12 @@ function hidingClass(value: string): boolean {
 }
 
 /** An element a person does not see: `hidden`, `aria-hidden="true"`, a hiding class, or hidden by its style. */
-function isHidden(attrs: string): boolean {
+function isHidden(attrs: string, width: number): boolean {
   const a = attributesOf(attrs);
   return (
     a.has("hidden") ||
     /^true/i.test(a.get("aria-hidden") ?? "") ||
-    hidingClass(a.get("class") ?? "") ||
+    hidingClass(a.get("class") ?? "", width) ||
     /display\s*:\s*none|visibility\s*:\s*hidden/i.test(a.get("style") ?? "")
   );
 }
@@ -698,18 +723,30 @@ function counts(
  * that says the site is unavailable counts only on a short page too ("503 Service Unavailable" is
  * also a reference page's title). A page with only a vendor's mark is a block; one that also says
  * the site is unavailable (a CDN's or a WAF's origin error page) is unavailable.
+ * `width` is the page's window in CSS pixels, for its breakpoint classes (`hidden xl:block`);
+ * without it the page is read at `DESKTOP_WIDTH`. A width that is not a positive finite number
+ * throws a `RangeError`.
  */
-export function classifyChallenge(html: string): { kind: ChallengeKind; markers: string[] } | undefined {
-  return readChallenge(html).found;
+export function classifyChallenge(
+  html: string,
+  { width = DESKTOP_WIDTH }: { width?: number } = {},
+): { kind: ChallengeKind; markers: string[] } | undefined {
+  return readChallenge(html, { width }).found;
 }
 
 /** `classifyChallenge`'s verdict, and whether the page offers a field a person sees and types into. */
-export function readChallenge(html: string): {
+export function readChallenge(
+  html: string,
+  { width = DESKTOP_WIDTH }: { width?: number } = {},
+): {
   found: { kind: ChallengeKind; markers: string[] } | undefined;
   fields: boolean;
 } {
+  // A width that is not a positive finite number would read every breakpoint wrong without a word.
+  if (!(Number.isFinite(width) && width > 0))
+    throw new RangeError(`width must be a positive finite number of CSS pixels, got ${width}`);
   const title = plain(titleOf(html));
-  const shown = shownOf(html);
+  const shown = shownOf(html, width);
   const body = plain(textOf(shown));
   const alerts = plain(
     elementsWhere(shown, (_tag, attrs) => isAlert(attrs))

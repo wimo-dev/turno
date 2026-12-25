@@ -624,6 +624,68 @@ describe("attributes read by name", () => {
     expect(classifyChallenge(outage)).toBeUndefined();
   });
 
+  it("reads a class list at the width it is given", () => {
+    const signin = (cls: string) =>
+      `<html><body><div class="${cls}" role="alert">Your account has been locked.</div><input type="password" name="p"></body></html>`;
+    // Past 1200, xl (1280) applies, and a max- variant below the width does not.
+    expect(classifyChallenge(signin("alert hidden xl:block"), { width: 1280 })?.kind).toBe("locked");
+    expect(classifyChallenge(signin("alert hidden xl:block"), { width: 1279 })).toBeUndefined();
+    expect(classifyChallenge(signin("alert max-[1280px]:hidden"), { width: 1280 })?.kind).toBe("locked");
+    expect(classifyChallenge(signin("alert d-none d-xxl-block"), { width: 1920 })?.kind).toBe("locked");
+    // Narrower, a breakpoint that applies at 1200 does not, and visible-print still hides.
+    expect(classifyChallenge(signin("alert hidden lg:block"), { width: 1023 })).toBeUndefined();
+    // visible-print wins at the width it is read at, over an important class from a narrower one.
+    expect(classifyChallenge(signin("alert visible-print d-xxl-block"), { width: 1600 })).toBeUndefined();
+    // Bootstrap 3's sizes are ranges: xs below 768, sm to 991, md to 1199, lg from 1200.
+    const b3 = (cls: string, width: number) => classifyChallenge(signin(`alert ${cls}`), { width })?.kind;
+    for (const [cls, width] of [
+      ["visible-lg", 1024],
+      ["visible-md", 1200],
+      ["visible-md-block", 991],
+      ["visible-sm", 1000],
+      ["visible-xs", 768],
+      ["hidden-md", 1000],
+      ["hidden-sm", 800],
+      ["hidden-xs", 400],
+      ["visible-md hidden-md", 1000],
+    ] as const)
+      expect(b3(cls, width), `${cls} at ${width}`).toBeUndefined();
+    for (const [cls, width] of [
+      ["visible-lg", 1200],
+      ["visible-md", 1000],
+      ["visible-md-block", 992],
+      ["visible-sm", 800],
+      ["visible-xs", 400],
+      ["hidden-md", 1200],
+      ["hidden-sm", 1000],
+      ["hidden-xs", 768],
+      ["hidden-print", 400],
+      ["visible-sm visible-md", 1000],
+      ["visible-xs visible-sm", 400],
+      ["visible-xs-block visible-md", 767],
+    ] as const)
+      expect(b3(cls, width), `${cls} at ${width}`).toBe("locked");
+    // No width is the desktop one.
+    expect(classifyChallenge(signin("alert hidden xl:block"))).toBeUndefined();
+    for (const width of [0, -1, Number.NaN, Number.POSITIVE_INFINITY])
+      expect(() => classifyChallenge(signin("alert"), { width }), String(width)).toThrow(RangeError);
+  });
+
+  it("reads a variant named after an object's member as no breakpoint", () => {
+    const signin = (cls: string) =>
+      `<html><body><div class="${cls}" role="alert">Your account has been locked.</div><input type="password" name="p"></body></html>`;
+    // No rule exists for these classes, so the browser shows the element.
+    for (const cls of [
+      "constructor:hidden",
+      "toString:hidden",
+      "__proto__:hidden",
+      "hasOwnProperty:hidden",
+      "@constructor:hidden",
+      "min-constructor:hidden",
+    ])
+      expect(classifyChallenge(signin(`alert ${cls}`))?.kind, cls).toBe("locked");
+  });
+
   it("reads a tag name with an underscore", () => {
     const outage = (field: string) => `<html><body><h1>Down for maintenance</h1>${field}</body></html>`;
     expect(classifyChallenge(outage("<my_el contenteditable></my_el>"))).toBeUndefined();
