@@ -12,6 +12,7 @@ import {
   cursorLabel,
   glideMs,
   inView,
+  ownPage,
   resolveCursor,
 } from "../src/agent-cursor.js";
 import { extractTuning } from "../src/argv.js";
@@ -90,18 +91,28 @@ describe("the glide and the geometry", () => {
 });
 
 /** A page that records what the cursor sends it, and answers like the overlay. */
-function fakePage(report: Partial<OverlayReport> = {}) {
+function fakePage(report: Partial<OverlayReport> = {}, url = "https://example.test/") {
   const batches: OverlayCommand[][] = [];
   let closed = false;
   const page = {
     isClosed: () => closed,
+    url: () => url,
     evaluate: async (_fn: unknown, commands: OverlayCommand[]) => {
       batches.push(commands);
       return {
         reducedMotion: false,
         width: 1200,
         height: 800,
-        state: { connected: true, visible: true, busy: false, paused: false, badge: "", cursors: [] },
+        state: {
+          connected: true,
+          visible: true,
+          busy: false,
+          paused: false,
+          badge: "",
+          light: [],
+          turning: false,
+          cursors: [],
+        },
         ...report,
       };
     },
@@ -131,6 +142,27 @@ describe("AgentCursor", () => {
     expect(cursor.actor("s1", "claude-code").label).toBe("Claude Code · school");
     expect(cursor.actor("s2", "codex-mcp-client")).toMatchObject({ name: "Codex", color: CURSOR_COLORS[1] });
     expect(cursor.actor("s3", "claude-code").label).toBe("Claude Code (2) · school");
+  });
+
+  it("lights the edge in the identity's palette, and stays off Chrome's pages and turno's own", async () => {
+    const palette = ["#0B7A5E", "#2EA8C9", "#8FD66A"] as const;
+    const live = (origin: string) => origin === "http://127.0.0.1:4100";
+    const cursor = new AgentCursor({ title: "Claude Code", palette, ownOrigin: live });
+    const site = fakePage();
+    await cursor.begin(site.page, "s1");
+    expect(site.batches[0]).toContainEqual({ op: "light", colors: palette });
+    for (const url of ["http://127.0.0.1:4100/?code=x", "chrome-extension://abc/panel.html", "chrome://newtab/"]) {
+      const own = fakePage({}, url);
+      await cursor.begin(own.page, "s1");
+      expect(own.batches, url).toEqual([]);
+    }
+    expect(ownPage("http://127.0.0.1:4101/", live)).toBe(false);
+    expect(ownPage("about:blank", live)).toBe(false);
+    expect(ownPage("not a url")).toBe(false);
+    // Without a palette the light takes the agent's color, as the badge does.
+    const plain = fakePage();
+    await new AgentCursor({ title: "Claude Code" }).begin(plain.page, "s1");
+    expect(plain.ops()).not.toContain("light");
   });
 
   it("tells every page it drew on how many other sessions are at work, wherever they work", async () => {
@@ -377,6 +409,7 @@ describe("the cursor when no one watches", () => {
         const report = { reducedMotion: false, width: 1200, height: 800, state: {} };
         const page = {
           isClosed: () => false,
+          url: () => "https://example.test/",
           evaluate: (_fn: unknown, commands: OverlayCommand[]) => {
             batches.push(commands);
             const visual = commands.some((c) => c.op === "ring" || c.op === "ripple");

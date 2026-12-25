@@ -29,11 +29,11 @@ It does not show who is at work: no arrow with the agent's name, no badge, no ty
 | A ring on an element | the target of the action in progress |
 | A ripple | a click just happened there |
 | A bubble by a field | the agent is typing into it |
-| A thin frame with a badge, `turno · Claude Code at work` | an agent is driving this page; `+N` when other sessions are busy too |
+| Light running around the window's edge, in [the identity's color](#the-identitys-color), with a badge, `turno · Claude Code at work` | an agent is driving this page; `+N` when other sessions are busy too |
 
-With [several agents in one browser](/docs/browser/sharing), each session gets its own color and its own cursor. With [human-like input](/docs/browser/actions#human-like-input) on, the arrow follows the real curved path of the pointer. When your system asks for reduced motion, the cursor does not glide.
+With [several agents in one browser](/docs/browser/sharing), each session gets its own cursor in its own color; the edge light is the identity's when there is one. With [human-like input](/docs/browser/actions#human-like-input) on, the arrow follows the real curved path of the pointer. When your system asks for reduced motion, the cursor does not glide and the light stands still.
 
-During a [live view](/docs/browser/live-view) pause the frame turns dashed and the badge says `paused · you have the controls`.
+During a [live view](/docs/browser/live-view) pause the light stops and turns grey, and the badge says `paused · you have the controls`.
 
 ## When it is drawn
 
@@ -78,7 +78,7 @@ turno-browser set work --color fern
 turno-browser set work --color ""
 ```
 
-The in-page cursor keeps its own color for each agent session.
+With `presence` set to `visual` the light around the window's edge is the palette's three colors. The arrows keep a color for each agent session. Chrome's own pages, the side panel and the live view never get the light or the cursor.
 
 `turno-browser show` and `status --json` give the palette and whether it is pinned.
 
