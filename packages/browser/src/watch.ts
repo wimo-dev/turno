@@ -37,14 +37,23 @@ export interface BrowserWatch {
   recue?(cue: HumanCue): void;
 }
 
-/** The tab's title, or "" when the page does not answer within a second. */
+/**
+ * The tab's title, or "" when the page does not answer within a second. A tab still loading a new
+ * document is read once that document is parsed: before, its title is empty, and a note made at
+ * once (a person navigated and resumed right away) would say the title went blank.
+ */
 export async function titleOf(page: Page): Promise<string> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<string>((r) => {
     timer = setTimeout(() => r(""), 1_000);
   });
+  const read = async () => {
+    // Shorter than the bound below, so a slow page still has its title read in time.
+    await page.waitForLoadState("domcontentloaded", { timeout: 750 }).catch(() => {});
+    return await page.title().catch(() => "");
+  };
   try {
-    return await Promise.race([page.title().catch(() => ""), late]);
+    return await Promise.race([read(), late]);
   } finally {
     clearTimeout(timer);
   }
