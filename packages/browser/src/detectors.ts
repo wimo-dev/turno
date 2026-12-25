@@ -437,7 +437,9 @@ const CONTAINER = new Map(
   }),
 );
 const BOOTSTRAP: Record<string, number> = { sm: 576, md: 768, lg: 992, xl: 1200, xxl: 1400 };
-const BOOTSTRAP3: Record<string, number> = { xs: 0, sm: 768, md: 992, lg: 1200 };
+// xs starts just above 0, so a size shown inside its range beats another size hidden outside its own
+// (at 0) as it does in Bootstrap's CSS: `visible-xs visible-sm` shows below 768.
+const BOOTSTRAP3: Record<string, number> = { xs: Number.MIN_VALUE, sm: 768, md: 992, lg: 1200 };
 const BOOTSTRAP3_NEXT: Record<string, number> = { xs: 768, sm: 992, md: 1200 };
 const SHOWN =
   "block|inline|inline-block|flex|inline-flex|grid|inline-grid|table|table-row|table-cell|contents|flow-root|list-item";
@@ -453,7 +455,8 @@ type ClassRule = { width: number; property: "display" | "visibility"; shown: boo
 /**
  * From which width a Tailwind variant applies, or undefined when it is not a width. A `max-` variant
  * that still applies at the desktop width counts from 1, above a class with no variant, as its CSS
- * comes later; one that does not apply returns Infinity.
+ * comes later; one that does not apply returns Infinity. A container variant (`@md`) is compared
+ * with the window's width too, as the container's own width is not known from the HTML.
  */
 function variantWidth(v: string, at: number): number | undefined {
   const px = (n: string, unit: string) => Number(n) * (unit === "px" ? 1 : 16);
@@ -721,7 +724,8 @@ function counts(
  * also a reference page's title). A page with only a vendor's mark is a block; one that also says
  * the site is unavailable (a CDN's or a WAF's origin error page) is unavailable.
  * `width` is the page's window in CSS pixels, for its breakpoint classes (`hidden xl:block`);
- * without it the page is read at `DESKTOP_WIDTH`. A width that is not a positive number throws.
+ * without it the page is read at `DESKTOP_WIDTH`. A width that is not a positive finite number
+ * throws a `RangeError`.
  */
 export function classifyChallenge(
   html: string,
@@ -738,9 +742,9 @@ export function readChallenge(
   found: { kind: ChallengeKind; markers: string[] } | undefined;
   fields: boolean;
 } {
-  // A width that is not a positive number would read every breakpoint wrong without a word.
+  // A width that is not a positive finite number would read every breakpoint wrong without a word.
   if (!(Number.isFinite(width) && width > 0))
-    throw new RangeError(`width must be a positive number of CSS pixels, got ${width}`);
+    throw new RangeError(`width must be a positive finite number of CSS pixels, got ${width}`);
   const title = plain(titleOf(html));
   const shown = shownOf(html, width);
   const body = plain(textOf(shown));

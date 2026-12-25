@@ -195,7 +195,7 @@ A message hidden by a breakpoint class (`hidden xl:block`, `d-none d-lg-block`) 
 width where it shows. The main frame is read at the page's viewport width (`page.viewportSize()`);
 a page with no viewport of its own, as in a windowed Chrome, and every child frame are read at
 1200 pixels, the window Chrome opens on a desktop. A page opened with Playwright's defaults has a
-1280-pixel viewport, so a class such as `xl:block` (from 1280) now applies there. A viewport width
+1280-pixel viewport, so a class such as `xl:block` (from 1280) applies there. A viewport width
 that is not a positive finite number throws a `RangeError`.
 
 For HTML you already have, use `classifyChallenge(html)` to get the kind and markers, and

@@ -661,6 +661,8 @@ describe("attributes read by name", () => {
       ["hidden-xs", 768],
       ["hidden-print", 400],
       ["visible-sm visible-md", 1000],
+      ["visible-xs visible-sm", 400],
+      ["visible-xs-block visible-md", 767],
     ] as const)
       expect(b3(cls, width), `${cls} at ${width}`).toBe("locked");
     // No width is the desktop one.

@@ -78,7 +78,7 @@ async function read(
  * of the frame the verdict came from. The main frame's breakpoint classes are read at the page's
  * viewport width (`page.viewportSize()`), or at 1200 pixels when the page has no viewport of its
  * own (a windowed Chrome) or no such method; child frames, whose own width is not known here, at
- * 1200.
+ * 1200. A viewport width that is not a positive finite number throws a `RangeError`.
  */
 export async function classifyPage(
   page: ChallengePage,
@@ -95,7 +95,7 @@ export async function classifyPage(
   const width = page.viewportSize?.()?.width ?? DESKTOP_WIDTH;
   // A frame read throws away its error; a bad width must not turn every verdict into undefined.
   if (!(Number.isFinite(width) && width > 0))
-    throw new RangeError(`the page's viewport width must be a positive number, got ${width}`);
+    throw new RangeError(`the page's viewport width must be a positive finite number, got ${width}`);
   const [first, ...others] = await Promise.all([
     read(main, frameMs, width),
     ...children.map((f) => read(f, frameMs, DESKTOP_WIDTH)),
