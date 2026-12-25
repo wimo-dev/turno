@@ -97,7 +97,7 @@ and is not covered by this project's license (`LicenseRef-Trademarks` in `REUSE.
 | gopd | 1.2.0 | MIT | https://github.com/ljharb/gopd#readme |
 | has-symbols | 1.1.0 | MIT | https://github.com/ljharb/has-symbols#readme |
 | hasown | 2.0.4 | MIT | https://github.com/inspect-js/hasOwn#readme |
-| hono | 4.13.17 | MIT | https://hono.dev |
+| hono | 4.13.27 | MIT | https://hono.dev |
 | http-errors | 2.0.1 | MIT | https://github.com/jshttp/http-errors#readme |
 | iconv-lite | 0.7.3 | MIT | https://github.com/pillarjs/iconv-lite |
 | inherits | 2.0.4 | ISC | https://github.com/isaacs/inherits#readme |
