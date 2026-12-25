@@ -270,7 +270,10 @@ const CODE_FIELD_MARKER = "one-time code field";
 /** The marker of a captcha known by its picture or field, not by a phrase. */
 const CAPTCHA_IMAGE_MARKER = "captcha image";
 
-/** Challenge pages are short: past this much visible text a phrase in the body is an article. */
+/**
+ * Challenge pages are short: past this much visible text a phrase in the body is an article. The
+ * text is counted at any window width (`textAtSomeWidth`), not only at the one the page is read at.
+ */
 const SHORT_PAGE = 1500;
 
 /**
@@ -350,6 +353,26 @@ function hasField(shown: string): boolean {
  * link, and a script's tag without its code.
  */
 function shownOf(html: string, width: number): string {
+  return withoutElements(html, (attrs) => isHidden(attrs, width));
+}
+
+/**
+ * Windows wide enough for each common breakpoint, a phone's included: a class list that shows its
+ * element at one of them gives the page that text at some width.
+ */
+const ANY_WIDTH = [320, 480, 576, 640, 768, 992, 1024, 1200, 1280, 1400, 1536, 1920];
+
+/**
+ * The text a page has at some window width: an element its breakpoint classes hide at one width
+ * and show at another counts. How long a page is does not change with the window: a docs page
+ * whose contents are shown only on narrow screens is as long at 1280 as on a phone.
+ */
+function textAtSomeWidth(html: string): string {
+  return withoutElements(html, (attrs) => ANY_WIDTH.every((w) => isHidden(attrs, w)));
+}
+
+/** The page's body without links, a script's code, and the elements `hidden` names. */
+function withoutElements(html: string, hidden: (attrs: string) => boolean): string {
   // A link's text names where it goes. A vendor's script is known by its src.
   const page = bodyOf(html) ?? html;
   const head = throughLast(page, /<\/script\s*>/gi);
@@ -362,7 +385,7 @@ function shownOf(html: string, width: number): string {
   const whole = stripInvisible(code + page.slice(from));
   let shown = "";
   from = 0;
-  for (const e of elementsWhere(whole, (tag, attrs) => tag === "a" || isHidden(attrs, width))) {
+  for (const e of elementsWhere(whole, (tag, attrs) => tag === "a" || hidden(attrs))) {
     shown += `${whole.slice(from, e.from)} `;
     from = e.to;
   }
@@ -759,7 +782,8 @@ export function readChallenge(
       .join(" . "),
   );
   const form = passwordField(shown);
-  const short = body.length <= SHORT_PAGE;
+  // A page is short at every width or at none: text its breakpoint classes hide here still counts.
+  const short = body.length <= SHORT_PAGE && plain(textOf(textAtSomeWidth(html))).length <= SHORT_PAGE;
   const vendors = short
     ? BLOCK_VENDORS.filter((v) => v.markup && openingRuns(shown, v.markup).some((r) => v.pattern.test(r.first))).map(
         (v) => v.marker,

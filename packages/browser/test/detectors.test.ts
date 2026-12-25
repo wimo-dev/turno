@@ -671,6 +671,34 @@ describe("attributes read by name", () => {
       expect(() => classifyChallenge(signin("alert"), { width }), String(width)).toThrow(RangeError);
   });
 
+  it("counts a page's length at any width: contents hidden on a wide window keep an article long", () => {
+    const toc = Array.from({ length: 60 }, (_, i) => `<li>Section ${i + 1}: configuring the client</li>`).join("");
+    const docs = (cls: string) =>
+      `<html><head><title>Guide</title></head><body><nav class="${cls}"><ul>${toc}</ul></nav>` +
+      "<main><h1>Guide</h1><p>Some sites show a captcha after many requests. Slow down and retry.</p></main></body></html>";
+    // The contents are shown below 1280 (xl) only: at 1280 the visible text is short, the page is not.
+    for (const width of [1200, 1280, 1920])
+      expect(classifyChallenge(docs("xl:hidden"), { width }), String(width)).toBeUndefined();
+    expect(classifyChallenge(docs("hidden md:block"), { width: 375 })).toBeUndefined();
+    // A real short challenge page still counts, with a menu its classes hide on a wide window.
+    const challenge = (width: number) =>
+      classifyChallenge(
+        `<html><head><title>Checking</title></head><body><nav class="xl:hidden"><a href="/">Home</a> Menu</nav>` +
+          "<main><h1>One more step</h1><p>Complete the captcha to continue.</p></main></body></html>",
+        { width },
+      )?.kind;
+    expect(challenge(1280)).toBe("captcha");
+    expect(challenge(1200)).toBe("captcha");
+    // Text hidden at every width (a hidden block, a d-none with no breakpoint) still does not count.
+    const hiddenBlock = (cls: string) =>
+      classifyChallenge(
+        `<html><body><div class="${cls}">${toc}</div><h1>Complete the captcha to continue.</h1></body></html>`,
+        { width: 1280 },
+      )?.kind;
+    expect(hiddenBlock("hidden")).toBe("captcha");
+    expect(hiddenBlock("d-none")).toBe("captcha");
+  });
+
   it("reads a variant named after an object's member as no breakpoint", () => {
     const signin = (cls: string) =>
       `<html><body><div class="${cls}" role="alert">Your account has been locked.</div><input type="password" name="p"></body></html>`;
@@ -680,6 +708,7 @@ describe("attributes read by name", () => {
       "toString:hidden",
       "__proto__:hidden",
       "hasOwnProperty:hidden",
+      "valueOf:hidden",
       "@constructor:hidden",
       "min-constructor:hidden",
     ])
