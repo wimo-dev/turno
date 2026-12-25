@@ -2862,7 +2862,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           const over = stockAction.getStore() ? refuseEnded(name, callArgs, true) : undefined;
           if (over) return errorResult(over, json);
           if (SCRIPT_TOOLS.has(name)) this.scriptStarted();
-          result = await call(name, callArgs, signal);
+          result = await listOnceMore(
+            name,
+            callArgs,
+            () => call(name, callArgs, signal),
+            () => isOpen(browserContext),
+          );
         } finally {
           if (counted) network--;
           if (saving) state--;
@@ -5030,6 +5035,35 @@ function userTabSelected(
 /** Waits for the screenshots the recording takes in the background, when there is one. */
 async function shotsTaken(running: Running): Promise<void> {
   await running.recording?.settled();
+}
+
+/**
+ * A tab that closes while `browser_tabs` lists the tabs (a popup the policy takes back, a page that
+ * closes itself) fails the whole list with that tab's "Target page, context or browser has been
+ * closed", as an error result or thrown. The list changes nothing, so it runs once more while the
+ * browser is still open; a second failure comes back as it is.
+ */
+export async function listOnceMore(
+  name: string,
+  args: Record<string, unknown>,
+  run: () => Promise<ToolResult>,
+  open: () => boolean,
+): Promise<ToolResult> {
+  if (name !== "browser_tabs" || (args.action ?? "list") !== "list") return await run();
+  const closedUnder = (text: string) => /Target page, context or browser has been closed/.test(text) && open();
+  try {
+    const result = await run();
+    const first = result.content[0];
+    const text = first?.type === "text" ? (first as { text: string }).text : "";
+    return result.isError && closedUnder(text) ? await run() : result;
+  } catch (error) {
+    if (!closedUnder(error instanceof Error ? error.message : String(error))) throw error;
+    return await run();
+  }
+}
+
+function isOpen(context: BrowserContext): boolean {
+  return context.browser()?.isConnected() ?? true;
 }
 
 /**
