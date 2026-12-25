@@ -156,6 +156,7 @@ function add(c: Ctx, args: string[], io: Io): number {
   const id = checkId(c, p.positionals[0], "add");
   ident.refuseAgentProxy(p, io.env);
   const settings = ident.settingsPatch(p);
+  ident.warnCursor(p, io);
   const pick = settings.browser === undefined && !settings.engine ? ident.defaultBrowser(c, id, io.env) : undefined;
   if (pick?.browser) settings.browser = pick.browser;
   // A person at a terminal gets the choices that are theirs to make: never on an existing identity.
@@ -266,8 +267,8 @@ new, and what it leaves out and why:
     one never removes it)
 It asks first (or needs --yes) when the identity exists, and when a change sends data elsewhere,
 lets the agent do more or shows you less of it (lastClick, proxy, act, live, record, policy,
-sharing, and sidePanel or notify false, cursor off), even for a new identity; those values are
-shown whole.
+sharing, sidePanel or notify false, presence fast and cursor off), even for a new identity; those
+values are shown whole.
 
 An export made with --with-vault restores the vault last, into this machine's secret store. A
 site already here takes the export's username, password and TOTP secret, keeps its own origins

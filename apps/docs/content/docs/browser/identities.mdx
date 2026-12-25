@@ -55,7 +55,7 @@ browser:school
   time zone     Europe/Madrid
   languages     es-ES, es, en
   health check  the one login finds, if any (to set one: turno-browser set school --health-url <url> --health-text <text>)
-  agent cursor  drawn by Chrome while a window is shown or someone has the live view or panel open (auto)
+  presence      pages untouched; Chrome draws while a window is shown or someone has the live view or panel open (off)
   created       2026-11-20 08:41
   updated       2026-11-20 08:43
   last sign-in  never by hand (turno-browser login school)
@@ -68,7 +68,7 @@ defaults (not in identity.json; decided at every launch):
   ...
 ```
 
-The [agent cursor](/docs/browser/agent-cursor) row is the `cursor` setting. They are applied at every Chrome start, the way a person's own Chrome would get them, so pages, frames and workers all read the same values: languages go to Chrome's own `--accept-lang`, the locale to `--lang` (and to `LANG` on Linux), and the time zone to the `TZ` of Chrome's process when it differs from the machine's (on Windows, where Chrome does not read `TZ`, it is emulated). Without a locale or languages, Chrome reads the system's language itself, as it does for a person, so a page sees the same languages as in your own Chrome on this computer. On macOS Chrome formats dates and numbers (`Intl`) in the system's language whatever the locale says; a locale other than the system's changes the languages a site reads, not the format.
+The `presence` row is the [presence](/docs/browser/agent-cursor#when-it-is-drawn) setting. They are applied at every Chrome start, the way a person's own Chrome would get them, so pages, frames and workers all read the same values: languages go to Chrome's own `--accept-lang`, the locale to `--lang` (and to `LANG` on Linux), and the time zone to the `TZ` of Chrome's process when it differs from the machine's (on Windows, where Chrome does not read `TZ`, it is emulated). Without a locale or languages, Chrome reads the system's language itself, as it does for a person, so a page sees the same languages as in your own Chrome on this computer. On macOS Chrome formats dates and numbers (`Intl`) in the system's language whatever the locale says; a locale other than the system's changes the languages a site reads, not the format.
 
 ## Defaults
 

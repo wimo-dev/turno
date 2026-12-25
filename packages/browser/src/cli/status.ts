@@ -12,6 +12,7 @@ import { type ActKey, describeAct } from "../act-chain.js";
 import { type Effective, type EffectiveSettings, SAID_APART, defaultLines } from "../defaults.js";
 import { effectiveSettings, exitProblems, proxyInUse } from "../effective.js";
 import { type SystemProxy, systemProxy } from "../system-proxy.js";
+import { cursorModeOf, presenceOf } from "../presence.js";
 import { captchaJson, describePolicy, localTime, serverLine } from "./identity.js";
 
 /**
@@ -46,7 +47,9 @@ function settingsSummary(
     engine: s?.attach !== undefined ? "attach" : (s?.engine ?? "chrome"),
     sharing: e.sharing.value ?? "tabs",
     humanize: e.humanize.value ?? "auto",
-    cursor: s?.cursor ?? "auto",
+    presence: presenceOf(s),
+    /** Deprecated: the agent cursor the presence runs, for readers of the older field. */
+    cursor: cursorModeOf(presenceOf(s)),
     /** "auto" until a launch reads the memory pressure. */
     resources: e.resources.value ?? "auto",
     keychain: e.keychain.value ?? "mock",

@@ -10,6 +10,7 @@ import { HUMANIZE_LEVELS, type HumanizeSettings } from "./humanize.js";
 import { type ProxySettings, type UserAgentMode, networkEngineClash, networkProblems } from "./network.js";
 import { type IdentityPolicy, policyProblems } from "./policy.js";
 import { type PaceSettings, paceProblems } from "./pace.js";
+import { PRESENCE_LEVELS, type PresenceLevel } from "./presence.js";
 import { extensionProblems, extensionsEngineClash } from "./extensions.js";
 import { type Geolocation, geolocationEngineClash, geolocationProblems } from "./geolocation.js";
 import { type Permissions, permissionProblems } from "./permissions.js";
@@ -70,7 +71,8 @@ import { parseDuration, parseSize } from "./units.js";
  * - `cursor` (format 12): the agent cursor: `"auto"` (the default) lets Chrome draw it while
  *   someone can see the browser (a Chrome window is shown, or someone has the live view or the
  *   side panel open), with nothing in the page (`agent-cursor-cdp.ts`); `"on"` always draws the
- *   named arrow and badge in the page (`agent-cursor.ts`); `"off"` never draws.
+ *   named arrow and badge in the page (`agent-cursor.ts`); `"off"` never draws. Deprecated in
+ *   favour of `presence`, which wins over it: `on` is `visual`, `off` is `fast`, `auto` is `auto`.
  * - `resources` (format 13): `"low"` applies the low-resource preset (`tuning.ts`) for a
  *   machine short of memory; `"normal"` (the default) keeps the defaults. A key set on its own
  *   (`tabs`, `backgroundThrottling`) still wins over the preset.
@@ -112,6 +114,8 @@ import { parseDuration, parseSize } from "./units.js";
  *   the person consents to the agent automating their own steps (`consent.ts`); command line only.
  * - `extensions` (format 18): the person's unpacked Manifest V3 extensions (`extensions.ts`).
  * - `geolocation` (format 18): where pages are told they are (`geolocation.ts`); command line only.
+ * - `presence` (format 19): how the agent shows itself (`presence.ts`): `"off"` (the default)
+ *   keeps the page untouched, `"visual"`, `"balanced"`, `"fast"` or `"auto"`.
  *
  * A key that is not in the file takes the default the code resolves at launch (`defaults.ts`),
  * from the context: headless or windowed, the live view, memory pressure, the engine, the policy.
@@ -125,7 +129,7 @@ import { parseDuration, parseSize } from "./units.js";
  * only when it uses one of them, so an older turno-browser keeps reading every other file and
  * refuses one it would misread with "update turno-browser".
  */
-export const IDENTITY_FORMAT_VERSION = 18;
+export const IDENTITY_FORMAT_VERSION = 19;
 
 /** The keys format 2 added. */
 const FORMAT_2_KEYS = ["tabs", "backgroundThrottling", "settle", "block", "cache"] as const;
@@ -200,6 +204,8 @@ const FORMAT_16_KEYS = ["pace"] as const;
 const FORMAT_17_KEYS = ["typeCodes", "consent"] as const;
 /** The keys format 18 added: the person's own extensions and the geolocation. */
 const FORMAT_18_KEYS = ["extensions", "geolocation"] as const;
+/** The keys format 19 added: how the agent shows itself (`presence.ts`). */
+const FORMAT_19_KEYS = ["presence"] as const;
 
 /** The values of `componentUpdates` (`network.ts`). */
 const COMPONENT_UPDATE_MODES = ["proxy", "off"] as const;
@@ -337,6 +343,8 @@ export interface IdentitySettings {
    * or the side panel open), `"on"` or `"off"`.
    */
   cursor?: CursorMode;
+  /** How the agent shows itself (`presence.ts`); wins over `cursor`; `"off"` when neither is set. */
+  presence?: PresenceLevel;
   /** `"low"`: the low-resource preset (fewer tabs, Chrome closed sooner); default `"auto"`. */
   resources?: ResourceMode;
   /** What the identity may do: allowed hosts, disabled features, auto submit (`policy.ts`). */
@@ -394,7 +402,8 @@ export type SettingsPatch = {
     | (typeof FORMAT_15_KEYS)[number]
     | (typeof FORMAT_16_KEYS)[number]
     | (typeof FORMAT_17_KEYS)[number]
-    | (typeof FORMAT_18_KEYS)[number]]?: IdentitySettings[K] | null;
+    | (typeof FORMAT_18_KEYS)[number]
+    | (typeof FORMAT_19_KEYS)[number]]?: IdentitySettings[K] | null;
 };
 
 const KEYS = new Set([
@@ -421,6 +430,7 @@ const KEYS = new Set([
   ...FORMAT_16_KEYS,
   ...FORMAT_17_KEYS,
   ...FORMAT_18_KEYS,
+  ...FORMAT_19_KEYS,
   "created",
   "updated",
 ]);
@@ -511,6 +521,10 @@ function browserProblems(v: Record<string, unknown>, out: string[], enabling: Se
   if (v.cursor !== undefined && !(CURSOR_MODES as readonly unknown[]).includes(v.cursor))
     out.push(
       'cursor must be "auto" (the default, while a window is shown or someone has the live view or panel open), "on" or "off"',
+    );
+  if (v.presence !== undefined && !(PRESENCE_LEVELS as readonly unknown[]).includes(v.presence))
+    out.push(
+      `presence must be ${PRESENCE_LEVELS.map((l) => `"${l}"`).join(", ")} ("off", the default, keeps the page untouched)`,
     );
   for (const key of [...FORMAT_14_KEYS, "keepSessionCookies"] as const)
     if (v[key] !== undefined && typeof v[key] !== "boolean") out.push(`${key} must be true or false`);
@@ -911,6 +925,7 @@ function patched(current: IdentitySettings | undefined, patch: SettingsPatch, no
     next.version = 17;
   if (FORMAT_18_KEYS.some((k) => next[k] !== undefined) || (Array.isArray(disabled) && disabled.includes("extensions")))
     next.version = 18;
+  if (FORMAT_19_KEYS.some((k) => next[k] !== undefined)) next.version = 19;
   if (typeof next.locale === "string") next.locale = canonicalLocale(next.locale) ?? next.locale;
   if (Array.isArray(next.languages)) next.languages = (next.languages as string[]).map((l) => canonicalLocale(l) ?? l);
   if (typeof next.region === "string" && /^[a-z]{2}$/i.test(next.region)) next.region = next.region.toUpperCase();
