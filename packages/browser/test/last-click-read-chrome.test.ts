@@ -245,13 +245,16 @@ describe.skipIf(reason !== undefined)(
 
     it("gives the click's own error for a button not there after 2 s, at once, and never clicks it", async () => {
       const client = await start();
-      await ok(client, "browser_navigate", { url: `${web.url}/late?ms=3000` });
+      // The button shows after 6 s, well past the check's 2 s: a second read of the target (the
+      // flow capture's, with its own 2 s) would then run to its end, so the call would take 4 s or
+      // more, while the check's 2 s alone have taken up to 2942 ms on a slow runner.
+      await ok(client, "browser_navigate", { url: `${web.url}/late?ms=6000` });
       const clicked = await call(client, "browser_click", { target: "#order", element: "Place order button" });
       expect(clicked.isError, clicked.text).toBe(true);
       expect(clicked.text).toContain('"#order" does not match any elements');
-      // The 2 s are the check's alone: the flow capture adds no read of its own.
-      expect(clicked.ms).toBeLessThan(2_900);
-      await settle(2_000);
+      expect(clicked.ms).toBeLessThan(3_500);
+      // Past the moment the button shows: it is never clicked.
+      await settle(5_000);
       expect(await evaluate(client, "() => document.title")).toContain('"checkout"');
     }, 60_000);
 
