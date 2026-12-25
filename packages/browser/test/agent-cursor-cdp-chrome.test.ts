@@ -275,7 +275,16 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
       };
     });
     expect(seen).toEqual({ badge: "your turn", arrows: "none", animations: 0, turning: false });
+    // The person is done: the layer leaves the page, and the next calls add nothing back.
     await cursor.setPaused([page], false);
+    await cursor.begin(page, "s1");
+    await cursor.end(page, "s1");
+    expect(
+      await page.evaluate(() => ({
+        global: (window as unknown as Record<string, unknown>).__turnoAgentCursor !== undefined,
+        hosts: document.documentElement.children.length,
+      })),
+    ).toEqual({ global: false, hosts: 2 });
     await page.close();
   });
 });

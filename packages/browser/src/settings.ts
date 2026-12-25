@@ -71,7 +71,8 @@ import { parseDuration, parseSize } from "./units.js";
  * - `cursor` (format 12): the agent cursor: `"auto"` (the default) lets Chrome draw it while
  *   someone can see the browser (a Chrome window is shown, or someone has the live view or the
  *   side panel open), with nothing in the page (`agent-cursor-cdp.ts`); `"on"` always draws the
- *   named arrow and badge in the page (`agent-cursor.ts`); `"off"` never draws. Deprecated in
+ *   named arrow and badge in the page (`agent-cursor.ts`); `"off"` draws nothing while the agent works (the
+ *   still light of `fast` while a person is needed). Deprecated in
  *   favour of `presence`, which wins over it: `on` is `visual`, `off` is `fast`, `auto` is `auto`.
  * - `resources` (format 13): `"low"` applies the low-resource preset (`tuning.ts`) for a
  *   machine short of memory; `"normal"` (the default) keeps the defaults. A key set on its own

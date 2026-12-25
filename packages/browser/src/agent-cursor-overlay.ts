@@ -157,7 +157,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     .thinking .halo{animation:breathe 4s ease-in-out infinite}
     .paused .halo{opacity:.45}
     .yours .halo{opacity:1;--band:linear-gradient(to right,#000,transparent 28px),linear-gradient(to left,#000,transparent 28px),linear-gradient(to bottom,#000,transparent 28px),linear-gradient(to top,#000,transparent 28px);animation:arrive .7s ease-out}
-    .still .halo{animation:none}
+    .still .halo,.still .dot{animation:none}
     .paused .badge{color:#2a2110}
     .on .badge{opacity:1;transform:translate(-50%,0)}
     .paused .dot{animation:none;border-radius:1px;width:6px;height:8px;background:linear-gradient(90deg,currentColor 0 35%,transparent 35% 65%,currentColor 65%)}

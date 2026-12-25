@@ -241,6 +241,25 @@ async function shownOnly(page: Page, on: boolean): Promise<void> {
     .catch(() => {});
 }
 
+/**
+ * Takes the page's layer out, as the overlay's own `remove` does, and sends nothing else: no
+ * words, no state, whoever's session it is (`personOnly`, once the person state ended).
+ */
+async function takenDown(page: Page): Promise<void> {
+  await page
+    .evaluate(() => {
+      type Layer = { host: HTMLElement; timers: Map<string, number>; turn?: Animation };
+      const w = window as unknown as Record<string, Layer | undefined>;
+      const p = w.__turnoAgentCursor;
+      if (!p) return;
+      for (const t of p.timers.values()) clearTimeout(t);
+      p.turn?.cancel();
+      p.host.remove();
+      w.__turnoAgentCursor = undefined;
+    })
+    .catch(() => {});
+}
+
 /** The agent cursor of one running browser: its actors and what each page shows. */
 export class AgentCursor {
   private readonly actors = new Map<string, Actor>();
@@ -384,9 +403,28 @@ export class AgentCursor {
    */
   private needsPerson(page: Page, key: string, commands: readonly OverlayCommand[]): boolean {
     if (commands.some((c) => c.op !== "visible" && c.op !== "remove")) return false;
-    if (this.reports.has(page)) return true;
+    return this.reports.has(page) || this.personState(page, key);
+  }
+
+  /** Whether a person state is on this page now (`personOnly`). */
+  private personState(page: Page, key: string): boolean {
     const pausedHere = this.paused && page === (this.stepPage ?? this.lastPageOf.get(this.lastKey));
     return pausedHere || (this.stuck === key && this.lastPageOf.get(key) === page);
+  }
+
+  /** With `personOnly`, takes the layer out of each page whose person state ended, and forgets it. */
+  private async lightDown(): Promise<void> {
+    if (!this.options.personOnly) return;
+    const done = [...this.pages].filter((page) => !this.personState(page, this.ownerOf(page)));
+    await Promise.all(
+      done.map(async (page) => {
+        // A page a dialog holds keeps its layer until the next change; it is not waited on.
+        if (!page.isClosed() && this.options.blocked?.(page)) return;
+        if (!page.isClosed()) await takenDown(page);
+        this.reports.delete(page);
+        this.pages.delete(page);
+      }),
+    );
   }
 
   protected remember(page: Page, key: string, point: Point): void {
@@ -432,6 +470,7 @@ export class AgentCursor {
     if (!page) return;
     this.owners.set(page, key);
     this.lastPageOf.set(key, page);
+    for (const [k, p] of this.lastPageOf) if (p.isClosed()) this.lastPageOf.delete(k);
     this.lastKey = key;
     if (draws) await this.send(page, [{ op: "busy", key, on: true }], key);
   }
@@ -516,6 +555,7 @@ export class AgentCursor {
     this.yours = on && cue !== undefined;
     this.stepPage = on ? cue?.page : undefined;
     await Promise.all(pages.map((page) => this.send(page, [])));
+    await this.lightDown();
   }
 
   /**
@@ -533,6 +573,7 @@ export class AgentCursor {
       return owner === was || owner === key;
     });
     await Promise.all(pages.map((page) => this.send(page, [], this.ownerOf(page))));
+    await this.lightDown();
   }
 
   /** Runs `fn` with the page's overlay hidden: the model's screenshot shows the page alone. */

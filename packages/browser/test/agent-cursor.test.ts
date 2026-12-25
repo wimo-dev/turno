@@ -479,7 +479,15 @@ describe("the still light of presence fast", () => {
     expect(worked.batches.flat()).toContainEqual({ op: "paused", on: true, yours: false });
     expect(other.batches).toEqual([]);
     await cursor.setPaused([worked.page, other.page], false);
-    expect(worked.batches.at(-1)).toContainEqual({ op: "paused", on: false, yours: false });
+    // The person state ended: the layer is taken out (one call with no commands) and forgotten, so
+    // calls on another tab reach that page no more.
+    expect(worked.batches.at(-1)).toBeUndefined();
+    const lit = worked.batches.length;
+    await cursor.begin(other.page, "s1");
+    await cursor.end(other.page, "s1");
+    await cursor.begin(worked.page, "s1");
+    await cursor.end(worked.page, "s1");
+    expect(worked.batches.length).toBe(lit);
     // A step that needs the person: its own page.
     await cursor.setPaused([worked.page, other.page], true, { kind: "step", page: other.page });
     expect(other.batches.flat()).toContainEqual({ op: "paused", on: true, yours: true });
