@@ -407,7 +407,7 @@ describe("the light of presence balanced", () => {
       await cursor.begin(page.page, key);
       await cursor.end(page.page, key);
     }
-    const since = () => [p, q, other].map((x) => x.batches.length);
+    const since = (): [number, number, number] => [p.batches.length, q.batches.length, other.batches.length];
     const sent = (x: typeof p, from: number) => x.batches.slice(from).flat();
     let at = since();
     await cursor.setStuck("s1");
