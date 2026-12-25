@@ -176,4 +176,45 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
     expect(await read()).toEqual({ badge: "looks stuck", colors: Array(3).fill("#D23C3C"), pulse: [], turning: false });
     await page.close();
   });
+
+  it("with light, turns slowly and breathes between calls while the agent thinks", async () => {
+    const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    await page.setContent("<p>a page</p>");
+    const cursor = new BrowserDrawnCursor({
+      title: "claude-code",
+      light: true,
+      palette: ["#0B7A5E", "#2EA8C9", "#8FD66A"],
+    });
+    const read = () =>
+      page.evaluate(() => {
+        const p = (window as unknown as Record<string, any>).__turnoAgentCursor;
+        return {
+          thinking: p.shell.classList.contains("thinking"),
+          rate: Math.round((p.turn?.playbackRate ?? 0) * 1000) / 1000,
+          pulse: p.halo
+            .getAnimations()
+            .filter((a: Animation) => a instanceof CSSAnimation)
+            .map((a: CSSAnimation) => a.animationName),
+          turning: p.turn?.playState === "running",
+        };
+      });
+    const thinks = () =>
+      page.waitForFunction(() =>
+        (window as unknown as Record<string, any>).__turnoAgentCursor?.shell.classList.contains("thinking"),
+      );
+    await cursor.begin(page, "s1");
+    expect(await read()).toEqual({ thinking: false, rate: 1, pulse: [], turning: true });
+    await cursor.end(page, "s1");
+    await thinks();
+    expect(await read()).toEqual({ thinking: true, rate: 0.458, pulse: ["breathe"], turning: true });
+    // The next call: at work again, at full speed.
+    await cursor.begin(page, "s1");
+    expect(await read()).toEqual({ thinking: false, rate: 1, pulse: [], turning: true });
+    // With reduced motion, thinking stands still: no turn, no breath.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await cursor.end(page, "s1");
+    await thinks();
+    expect(await read()).toMatchObject({ thinking: true, pulse: [], turning: false });
+    await page.close();
+  });
 });

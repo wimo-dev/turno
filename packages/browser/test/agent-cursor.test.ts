@@ -110,6 +110,7 @@ function fakePage(report: Partial<OverlayReport> = {}, url = "https://example.te
           paused: false,
           yours: false,
           stuck: false,
+          thinking: false,
           badge: "",
           light: [],
           turning: false,
@@ -423,6 +424,11 @@ describe("the light of presence balanced", () => {
     expect(sent(p, at[0])).toContainEqual({ op: "stuck", on: false });
     expect(sent(q, at[1])).toContainEqual({ op: "stuck", on: false });
     expect(sent(other, at[2])).toContainEqual({ op: "stuck", on: true });
+    // A batch of the first session on its page says it is not the stuck one.
+    at = since();
+    await cursor.begin(p.page, "s1");
+    expect(sent(p, at[0])).toContainEqual({ op: "stuck", on: false });
+    await cursor.end(p.page, "s1");
     at = since();
     await cursor.setStuck(undefined);
     expect(sent(other, at[2])).toContainEqual({ op: "stuck", on: false });
