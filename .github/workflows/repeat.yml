@@ -1,0 +1,55 @@
+name: repeat
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  repeat:
+    name: repeat ${{ matrix.id }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: "759-mac", os: macos-latest, file: page-api.test.ts, t: "still waits for nodes the action adds while the page rotates its animated nodes" }
+          - { id: "animating-mac", os: macos-latest, file: page-api.test.ts, t: "still waits for a change the action made to a node that was already animating" }
+          - { id: "759-win", os: windows-latest, file: page-api.test.ts, t: "still waits for nodes the action adds while the page rotates its animated nodes" }
+          - { id: "animating-win", os: windows-latest, file: page-api.test.ts, t: "still waits for a change the action made to a node that was already animating" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    permissions:
+      contents: read # check out the code
+    env:
+      pnpm_config_script_shell: ${{ matrix.os == 'windows-latest' && 'C:\Program Files\Git\bin\bash.exe' || '/bin/bash' }}
+      NO_COLOR: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter turno-core --filter turno-browser run build
+      - name: Run the test 20 times, each in a fresh vitest
+        shell: bash
+        working-directory: packages/browser
+        env:
+          ID: ${{ matrix.id }}
+          FILE: ${{ matrix.file }}
+          T: ${{ matrix.t }}
+        run: |
+          p=0; x=0
+          for i in $(seq 1 20); do
+            if pnpm exec vitest run "test/$FILE" -t "$T" > run.log 2>&1 && grep -qE 'Tests +1 passed' run.log; then
+              p=$((p+1)); echo "run $i: pass"
+            else
+              x=$((x+1)); echo "run $i: FAIL"; cat run.log
+              { echo "run $i failed:"; echo '```'; grep -E -A12 'FAIL |AssertionError|Error:' run.log | head -80; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          echo "#$ID on $RUNNER_OS: $p passed, $x failed of 20" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$x" = 0 ]
