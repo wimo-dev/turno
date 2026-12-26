@@ -22,7 +22,7 @@ jobs:
   # platform or calls a system tool, the scripts, build and test config, the dependencies, or this
   # workflow; or when it carries the `macos` label (read at the next push: adding a label does not
   # start a run). Otherwise the check is skipped, which counts as passing. Pushes to main always run
-  # every Node line on macOS.
+  # every Node line on macOS, each with a third of the browser suite (see the browser job).
   # A merge group is scoped the same way, but against main's tip (merge_group.base_ref, fetched),
   # not merge_group.base_sha: when groups queue one after another, a group's base_sha is the head of
   # the group before it, so a diff against it would see only this group's pull request while its
@@ -82,14 +82,15 @@ jobs:
   # The browser suite is most of the time a check takes, so it runs in parts that take about as
   # long (packages/browser/test/helpers/shard-sequencer.ts), each on a runner of its own. A pull
   # request or a merge group runs it once, in six parts across the three Linux Node lines. Main
-  # runs it in full on every Node line: on Linux in two parts per line; on macOS whole, in one job
-  # per line as before, since every macOS job is one more wait for a scarce runner.
+  # runs it in full on every Linux Node line, in two parts per line, and once on macOS, a third on
+  # each Node line: macOS runners are few, and GitHub cancels a job it could not place after 15
+  # minutes to an hour, so main asks for three short macOS jobs rather than three that each run
+  # the whole suite.
   # The first part of each line also runs the rest of `pnpm check` (`pnpm check:fast`: the static
-  # checks, the other packages' suites and the script tests) and the pack check.
+  # checks, the other packages' suites and the script tests) and the pack check, so on main every
+  # check but the browser suite still runs on every Node line of both systems.
   browser:
-    name: >-
-      ${{ matrix.part == 'all' && format('check ({0}, node {1})', matrix.os, matrix.node)
-      || format('browser ({0}, node {1}, {2})', matrix.os, matrix.node, matrix.part) }}
+    name: browser (${{ matrix.os }}, node ${{ matrix.node }}, ${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
@@ -98,21 +99,22 @@ jobs:
           {"os":"ubuntu-latest","node":22,"part":"1/2","fast":true},{"os":"ubuntu-latest","node":22,"part":"2/2","fast":false},
           {"os":"ubuntu-latest","node":24,"part":"1/2","fast":true},{"os":"ubuntu-latest","node":24,"part":"2/2","fast":false},
           {"os":"ubuntu-latest","node":26,"part":"1/2","fast":true},{"os":"ubuntu-latest","node":26,"part":"2/2","fast":false},
-          {"os":"macos-latest","node":22,"part":"all","fast":true},{"os":"macos-latest","node":24,"part":"all","fast":true},
-          {"os":"macos-latest","node":26,"part":"all","fast":true}]' || '[
+          {"os":"macos-latest","node":22,"part":"1/3","fast":true},
+          {"os":"macos-latest","node":24,"part":"2/3","fast":true},
+          {"os":"macos-latest","node":26,"part":"3/3","fast":true}]' || '[
           {"os":"ubuntu-latest","node":22,"part":"1/6","fast":true},{"os":"ubuntu-latest","node":22,"part":"2/6","fast":false},
           {"os":"ubuntu-latest","node":24,"part":"3/6","fast":true},{"os":"ubuntu-latest","node":24,"part":"4/6","fast":false},
           {"os":"ubuntu-latest","node":26,"part":"5/6","fast":true},{"os":"ubuntu-latest","node":26,"part":"6/6","fast":false}]') }}
     runs-on: ${{ matrix.os }}
-    # A part takes about 7 minutes on a pull request and 20 to 25 on main; a whole macOS run about 35
-    # (53 at most in December). A run that hangs gives its runner back at the limit.
-    timeout-minutes: ${{ matrix.os == 'macos-latest' && 75 || (github.event_name == 'push' && 45 || 30) }}
+    # A part takes about 7 minutes on a pull request; on main 20 to 25 on Linux and 15 to 20 on
+    # macOS. A run that hangs gives its runner back at the limit.
+    timeout-minutes: ${{ github.event_name == 'push' && 45 || 30 }}
     permissions:
       contents: read # check out the code
     env:
       NODE_LINE: ${{ matrix.node }}
       CHECK_FAST: ${{ matrix.fast }}
-      TURNO_BROWSER_SHARD: ${{ matrix.part != 'all' && matrix.part || '' }}
+      TURNO_BROWSER_SHARD: ${{ matrix.part }}
     steps: &check-steps
       - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
         if: runner.os == 'Linux'
