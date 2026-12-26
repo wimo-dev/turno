@@ -163,7 +163,7 @@ test("any other failure beside a missing runner fails the run at once", () => {
 
 // Jobs that run only for a pull request or a merge group, and so are skipped on a push. Every
 // other job of ci.yml must be one the ci passed job needs, or the release would not wait for it.
-const PULL_REQUEST_ONLY = ["macos-scope", "check-macos", "pull-request"];
+const PULL_REQUEST_ONLY = ["macos-scope", "check", "check-macos", "pull-request"];
 
 test("ci.yml: the ci passed job needs every job a push runs", () => {
   const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
@@ -185,6 +185,43 @@ test("ci.yml: the ci passed job needs every job a push runs", () => {
       assert.doesNotMatch(when, /'push'|github\.event_name != /, `${id} runs only on a pull request, never on a push`);
       assert.ok(!needs.includes(id), `${id} runs only on a pull request, so ci-passed must not need it`);
     } else assert.ok(needs.includes(id), `ci-passed does not need the job "${id}": add it to its needs`);
+  }
+});
+
+test("ci.yml: every split of the browser suite runs each part exactly once", () => {
+  const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+  // The matrices' JSON literals, the push one and the pull request one of each job.
+  const lists = [...yml.matchAll(/'(\[\s*\{[^']*\])'/g)].map((m) => JSON.parse(m[1]));
+  assert.ok(lists.length >= 4, "the browser and windows jobs each list a push and a pull request matrix");
+  for (const list of lists) {
+    const groups = new Map();
+    // On each Node line exactly one part also runs the rest of the check (`fast`, or `first` on
+    // Windows), so none of it is skipped or run twice.
+    const lines = Map.groupBy(list, ({ os = "windows-latest", node }) => `${os} ${node}`);
+    for (const [line, entries] of lines) {
+      const extra = entries.filter((entry) => entry.fast ?? entry.first).length;
+      assert.equal(extra, 1, `${line}: ${extra} parts run the rest of the check`);
+    }
+    for (const { os = "windows-latest", node, part } of list) {
+      if (part === "all") continue;
+      const [k, n] = part.split("/").map(Number);
+      assert.ok(k >= 1 && k <= n, `${os} node ${node}: part ${part}`);
+      const key = `${os} ${n}`;
+      groups.set(key, [...(groups.get(key) ?? []), { node, k }]);
+    }
+    for (const [key, parts] of groups) {
+      const n = Number(key.split(" ")[1]);
+      const all = Array.from({ length: n }, (_, i) => i + 1);
+      const sorted = (ks) => [...ks].sort((a, b) => a - b);
+      const nodes = [...new Set(parts.map((p) => p.node))];
+      // Either every Node line runs every part, or the lines share the parts between them.
+      const perLine = nodes.every((node) => {
+        const ks = parts.filter((p) => p.node === node).map((p) => p.k);
+        return JSON.stringify(sorted(ks)) === JSON.stringify(all);
+      });
+      const shared = JSON.stringify(sorted(parts.map((p) => p.k))) === JSON.stringify(all);
+      assert.ok(perLine || shared, `${key}: parts ${JSON.stringify(parts)} do not each run once`);
+    }
   }
 });
 

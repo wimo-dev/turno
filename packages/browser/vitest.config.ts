@@ -1,4 +1,9 @@
 import { defineConfig } from "vitest/config";
+import { DurationSequencer } from "./test/helpers/shard-sequencer.js";
+
+// CI on main sets this to keep each file's duration (scripts/browser-timings.mjs reads it). Vitest
+// adds the github-actions reporter itself only when no reporter is set, so it is listed here too.
+const timings = process.env.TURNO_BROWSER_TIMINGS;
 
 export default defineConfig({
   test: {
@@ -14,10 +19,19 @@ export default defineConfig({
     // Most files here start a real Chrome. On a CI runner (3 cores on macOS) one Chrome per core
     // starves them all and turns action timeouts into failures, so CI runs two files at a time.
     maxWorkers: process.env.CI ? 2 : undefined,
-    // On a pull request CI splits these files across its Linux lines (`TURNO_BROWSER_SHARD`, such
-    // as "2/3"). Set here and not in the package script, whose shell syntax Windows does not run.
-    // Vitest reads `shard` from the config although its type leaves it to the command line; were
-    // it ever ignored, each line would run every file, which is slower and misses nothing.
+    // CI runs these files in parts on runners of their own (`TURNO_BROWSER_SHARD`, such as "2/6"),
+    // split by how long each file takes (test/helpers/shard-sequencer.ts). Set here and not in the
+    // package script, whose shell syntax Windows does not run. Vitest reads `shard` from the config
+    // although its type leaves it to the command line; were it ever ignored, each part would run
+    // every file, which is slower and misses nothing.
     ...(process.env.TURNO_BROWSER_SHARD && { shard: process.env.TURNO_BROWSER_SHARD, passWithNoTests: true }),
+    sequence: { sequencer: DurationSequencer },
+    ...(timings && {
+      reporters: [
+        "default",
+        ...(process.env.GITHUB_ACTIONS === "true" ? ["github-actions"] : []),
+        ["json", { outputFile: timings }],
+      ],
+    }),
   },
 });
