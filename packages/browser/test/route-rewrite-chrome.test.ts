@@ -69,6 +69,11 @@ describe.skipIf(reason !== undefined)(reason ? `route rewrite (skipped: ${reason
     vaultSetSubmit("rw", "confirm", { env: sb.env });
     const [args, env] = [[bin, "--identity", "rw", "--headless"], sb.env as Record<string, string>];
     const trace = join(sb.home, "releases");
+    const expectPaced = (path: string) => {
+      const times: number[] = JSON.parse(readFileSync(trace, "utf8"))[path];
+      expect(times).toHaveLength(2);
+      expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(3000);
+    };
     env.TURNO_TEST_RELEASES = trace;
     args.unshift("--import", new URL("./helpers/trace-releases.mjs", import.meta.url).href);
     const transport = new StdioClientTransport({ command: process.execPath, args, env, cwd: sb.home });
@@ -105,7 +110,7 @@ describe.skipIf(reason !== undefined)(reason ? `route rewrite (skipped: ${reason
     expect(await rewrite("**/api/a", `${base}/api/b`, more)).not.toMatch(/^error/);
     for (const _ of [1, 2]) await call("browser_navigate", { url: `${base}/send` });
     await expect.poll(() => seen.map((s) => s.path), { timeout: 15_000 }).toEqual(["/api/b", "/api/b"]);
-    expect(seen[1]!.at - seen[0]!.at).toBeGreaterThanOrEqual(2_500);
+    expectPaced("/api/b");
     expect(seen.map((s) => s.sent)).toEqual(["yes x=2", "yes x=2"]);
     // A request that carries a vault value goes on unchanged; a binary body is never edited.
     // A second navigation can cancel the first document's paced fetch before it reaches the server.
@@ -140,16 +145,20 @@ describe.skipIf(reason !== undefined)(reason ? `route rewrite (skipped: ${reason
     const toD = { pattern: `${base}/x/c`, request: { url: `${base}/x/d` } };
     expect(await call("browser_route_rewrite", toD, A)).not.toMatch(/^error/);
     await client.notification({ method: SESSION_ENDED_METHOD, params: { session: A[SESSION_META_KEY] } } as never);
-    const last = async () => (await call("browser_navigate", { url: `${base}/sendc` }), seen.at(-1)?.path);
+    // Finish each probe before starting another or installing the next rule.
+    const last = async () => {
+      const index = seen.length;
+      await call("browser_navigate", { url: `${base}/sendc` });
+      await expect.poll(() => seen[index], { timeout: 15_000 }).toBeDefined();
+      return seen[index]!.path;
+    };
     await expect.poll(last, { timeout: 30_000 }).toBe("/x/c");
     // A rule's new URL pays its own budgets too: /x/c has none, /x/e one per 3s.
     expect(await rewrite(`${base}/x/c`, `${base}/x/e`)).not.toMatch(/^error/);
     const n = seen.length;
     for (const _ of [1, 2]) await call("browser_navigate", { url: `${base}/sendc` });
     await expect.poll(() => seen.slice(n).map((s) => s.path), { timeout: 15_000 }).toEqual(["/x/e", "/x/e"]);
-    const releases = readFileSync(trace, "utf8").trim().split("\n").map(Number);
-    expect(releases).toHaveLength(2);
-    expect(releases[1]! - releases[0]!).toBeGreaterThanOrEqual(3000 - 1);
+    expectPaced("/x/e");
     // Two rules in a row (the rule added last runs first): /x/p/3 does not pay again the /x/p/* budget /x/p/1 paid.
     for (const [from, to] of [
       ["r/2", "p/3"],
@@ -190,7 +199,7 @@ describe.skipIf(reason !== undefined)(reason ? `route rewrite (skipped: ${reason
     for (const _ of [1, 2]) await call("browser_navigate", { url: `${base}/sends` });
     const gs = () => seen.filter((s) => s.path === "/x/g/2");
     await expect.poll(() => gs().map((s) => s.sent), { timeout: 15_000 }).toEqual(["route ", "route "]);
-    expect(gs()[1]!.at - gs()[0]!.at).toBeGreaterThanOrEqual(2_500);
+    expectPaced("/x/g/2");
     // Last, as the gate cannot save its times after it: a charge that fails stops the request, and says why.
     for (const [from, to] of [
       ["k/1", "f/1"],
