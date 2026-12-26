@@ -184,12 +184,16 @@ export function accountsBuiltin(deps: AccountsDeps = {}): BuiltinFactory {
       signal: AbortSignal,
     ): Promise<{ ok: true } | { ok: false; why: string; cancelled?: boolean }> {
       const caps = ctx.clientCapabilities ?? server.getClientCapabilities();
+      // The client declared elicitation, but mcpd cannot relay it on this revision and dropped it.
+      const dropped = caps?.elicitation ? undefined : ctx.elicitationDroppedOn;
       const fix = write
-        ? "do it from a session that supports elicitation, or in the owning profile directly"
+        ? dropped
+          ? "do it in the owning profile directly"
+          : "do it from a session that supports elicitation, or in the owning profile directly"
         : decision.policy === "always"
           ? `the account's policy is confirm = "always"; run it from a session that supports elicitation, or set confirm = "writes" for ${account.id}`
           : `${account.id} lists no read_tools, so a read cannot be limited to reading; add them (turno identity add ${account.id} --profile ${account.profile} --tools ... --read-tools ...) to allow reads without confirmation`;
-      const unsupported = `This client does not support MCP elicitation, so this call cannot be confirmed by the user. ${write ? "Write delegation" : "This read"} is refused: ${fix}`;
+      const unsupported = `${dropped ? `This client uses MCP ${dropped} through mcpd, and mcpd cannot relay confirmations on this revision` : "This client does not support MCP elicitation"}, so this call cannot be confirmed by the user. ${write ? "Write delegation" : "This read"} is refused: ${fix}`;
       if (!caps?.elicitation) return { ok: false, why: unsupported };
       const what = write ? "a write action" : "a read";
       try {

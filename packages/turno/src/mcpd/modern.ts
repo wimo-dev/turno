@@ -531,6 +531,7 @@ export class StatelessFront {
     const client = await this.client(req, name, profile);
     client.lastSeen = Date.now();
     const caps = meta[CLIENT_CAPABILITIES] as Json;
+    client.ctx.elicitationDroppedOn = isObject(caps.elicitation) ? version : undefined;
     // Capabilities mcpd cannot honor for this client are not passed on to the server.
     client.ctx.clientCapabilities = Object.fromEntries(Object.entries(caps).filter(([k]) => !SERVER_REQUESTS.has(k)));
     const agent = cleanAgentName(isObject(meta[CLIENT_INFO]) ? meta[CLIENT_INFO].name : undefined);
