@@ -270,7 +270,11 @@ const CODE_FIELD_MARKER = "one-time code field";
 /** The marker of a captcha known by its picture or field, not by a phrase. */
 const CAPTCHA_IMAGE_MARKER = "captcha image";
 
-/** Challenge pages are short: past this much visible text a phrase in the body is an article. */
+/**
+ * Challenge pages are short: past this much visible text a phrase in the body is an article. The
+ * text is counted at the common window width that shows the most (`longAtSomeWidth`), not only at
+ * the one the page is read at.
+ */
 const SHORT_PAGE = 1500;
 
 /**
@@ -543,6 +547,36 @@ function hidingClass(value: string, at: number): boolean {
   return [...won.values()].some((r) => !r.shown);
 }
 
+/**
+ * Windows wide enough for each common breakpoint, a phone's included. A page is as long as its
+ * text at the one of them that shows the most: a docs page whose contents show only on narrow screens is long at
+ * 1280 too, and a block page that repeats its menu for phones and desktops is no longer for it.
+ */
+const ANY_WIDTH = [320, 480, 576, 640, 768, 992, 1024, 1200, 1280, 1400, 1536, 1920];
+
+/** A class attribute's value, quoted or not. */
+const CLASS_ATTR = /\sclass\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
+
+/**
+ * Whether the page has more than `limit` characters of visible text at some window width. `here`
+ * is its length at `width`. A width is read again only when the page's classes hide a different
+ * set of elements there than at every width read so far, so a page without breakpoint classes is
+ * read once.
+ */
+function longAtSomeWidth(html: string, width: number, here: number, limit: number): boolean {
+  if (here > limit) return true;
+  const classes = [...new Set(Array.from(html.matchAll(CLASS_ATTR), (m) => m[1] ?? m[2] ?? m[3] ?? ""))];
+  const hidesAt = (w: number) => classes.map((c) => (hidingClass(c, w) ? "1" : "0")).join("");
+  const read = new Set([hidesAt(width)]);
+  for (const w of ANY_WIDTH) {
+    const hides = hidesAt(w);
+    if (read.has(hides)) continue;
+    read.add(hides);
+    if (plain(textOf(shownOf(html, w))).length > limit) return true;
+  }
+  return false;
+}
+
 /** An element a person does not see: `hidden`, `aria-hidden="true"`, a hiding class, or hidden by its style. */
 function isHidden(attrs: string, width: number): boolean {
   const a = attributesOf(attrs);
@@ -759,7 +793,8 @@ export function readChallenge(
       .join(" . "),
   );
   const form = passwordField(shown);
-  const short = body.length <= SHORT_PAGE;
+  // A page long at some width is long at every width: its classes may hide most of it here.
+  const short = !longAtSomeWidth(html, width, body.length, SHORT_PAGE);
   const vendors = short
     ? BLOCK_VENDORS.filter((v) => v.markup && openingRuns(shown, v.markup).some((r) => v.pattern.test(r.first))).map(
         (v) => v.marker,
