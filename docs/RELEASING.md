@@ -244,10 +244,12 @@ Releases after that need nothing by hand. The same steps apply to any other new 
     `standalone.yml`. When one fails with a blocked connection, see
     "Egress allow lists" below.
   - Audit mode: the build job and the macOS and Windows smoke jobs of `standalone.yml` (GitHub's
-    macOS and Windows runners support only audit mode), and the Linux jobs of `ci.yml`,
-    `install.yml`, `bench.yml`, `short-bench.yml`, `docs.yml`, `scorecard.yml` and `zizmor.yml`.
+    macOS and Windows runners support only audit mode), the Linux jobs of `ci.yml` except its
+    `check` gates, and the Linux jobs of `install.yml`, `bench.yml`, `short-bench.yml`,
+    `docs.yml`, `scorecard.yml` and `zizmor.yml`.
   - None: the macOS jobs of `ci.yml`, `install.yml` and `bench.yml`, the Windows job of
-    `ci.yml`, and its three `check` gates, which run no code and reach no host.
+    `ci.yml`, and the three `check (ubuntu-latest, node N)` gates of `ci.yml`, which only test
+    the browser job's result and reach no host.
 - Dependencies: pnpm waits three days before installing a newly published version
   (`minimumReleaseAge`), refuses a version that lost its provenance (`trustPolicy:
   no-downgrade`) and refuses an unsupported Node (`engineStrict`). Dependabot opens one grouped

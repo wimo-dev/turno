@@ -5,7 +5,7 @@ import { MAX_ATTEMPTS } from "./ci-green.mjs";
 import { decide } from "./ci-retry.mjs";
 
 const repo = "owner/repo";
-const cut = { id: 5, name: "check (macos-latest, node 22)", conclusion: "cancelled", steps: [] };
+const cut = { id: 5, name: "browser (macos-latest, node 22, 1/3)", conclusion: "cancelled", steps: [] };
 const NO_RUNNER = { message: "The job was not acquired by Runner of type hosted even after multiple attempts" };
 
 const sha = "a".repeat(40);
@@ -36,11 +36,11 @@ function setup(fields = {}, jobs = [cut], notes = { 5: [NO_RUNNER] }, { tip = sh
 }
 
 test("retry: runs again the jobs main's tip, or a commit a release waits on, got no runner for", () => {
-  assert.deepEqual(decide(setup()), { rerun: ["check (macos-latest, node 22)"] });
-  assert.deepEqual(decide(setup({ run_attempt: 2 })), { rerun: ["check (macos-latest, node 22)"] });
+  assert.deepEqual(decide(setup()), { rerun: ["browser (macos-latest, node 22, 1/3)"] });
+  assert.deepEqual(decide(setup({ run_attempt: 2 })), { rerun: ["browser (macos-latest, node 22, 1/3)"] });
   const older = { tip: "b".repeat(40) };
   assert.deepEqual(decide(setup({}, [cut], { 5: [NO_RUNNER] }, { ...older, releases: [{ status: "in_progress" }] })), {
-    rerun: ["check (macos-latest, node 22)"],
+    rerun: ["browser (macos-latest, node 22, 1/3)"],
   });
   // A newer push has its own run, and the release of this commit is over (or there is none).
   assert.match(
@@ -52,7 +52,7 @@ test("retry: runs again the jobs main's tip, or a commit a release waits on, got
 
 test("retry: the usual cut, with the ci passed job that ran and failed with it", () => {
   const passed = { id: 9, name: "ci passed", conclusion: "failure", steps: [{ name: "check" }] };
-  assert.deepEqual(decide(setup({}, [cut, passed])), { rerun: ["check (macos-latest, node 22)"] });
+  assert.deepEqual(decide(setup({}, [cut, passed])), { rerun: ["browser (macos-latest, node 22, 1/3)"] });
 });
 
 test("retry: ci-retry.yml stops at the same attempt as the scripts", () => {

@@ -114,7 +114,7 @@ function cutApi(fields, jobs, notes = {}) {
 const NO_RUNNER = { message: "The job was not acquired by Runner of type hosted even after multiple attempts" };
 const ended = "2026-12-22T07:44:00Z";
 const minutesAfter = (minutes) => () => Date.parse(ended) + minutes * 60_000;
-const macos = { id: 5, name: "check (macos-latest, node 22)", conclusion: "cancelled", steps: [] };
+const macos = { id: 5, name: "browser (macos-latest, node 22, 1/3)", conclusion: "cancelled", steps: [] };
 
 test("a run that failed only for want of a runner is waited for, as ci-retry runs it again", () => {
   const api = cutApi({ updated_at: ended }, [macos, { id: 6, name: "check (ubuntu)", conclusion: "success" }], {
@@ -122,7 +122,7 @@ test("a run that failed only for want of a runner is waited for, as ci-retry run
   });
   assert.match(
     look({ repo, sha, api, now: minutesAfter(2) }).wait,
-    /got no runner for check \(macos-latest, node 22\)/,
+    /got no runner for browser \(macos-latest, node 22, 1\/3\)/,
   );
   // No new attempt within the grace, or the last attempt: the run failed.
   assert.throws(() => look({ repo, sha, api, now: minutesAfter(46) }), /no new attempt started within 45 minutes/);
@@ -149,7 +149,7 @@ test("any other failure beside a missing runner fails the run at once", () => {
   );
   assert.match(
     look({ repo, sha, api: usual, now }).wait,
-    /got no runner for check \(macos-latest, node 22\); ci-retry/,
+    /got no runner for browser \(macos-latest, node 22, 1\/3\); ci-retry/,
   );
   // A run cancelled as a whole is not ci-retry's to run again.
   const cancelled = cutApi({ updated_at: ended, conclusion: "cancelled" }, [macos], { 5: [NO_RUNNER] });
@@ -203,7 +203,6 @@ test("ci.yml: every split of the browser suite runs each part exactly once", () 
       assert.equal(extra, 1, `${line}: ${extra} parts run the rest of the check`);
     }
     for (const { os = "windows-latest", node, part } of list) {
-      if (part === "all") continue;
       const [k, n] = part.split("/").map(Number);
       assert.ok(k >= 1 && k <= n, `${os} node ${node}: part ${part}`);
       const key = `${os} ${n}`;
