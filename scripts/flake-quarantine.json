@@ -14,13 +14,6 @@
     "added": "2026-12-21"
   },
   {
-    "file": "packages/browser/test/page-api.test.ts",
-    "name": "turno-browser/page on a real Chrome > still waits for nodes the action adds while the page rotates its animated nodes",
-    "tracking": "https://github.com/wimo-dev/turno/issues/759",
-    "pr": null,
-    "added": "2026-12-21"
-  },
-  {
     "file": "packages/browser/test/route-after-fill.test.ts",
     "name": "browser_route after browser_login on real Chrome > adds a route with a status alone, or request headers alone, before and after a fill",
     "tracking": "https://github.com/wimo-dev/turno/issues/454",
@@ -40,12 +33,5 @@
     "tracking": "https://github.com/wimo-dev/turno/issues/814",
     "pr": null,
     "added": "2026-12-24"
-  },
-  {
-    "file": "packages/browser/test/page-api.test.ts",
-    "name": "turno-browser/page on a real Chrome > still waits for a change the action made to a node that was already animating",
-    "tracking": "https://github.com/wimo-dev/turno/issues/759",
-    "pr": null,
-    "added": "2026-12-26"
   }
 ]

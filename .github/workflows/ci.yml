@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    branches: [no-ci-on-this-throwaway-pr]
   # The merge queue runs the required checks on the queued group, as on a pull request: its base
   # is merge_group.base_sha and its head (what is checked out) merge_group.head_sha.
   merge_group:

@@ -1223,6 +1223,7 @@ function stillFor({
     let calm = 0;
     let seen = 0;
     const tick = () => {
+      { const g = globalThis as unknown as Record<string, number[]>; (g.__diagTicks ||= []).length < 4000 && g.__diagTicks.push(Math.round(performance.now())); }
       if (done) return;
       if (mode !== "all") {
         // A part that changed in this tick counts until its run is `STREAK_MS` long. A run goes on

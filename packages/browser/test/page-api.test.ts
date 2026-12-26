@@ -319,8 +319,15 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
    * miss two ticks paced by fast frames. The loop stops by itself after `ms` or `steps` steps,
    * whichever comes first, so it never keeps the page's queue full.
    */
-  const forFrames = (step: string, last: string, ms = 300, steps = 5_000) =>
-    `const end = performance.now() + ${ms}; let i = 0, k = 0; const c = new MessageChannel(); c.port1.onmessage = () => { if (performance.now() < end && ++k <= ${steps}) { ${step}; c.port2.postMessage(0); } else { c.port1.close(); window.loopEnded = true; ${last}; } }; c.port2.postMessage(0)`;
+  const forFrames = (step: string, last: string, ms = 300, steps = 50_000) =>
+    `const end = performance.now() + ${ms}; let i = 0, k = 0; const d = (window.diag = { click: Math.round(performance.now()), n: 0, gaps: [], fgaps: [], vis: {}, focus: {}, last: performance.now(), lastF: performance.now() }); (function fr() { const now = performance.now(); if (now - d.lastF > 30) d.fgaps.push([Math.round(d.lastF), Math.round(now - d.lastF)]); d.lastF = now; if (now < end + 1500) requestAnimationFrame(fr); })(); const c = new MessageChannel(); c.port1.onmessage = () => { const now = performance.now(); if (now - d.last > 30) d.gaps.push([Math.round(d.last), Math.round(now - d.last)]); d.last = now; d.n++; const v = document.visibilityState; d.vis[v] = (d.vis[v] || 0) + 1; const f = String(document.hasFocus()); d.focus[f] = (d.focus[f] || 0) + 1; if (performance.now() < end && ++k <= ${steps}) { ${step}; c.port2.postMessage(0); } else { c.port1.close(); window.loopEnded = true; d.done = Math.round(performance.now()); ${last}; } }; c.port2.postMessage(0)`;
+  /** Prints what the page and the wait saw: the loop's steps, frames, visibility, focus, ticks. */
+  const diag = async (page: Page, report: unknown, nodeMs: number) => {
+    const d = await page.evaluate(() => (window as unknown as { diag: unknown }).diag, undefined, { isolatedContext: false }) as { click: number } & Record<string, unknown>;
+    const ticks = ((await page.evaluate(() => (globalThis as unknown as { __diagTicks?: number[] }).__diagTicks ?? [], undefined, { isolatedContext: true })) as number[]).filter((t) => t >= d.click - 200 && t <= d.click + 3500);
+    const tgaps = ticks.slice(1).map((t, i) => [ticks[i]!, t - ticks[i]!]).filter(([, g]) => g! > 40);
+    console.log(`DIAG ${JSON.stringify({ report, nodeMs: Math.round(nodeMs), ...d, ticks: ticks.length, firstTick: ticks[0], lastTick: ticks.at(-1), tgaps })}`);
+  };
   /** The action's loop ended by itself: no message is left in the page's queue. */
   const loopEnded = (page: Page) =>
     page.evaluate(() => (window as unknown as { loopEnded?: boolean }).loopEnded, undefined, {
@@ -389,7 +396,9 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     // The utility world is made on its first script: made now, the sample starts in time.
     await page.evaluate(() => 0);
     const reports: SettleReport[] = [];
+    const t0 = performance.now();
     await settleAfter(page, () => page.click("button"), { settle: 3_000, onReport: (r) => reports.push(r) });
+    await diag(page, reports[0], performance.now() - t0);
     expect(await page.getAttribute("#t", "data-state")).toBe("done");
     expect(await loopEnded(page)).toBe(true);
     // Settled: the page's own text left out, and not cut at the 3 s ceiling.
@@ -415,7 +424,9 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     // The utility world is made on its first script: made now, the sample starts in time.
     await page.evaluate(() => 0);
     const reports: SettleReport[] = [];
+    const t0 = performance.now();
     await settleAfter(page, () => page.click("button"), { settle: 3_000, onReport: (r) => reports.push(r) });
+    await diag(page, reports[0], performance.now() - t0);
     expect(await page.getAttribute("#r", "data-state")).toBe("done");
     expect(await loopEnded(page)).toBe(true);
     const added = await page.evaluate(() => (window as unknown as { added: number }).added, undefined, {
