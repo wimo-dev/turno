@@ -12,7 +12,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { BRIDGE_TOOLS, TURNO_POLICY } from "./bridge.mjs";
 import {
@@ -21,6 +21,7 @@ import {
   PLAYWRIGHT_ADAPTER,
   buildVersions,
   killHomeProcesses,
+  onInterrupt,
   ps,
   runProcesses,
   startServer,
@@ -365,6 +366,8 @@ export function installedVersion(subject, dir) {
 /** Installs the pinned servers into `dir` from the committed lockfile, without install scripts. */
 export function installSubjects(dir) {
   mkdirSync(dir, { recursive: true });
+  const path = relative(realpathSync(ROOT), realpathSync(dir));
+  if (path !== ".." && !path.startsWith(`..${sep}`)) throw new Error("Install subjects outside the repository");
   for (const f of ["package.json", "pnpm-lock.yaml"]) {
     execFileSync("cp", [join(PINS_DIR, f), join(dir, f)]);
   }
@@ -399,13 +402,13 @@ function quietChrome(home) {
   return path;
 }
 
-export async function startSubject(subject, { dir }) {
+export async function startSubject(subject, { dir, identity }) {
   if (subject.package === "turno-browser") {
     const policy = { disabled: ["run_code", "login"] };
     const server = await startServer(
       {
         name: "default",
-        identity: { policy, ...subject.identity },
+        identity: { policy, ...subject.identity, ...identity },
         args: ["--viewport-size", `${VIEWPORT.width}x${VIEWPORT.height}`],
       },
       { headed: false },
@@ -436,14 +439,16 @@ export async function startSubject(subject, { dir }) {
     stderr = (stderr + d.toString()).slice(-4000);
   });
   const client = new Client({ name: "turno-bench-compare", version: "0.0.0" });
-  const cleanup = async () => {
+  const forget = onInterrupt(cleanup);
+  async function cleanup() {
+    forget();
     subject.stop?.(env, bin);
     const deadline = Date.now() + 3000;
     while (Date.now() < deadline && runProcesses(await ps(), -1, home).length)
       await new Promise((r) => setTimeout(r, 100));
     await killHomeProcesses(home);
     rmSync(home, { recursive: true, force: true });
-  };
+  }
   try {
     await client.connect(transport);
   } catch (err) {

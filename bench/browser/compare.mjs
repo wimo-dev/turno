@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Run isolated browser servers against local fixtures. Use --list for subjects and tasks.
+// pnpm bench:compare --driver fake --rounds 1 runs the scripts and writes to a temporary folder.
 // CLI drivers spend model credit. Use --subjects and --tasks to select a subset.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus, tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -23,7 +24,7 @@ import {
   subjectById,
   warmUpSubject,
 } from "./lib/subjects.mjs";
-import { comparisonTasks as ALL_TASKS } from "./lib/comparison.mjs";
+import { comparisonTasks as ALL_TASKS, definitionWeight } from "./lib/comparison.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -90,12 +91,21 @@ if (values.install) {
   process.exit(0);
 }
 
+const fake = values.driver === "fake";
+if (values.name && !/^[a-zA-Z0-9_-]+$/.test(values.name)) fail("invalid report name");
+if (fake) {
+  if (values.subjects && values.subjects !== "turno-browser") fail("fake requires turno-browser");
+  if (values.model) fail("fake takes no model");
+  values.subjects = "turno-browser";
+  values["out-dir"] = mkdtempSync(join(tmpdir(), "turno-compare-"));
+}
 let subjects;
 let tasks;
 try {
   subjects = values.subjects ? values.subjects.split(",").map(subjectById) : SUBJECTS;
   const ids = values.tasks?.split(",").filter(Boolean);
   for (const id of ids ?? []) if (!ALL_TASKS.some((t) => t.id === id)) throw new Error(`unknown task "${id}"`);
+  if (ids?.length === 0) throw new Error("empty task list");
   tasks = ids ? ALL_TASKS.filter((t) => ids.includes(t.id)) : ALL_TASKS;
 } catch (err) {
   fail(err.message);
@@ -112,7 +122,11 @@ for (const s of subjects) {
     );
 }
 
-const DRIVERS = { "claude-code": "./drivers/claude-code.mjs", codex: "./drivers/codex.mjs" };
+const DRIVERS = {
+  fake: "./drivers/fake.mjs",
+  "claude-code": "./drivers/claude-code.mjs",
+  codex: "./drivers/codex.mjs",
+};
 if (!DRIVERS[values.driver]) fail(`--driver must be one of ${Object.keys(DRIVERS).join(", ")}`);
 const driver = (await import(DRIVERS[values.driver])).default;
 const why = await driver.available();
@@ -130,20 +144,6 @@ const CONTEXT_PROMPT = "Reply with the single word OK. Do not call any tool.";
 /** The tools and instructions the model gets from a running subject (through the bridge). */
 async function listed(server) {
   return { tools: (await server.client.listTools()).tools, instructions: server.client.getInstructions?.() };
-}
-
-/** Bytes of the tool list as the bridge shows it, and of the instructions. */
-function definitionBytes(subject, tools, instructions) {
-  const shown = tools.filter((t) => subject.policy.tools.has(t.name));
-  const extra = Buffer.byteLength(instructions ?? "");
-  return {
-    tools: shown.length,
-    excludedTools: tools.filter((t) => !subject.policy.tools.has(t.name)).map((t) => t.name),
-    bytes: Buffer.byteLength(JSON.stringify(shown)) + extra,
-    // The whole list as the server ships it, the excluded tools included: what a client without the bridge gets.
-    allTools: tools.length,
-    allBytes: Buffer.byteLength(JSON.stringify(tools)) + extra,
-  };
 }
 
 /** One fixed-prompt call to the model with the subject's tools (or none) in its context. */
@@ -176,21 +176,14 @@ async function measureContext() {
     try {
       server = await startSubject(s, { dir });
       const { tools, instructions } = await listed(server);
-      const defs = definitionBytes(s, tools, instructions);
-      const empty = await contextCall(s, server, false);
-      const full = await contextCall(s, server, true);
+      const empty = fake ? undefined : await contextCall(s, server, false);
+      const full = fake ? undefined : await contextCall(s, server, true);
       out[s.id] = {
-        ...defs,
-        estimatedTokens: Math.ceil(defs.bytes / 4),
-        allEstimatedTokens: Math.ceil(defs.allBytes / 4),
-        measuredTokens:
-          Number.isFinite(full?.inputTokens) && Number.isFinite(empty?.inputTokens)
-            ? full.inputTokens - empty.inputTokens
-            : undefined,
+        ...definitionWeight(s, tools, instructions, empty, full),
         costUsd: (full?.costUsd ?? 0) + (empty?.costUsd ?? 0),
       };
       log(
-        `context ${s.id}: ${defs.tools} tools, ~${out[s.id].estimatedTokens} tokens by bytes, ${out[s.id].measuredTokens ?? "?"} measured`,
+        `context ${s.id}: ${out[s.id].tools} tools, ~${out[s.id].estimatedTokens} tokens by bytes, ${out[s.id].measuredTokens ?? "?"} measured`,
       );
     } catch (err) {
       out[s.id] = { error: String(err?.message ?? err) };
@@ -209,20 +202,22 @@ async function runOne({ subject, task, round }) {
   try {
     let warm;
     try {
-      server = await startSubject(subject, { dir });
+      server = await startSubject(subject, { dir, identity: fake ? task.identity : undefined });
       warm = await warmUpSubject(subject, server.call, `${site.url}/blank`);
     } catch (err) {
       return { ...base, status: "error", detail: `start: ${String(err?.message ?? err)}` };
     }
-    const sampler = memorySampler(server.pid, server.home);
     const agent = server.agent();
     const ctx = { agent, site };
     const { tools, instructions } = await listed(server);
     let usage;
+    const sampler = memorySampler(server.pid, server.home);
     let failure;
     const t0 = performance.now();
     try {
       ctx.answer = await driver.run({
+        task,
+        site,
         goal: task.goal,
         startUrl: `${site.url}${task.start}`,
         agent,
@@ -290,7 +285,7 @@ async function runOne({ subject, task, round }) {
 
 const startedAt = new Date();
 const commit = gitCommit();
-const cliVersion = driverVersion(driver.name);
+const cliVersion = fake ? undefined : driverVersion(driver.name);
 log(
   `compare: ${subjects.length} subject(s) x ${tasks.length} task(s) x ${rounds} round(s), ${driver.name} on ${model}, headless`,
 );
@@ -307,7 +302,7 @@ for (let round = 0; round < rounds; round++)
 const day = startedAt.toISOString().slice(0, 10);
 const file = `${day}-compare${values.name ? `-${values.name}` : ""}`;
 // Each finished run also goes to a scratch file, so a long run that stops halfway keeps its data.
-const partial = join(tmpdir(), `${file}.partial.json`);
+const partial = join(fake ? values["out-dir"] : tmpdir(), `${file}.partial.json`);
 log(`compare: runs so far go to ${partial}`);
 
 const results = [];
@@ -408,7 +403,9 @@ const report = {
   rounds,
   driver: driver.name,
   model,
-  prompt: 'lib/cli-driver.mjs promptFor, with the tools named as "the tools of the browser MCP server"',
+  prompt: fake
+    ? "Fixed fixture scripts"
+    : 'lib/cli-driver.mjs promptFor, with the tools named as "the tools of the browser MCP server"',
   subjects: subjects.map((s) => ({
     id: s.id,
     package: s.package,
@@ -430,6 +427,7 @@ writeFileSync(join(values["out-dir"], `${file}.json`), `${JSON.stringify(report,
 writeFileSync(join(values["out-dir"], `${file}.md`), markdown(report));
 log(`compare: wrote ${join(values["out-dir"], `${file}.json`)} and .md; spent $${spentUsd.toFixed(2)}`);
 console.log(markdown(report));
+if (fake && (results.some((r) => r.status !== "ok") || context?.["turno-browser"]?.error)) process.exitCode = 1;
 
 /** The driver CLI's version, from its version flag. */
 function driverVersion(name) {

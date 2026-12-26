@@ -145,7 +145,7 @@ export async function startBridge({
   instructions,
   serverName = "turno-browser",
 }) {
-  const tools = all.filter((t) => policy.tools.has(t.name)).map((t) => exposed(t, policy));
+  const tools = exposedTools(all, policy);
   const token = randomBytes(24).toString("hex");
   const http = createServer(async (req, res) => {
     const send = (status, body) => {
@@ -183,4 +183,8 @@ export async function startBridge({
         http.close(() => r());
       }),
   };
+}
+
+export function exposedTools(tools, policy) {
+  return tools.filter((t) => policy.tools.has(t.name)).map((t) => exposed(t, policy));
 }
