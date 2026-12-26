@@ -316,11 +316,14 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
    * loop on frames stops, and the quiet rule in action-wait.ts then settles the wait (two ticks
    * with no change) before `last()`. The wait's tick runs after the page's queued messages, so a
    * loop on messages changes the page between any two ticks; a timer has its own queue and can
-   * miss two ticks paced by fast frames. The loop stops by itself after `ms` or `steps` steps,
-   * whichever comes first, so it never keeps the page's queue full.
+   * miss two ticks paced by fast frames. `step` runs at most once every `gap` ms, shorter than any
+   * two ticks: run in every message, it added up to 12,200 nodes in 300 ms where the frame loop
+   * added about 18, and the page under the wait was no longer the page the test is about. The
+   * loop stops by itself after `ms` or `messages` messages, whichever comes first, so it never
+   * keeps the page's queue full.
    */
-  const forFrames = (step: string, last: string, ms = 300, steps = 50_000) =>
-    `const end = performance.now() + ${ms}; let i = 0, k = 0; const c = new MessageChannel(); c.port1.onmessage = () => { if (performance.now() < end && ++k <= ${steps}) { ${step}; c.port2.postMessage(0); } else { c.port1.close(); window.loopEnded = true; ${last}; } }; c.port2.postMessage(0)`;
+  const forFrames = (step: string, last: string, ms = 300, gap = 4, messages = 50_000) =>
+    `const end = performance.now() + ${ms}; let i = 0, k = 0, at = -Infinity; const c = new MessageChannel(); c.port1.onmessage = () => { const now = performance.now(); if (now < end && ++k <= ${messages}) { if (now - at >= ${gap}) { at = now; ${step}; } c.port2.postMessage(0); } else { c.port1.close(); window.loopEnded = true; ${last}; } }; c.port2.postMessage(0)`;
   /** The action's loop ended by itself: no message is left in the page's queue. */
   const loopEnded = (page: Page) =>
     page.evaluate(() => (window as unknown as { loopEnded?: boolean }).loopEnded, undefined, {
@@ -380,7 +383,7 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
 
   it("still waits for a change the action made to a node that was already animating", async () => {
     const page = await browser.newPage();
-    // For 300 ms after the click, a new attribute of the animated node changes in every frame.
+    // For 300 ms after the click, a new attribute of the animated node changes every 4 ms.
     const go = forFrames("t.dataset.step = ++i", "t.dataset.state = 'done'");
     await busySite(page, {
       "/": `<button onclick="const t = document.getElementById('t'); ${go}">Go</button>${BUSY}`,
@@ -400,7 +403,7 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
   it("still waits for nodes the action adds while the page rotates its animated nodes", async () => {
     const page = await browser.newPage();
     // The page swaps the list's spinning item for a new one in every frame (a remove and an add);
-    // for 300 ms after the click, the action adds an item to the same list in every frame.
+    // for 300 ms after the click, the action adds an item to the same list every 4 ms.
     const rotate = `<ul id="r"><li class="spin">0</li></ul><script>let n = 0; const r = document.getElementById("r"); (function f() { r.querySelector(".spin").remove(); const li = document.createElement("li"); li.className = "spin"; li.textContent = ++n; r.append(li); requestAnimationFrame(f); })();</script>`;
     // The count stays out of the page: an attribute set in every frame would be a change of its
     // own for the wait to follow, and the test would pass without the added nodes.
