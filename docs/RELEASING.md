@@ -298,9 +298,10 @@ reports, with npm, pnpm or yarn (else it prints the command, or says to update i
 tool that installed it), and
 shows the changelog since the previous version. When turno is already the newest, `turno
 upgrade` compares turno-browser with the newest on the same channel and updates it by the same
-rules. Until turno-browser publishes its API version, a turno-browser with a new API major must
-ship with a turno-cli that speaks it, because `turno upgrade` now brings the newest turno-browser
-by itself. `turno upgrade --check` only asks the registry. Interactive commands mention a new
+rules, unless the `turnoApi` field of its package.json (its API version, kept equal to
+`API_VERSION` by a test) has another major than the one this turno speaks, or a lower minor: then
+it installs nothing and prints one line naming that turno-browser and its API. A release without
+the field is installed as before. `turno upgrade --check` only asks the registry. Interactive commands mention a new
 version at most once a day. The check sends only the package name, and it is off in CI, outside
 a terminal, with `update_check = false` in config.toml, or with any of `TURNO_NO_UPDATE_CHECK=1`,
 `NO_UPDATE_NOTIFIER=1` or `DO_NOT_TRACK=1`.

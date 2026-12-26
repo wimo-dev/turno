@@ -268,6 +268,8 @@ describe("upgrade when turno is the newest and turno-browser is not", () => {
   async function withRegistry(
     tags: Record<string, string>,
     body: (env: NodeJS.ProcessEnv, asked: string[]) => Promise<void>,
+    /** The `turnoApi` each turno-browser tag declares; a tag left out declares none. */
+    apis: Record<string, { major: number; minor: number }> = {},
   ): Promise<void> {
     const asked: string[] = [];
     const registry = createServer((req, res) => {
@@ -276,7 +278,8 @@ describe("upgrade when turno is the newest and turno-browser is not", () => {
       const version = name === "turno-cli" ? packageInfo().version : tags[tag ?? ""];
       if (!version) res.statusCode = 404;
       res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify(version ? { version } : { error: "not found" }));
+      const turnoApi = name === "turno-cli" ? undefined : apis[tag ?? ""];
+      res.end(JSON.stringify(version ? { version, ...(turnoApi ? { turnoApi } : {}) } : { error: "not found" }));
     });
     await new Promise<void>((r) => registry.listen(0, "127.0.0.1", r));
     try {
@@ -326,6 +329,76 @@ describe("upgrade when turno is the newest and turno-browser is not", () => {
       );
       expect(r.lines).toContain("$ npm install --global turno-browser@0.21.1");
     });
+  });
+
+  it("installs a newest turno-browser whose API is the same major and the same or a newer minor", async () => {
+    const self = turno();
+    browser(NPM, "0.21.0");
+    for (const turnoApi of [BROWSER_API, { major: BROWSER_API.major, minor: BROWSER_API.minor + 1 }]) {
+      await withRegistry(
+        { latest: "0.21.1" },
+        async (env) => {
+          const r = await upgrade(env, [], self);
+          expect(r.ran).toEqual([["npm", "install", "--global", "turno-browser@0.21.1"]]);
+        },
+        { latest: turnoApi },
+      );
+    }
+  });
+
+  it("installs nothing, and says why in one line, when the newest turno-browser has another API major", async () => {
+    const self = turno();
+    browser(NPM, "0.21.0");
+    const apis = { latest: { major: BROWSER_API.major + 1, minor: 0 } };
+    await withRegistry(
+      { latest: "0.22.0" },
+      async (env) => {
+        const r = await upgrade(env, [], self);
+        expect([r.code, r.ran]).toEqual([0, []]);
+        expect(r.lines).toEqual([
+          newest,
+          `turno-browser 0.22.0 has browser API ${BROWSER_API.major + 1}.0, and this turno needs ${BROWSER_API.major}.${BROWSER_API.minor} or a newer minor of ${BROWSER_API.major}: not installing it`,
+        ]);
+      },
+      apis,
+    );
+  });
+
+  it("installs nothing when the newest turno-browser has the same major and a lower minor", async () => {
+    const self = turno();
+    browser(NPM, "0.21.0");
+    await withRegistry(
+      { latest: "0.21.1" },
+      async (env) => {
+        const r = await upgrade(env, [], self);
+        expect([r.code, r.ran]).toEqual([0, []]);
+        expect(r.lines[1]).toMatch(/^turno-browser 0\.21\.1 has browser API 1\.18,/);
+      },
+      { latest: OLD_API },
+    );
+  });
+
+  it("--check names the turno-browser it will not install, and --json carries the reason", async () => {
+    const self = turno();
+    browser(NPM, "0.21.0");
+    await withRegistry(
+      { latest: "0.22.0" },
+      async (env) => {
+        let r = await upgrade(env, ["--check"], self);
+        expect([r.code, r.ran]).toEqual([0, []]);
+        expect(r.lines).toEqual([
+          `turno ${packageInfo().version} is the newest on latest; turno-browser 0.22.0 has browser API ${BROWSER_API.major + 1}.0, and this turno needs ${BROWSER_API.major}.${BROWSER_API.minor} or a newer minor of ${BROWSER_API.major}: not installing it`,
+        ]);
+        r = await upgrade(env, ["--check", "--json"], self);
+        expect(JSON.parse(r.lines.join("\n")).browser).toMatchObject({
+          current: "0.21.0",
+          latest: "0.22.0",
+          updateAvailable: false,
+          incompatible: expect.stringContaining("has browser API"),
+        });
+      },
+      { latest: { major: BROWSER_API.major + 1, minor: 0 } },
+    );
   });
 
   it("--dry-run says what it would run, and runs nothing", async () => {

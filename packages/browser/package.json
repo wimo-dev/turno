@@ -14,6 +14,10 @@
     "url": "https://github.com/wimo-dev/turno/issues"
   },
   "type": "module",
+  "turnoApi": {
+    "major": 1,
+    "minor": 19
+  },
   "engines": {
     "node": ">=22.11"
   },

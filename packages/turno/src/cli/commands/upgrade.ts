@@ -19,6 +19,7 @@ import { DRY_RUN, JSON_FLAG, bool, parseFlags, str } from "../args.js";
 import { emit, jsonOutput } from "../output.js";
 import { type Command, type Io, confirm, fail } from "../io.js";
 import { findOnPath, launcherPath } from "../launch.js";
+import { BROWSER_API } from "./browser.js";
 import {
   HEADERS_SHIM,
   turnoCommand,
@@ -198,13 +199,33 @@ async function findBrowser(env: NodeJS.ProcessEnv, deps: BrowserUpdateDeps) {
   return { pkg: OPTIONAL.browser, found, folder, asked };
 }
 
-/** The version of the installed turno-browser and the newest on `channel`; says why when the registry has none. */
+/**
+ * Why a turno-browser that declares `api` cannot work with this turno, or undefined when it can or
+ * declares nothing (every release before `turnoApi` existed). turno accepts the same major and at
+ * least the minor it was built against.
+ */
+function browserApiProblem(version: string, api: { major: number; minor: number } | undefined) {
+  if (!api || (api.major === BROWSER_API.major && api.minor >= BROWSER_API.minor)) return undefined;
+  return `turno-browser ${version} has browser API ${api.major}.${api.minor}, and this turno needs ${BROWSER_API.major}.${BROWSER_API.minor} or a newer minor of ${BROWSER_API.major}: not installing it`;
+}
+
+/**
+ * The version of the installed turno-browser and the newest on `channel`; says why when the registry
+ * has none. A newest one this turno cannot use is no update: `incompatible` says why.
+ */
 async function newestBrowser(io: Io, deps: BrowserUpdateDeps, channel: string) {
   const current = (await findBrowser(io.env, deps)).found?.version;
   if (!isSemver(current)) return undefined;
-  const { version: latest, error } = await fetchTag(io.env, "turno-browser", channel);
+  const { version: latest, turnoApi, error } = await fetchTag(io.env, "turno-browser", channel);
   if (!latest) return void io.err(`turno-browser: could not ask the registry for its newest version (${error})`);
-  return { current, latest, updateAvailable: compareVersions(current, latest) < 0 };
+  const incompatible = browserApiProblem(latest, turnoApi);
+  const newer = compareVersions(current, latest) < 0;
+  return {
+    current,
+    latest,
+    updateAvailable: newer && !incompatible,
+    ...(newer && incompatible ? { incompatible } : {}),
+  };
 }
 
 /**
@@ -371,7 +392,7 @@ export async function runUpgrade(
       io.out(
         newer
           ? `turno ${s.latest} is available (you have ${pkg.version}): ${again}`
-          : `turno ${pkg.version} is the newest on ${channel}${b?.updateAvailable ? `; turno-browser ${b.latest} is available (you have ${b.current}): ${again}` : ""}`,
+          : `turno ${pkg.version} is the newest on ${channel}${b?.updateAvailable ? `; turno-browser ${b.latest} is available (you have ${b.current}): ${again}` : ""}${b?.incompatible ? `; ${b.incompatible}` : ""}`,
       );
     return s.error ? 1 : 0;
   }
@@ -395,6 +416,7 @@ export async function runUpgrade(
       io.out(`turno ${pkg.version} is already the newest on ${channel}`);
       // A turno-browser release that turno does not move with: updated by the same rules as --finish.
       const b = await newestBrowser(io, deps.browser ?? {}, channel);
+      if (b?.incompatible) io.out(b.incompatible);
       if (!b?.updateAvailable) return 0;
       const preview = bool(p, "dry-run") ? "turno upgrade updates it" : undefined;
       const target = { version: b.latest, from: `the newest on ${channel}`, preview };
