@@ -354,6 +354,11 @@ function hasField(shown: string): boolean {
  * link, and a script's tag without its code.
  */
 function shownOf(html: string, width: number): string {
+  return shownIn(readableMarkup(html), width);
+}
+
+/** A page's body as the text read sees it at any width: scripts without their code, no comments. */
+function readableMarkup(html: string): string {
   // A link's text names where it goes. A vendor's script is known by its src.
   const page = bodyOf(html) ?? html;
   const head = throughLast(page, /<\/script\s*>/gi);
@@ -363,9 +368,13 @@ function shownOf(html: string, width: number): string {
     code += `${head.slice(from, m.index)}<script${m[1]}>`;
     from = m.index + m[0].length;
   }
-  const whole = stripInvisible(code + page.slice(from));
+  return stripInvisible(code + page.slice(from));
+}
+
+/** `whole` (from `readableMarkup`) without its links and the elements hidden at `width`. */
+function shownIn(whole: string, width: number): string {
   let shown = "";
-  from = 0;
+  let from = 0;
   for (const e of elementsWhere(whole, (tag, attrs) => tag === "a" || isHidden(attrs, width))) {
     shown += `${whole.slice(from, e.from)} `;
     from = e.to;
@@ -556,8 +565,8 @@ function hidingClass(value: string, at: number): boolean {
  */
 const ANY_WIDTH = [320, 480, 576, 640, 768, 992, 1024, 1200, 1280, 1400, 1536, 1920];
 
-// Bound both the visibility comparisons and the number of full page reads. If either
-// budget is exceeded, keep the decision at the original width.
+// Bound the visibility comparisons and the number of full page reads. Past the class budget the
+// decision stays at the read width; past the width budget only the common widths are read.
 const MAX_CLASS_LISTS = 512;
 const MAX_WIDTHS = 32;
 
@@ -570,24 +579,35 @@ const MAX_WIDTHS = 32;
 function longAtSomeWidth(html: string, width: number, here: number, limit: number): boolean {
   if (here > limit) return true;
   const lists = new Set<string>();
-  const widths = new Set(ANY_WIDTH);
-  // Comments are left out as the text read leaves them out, so a tag the comment splits is not read.
-  for (const opening of throughLastTag(stripInvisible(html)).matchAll(OPEN_TAG)) {
+  const seen = new Set<string>();
+  let widths = new Set(ANY_WIDTH);
+  let edges = true;
+  // The same markup the text read uses, so a tag counts here exactly when its text counts there.
+  const page = readableMarkup(html);
+  for (const opening of throughLastTag(page).matchAll(OPEN_TAG)) {
     const attrs = opening[2]!;
     if (!/\bclass\s*=/i.test(attrs)) continue;
     const value = attributesOf(attrs).get("class");
-    if (!value || lists.has(value) || !dependsOnWidth(value)) continue;
-    lists.add(value);
+    if (!value || seen.has(value)) continue;
+    seen.add(value);
+    const key = visibilityKey(value);
+    if (!key || lists.has(key)) continue;
+    lists.add(key);
     if (lists.size > MAX_CLASS_LISTS) return false;
+    if (!edges) continue;
     // A narrow range can fall between two samples. A max variant stops applying at
     // the same edge where the corresponding min variant starts.
-    for (const part of value.split(/[\s:]+/)) {
+    for (const part of key.split(/[\s:]+/)) {
       if (!part.startsWith("@") && !/^(min|max)-\[/.test(part)) continue;
       const edge = variantWidth(part.replace(/^max-/, "min-"), 0);
       if (edge === undefined || !Number.isFinite(edge) || edge < 1) continue;
       widths.add(Math.ceil(edge));
       if (edge > 1) widths.add(Math.ceil(edge) - 1);
-      if (widths.size > MAX_WIDTHS) return false;
+      if (widths.size > MAX_WIDTHS) {
+        widths = new Set(ANY_WIDTH);
+        edges = false;
+        break;
+      }
     }
   }
   if (!lists.size) return false;
@@ -598,9 +618,22 @@ function longAtSomeWidth(html: string, width: number, here: number, limit: numbe
     const hides = hidesAt(w);
     if (read.has(hides)) continue;
     read.add(hides);
-    if (plain(textOf(shownOf(html, w))).length > limit) return true;
+    if (plain(textOf(shownIn(page, w))).length > limit) return true;
   }
   return false;
+}
+
+/**
+ * The classes of a list that can hide or show its element, sorted and once each, when one of them
+ * depends on the width; otherwise undefined. Lists with the same key hide the same elements at
+ * every width, so `px-4 md:flex` and `px-8 md:flex` count once toward the class budget.
+ */
+function visibilityKey(value: string): string | undefined {
+  const names = new Set<string>();
+  for (const name of value.split(/[\t\n\f\r ]+/))
+    if (name && (classRule(name, Number.POSITIVE_INFINITY) || dependsOnWidth(name))) names.add(name);
+  const key = [...names].sort().join(" ");
+  return key && dependsOnWidth(key) ? key : undefined;
 }
 
 /**
