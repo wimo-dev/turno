@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { auditActions } from "./lib/audit.mjs";
+import { compareOptions, spendNotice } from "./lib/comparison.mjs";
 import { startBridge } from "./lib/bridge.mjs";
 import { Agent } from "./lib/server.mjs";
 import { subjectById } from "./lib/subjects.mjs";
@@ -192,4 +193,21 @@ test("scripted calls pass through the bridge and batch policy before reaching th
   });
   assert.equal(answer, "ok");
   assert.deepEqual(calls, ["browser_snapshot"]);
+});
+
+test("a bare bench:compare spends nothing and writes nothing into the repository", () => {
+  const options = compareOptions("/tmp/subjects");
+  assert.equal(options.driver.default, "fake");
+  assert.equal(options["out-dir"].default, undefined);
+});
+
+test("a paid driver says how many sessions it starts and what limits them", () => {
+  assert.equal(
+    spendNotice({ driver: "claude-code", subjects: 2, tasks: 10, rounds: 3, context: true }),
+    "compare: claude-code spends model credit: 60 task run(s) and 4 context call(s); --subjects, --tasks and --rounds limit it",
+  );
+  assert.match(
+    spendNotice({ driver: "codex", subjects: 1, tasks: 1, rounds: 1, context: false }),
+    /: 1 task run\(s\);/,
+  );
 });

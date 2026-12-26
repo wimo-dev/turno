@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Run isolated browser servers against local fixtures. Use --list for subjects and tasks.
-// pnpm bench:compare --driver fake --rounds 1 runs the scripts and writes to a temporary folder.
-// CLI drivers spend model credit. Use --subjects and --tasks to select a subset.
+// By default the fake driver replays fixed scripts with no model, and every report goes to a fresh
+// temporary folder; --out-dir picks another. --driver claude-code or codex spends model credit,
+// and --subjects, --tasks and --rounds limit it. It never runs in CI.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus, tmpdir, totalmem } from "node:os";
@@ -24,24 +25,9 @@ import {
   subjectById,
   warmUpSubject,
 } from "./lib/subjects.mjs";
-import { comparisonTasks as ALL_TASKS, definitionWeight } from "./lib/comparison.mjs";
+import { comparisonTasks as ALL_TASKS, compareOptions, definitionWeight, spendNotice } from "./lib/comparison.mjs";
 
-const { values } = parseArgs({
-  options: {
-    install: { type: "boolean", default: false },
-    "subjects-dir": { type: "string", default: DEFAULT_SUBJECTS_DIR },
-    subjects: { type: "string" },
-    tasks: { type: "string" },
-    rounds: { type: "string", default: "3" },
-    driver: { type: "string", default: "claude-code" },
-    model: { type: "string" },
-    "skip-context": { type: "boolean", default: false },
-    "out-dir": { type: "string", default: join(import.meta.dirname, "..", "results") },
-    name: { type: "string" },
-    list: { type: "boolean", default: false },
-    render: { type: "string" },
-  },
-});
+const { values } = parseArgs({ options: compareOptions(DEFAULT_SUBJECTS_DIR) });
 
 const log = (msg) => process.stderr.write(`${msg}\n`);
 function fail(msg) {
@@ -97,8 +83,10 @@ if (fake) {
   if (values.subjects && values.subjects !== "turno-browser") fail("fake requires turno-browser");
   if (values.model) fail("fake takes no model");
   values.subjects = "turno-browser";
-  values["out-dir"] = mkdtempSync(join(tmpdir(), "turno-compare-"));
 }
+// A report lands in the repository tree only when --out-dir names it.
+const outIsTemp = !values["out-dir"];
+if (outIsTemp) values["out-dir"] = mkdtempSync(join(tmpdir(), "turno-compare-"));
 let subjects;
 let tasks;
 try {
@@ -289,6 +277,16 @@ const cliVersion = fake ? undefined : driverVersion(driver.name);
 log(
   `compare: ${subjects.length} subject(s) x ${tasks.length} task(s) x ${rounds} round(s), ${driver.name} on ${model}, headless`,
 );
+if (!fake)
+  log(
+    spendNotice({
+      driver: driver.name,
+      subjects: subjects.length,
+      tasks: tasks.length,
+      rounds,
+      context: !values["skip-context"],
+    }),
+  );
 const context = values["skip-context"] ? undefined : await measureContext();
 
 // Every round runs every task on every subject; the subject that goes first rotates with the round
@@ -302,7 +300,7 @@ for (let round = 0; round < rounds; round++)
 const day = startedAt.toISOString().slice(0, 10);
 const file = `${day}-compare${values.name ? `-${values.name}` : ""}`;
 // Each finished run also goes to a scratch file, so a long run that stops halfway keeps its data.
-const partial = join(fake ? values["out-dir"] : tmpdir(), `${file}.partial.json`);
+const partial = join(outIsTemp ? values["out-dir"] : tmpdir(), `${file}.partial.json`);
 log(`compare: runs so far go to ${partial}`);
 
 const results = [];
