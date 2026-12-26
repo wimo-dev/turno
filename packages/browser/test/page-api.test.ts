@@ -371,6 +371,10 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     const page = await browser.newPage();
     await busySite(page, { "/": `<a href="/busy">Go</a>`, "/busy": BUSY });
     await page.goto("https://app.test/");
+    // The utility world is made on its first script: made now, the sample starts in time. Made by
+    // the sample itself on a loaded runner, it took over 100 ms, the sample was not trusted, and
+    // the new page's own changes all counted until the ceiling.
+    await page.evaluate(() => 0);
     const reports: SettleReport[] = [];
     await settleAfter(page, () => page.click("a"), { onReport: (r) => reports.push(r) });
     expect(page.url()).toBe("https://app.test/busy");
@@ -562,6 +566,10 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     const hydrating = `${BUSY}<script>setInterval(() => { const t = performance.now(); while (performance.now() - t < 200); }, 300);</script>`;
     await busySite(page, { "/": `<a href="/hydrating">Go</a>`, "/hydrating": hydrating });
     await page.goto("https://app.test/");
+    // The utility world is made on its first script: made now, the sample starts in time. Made by
+    // the sample itself on a loaded runner, it took over 100 ms, the sample was not trusted, and
+    // the new page's own changes all counted until the ceiling.
+    await page.evaluate(() => 0);
     const reports: SettleReport[] = [];
     await settleAfter(page, () => page.click("a"), { settle: 4_000, onReport: (r) => reports.push(r) });
     expect(page.url()).toBe("https://app.test/hydrating");
