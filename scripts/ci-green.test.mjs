@@ -128,6 +128,36 @@ test("ci.yml: the ci passed job needs every job a push runs", () => {
   }
 });
 
+test("ci.yml: every split of the browser suite runs each part exactly once", () => {
+  const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+  // The matrices' JSON literals, the push one and the pull request one of each job.
+  const lists = [...yml.matchAll(/'(\[\s*\{[^']*\])'/g)].map((m) => JSON.parse(m[1]));
+  assert.ok(lists.length >= 4, "the browser and windows jobs each list a push and a pull request matrix");
+  for (const list of lists) {
+    const groups = new Map();
+    for (const { os = "windows-latest", node, part } of list) {
+      if (part === "all") continue;
+      const [k, n] = part.split("/").map(Number);
+      assert.ok(k >= 1 && k <= n, `${os} node ${node}: part ${part}`);
+      const key = `${os} ${n}`;
+      groups.set(key, [...(groups.get(key) ?? []), { node, k }]);
+    }
+    for (const [key, parts] of groups) {
+      const n = Number(key.split(" ")[1]);
+      const all = Array.from({ length: n }, (_, i) => i + 1);
+      const sorted = (ks) => [...ks].sort((a, b) => a - b);
+      const nodes = [...new Set(parts.map((p) => p.node))];
+      // Either every Node line runs every part, or the lines share the parts between them.
+      const perLine = nodes.every((node) => {
+        const ks = parts.filter((p) => p.node === node).map((p) => p.k);
+        return JSON.stringify(sorted(ks)) === JSON.stringify(all);
+      });
+      const shared = JSON.stringify(sorted(parts.map((p) => p.k))) === JSON.stringify(all);
+      assert.ok(perLine || shared, `${key}: parts ${JSON.stringify(parts)} do not each run once`);
+    }
+  }
+});
+
 test("an API call that fails is asked again; a clear failure is not", async () => {
   let clock = 0;
   let calls = 0;

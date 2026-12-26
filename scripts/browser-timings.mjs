@@ -9,19 +9,23 @@
 // A file in several reports gets the mean. A file in no report keeps its old timing, and a file
 // that no longer exists is dropped.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const PKG = fileURLToPath(new URL("../packages/browser/", import.meta.url));
 export const TIMINGS = join(PKG, "test", "shard-timings.json");
+
+// A report names each file by its absolute path on the runner that wrote it (/home/runner/work/...
+// or D:\a\...), so the key is what follows the last packages/browser/ in it.
+const IN_PACKAGE = /(?:^|\/)packages\/browser\/(test\/.+)$/;
 
 /** Seconds per file key (`test/x.test.ts`) from Vitest JSON reports, merged into `old`. */
 export function mergeTimings(reports, old, exists) {
   const seen = new Map();
   for (const report of reports) {
     for (const { name, startTime, endTime } of report.testResults ?? []) {
-      const key = relative(PKG, name).split(sep).join("/");
-      if (key.startsWith("..") || !Number.isFinite(endTime - startTime)) continue;
+      const key = IN_PACKAGE.exec(String(name).replaceAll("\\", "/"))?.[1];
+      if (!key || !Number.isFinite(endTime - startTime)) continue;
       seen.set(key, [...(seen.get(key) ?? []), (endTime - startTime) / 1000]);
     }
   }

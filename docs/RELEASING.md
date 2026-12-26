@@ -17,10 +17,10 @@ and the workflow run that built it. What users can check is in
   three on macOS and Linux, and Windows on Node 22 and 24. The browser suite, most of a check's
   time, runs in parts that take about as long, each on a runner of its own
   (`packages/browser/test/helpers/shard-sequencer.ts`): on main, two per Linux and Windows line;
-  on a pull request, as on a merge group, six across the three Linux lines and five on Windows
-  Node 24. When its scope needs it, a pull request also runs the full check on macOS, on Node 24
-  only. A Node line leaves the matrix, and `engines`, in the first minor release after its end
-  of life.
+  on a pull request, six across the three Linux lines (a merge group runs the same six) and five
+  on Windows Node 24. When its scope needs it, a pull request also runs the full check on macOS,
+  on Node 24 only. A Node line leaves the matrix, and `engines`, in the first minor release after
+  its end of life.
 
 ## Every change
 

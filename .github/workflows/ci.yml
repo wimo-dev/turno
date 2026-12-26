@@ -104,9 +104,9 @@ jobs:
           {"os":"ubuntu-latest","node":24,"part":"3/6","fast":true},{"os":"ubuntu-latest","node":24,"part":"4/6","fast":false},
           {"os":"ubuntu-latest","node":26,"part":"5/6","fast":true},{"os":"ubuntu-latest","node":26,"part":"6/6","fast":false}]') }}
     runs-on: ${{ matrix.os }}
-    # A part takes about 6 minutes on a pull request, 17 on main; a whole macOS run about 45. A run
-    # that hangs gives its runner back at the limit instead of holding it for hours.
-    timeout-minutes: ${{ matrix.os == 'macos-latest' && 75 || 30 }}
+    # A part takes about 7 minutes on a pull request and 20 to 25 on main; a whole macOS run about 35
+    # (53 at most in December). A run that hangs gives its runner back at the limit.
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 75 || (github.event_name == 'push' && 45 || 30) }}
     permissions:
       contents: read # check out the code
     env:
@@ -256,8 +256,8 @@ jobs:
           {"node":24,"part":"1/5","first":true},{"node":24,"part":"2/5","first":false},{"node":24,"part":"3/5","first":false},
           {"node":24,"part":"4/5","first":false},{"node":24,"part":"5/5","first":false}]') }}
     runs-on: windows-latest
-    # A part takes about 10 minutes on a pull request, 21 on main.
-    timeout-minutes: 35
+    # A part takes about 10 minutes on a pull request and 20 to 28 on main.
+    timeout-minutes: ${{ github.event_name == 'push' && 50 || 35 }}
     permissions:
       contents: read # check out the code
     env:
