@@ -671,6 +671,34 @@ describe("attributes read by name", () => {
       expect(() => classifyChallenge(signin("alert"), { width }), String(width)).toThrow(RangeError);
   });
 
+  it("reads the class after a quoted attribute containing class-like text", () => {
+    const page = `<nav data-note="x class=" class="hidden md:block">${"x".repeat(1600)}</nav><p>Complete the captcha</p>`;
+    expect(classifyChallenge(page, { width: 375 })).toBeUndefined();
+  });
+
+  it("counts text shown only between two custom breakpoints", () => {
+    const page = `<nav class="hidden min-[701px]:block min-[720px]:hidden">${"x".repeat(1600)}</nav><p>Complete the captcha</p>`;
+    expect(classifyChallenge(page, { width: 375 })).toBeUndefined();
+  });
+
+  it("keeps the title block when the longer layout rules out a locked account in the body", () => {
+    const page = `<title>The requested URL was rejected</title><body>Account locked<nav class="hidden md:block">${"x".repeat(1600)}</nav></body>`;
+    expect(classifyChallenge(page, { width: 375 })?.kind).toBe("block");
+  });
+
+  it("uses only the read width past the breakpoint budget", () => {
+    const extra = Array.from({ length: 24 }, (_, i) => `<div class="max-[${701 + i}px]:hidden"></div>`).join("");
+    const page = `<p>Complete the captcha</p><nav class="hidden md:block">${"x".repeat(1600)}</nav>${extra}`;
+    expect(classifyChallenge(page, { width: 375 })?.kind).toBe("captcha");
+  });
+
+  it("uses only the read width past the class budget", () => {
+    const extra = Array.from({ length: 513 }, (_, i) => `<div class="item-${i} md:hidden"></div>`).join("");
+    const page = `<p>Complete the captcha</p><nav class="hidden md:block">${"x".repeat(1600)}</nav>${extra}`;
+    expect(classifyChallenge(page, { width: 375 })?.kind).toBe("captcha");
+    expect(classifyChallenge(page, { width: 1024 })).toBeUndefined();
+  });
+
   it("counts a page's length at the width that shows the most: contents hidden on a wide window keep an article long", () => {
     const toc = Array.from({ length: 60 }, (_, i) => `<li>Section ${i + 1}: configuring the client</li>`).join("");
     const docs = (cls: string) =>
@@ -691,7 +719,7 @@ describe("attributes read by name", () => {
     expect(challenge(1200)).toBe("captcha");
     // A block page that repeats its help list for phones and desktops is as long as one copy.
     const help = Array.from(
-      { length: 10 },
+      { length: 16 },
       (_, k) =>
         `<li><button>Topic ${k + 1}</button><p>Answers about orders, returns and delivery for region ${k + 1}.</p></li>`,
     ).join("");

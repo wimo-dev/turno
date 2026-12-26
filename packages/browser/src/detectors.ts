@@ -391,11 +391,13 @@ function endOf(html: string, closed: string, tag: string, start: number): number
   return html.length;
 }
 
+const OPEN_TAG = /<([a-z][\w-]*)\b([^>]*)>/gi;
+
 /** Each element `pick` chooses, whole (nested ones are inside their parent's). */
 function elementsWhere(html: string, pick: (tag: string, attrs: string) => boolean): { from: number; to: number }[] {
   const out: { from: number; to: number }[] = [];
   // A tag name may hold `_` (`<my_el>`); it stays a word, so `endOf` can put it in a pattern as is.
-  const open = /<([a-z][\w-]*)\b([^>]*)>/gi;
+  const open = new RegExp(OPEN_TAG);
   const closed = throughLastTag(html);
   for (let m = open.exec(closed); m; m = open.exec(closed)) {
     const tag = m[1]!.toLowerCase();
@@ -554,8 +556,10 @@ function hidingClass(value: string, at: number): boolean {
  */
 const ANY_WIDTH = [320, 480, 576, 640, 768, 992, 1024, 1200, 1280, 1400, 1536, 1920];
 
-/** A class attribute's value, quoted or not. */
-const CLASS_ATTR = /\sclass\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
+// Bound both the visibility comparisons and the number of full page reads. If either
+// budget is exceeded, keep the decision at the original width.
+const MAX_CLASS_LISTS = 512;
+const MAX_WIDTHS = 32;
 
 /**
  * Whether the page has more than `limit` characters of visible text at some window width. `here`
@@ -565,10 +569,31 @@ const CLASS_ATTR = /\sclass\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
  */
 function longAtSomeWidth(html: string, width: number, here: number, limit: number): boolean {
   if (here > limit) return true;
-  const classes = [...new Set(Array.from(html.matchAll(CLASS_ATTR), (m) => m[1] ?? m[2] ?? m[3] ?? ""))];
+  const lists = new Set<string>();
+  const widths = new Set(ANY_WIDTH);
+  for (const opening of throughLastTag(html).matchAll(OPEN_TAG)) {
+    const attrs = opening[2]!;
+    if (!/\bclass\s*=/i.test(attrs)) continue;
+    const value = attributesOf(attrs).get("class");
+    if (!value || lists.has(value) || !/:|\b(?:d|visible|hidden)-/.test(value)) continue;
+    lists.add(value);
+    if (lists.size > MAX_CLASS_LISTS) return false;
+    // A narrow range can fall between two samples. A max variant stops applying at
+    // the same edge where the corresponding min variant starts.
+    for (const part of value.split(/[\s:]+/)) {
+      if (!part.startsWith("@") && !/^(min|max)-\[/.test(part)) continue;
+      const edge = variantWidth(part.replace(/^max-/, "min-"), 0);
+      if (edge === undefined || !Number.isFinite(edge) || edge < 1) continue;
+      widths.add(Math.ceil(edge));
+      if (edge > 1) widths.add(Math.ceil(edge) - 1);
+      if (widths.size > MAX_WIDTHS) return false;
+    }
+  }
+  if (!lists.size) return false;
+  const classes = [...lists];
   const hidesAt = (w: number) => classes.map((c) => (hidingClass(c, w) ? "1" : "0")).join("");
   const read = new Set([hidesAt(width)]);
-  for (const w of ANY_WIDTH) {
+  for (const w of widths) {
     const hides = hidesAt(w);
     if (read.has(hides)) continue;
     read.add(hides);
