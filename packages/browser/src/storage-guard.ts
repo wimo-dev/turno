@@ -48,8 +48,8 @@ async function webStorage(
   page: Page | undefined,
   held?: Promise<void>,
   scope?: ScriptStart,
-): Promise<GroupRead & { held: boolean }> {
-  if (!page || page.isClosed()) return { local: [], session: [], complete: !scope?.left(page), held: false };
+): Promise<GroupRead & { held: boolean; read: Item[] }> {
+  if (!page || page.isClosed()) return { local: [], session: [], complete: !scope?.left(page), held: false, read: [] };
   let cut = false;
   let missed = false;
   // A read of a page that is navigating waits for its next document: when the script's page
@@ -128,9 +128,16 @@ async function webStorage(
   const wrote = scope?.writes?.written ?? [];
   const kept = (inLocal: boolean) =>
     wrote.filter((w) => w.local === inLocal).map(({ name, value }) => ({ name, value }));
+  const read = {
+    local: [...(local ?? []), ...(group?.local ?? [])],
+    session: [...(session ?? []), ...(group?.session ?? [])],
+  };
+  const written = { local: kept(true), session: kept(false) };
   return {
-    local: [...(local ?? []), ...(group?.local ?? []), ...kept(true)],
-    session: [...(session ?? []), ...(group?.session ?? []), ...kept(false)],
+    local: [...read.local, ...written.local],
+    session: [...read.session, ...written.session],
+    // Apart, for the redactor: what the read found, without what the script wrote.
+    read: [...read.local, ...read.session],
     complete,
     ...(group?.stalled ? { stalled: group.stalled } : {}),
     held: !complete && cut && !missed && !left && (group?.complete ?? true) && !group?.stalled && !scope?.started(),
@@ -663,6 +670,9 @@ export class StorageGuard {
   /** The strings to mask for each value read before, so a read of the same cookies costs no rule work. */
   private readonly known = new Map<string, readonly string[]>();
   private readonly patched = new WeakSet<BrowserContext>();
+  /** The strings of the cookies, and of the web storage, as the last read that got them found them. */
+  private cookieStrings: readonly string[] = [];
+  private storageStrings: readonly string[] = [];
 
   constructor(private readonly redactor: Redactor) {}
 
@@ -677,20 +687,46 @@ export class StorageGuard {
     held?: Promise<void>,
     scope?: ScriptStart,
   ): Promise<StorageSeen> {
-    const [cookies, web] = await Promise.all([
-      (async () => (await context.cookies()) as unknown as StateCookie[])().catch(() => [] as StateCookie[]),
+    let cookiesRead = true;
+    const [cookies, { read, ...web }] = await Promise.all([
+      (async () => (await context.cookies()) as unknown as StateCookie[])().catch(() => {
+        cookiesRead = false;
+        return [] as StateCookie[];
+      }),
       webStorage(page, held, scope),
     ]);
-    for (const c of cookies)
-      this.mask(`c\u0000${c.httpOnly ? 1 : 0}\u0000${c.name}\u0000${c.value}`, () =>
-        cookieMaskReason(c) ? secretStrings(c.value) : [],
-      );
-    for (const i of [...web.local, ...web.session]) this.mask(`s\u0000${i.value}`, () => secretStrings(i.value));
+    if (cookiesRead) {
+      const found: string[] = [];
+      for (const c of cookies)
+        for (const s of this.strings(`c\u0000${c.httpOnly ? 1 : 0}\u0000${c.name}\u0000${c.value}`, () =>
+          cookieMaskReason(c) ? secretStrings(c.value) : [],
+        ))
+          found.push(s);
+      this.cookieStrings = found;
+    }
+    // Every string of the read, each where it came: the cookies, then localStorage and then
+    // sessionStorage, each with what the script wrote there after what the read found.
+    const stream = cookiesRead ? [...this.cookieStrings] : [];
+    for (const i of [...web.local, ...web.session])
+      for (const s of this.strings(`s\u0000${i.value}`, () => secretStrings(i.value))) stream.push(s);
+    this.redactor.maskStream(stream, MASK);
+    const stored: string[] = [];
+    for (const i of read)
+      for (const s of this.strings(`s\u0000${i.value}`, () => secretStrings(i.value))) stored.push(s);
+    if (web.complete) this.storageStrings = stored;
+    // The newest strings of the read are also kept masked until the next read (`maskLive`), oldest
+    // first: what a half of the read that failed found the last time it succeeded (the cookies, or
+    // the web storage of the last read that finished), then the cookies, then the web storage.
+    const before = [...(cookiesRead ? [] : this.cookieStrings), ...(web.complete ? [] : this.storageStrings)];
+    this.redactor.maskLive([...before, ...(cookiesRead ? this.cookieStrings : []), ...stored], MASK);
     return { cookies, ...web };
   }
 
-  /** Hands a value's strings to the redactor (again: the ones still in the browser go last). */
-  private mask(key: string, strings: () => readonly string[]): void {
+  /**
+   * A value's strings to mask, from the cache when it was read before. Forgetting a cached value
+   * only costs working its strings out again: a read hands the redactor what it worked out.
+   */
+  private strings(key: string, strings: () => readonly string[]): readonly string[] {
     let found = this.known.get(key);
     if (!found) {
       found = strings();
@@ -699,7 +735,7 @@ export class StorageGuard {
       if (this.known.size > 8192)
         for (const k of this.known.keys()) if (this.known.delete(k) && this.known.size <= 4096) break;
     }
-    for (const s of found) this.redactor.addMasked(s, MASK);
+    return found;
   }
 
   /** A storage tool's result with its values masked by the rule (short and plain ones too). */

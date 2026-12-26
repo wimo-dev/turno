@@ -294,18 +294,35 @@ function replaceIn(e: Entry, text: string, mark: string): string {
 
 /** Most values read from sensitive fields kept at once; the oldest go first. */
 const MAX_FIELD_VALUES = 256;
-/** Most cookie and storage values masked at once (`storage-mask.ts`); the oldest go first. */
+/** Most cookie, storage and URL strings masked at once (`storage-mask.ts`); the oldest go first. */
 const MAX_MASKED_VALUES = 4096;
+/**
+ * Strings of the guard's latest read also kept masked on top of those (`maskLive`), however many
+ * strings came after the read: the newest of the read. A text holds up to this many more strings,
+ * so this is the only knob of what masking holds and costs: at 0 the same strings are masked as
+ * with `addMasked` alone.
+ */
+const MAX_LIVE_VALUES = 512;
 
 export class Redactor {
   private readonly entries = new Map<string, Entry>();
   private readonly fields = new Set<string>();
-  private readonly masked = new Set<string>();
+  /** The newest strings of the guard's latest read (`maskLive`), masked whatever came after it. */
+  private live = new Set<string>();
+  /** The masked strings in the order they came or came again, oldest first: the oldest go first. */
+  private readonly stale = new Set<string>();
   /** Credentials in the query and fragment of URLs (`url-mask.ts`): masked in every text. */
   private readonly urls: UrlMask;
 
-  /** @param options.markId a new URL mark's id (`url-mask.ts`); random unless a test sets it. */
-  constructor(options: { markId?: () => string } = {}) {
+  /** How many strings of the latest read `maskLive` keeps: `MAX_LIVE_VALUES`. */
+  private readonly maxLive: number;
+
+  /**
+   * @param options.markId a new URL mark's id (`url-mask.ts`); random unless a test sets it.
+   * @param options.liveValues in place of `MAX_LIVE_VALUES`, for a test.
+   */
+  constructor(options: { markId?: () => string; liveValues?: number } = {}) {
+    this.maxLive = options.liveValues ?? MAX_LIVE_VALUES;
     // A value the URL mask learns may hold a vault value's stand-in (`alice.<token>` read as
     // `<stand-in>.<token>`): each piece around the stand-ins that reads as a token is learned, so
     // it is hidden in the page's text too, where the stand-in never shows.
@@ -319,7 +336,7 @@ export class Redactor {
   add(value: string, label: string, ttlMs?: number, now: number = Date.now()): void {
     if (value.length < MIN_LENGTH) return;
     this.fields.delete(value);
-    this.masked.delete(value);
+    this.unmask(value);
     this.entries.set(
       value,
       entry(value, false, true, { label, ...(ttlMs !== undefined ? { until: now + ttlMs } : {}) }),
@@ -343,9 +360,9 @@ export class Redactor {
   addName(value: string, label: string): void {
     if (value.trim().length < MIN_LENGTH) return;
     const known = this.entries.get(value);
-    if (known && !known.word && !this.fields.has(value) && !this.masked.has(value)) return;
+    if (known && !known.word && !this.fields.has(value) && !this.isMasked(value)) return;
     this.fields.delete(value);
-    this.masked.delete(value);
+    this.unmask(value);
     this.entries.set(value, entry(value.trim(), true, true, { label }));
   }
 
@@ -357,8 +374,8 @@ export class Redactor {
   addField(value: string, mark: string, ttlMs?: number, now: number = Date.now()): void {
     if (value.length < MIN_LENGTH) return;
     const known = this.entries.get(value);
-    if (known && !this.fields.has(value) && !this.masked.has(value)) return;
-    this.masked.delete(value);
+    if (known && !this.fields.has(value) && !this.isMasked(value)) return;
+    this.unmask(value);
     this.fields.delete(value);
     this.fields.add(value);
     this.entries.set(
@@ -384,20 +401,71 @@ export class Redactor {
    */
   addMasked(value: string, mark: string, word = false): void {
     if (value.length < MIN_LENGTH) return;
-    if (this.masked.has(value)) {
+    if (this.stale.has(value)) {
       // Seen again: it moves to the end, so the values still in the browser are the last to go.
-      this.masked.delete(value);
-      this.masked.add(value);
+      this.stale.delete(value);
+      this.stale.add(value);
       return;
     }
-    if (this.entries.has(value)) return;
-    this.masked.add(value);
-    this.entries.set(value, entry(value, word, false, { label: "masked value", mark }));
-    for (const old of this.masked) {
-      if (this.masked.size <= MAX_MASKED_VALUES) break;
-      this.masked.delete(old);
-      this.entries.delete(old);
+    if (this.entries.has(value) && !this.live.has(value)) return;
+    if (!this.entries.has(value)) this.entries.set(value, entry(value, word, false, { label: "masked value", mark }));
+    this.stale.add(value);
+    for (const old of this.stale) {
+      if (this.stale.size <= MAX_MASKED_VALUES) break;
+      this.stale.delete(old);
+      if (!this.live.has(old)) this.entries.delete(old);
     }
+  }
+
+  /**
+   * `addMasked` for each of `values` in turn (one read of the browser, oldest first), without the
+   * work for strings that would be dropped before the end: only the last 4,096 distinct ones that
+   * can be masked are added, each where it last came.
+   */
+  maskStream(values: readonly string[], mark: string): void {
+    const tail: string[] = [];
+    const seen = new Set<string>();
+    for (let i = values.length - 1; i >= 0 && tail.length < MAX_MASKED_VALUES; i--) {
+      const value = values[i] ?? "";
+      if (seen.has(value)) continue;
+      seen.add(value);
+      if (value.length < MIN_LENGTH || (this.entries.has(value) && !this.isMasked(value))) continue;
+      tail.push(value);
+    }
+    for (let i = tail.length - 1; i >= 0; i--) this.addMasked(tail[i] ?? "", mark);
+  }
+
+  /**
+   * Keep the newest `MAX_LIVE_VALUES` distinct strings of one read of the browser
+   * (`storage-guard.ts`, oldest first) masked until the next read, whatever is masked after it.
+   * They are masked on top of the strings `addMasked` keeps, so the read keeps them even when
+   * later strings push them out there. A string another kind of entry holds (a vault value, a
+   * sensitive field) keeps that entry. A read that failed in part passes, as its oldest strings,
+   * what that half found the last time it succeeded (the guard does).
+   */
+  maskLive(values: readonly string[], mark: string): void {
+    const live = new Set<string>();
+    for (let i = values.length - 1; i >= 0 && live.size < this.maxLive; i--) {
+      const value = values[i] ?? "";
+      if (live.has(value) || value.length < MIN_LENGTH) continue;
+      if (this.entries.has(value) && !this.isMasked(value)) continue;
+      if (!this.entries.has(value))
+        this.entries.set(value, entry(value, false, false, { label: "masked value", mark }));
+      live.add(value);
+    }
+    for (const value of this.live) if (!live.has(value) && !this.stale.has(value)) this.entries.delete(value);
+    this.live = live;
+  }
+
+  /** Whether `value` is masked as a cookie, storage or URL value. */
+  private isMasked(value: string): boolean {
+    return this.stale.has(value) || this.live.has(value);
+  }
+
+  /** `value` is no longer a masked value (another kind of entry takes it, or it expired). */
+  private unmask(value: string): void {
+    this.live.delete(value);
+    this.stale.delete(value);
   }
 
   /** True when there is something to redact. */
@@ -449,10 +517,10 @@ export class Redactor {
       if (e.until !== undefined && now > e.until) {
         this.entries.delete(value);
         this.fields.delete(value);
-        this.masked.delete(value);
+        this.unmask(value);
         continue;
       }
-      if (!this.masked.has(value)) first.push([value, e]);
+      if (!this.isMasked(value)) first.push([value, e]);
     }
     const markOf = (e: Entry) => e.mark ?? `[vault: ${e.label}]`;
     // Longest first, so a value inside another value is handled by the longer one.
@@ -480,10 +548,13 @@ export class Redactor {
     // place, and the same word in a later URL's names or path (`?api_key=...`, `/admin/`) is not it.
     const later: [string, Entry][] = [];
     const words: [string, Entry][] = [];
-    for (const value of this.masked) {
-      const e = this.entries.get(value);
-      if (e) (e.word ? words : later).push([value, e]);
-    }
+    // `stale` first: most of the strings `live` holds are there too, and are listed once.
+    for (const set of [this.stale, this.live])
+      for (const value of set) {
+        if (set === this.live && this.stale.has(value)) continue;
+        const e = this.entries.get(value);
+        if (e) (e.word ? words : later).push([value, e]);
+      }
     if (later.length) out = replace(out, later, markOf);
     if (!words.length) return out;
     let low: string | undefined;
