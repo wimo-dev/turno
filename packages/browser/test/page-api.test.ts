@@ -310,9 +310,22 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
    * request, 11 s after a navigation.
    */
   const BUSY = `<p id="t">0</p><script>let n = 0; (function f() { document.getElementById("t").textContent = ++n; requestAnimationFrame(f); })();</script>`;
-  /** Runs `step(i)` in every frame for `ms` after the click, then `last()`: the action's own work. */
-  const forFrames = (step: string, last: string, ms = 300) =>
-    `const end = performance.now() + ${ms}; let i = 0; (function g() { if (performance.now() < end) { ${step}; requestAnimationFrame(g); } else { ${last}; } })()`;
+  /**
+   * Runs `step(i)` in every task for `ms` after the click, then `last()`: the action's own work. A
+   * MessageChannel, not requestAnimationFrame or a timer: when Chrome skips frames for 100 ms, a
+   * loop on frames stops, and the quiet rule in action-wait.ts then settles the wait (two ticks
+   * with no change) before `last()`. The wait's tick runs after the page's queued messages, so a
+   * loop on messages changes the page between any two ticks; a timer has its own queue and can
+   * miss two ticks paced by fast frames. The loop stops by itself after `ms` or `steps` steps,
+   * whichever comes first, so it never keeps the page's queue full.
+   */
+  const forFrames = (step: string, last: string, ms = 300, steps = 50_000) =>
+    `const end = performance.now() + ${ms}; let i = 0, k = 0; const c = new MessageChannel(); c.port1.onmessage = () => { if (performance.now() < end && ++k <= ${steps}) { ${step}; c.port2.postMessage(0); } else { c.port1.close(); window.loopEnded = true; ${last}; } }; c.port2.postMessage(0)`;
+  /** The action's loop ended by itself: no message is left in the page's queue. */
+  const loopEnded = (page: Page) =>
+    page.evaluate(() => (window as unknown as { loopEnded?: boolean }).loopEnded, undefined, {
+      isolatedContext: false,
+    });
   /** The busy pages' site: `/api` answers at once. */
   const busySite = async (page: Page, pages: Record<string, string>) => {
     await page.route("https://app.test/**", async (route) => {
@@ -378,6 +391,7 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     const reports: SettleReport[] = [];
     await settleAfter(page, () => page.click("button"), { settle: 3_000, onReport: (r) => reports.push(r) });
     expect(await page.getAttribute("#t", "data-state")).toBe("done");
+    expect(await loopEnded(page)).toBe(true);
     // Settled: the page's own text left out, and not cut at the 3 s ceiling.
     expect(reports[0]).toMatchObject({ outcome: "settled" });
     await page.close();
@@ -403,6 +417,7 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     const reports: SettleReport[] = [];
     await settleAfter(page, () => page.click("button"), { settle: 3_000, onReport: (r) => reports.push(r) });
     expect(await page.getAttribute("#r", "data-state")).toBe("done");
+    expect(await loopEnded(page)).toBe(true);
     const added = await page.evaluate(() => (window as unknown as { added: number }).added, undefined, {
       isolatedContext: false,
     });
