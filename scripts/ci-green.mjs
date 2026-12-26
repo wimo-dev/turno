@@ -10,11 +10,17 @@
  * It finds the ci run of the push of `GITHUB_SHA` to main (the newest, whatever its result) and
  * passes only when that run, in its current attempt, completed with success and its `ci passed`
  * job succeeded. While there is no such run yet, or it is still running, it asks again every
- * 120 seconds until the wait is over (release.yml gives it 150 minutes, as a push's ci on main can
- * take over two hours when macOS runners are scarce). An API call that fails for a while is asked
+ * 120 seconds until the wait is over (release.yml gives it 240 minutes, as a push's ci on main can
+ * take over two hours when macOS runners are scarce, and up to three attempts, see below). An API call that fails for a while is asked
  * again; one that will fail every time (a 4xx other than a rate limit) ends the wait at once. It
  * writes the run id and attempt to `GITHUB_OUTPUT`, for the publish job to check again that they
  * are unchanged.
+ *
+ * A run that failed only because GitHub gave some of its jobs no runner (macOS runners run short,
+ * and GitHub cancels a job it could not place after 15 minutes to an hour) is not a failure yet:
+ * ci-retry.yml runs those jobs again, up to MAX_ATTEMPTS attempts in all, and the wait goes on for
+ * the new attempt. Should none start within RETRY_GRACE_MS of the run's end (ci-retry itself may
+ * wait for a runner), the run counts as failed.
  */
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
@@ -22,6 +28,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 export const PASSED_JOB = "ci passed";
+/** Attempts a ci run on main gets in all when GitHub gives some of its jobs no runner. */
+export const MAX_ATTEMPTS = 3;
+const RETRY_GRACE_MS = 45 * 60_000;
+// The annotation GitHub leaves on a job it cancelled because no runner took it.
+const NO_RUNNER = /\bwas not acquired by Runner\b/;
+const FAILED = ["failure", "cancelled", "timed_out"];
 
 /** A clear answer that ci did not pass, as opposed to an API call that failed and is retried. */
 export class NotGreen extends Error {}
@@ -36,13 +48,36 @@ export function needsProblems(needs, event) {
 }
 
 /** The `gh api` reader: JSON of one path, or of every page of it. */
-function ghApi(path, paginate = false) {
+export function ghApi(path, paginate = false) {
   const args = ["api", path, ...(paginate ? ["--paginate", "--slurp"] : [])];
   return JSON.parse(execFileSync("gh", args, { encoding: "utf8", maxBuffer: 50 * 1024 * 1024 }));
 }
 
+/** The jobs of a run's current attempt. */
+function attemptJobs({ repo, run, api }) {
+  const path = `repos/${repo}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`;
+  return api(path, true).flatMap((page) => page.jobs);
+}
+
+/**
+ * The jobs of a run's current attempt that GitHub gave no runner, by name, when those are all that
+ * failed in it (the ci passed job aside when it ran, since it fails with them); otherwise an empty
+ * list. Such a job ran no step, and GitHub's annotation on it says so.
+ */
+export function runnerCuts({ repo, run, api }) {
+  const failed = attemptJobs({ repo, run, api }).filter(
+    (job) => FAILED.includes(job.conclusion) && !(job.name === PASSED_JOB && job.steps?.length),
+  );
+  for (const job of failed) {
+    if (job.steps?.length) return [];
+    const notes = api(`repos/${repo}/check-runs/${job.id}/annotations?per_page=100`);
+    if (!notes.some((note) => NO_RUNNER.test(note.message ?? ""))) return [];
+  }
+  return failed.map((job) => job.name);
+}
+
 /** One look at ci on `sha`: `{ pass }`, `{ wait }` with the reason, or it throws why it fails. */
-export function look({ repo, sha, api }) {
+export function look({ repo, sha, api, now = Date.now }) {
   const workflow = api(`repos/${repo}/actions/workflows/ci.yml`);
   if (workflow.path !== ".github/workflows/ci.yml")
     throw new NotGreen(`the ci workflow is at ${workflow.path}, not .github/workflows/ci.yml`);
@@ -54,11 +89,19 @@ export function look({ repo, sha, api }) {
   const run = runs.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id)[0];
   const at = `ci run ${run.html_url} (attempt ${run.run_attempt})`;
   if (run.status !== "completed") return { wait: `${at} is ${run.status}` };
-  if (run.conclusion !== "success") throw new NotGreen(`${at} ended with ${run.conclusion}`);
-  const jobs = api(`repos/${repo}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`, true).flatMap(
-    (page) => page.jobs,
-  );
-  const passed = jobs.filter((job) => job.name === PASSED_JOB);
+  if (run.conclusion !== "success") {
+    // As ci-retry.yml, which acts only on a run that ended in failure.
+    const cuts = run.conclusion === "failure" && run.run_attempt < MAX_ATTEMPTS ? runnerCuts({ repo, run, api }) : [];
+    if (!cuts.length) throw new NotGreen(`${at} ended with ${run.conclusion}`);
+    if (now() - Date.parse(run.updated_at) < RETRY_GRACE_MS)
+      return { wait: `${at} got no runner for ${cuts.join(", ")}; ci-retry runs them again` };
+    const grace = `${RETRY_GRACE_MS / 60_000} minutes`;
+    throw new NotGreen(
+      `${at} got no runner for ${cuts.join(", ")}, and no new attempt started within ${grace}: ` +
+        "rerun ci's failed jobs, then this release's",
+    );
+  }
+  const passed = attemptJobs({ repo, run, api }).filter((job) => job.name === PASSED_JOB);
   if (passed.length !== 1 || passed[0].conclusion !== "success")
     throw new NotGreen(
       `${at} has ${passed.length} "${PASSED_JOB}" job(s), ${passed.map((j) => j.conclusion).join(", ") || "none"}`,
@@ -91,7 +134,7 @@ export async function waitForGreen({
   for (;;) {
     let reason;
     try {
-      const seen = look({ repo, sha, api });
+      const seen = look({ repo, sha, api, now });
       if (seen.pass) return seen.pass;
       reason = seen.wait;
     } catch (error) {
