@@ -1,26 +1,5 @@
 [
   {
-    "file": "packages/browser/test/press-key-read-chrome.test.ts",
-    "name": "the focused-field read before a key press > follows the focus into a frame of a frame from another origin, and reads it again when that frame navigates",
-    "tracking": "https://github.com/wimo-dev/turno/issues/702",
-    "pr": null,
-    "added": "2026-12-20"
-  },
-  {
-    "file": "packages/browser/test/eval-smoke.test.ts",
-    "name": "evaluation smoke > finds no automation markers on the probe page",
-    "tracking": "https://github.com/wimo-dev/turno/issues/715",
-    "pr": null,
-    "added": "2026-12-20"
-  },
-  {
-    "file": "packages/browser/test/page-api.test.ts",
-    "name": "turno-browser/page on a real Chrome > ends a click on a page that changes every frame as soon as the click's own request and DOM change are done",
-    "tracking": "https://github.com/wimo-dev/turno/issues/685",
-    "pr": null,
-    "added": "2026-12-20"
-  },
-  {
     "file": "packages/browser/test/browser-tools.test.ts",
     "name": "browser tools on real Chrome > blocks a dedicated and a shared worker's requests too, by type and by pattern",
     "tracking": "https://github.com/wimo-dev/turno/issues/751",
