@@ -1,16 +1,22 @@
 ---
 title: turno 0.14.4
-description: "A delegated write that needs your confirmation, asked through mcpd by a client on MCP 2026-07-28 that declares elicitation, is now refused with a message that says mcpd cannot relay the confirmation on that revision and that the write can be done in the owning profile directly."
+description: "A write that needs your confirmation, sent through mcpd by a client on MCP 2026-07-28 that declares elicitation, now says why it is refused and where to run it."
 product: cli
 version: 0.14.4
 date: 2026-12-26
 ---
 
-A delegated write that needs your confirmation, asked through mcpd by a client on MCP 2026-07-28 that declares elicitation, is now refused with a message that says mcpd cannot relay the confirmation on that revision and that the write can be done in the owning profile directly.
+Only turno-cli changes in this release. turno-browser stays at 0.27.1.
+
+Through the **[accounts bridge](/docs/concepts/profiles#service-accounts-and-the-accounts-bridge)**, a write that needs your confirmation asks for it with MCP elicitation. When the client is on MCP 2026-07-28 and declares elicitation, mcpd cannot relay that confirmation on that revision. Such a write was refused before and still is. The message now says why, and that the write can be done in the owning profile directly.
 
 ## Changes
 
-- A delegated write that needs your confirmation, asked through mcpd by a client on MCP 2026-07-28 that declares elicitation, is now refused with a message that says mcpd cannot relay the confirmation on that revision and that the write can be done in the owning profile directly. Before, the message said the client did not support MCP elicitation. Nothing is run in either case.
+- **Accounts bridge**: a delegated write that needs your confirmation, asked through mcpd by a client on MCP 2026-07-28 that declares elicitation, is now refused with a message that says mcpd cannot relay the confirmation on that revision and that the write can be done in the owning profile directly. Before, the message said the client did not support MCP elicitation. Nothing is run in either case.
+
+## Changed behavior
+
+- **The refusal text for that client changes.** Where the reason said "This client does not support MCP elicitation", it now says "This client uses MCP 2026-07-28 through mcpd, and mcpd cannot relay confirmations on this revision". For a write, the advice at the end also changes, from "do it from a session that supports elicitation, or in the owning profile directly" to "do it in the owning profile directly". The new reason also applies to a delegated read that needs confirmation from the same client. A script that matches the old words for such a client needs the new ones. A client that never declared elicitation keeps the old text.
 
 ## Links
 
