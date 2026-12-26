@@ -1,0 +1,47 @@
+name: ci-retry
+
+# When macOS runners run short, GitHub cancels a queued job it could not place after about an hour
+# ("The job was not acquired by Runner of type hosted even after multiple attempts") and ci on main
+# fails with no test run. When that is the only reason a push's run failed, this runs the failed
+# jobs again, up to three attempts in all (scripts/ci-retry.mjs); the release waits for the new
+# attempt (scripts/ci-green.mjs). Any other failure is left for main-watch to report.
+# It runs on workflow_run, with what the default branch holds: it reads the failed run through the
+# API only, never checking out its code or downloading its artifacts.
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ci-retry-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    name: retry jobs that got no runner
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # run the failed jobs again
+      checks: read # read the annotation that says a job got no runner
+      contents: read # check out the script, from the default branch
+    steps:
+      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+      # A workflow_run checks out the default branch, never the code of the run it retries.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node scripts/ci-retry.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}

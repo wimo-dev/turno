@@ -70,8 +70,10 @@ to `main`, in four jobs:
    `scripts/ci-green.mjs` waits, for up to 150 minutes, until the `ci` run of the push of the
    same commit has passed in its current attempt, with its `ci passed` job, which needs every job
    a push runs. A ci that failed fails this job at once: rerun ci's failed jobs, and once that
-   passes, use "Re-run failed jobs" on the release run. This job has no `id-token` and no
-   secrets.
+   passes, use "Re-run failed jobs" on the release run. The one exception is a run whose only
+   failures are jobs GitHub gave no runner (it cancels a job it could not place after about an
+   hour when macOS runners run short): `ci-retry.yml` runs those jobs again, up to three attempts
+   in all, and this job waits for the new attempt. This job has no `id-token` and no secrets.
 3. **publish**: in the protected `npm` environment, downloads the tarballs, attests them
    (`actions/attest-build-provenance`) and runs `npm publish <tarball> --provenance` for each,
    dependencies first: `release-plan.mjs` lists a package after the workspace packages it
@@ -232,8 +234,9 @@ Releases after that need nothing by hand. The same steps apply to any other new 
   `pull_request_target`, no cache in the release workflow. `zizmor.yml` lints the workflows on
   every change to `.github/`; `scorecard.yml` runs the OpenSSF Scorecard weekly. Harden-Runner,
   by job:
-  - Block mode, with an allow list each: the four jobs of `release.yml`, and the Linux smoke
-    job and the upload job of `standalone.yml`. When one fails with a blocked connection, see
+  - Block mode, with an allow list each: the four jobs of `release.yml`, the jobs of
+    `main-watch.yml` and `ci-retry.yml`, and the Linux smoke job and the upload job of
+    `standalone.yml`. When one fails with a blocked connection, see
     "Egress allow lists" below.
   - Audit mode: the build job and the macOS and Windows smoke jobs of `standalone.yml` (GitHub's
     macOS and Windows runners support only audit mode), and the Linux jobs of `ci.yml`,
