@@ -503,7 +503,7 @@ export function actionCallsOf(subject, steps) {
 }
 
 /** Runs `fn` (an arrow function's source) in the subject's current page and returns the result text. */
-export async function evaluateIn(subject, call, fn) {
+async function evaluateIn(subject, call, fn) {
   const pageId = subject.pageId ? await subject.pageId(call) : undefined;
   const [tool, args] = subject.evaluate(fn, pageId);
   return call(tool, args);

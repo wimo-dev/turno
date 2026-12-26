@@ -1,40 +1,6 @@
 #!/usr/bin/env node
-// A comparative benchmark of browser MCP servers driven by the same real model: the same tasks,
-// the same prompt, the same model and the same Chrome for every server; the only difference is
-// the MCP server. It finds where turno-browser loses and gives the numbers the docs publish.
-//
-//   pnpm build && pnpm bench:compare --install          # once: the pinned servers, outside the repo
-//   pnpm bench:compare                                  # every subject, every task, 3 rounds
-//   pnpm bench:compare --subjects turno-browser,playwright-mcp --tasks form,wikipedia --rounds 1
-//   pnpm bench:compare --model claude-sonnet-5-5 --tasks form,tabs,github --name sonnet
-//   pnpm bench:compare --list                            # subjects and tasks
-//
-// Options:
-//   --install             install the pinned servers (bench/browser/compare) and exit
-//   --subjects-dir <dir>  where they are installed (default: <system temp>/turno-bench-compare-subjects)
-//   --subjects <a,b>      only these subjects (default: all)
-//   --tasks <a,b>         only these tasks (default: the eval's fixture tasks and the public ones)
-//   --rounds <n>          runs of each task per subject (default 3)
-//   --driver <name>       claude-code (default) or codex
-//   --model <id>          the model (default: the driver's, claude-haiku-5-5 for Claude Code)
-//   --skip-context        do not measure what each server's tool definitions weigh in the model's context
-//   --out-dir <dir>       where the report goes (default bench/results)
-//   --name <suffix>       added to the report's file name
-//   --render <file.json>  rewrite that report's markdown from its JSON and exit
-//
-// Every run starts the subject on a throwaway HOME and browser profile (lib/subjects.mjs), opens
-// its browser on a blank fixture page before the clock starts, gives the model the task through
-// the bridge (only the subject's policy tools, the same prompt for all), then checks what the
-// fixture site received, or for a public task the answer and the page the browser ended on. It
-// records success, model turns, tool calls and errors, wall seconds (the CLI included), tokens in
-// (cache included) and out, dollars, result bytes, wrong-element actions on the fixture pages and
-// peak memory. With the context measurement, each server's tool list (and instructions) is also
-// given to the model once with a fixed prompt and no task, and the input tokens are compared with
-// the same call on an empty server: that is what the definitions weigh in every turn.
-//
-// It spends the driver's subscription or API credit: a full run on claude-haiku-5-5 costs a few
-// dollars (the report says how much). It never runs in CI.
-
+// Run isolated browser servers against local fixtures. Use --list for subjects and tasks.
+// CLI drivers spend model credit. Use --subjects and --tasks to select a subset.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus, tmpdir, totalmem } from "node:os";
@@ -42,7 +8,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { auditActions } from "./lib/audit.mjs";
 import { startSite } from "./lib/fixtures.mjs";
-import { PAGE_PROBE, PUBLIC_TASKS, parseProbe } from "./lib/public-tasks.mjs";
+
 import { memorySampler } from "./lib/server.mjs";
 import { median } from "./lib/stats.mjs";
 import {
@@ -50,7 +16,6 @@ import {
   actionCallsOf,
   DEFAULT_SUBJECTS_DIR,
   SUBJECTS,
-  evaluateIn,
   installSubjects,
   installedVersion,
   pinnedVersion,
@@ -58,7 +23,7 @@ import {
   subjectById,
   warmUpSubject,
 } from "./lib/subjects.mjs";
-import { TASKS } from "./lib/tasks.mjs";
+import { comparisonTasks as ALL_TASKS } from "./lib/comparison.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -83,7 +48,6 @@ function fail(msg) {
   process.exit(2);
 }
 
-const ALL_TASKS = [...TASKS, ...PUBLIC_TASKS];
 const dir = values["subjects-dir"];
 
 if (values.list) {
@@ -92,9 +56,8 @@ if (values.list) {
     console.log(
       `  ${s.id.padEnd(30)} ${s.package === "turno-browser" ? "this repository's build" : `${s.package}@${pinnedVersion(s)}`}${s.variant ? " (only with --subjects)" : ""}`,
     );
-  console.log("\nTasks (public ones visit the site named):");
-  for (const t of ALL_TASKS)
-    console.log(`  ${t.id.padEnd(10)} ${t.public ? `${new URL(t.start).host}: ` : ""}${t.title}`);
+  console.log("\nFixture tasks:");
+  for (const t of ALL_TASKS) console.log(`  ${t.id.padEnd(10)} ${t.title}`);
   process.exit(0);
 }
 
@@ -103,10 +66,9 @@ if (values.render) {
   const rep = JSON.parse(readFileSync(values.render, "utf8"));
   for (const x of rep.subjects) x.excluded = subjectById(x.id).excluded;
   // Reports written before every action call was counted get the count from their recorded steps.
-  const fixture = new Set(rep.tasks.filter((t) => !t.start).map((t) => t.id));
+
   for (const r of rep.results)
-    if (r.actionCalls === undefined && fixture.has(r.task))
-      r.actionCalls = actionCallsOf(subjectById(r.subject), r.steps);
+    if (r.actionCalls === undefined) r.actionCalls = actionCallsOf(subjectById(r.subject), r.steps);
   for (const x of rep.subjects) {
     let calls = 0;
     for (const t of rep.tasks) {
@@ -262,7 +224,7 @@ async function runOne({ subject, task, round }) {
     try {
       ctx.answer = await driver.run({
         goal: task.goal,
-        startUrl: task.public ? task.start : `${site.url}${task.start}`,
+        startUrl: `${site.url}${task.start}`,
         agent,
         tools,
         model,
@@ -278,18 +240,13 @@ async function runOne({ subject, task, round }) {
       failure = String(err?.message ?? err);
     }
     const wallMs = Math.round(performance.now() - t0);
-    if (task.public && !failure) {
-      ctx.page = await evaluateIn(subject, server.call, PAGE_PROBE)
-        .then(parseProbe)
-        .catch(() => undefined);
-    }
     const check = failure
       ? { ok: false, detail: failure }
       : await Promise.resolve(task.check(ctx)).catch((err) => ({ ok: false, detail: String(err?.message ?? err) }));
     const peakMiB = await sampler.stop();
     await new Promise((r) => setTimeout(r, 200));
     const summary = agent.summary();
-    const audit = task.public ? [] : auditActions(agent.steps, site.actions);
+    const audit = auditActions(agent.steps, site.actions);
     const count = (o) => audit.filter((a) => a.outcome === o).length;
     const actionsOf = (...o) => audit.filter((a) => o.includes(a.outcome)).reduce((n, a) => n + a.n, 0);
     const toolsCalled = {};
@@ -303,13 +260,14 @@ async function runOne({ subject, task, round }) {
       wallMs,
       calls: summary.calls,
       errors: summary.errors,
+      resultBytes: summary.bytes,
       resultTokens: summary.tokens,
       peakMiB,
       viewport: warm.viewport,
       browser: warm.browser,
       // Checked actions (a batch counts its action steps), and every action call the run made.
       actions: actionsOf("ok", "wrong", "none"),
-      ...(task.public ? {} : { actionCalls: actionsOf("ok", "wrong", "none", "refused", "unnamed") }),
+      actionCalls: actionsOf("ok", "wrong", "none", "refused", "unnamed"),
       wrongElement: count("wrong"),
       ...(count("wrong") ? { wrong: audit.filter((a) => a.outcome === "wrong") } : {}),
       toolsCalled,
@@ -386,6 +344,7 @@ function cell(task, subject) {
     cachedInputTokens: m("cachedInputTokens"),
     outputTokens: m("outputTokens"),
     costUsd: m("costUsd"),
+    resultBytes: spread(measured.map((r) => r.resultBytes)),
     resultTokens: spread(measured.map((r) => r.resultTokens)),
     peakMiB: spread(measured.map((r) => r.peakMiB)),
     actions: measured.reduce((n, r) => n + (r.actions ?? 0), 0),
@@ -458,7 +417,7 @@ const report = {
     viewport: firstOf(s.id, "viewport"),
     excluded: s.excluded,
   })),
-  tasks: tasks.map((t) => ({ id: t.id, title: t.title, ...(t.public ? { start: t.start } : {}) })),
+  tasks: tasks.map((t) => ({ id: t.id, title: t.title })),
   context,
   spentUsd,
   totals: byTotals,
@@ -472,7 +431,7 @@ writeFileSync(join(values["out-dir"], `${file}.md`), markdown(report));
 log(`compare: wrote ${join(values["out-dir"], `${file}.json`)} and .md; spent $${spentUsd.toFixed(2)}`);
 console.log(markdown(report));
 
-/** The driver CLI's version, from `claude --version` or `codex --version`. */
+/** The driver CLI's version, from its version flag. */
 function driverVersion(name) {
   try {
     const bin = name === "codex" ? "codex" : "claude";

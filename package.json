@@ -13,6 +13,7 @@
     "test": "pnpm --filter \"./packages/*\" run test",
     "test:e2e": "pnpm --filter turno-cli run test:e2e",
     "bench:browser": "node bench/browser/eval.mjs",
+    "bench:compare": "node bench/browser/compare.mjs",
     "bench:cache": "node bench/browser/cache.mjs",
     "bench:delta-forms": "node bench/browser/delta-forms.mjs",
     "bench:engines": "node bench/browser/engines.mjs",
