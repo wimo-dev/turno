@@ -71,9 +71,10 @@ to `main`, in four jobs:
    same commit has passed in its current attempt, with its `ci passed` job, which needs every job
    a push runs. A ci that failed fails this job at once: rerun ci's failed jobs, and once that
    passes, use "Re-run failed jobs" on the release run. The one exception is a run whose only
-   failures are jobs GitHub gave no runner (it cancels a job it could not place after about an
-   hour when macOS runners run short): `ci-retry.yml` runs those jobs again, up to three attempts
-   in all, and this job waits for the new attempt. This job has no `id-token` and no secrets.
+   failures are jobs GitHub gave no runner (it cancels a job it could not place after 15 minutes
+   to an hour when macOS runners run short): `ci-retry.yml` runs those jobs again, up to three
+   attempts in all, and this job waits up to 45 minutes for the new attempt. This job has no
+   `id-token` and no secrets.
 3. **publish**: in the protected `npm` environment, downloads the tarballs, attests them
    (`actions/attest-build-provenance`) and runs `npm publish <tarball> --provenance` for each,
    dependencies first: `release-plan.mjs` lists a package after the workspace packages it

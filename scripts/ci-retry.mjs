@@ -1,13 +1,26 @@
 /**
  * ci-retry.yml: when a push's ci run on main failed only because GitHub gave some of its jobs no
- * runner (macOS runners run short, and GitHub cancels a job it could not place after about an
- * hour, with no step run), asks GitHub to run the failed jobs again, the ci passed job with them,
- * up to MAX_ATTEMPTS attempts in all. Any other failure is left as it is, for main-watch to report.
- * The release waits for the new attempt (scripts/ci-green.mjs).
+ * runner (macOS runners run short, and GitHub cancels a job it could not place after 15 minutes to
+ * an hour, with no step run), asks GitHub to run the failed jobs again, the ci passed job with
+ * them, up to MAX_ATTEMPTS attempts in all. Only a run that still matters is retried: the one of
+ * main's tip, or of a commit a release is waiting on (scripts/ci-green.mjs waits for the new
+ * attempt). A newer push's run covers an older commit, and each retry asks the few macOS runners
+ * for more jobs. Any other failure is left as it is. main-watch still reports the cut attempt.
  */
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { ghApi, MAX_ATTEMPTS, runnerCuts } from "./ci-green.mjs";
+
+const WAITING = ["queued", "in_progress", "waiting", "requested", "pending"];
+
+/** Whether the run's commit is main's tip, or a release run of it has not finished. */
+function stillMatters({ repo, run, api }) {
+  if (api(`repos/${repo}/git/ref/heads/main`).object?.sha === run.head_sha) return true;
+  const query = `head_sha=${run.head_sha}&event=push&per_page=20`;
+  return api(`repos/${repo}/actions/workflows/release.yml/runs?${query}`).workflow_runs.some((release) =>
+    WAITING.includes(release.status),
+  );
+}
 
 /** `{ rerun }` with the names of the jobs to run again, or `{ skip }` with the reason. */
 export function decide({ repo, run, attempt, api }) {
@@ -18,7 +31,10 @@ export function decide({ repo, run, attempt, api }) {
     return { skip: `the run is ${run.status}, ${run.conclusion ?? "no conclusion"}` };
   if (run.run_attempt >= MAX_ATTEMPTS) return { skip: `the run is at its last attempt, ${MAX_ATTEMPTS}` };
   const rerun = runnerCuts({ repo, run, api });
-  return rerun.length ? { rerun } : { skip: "a job failed for another reason than a missing runner" };
+  if (!rerun.length) return { skip: "a job failed for another reason than a missing runner" };
+  if (!stillMatters({ repo, run, api }))
+    return { skip: "a newer push to main has its own run, and no release waits on this one" };
+  return { rerun };
 }
 
 function main() {

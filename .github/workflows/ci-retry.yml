@@ -1,10 +1,11 @@
 name: ci-retry
 
-# When macOS runners run short, GitHub cancels a queued job it could not place after about an hour
-# ("The job was not acquired by Runner of type hosted even after multiple attempts") and ci on main
-# fails with no test run. When that is the only reason a push's run failed, this runs the failed
-# jobs again, up to three attempts in all (scripts/ci-retry.mjs); the release waits for the new
-# attempt (scripts/ci-green.mjs). Any other failure is left for main-watch to report.
+# When macOS runners run short, GitHub cancels a queued job it could not place after 15 minutes to
+# an hour ("The job was not acquired by Runner of type hosted even after multiple attempts") and ci
+# on main fails with no test run. When that is the only reason the run of main's tip, or of a
+# commit a release waits on, failed, this runs the failed jobs again, up to three attempts in all
+# (scripts/ci-retry.mjs); the release waits for the new attempt (scripts/ci-green.mjs). Any other
+# failure is left as it is.
 # It runs on workflow_run, with what the default branch holds: it reads the failed run through the
 # API only, never checking out its code or downloading its artifacts.
 on:
@@ -26,9 +27,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      actions: write # run the failed jobs again
+      actions: write # run the failed jobs again, and read the release runs
       checks: read # read the annotation that says a job got no runner
-      contents: read # check out the script, from the default branch
+      contents: read # check out the script, from the default branch, and read main's tip
     steps:
       - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
         with:

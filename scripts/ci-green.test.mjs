@@ -125,7 +125,7 @@ test("a run that failed only for want of a runner is waited for, as ci-retry run
     /got no runner for check \(macos-latest, node 22\)/,
   );
   // No new attempt within the grace, or the last attempt: the run failed.
-  assert.throws(() => look({ repo, sha, api, now: minutesAfter(16) }), NotGreen);
+  assert.throws(() => look({ repo, sha, api, now: minutesAfter(46) }), /no new attempt started within 45 minutes/);
   const last = cutApi({ updated_at: ended, run_attempt: 3 }, [macos], { 5: [NO_RUNNER] });
   assert.throws(() => look({ repo, sha, api: last, now: minutesAfter(2) }), NotGreen);
 });
@@ -138,9 +138,14 @@ test("any other failure beside a missing runner fails the run at once", () => {
     cutApi({ updated_at: ended }, [macos, { id: 8, name: "windows", conclusion: "failure", steps: [] }], {
       5: [NO_RUNNER],
     }),
-    cutApi({ updated_at: ended }, [{ id: 9, name: PASSED_JOB, conclusion: "failure" }]),
+    cutApi({ updated_at: ended }, [{ id: 9, name: PASSED_JOB, conclusion: "failure", steps: [{ name: "check" }] }]),
   ];
   for (const api of failing) assert.throws(() => look({ repo, sha, api, now }), NotGreen);
+  // The ci passed job itself may be the one that got no runner.
+  const passedCut = cutApi({ updated_at: ended }, [{ id: 9, name: PASSED_JOB, conclusion: "cancelled", steps: [] }], {
+    9: [NO_RUNNER],
+  });
+  assert.match(look({ repo, sha, api: passedCut, now }).wait, /got no runner for ci passed/);
 });
 
 // Jobs that run only for a pull request or a merge group, and so are skipped on a push. Every

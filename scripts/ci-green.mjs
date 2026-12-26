@@ -17,10 +17,10 @@
  * are unchanged.
  *
  * A run that failed only because GitHub gave some of its jobs no runner (macOS runners run short,
- * and GitHub cancels a job it could not place after about an hour) is not a failure yet:
+ * and GitHub cancels a job it could not place after 15 minutes to an hour) is not a failure yet:
  * ci-retry.yml runs those jobs again, up to MAX_ATTEMPTS attempts in all, and the wait goes on for
- * the new attempt. Should none start within RETRY_GRACE_MS of the run's end, the run counts as
- * failed.
+ * the new attempt. Should none start within RETRY_GRACE_MS of the run's end (ci-retry itself may
+ * wait for a runner), the run counts as failed.
  */
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
@@ -30,7 +30,7 @@ import { pathToFileURL } from "node:url";
 export const PASSED_JOB = "ci passed";
 /** Attempts a ci run on main gets in all when GitHub gives some of its jobs no runner. */
 export const MAX_ATTEMPTS = 3;
-const RETRY_GRACE_MS = 15 * 60_000;
+const RETRY_GRACE_MS = 45 * 60_000;
 // The annotation GitHub leaves on a job it cancelled because no runner took it.
 const NO_RUNNER = /\bwas not acquired by Runner\b/;
 const FAILED = ["failure", "cancelled", "timed_out", "startup_failure"];
@@ -61,12 +61,12 @@ function attemptJobs({ repo, run, api }) {
 
 /**
  * The jobs of a run's current attempt that GitHub gave no runner, by name, when those are all that
- * failed in it (the ci passed job aside, which fails with them); otherwise an empty list. Such a
- * job ran no step, and GitHub's annotation on it says so.
+ * failed in it (the ci passed job aside when it ran, since it fails with them); otherwise an empty
+ * list. Such a job ran no step, and GitHub's annotation on it says so.
  */
 export function runnerCuts({ repo, run, api }) {
   const failed = attemptJobs({ repo, run, api }).filter(
-    (job) => FAILED.includes(job.conclusion) && job.name !== PASSED_JOB,
+    (job) => FAILED.includes(job.conclusion) && !(job.name === PASSED_JOB && job.steps?.length),
   );
   for (const job of failed) {
     if (job.steps?.length) return [];
@@ -91,9 +91,14 @@ export function look({ repo, sha, api, now = Date.now }) {
   if (run.status !== "completed") return { wait: `${at} is ${run.status}` };
   if (run.conclusion !== "success") {
     const cuts = run.run_attempt < MAX_ATTEMPTS ? runnerCuts({ repo, run, api }) : [];
-    if (cuts.length && now() - Date.parse(run.updated_at) < RETRY_GRACE_MS)
+    if (!cuts.length) throw new NotGreen(`${at} ended with ${run.conclusion}`);
+    if (now() - Date.parse(run.updated_at) < RETRY_GRACE_MS)
       return { wait: `${at} got no runner for ${cuts.join(", ")}; ci-retry runs them again` };
-    throw new NotGreen(`${at} ended with ${run.conclusion}`);
+    const grace = `${RETRY_GRACE_MS / 60_000} minutes`;
+    throw new NotGreen(
+      `${at} got no runner for ${cuts.join(", ")}, and no new attempt started within ${grace}: ` +
+        "rerun ci's failed jobs, then this release's",
+    );
   }
   const passed = attemptJobs({ repo, run, api }).filter((job) => job.name === PASSED_JOB);
   if (passed.length !== 1 || passed[0].conclusion !== "success")
