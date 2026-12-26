@@ -52,16 +52,16 @@
     "prepack": "pnpm run build && node ../../scripts/shrinkwrap.mjs . && cp ../../LICENSE ../../NOTICE ."
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "smol-toml": "1.9.1",
     "turno-core": "workspace:*"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "turno-browser": "workspace:*",
     "turno-fonts": "workspace:*",
-    "typescript": "^7.0.2",
-    "vitest": "^5.1.0"
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   },
   "os": [
     "darwin",

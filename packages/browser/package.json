@@ -59,16 +59,16 @@
     "prepack": "pnpm run build && node ../../scripts/shrinkwrap.mjs . && node ../../scripts/readme-for-npm.mjs README.md && cp ../../LICENSE ../../NOTICE ."
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "patchright-core": "1.66.1",
-    "tldts": "7.6.7",
+    "tldts": "7.6.9",
     "turno-core": "workspace:*"
   },
   "devDependencies": {
-    "@simplewebauthn/server": "14.1.0",
-    "@types/node": "^26.6.6",
-    "typescript": "^7.0.2",
-    "vitest": "^5.1.0"
+    "@simplewebauthn/server": "14.2.1",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   },
   "publishConfig": {
     "access": "public",
