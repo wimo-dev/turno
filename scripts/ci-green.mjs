@@ -6,10 +6,12 @@
  * must be `success`, as on any event but a pull request or a merge group, which also accept
  * `skipped`, for the lines only main runs (Windows on Node 22) and the jobs a merge group leaves out.
  *
- * `node scripts/ci-green.mjs release --wait <minutes>`: release.yml, before the npm approval.
- * It finds the ci run of the push of `GITHUB_SHA` to main (the newest, whatever its result) and
- * passes only when that run, in its current attempt, completed with success and its `ci passed`
- * job succeeded. While there is no such run yet, or it is still running, it asks again every
+ * `node scripts/ci-green.mjs release --wait <minutes> [--sha <commit>]`: release.yml, before the
+ * npm approval. It finds the ci run of the push of the commit to main (`--sha`, the commit the
+ * release packs, or else `GITHUB_SHA`; the newest run, whatever its result) and passes only when
+ * that run, in its current attempt, completed with success and its `ci passed` job succeeded.
+ * A commit older than `GITHUB_SHA` that has no such run never gets one (it reached main inside a
+ * push of later commits, such as a merge queue group), so that fails at once. While there is no such run yet, or it is still running, it asks again every
  * 120 seconds until the wait is over (release.yml gives it 240 minutes, as a push's ci on main can
  * take over two hours when macOS runners are scarce, and up to three attempts, see below). An API call that fails for a while is asked
  * again; one that will fail every time (a 4xx other than a rate limit) ends the wait at once. It
@@ -76,8 +78,12 @@ export function runnerCuts({ repo, run, api }) {
   return failed.map((job) => job.name);
 }
 
-/** One look at ci on `sha`: `{ pass }`, `{ wait }` with the reason, or it throws why it fails. */
-export function look({ repo, sha, api, now = Date.now }) {
+/**
+ * One look at ci on `sha`: `{ pass }`, `{ wait }` with the reason, or it throws why it fails.
+ * `older`: `sha` is older than the push that started the release, so its push, and the ci run of
+ * that push if there is one, came before.
+ */
+export function look({ repo, sha, api, now = Date.now, older = false }) {
   const workflow = api(`repos/${repo}/actions/workflows/ci.yml`);
   if (workflow.path !== ".github/workflows/ci.yml")
     throw new NotGreen(`the ci workflow is at ${workflow.path}, not .github/workflows/ci.yml`);
@@ -85,6 +91,11 @@ export function look({ repo, sha, api, now = Date.now }) {
   const runs = api(`repos/${repo}/actions/workflows/${workflow.id}/runs?${query}`).workflow_runs.filter(
     (run) => run.head_sha === sha && run.event === "push" && run.head_repository?.full_name === repo,
   );
+  if (!runs.length && older)
+    throw new NotGreen(
+      `no ci run of a push of ${sha} to main: it reached main in one push with later commits, so ci never ` +
+        "ran on its tree; merge the version pull request on its own, in a merge queue group of one",
+    );
   if (!runs.length) return { wait: `no ci run of a push of ${sha} to main yet` };
   const run = runs.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id)[0];
   const at = `ci run ${run.html_url} (attempt ${run.run_attempt})`;
@@ -125,6 +136,7 @@ export async function waitForGreen({
   repo,
   sha,
   waitMs,
+  older = false,
   api = ghApi,
   pause = sleep,
   now = Date.now,
@@ -134,7 +146,7 @@ export async function waitForGreen({
   for (;;) {
     let reason;
     try {
-      const seen = look({ repo, sha, api, now });
+      const seen = look({ repo, sha, api, now, older });
       if (seen.pass) return seen.pass;
       reason = seen.wait;
     } catch (error) {
@@ -149,20 +161,40 @@ export async function waitForGreen({
   }
 }
 
-async function main([mode, flag, value]) {
+/**
+ * The options of `release --wait <minutes> [--sha <commit>]`: the repository, the commit to check,
+ * whether it is older than `GITHUB_SHA`, and the wait. Throws the usage on anything else.
+ */
+export function releaseOptions(args, env) {
+  const usage = "usage: ci-green.mjs needs | ci-green.mjs release --wait <minutes> [--sha <commit>]";
+  const [mode, ...rest] = args;
+  const flags = {};
+  for (let i = 0; i < rest.length; i += 2) {
+    if (!["--wait", "--sha"].includes(rest[i]) || rest[i + 1] === undefined || rest[i] in flags) throw new Error(usage);
+    flags[rest[i]] = rest[i + 1];
+  }
+  const minutes = Number(flags["--wait"]);
+  if (mode !== "release" || flags["--wait"] === undefined || !Number.isFinite(minutes) || minutes < 0)
+    throw new Error(usage);
+  const { GITHUB_REPOSITORY: repo, GITHUB_SHA: head } = env;
+  if (!repo || !head) throw new Error("GITHUB_REPOSITORY and GITHUB_SHA must be set");
+  const sha = flags["--sha"] ?? head;
+  if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(`not a full commit id: '${sha}'`);
+  return { repo, sha, older: sha !== head, waitMs: minutes * 60_000 };
+}
+
+async function main(args) {
+  const [mode] = args;
   if (mode === "needs") {
     const problems = needsProblems(JSON.parse(process.env.NEEDS ?? "{}"), process.env.GITHUB_EVENT_NAME);
     if (problems.length) throw new Error(`not every job passed:\n${problems.join("\n")}`);
     console.log("every job passed");
     return;
   }
-  const minutes = Number(value);
-  if (mode !== "release" || flag !== "--wait" || !Number.isFinite(minutes) || minutes < 0)
-    throw new Error("usage: ci-green.mjs needs | ci-green.mjs release --wait <minutes>");
-  const { GITHUB_REPOSITORY: repo, GITHUB_SHA: sha, GITHUB_OUTPUT: output } = process.env;
-  if (!repo || !sha) throw new Error("GITHUB_REPOSITORY and GITHUB_SHA must be set");
-  const run = await waitForGreen({ repo, sha, waitMs: minutes * 60_000 });
-  console.log(`ci is green on ${sha}: ${run.url} (attempt ${run.attempt})`);
+  const options = releaseOptions(args, process.env);
+  const run = await waitForGreen(options);
+  console.log(`ci is green on ${options.sha}: ${run.url} (attempt ${run.attempt})`);
+  const output = process.env.GITHUB_OUTPUT;
   if (output) appendFileSync(output, `ci-run=${run.id}\nci-attempt=${run.attempt}\n`);
 }
 

@@ -97,6 +97,16 @@ export function releaseNotes({ changelog, name, version, hasPage }) {
   return `${page}\n\n${section}\n\nA CycloneDX SBOM is attached.\n`;
 }
 
+/** Whether npm has this version of the package. */
+export function onNpm(name, version) {
+  try {
+    execFileSync("npm", ["view", `${name}@${version}`, "version"], { stdio: ["ignore", "pipe", "ignore"] });
+    return true;
+  } catch {
+    return false; // E404: not published yet
+  }
+}
+
 const isMain = process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) main();
 
@@ -104,15 +114,6 @@ function main() {
   const root = new URL("..", import.meta.url).pathname;
   const out = resolve(process.argv[2] ?? "release");
   mkdirSync(out, { recursive: true });
-
-  function onNpm(name, version) {
-    try {
-      execFileSync("npm", ["view", `${name}@${version}`, "version"], { stdio: ["ignore", "pipe", "ignore"] });
-      return true;
-    } catch {
-      return false; // E404: not published yet
-    }
-  }
 
   const pageFile = (name, version) => {
     const product = PAGE_PRODUCTS[name];

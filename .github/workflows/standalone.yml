@@ -31,6 +31,11 @@ on:
         required: false
         type: string
         default: ""
+      ref:
+        description: commit to check out (release.yml passes the commit it packed); empty for the run's own
+        required: false
+        type: string
+        default: ""
   workflow_dispatch:
     inputs:
       version:
@@ -76,6 +81,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
       - id: pin
         name: Pinned Node.js release (a SEA blob only loads in the release that wrote it)
         run: echo "node=$(jq -r .version scripts/standalone-node.json)" >> "$GITHUB_OUTPUT"
@@ -146,6 +152,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
           sparse-checkout: scripts/standalone-smoke.mjs
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

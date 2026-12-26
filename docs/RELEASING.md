@@ -67,13 +67,22 @@ to `main`, in four jobs:
    per-task table. If the extra tokens are in the tasks the change touched and nothing else
    moved, merge the version pull request anyway and say in it which change accounts for the
    difference. The next version is then measured against the new baseline on npm.
-2. **build** (after that pull request is merged): `pnpm check:static` (types, lint and the
-   repository checks; the test suites ran in `ci` on the same push), `pnpm pack:check`, then
-   `scripts/release-plan.mjs` packs every public package whose version is not on npm yet and
-   writes a CycloneDX SBOM per package. Before the tarballs go up as a workflow artifact,
-   `scripts/ci-green.mjs` waits, for up to 240 minutes, until the `ci` run of the push of the
-   same commit has passed in its current attempt, with its `ci passed` job, which needs every job
-   a push runs. A ci that failed fails this job at once: rerun ci's failed jobs, and once that
+2. **build** (after that pull request is merged): `scripts/release-commit.mjs` finds, for each
+   public package whose version is not on npm yet, the last commit that changed the `version`
+   field of its `package.json` (the version commit), and the job checks out that commit. So a
+   release run started by any later push packs the version commit's tree, never what was merged
+   after it, and other pull requests can merge while a release waits. When those packages had
+   their versions set by different commits, the job stops and names each package with its
+   commit: version them again in one version pull request. Then, on that tree,
+   `pnpm check:static` (types, lint and the repository checks; the test suites ran in `ci` on the
+   push of that commit), `pnpm pack:check`, and `scripts/release-plan.mjs` packs every public
+   package whose version is not on npm yet and writes a CycloneDX SBOM per package; the job
+   checks that these are the packages release-commit.mjs found. Before the tarballs go up as a
+   workflow artifact, `scripts/ci-green.mjs` waits, for up to 240 minutes, until the `ci` run of
+   the push of the version commit has passed in its current attempt, with its `ci passed` job,
+   which needs every job a push runs. The version commit must reach main in a push of its own (a
+   merge queue group of one): one that reached main with later commits has no `ci` run of its
+   own, and the job fails at once. A ci that failed fails this job at once: rerun ci's failed jobs, and once that
    passes, use "Re-run failed jobs" on the release run. The one exception is a run whose only
    failures are jobs GitHub gave no runner (it cancels a job it could not place after 15 minutes
    to an hour when macOS runners run short): `ci-retry.yml` runs those jobs again, up to three
@@ -86,7 +95,8 @@ to `main`, in four jobs:
    before turno-cli, which drives it through its published API), and the job stops at
    the first failure, so a dependent is never published without its dependency. It does not check out the repository, install anything or use a cache,
    so no project or dependency code runs where the publish token lives.
-4. **tag**: creates the `name@version` git tags and GitHub releases, with the SBOM attached.
+4. **tag**: creates the `name@version` git tags, on the version commit, and GitHub releases,
+   with the SBOM attached.
    Each release's notes are its package's `CHANGELOG.md` section for that version, under a
    link to that package's release page on its product's site (or to that product's list of
    releases when the package has no page for that version; turno-core and turno-fonts never do,

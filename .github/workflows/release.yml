@@ -3,7 +3,9 @@ name: release
 # Three jobs, so the one that can publish never runs project code (the lesson of the
 # 2026-05 Mini Shai-Hulud attack):
 #   version  with pending changesets, opens or updates the "Version packages" pull request.
-#   build    after that pull request is merged: checks, packs every unpublished package
+#   build    after that pull request is merged: finds the commit that set the versions not on
+#            npm yet (scripts/release-commit.mjs) and checks out that commit, whatever was
+#            merged after it; checks, packs every unpublished package
 #            (prepack writes its npm-shrinkwrap.json; pack:check verifies it and that nothing
 #            in the published tree has an install script), writes an SBOM per package,
 #            uploads them as an artifact. No id-token, no secrets.
@@ -83,10 +85,11 @@ jobs:
       checks: read # tell a job GitHub gave no runner from one that failed (scripts/ci-green.mjs)
     outputs:
       count: ${{ steps.plan.outputs.count }}
+      sha: ${{ steps.commit.outputs.sha }}
       ci-run: ${{ steps.ci.outputs.ci-run }}
       ci-attempt: ${{ steps.ci.outputs.ci-attempt }}
     steps:
-      # Block mode: checkout (github.com), pnpm, the install and release-plan's
+      # Block mode: checkout (github.com), pnpm, the install and release-commit's and release-plan's
       # `npm view` (registry.npmjs.org), tool downloads as in the version job, and the ci check
       # (api.github.com).
       - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
@@ -103,10 +106,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+          # Every commit: the commit that set a version can be any number of commits behind this
+          # push, and release-commit.mjs refuses a shallow history rather than guess.
+          fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
+      # The release is the tree of the commit that set the versions not on npm yet, not this push's:
+      # a pull request merged after the version pull request must not ship under its version. It
+      # stops when those versions were set by different commits. When every version is on npm, sha is
+      # empty and the steps below check this push's tree, as before, and publish nothing.
+      - id: commit
+        run: node scripts/release-commit.mjs
+      - if: steps.commit.outputs.sha != ''
+        env:
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: git checkout --detach "$SHA"
+      # After the checkout, so pnpm is the version that tree's packageManager names.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
       # turno-core resolves through its dist/ exports, so the packages are built before the
       # type check, as in ci.yml.
@@ -117,7 +134,21 @@ jobs:
       - run: pnpm pack:check
       - id: plan
         run: node scripts/release-plan.mjs release
-      # Every job of ci on the push of this commit passed, in its current attempt. It waits for ci
+      # What that tree packs is exactly what release-commit.mjs found missing from npm, by name and
+      # version: a package that tree has but this push has made private or removed stops the release.
+      - name: The plan is the packages not on npm
+        env:
+          EXPECTED: ${{ steps.commit.outputs.packages }}
+        run: |
+          want=$(jq -c 'sort_by(.name)' <<<"$EXPECTED")
+          got=$(jq -c 'map({name, version}) | sort_by(.name)' release/plan.json)
+          if [ "$got" != "$want" ]; then
+            echo "release-plan.mjs packed: $got" >&2
+            echo "not on npm:              $want" >&2
+            exit 1
+          fi
+      # Every job of ci on the push of the commit packed above passed, in its current attempt (a
+      # commit that reached main inside a push of later commits has no such run, and fails at once). It waits for ci
       # to finish, for up to 240 minutes: a push's ci on main has taken from about half an hour to
       # over two, most of it waiting for macOS runners, and up to three attempts when ci-retry.yml
       # runs again the jobs GitHub gave no runner. Waiting longer costs nothing, since a ci that
@@ -127,9 +158,10 @@ jobs:
       # mechanical.
       - id: ci
         if: steps.plan.outputs.count != '0'
-        run: node scripts/ci-green.mjs release --wait 240
+        run: node scripts/ci-green.mjs release --wait 240 --sha "$SHA"
         env:
           GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.commit.outputs.sha }}
       - if: steps.plan.outputs.count != '0'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -172,19 +204,22 @@ jobs:
       # ci on this commit is still the run and attempt that passed before the approval. A ci rerun
       # during the wait fails this step: re-run the release once that rerun passes. It comes first,
       # so a release that stops here has attested and published nothing. The run is
-      # checked to be the push of this very commit, since the build job that named it ran project
-      # code. No checkout here, so no script.
+      # checked to be the push to main of the very commit the build job packed (the version
+      # commit), since the build job that named both ran project code. No checkout here, so no
+      # script.
       - name: ci still passed
         env:
           GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.build.outputs.sha }}
           RUN: ${{ needs.build.outputs.ci-run }}
           ATTEMPT: ${{ needs.build.outputs.ci-attempt }}
         run: |
           for n in "$RUN" "$ATTEMPT"; do
             case "$n" in ''|*[!0-9]*) echo "no ci run and attempt from the build job: '$RUN' '$ATTEMPT'" >&2; exit 1 ;; esac
           done
-          now=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '"\(.head_sha) \(.event) \(.path) \(.head_repository.full_name) \(.run_attempt) \(.status) \(.conclusion)"')
-          want="$GITHUB_SHA push .github/workflows/ci.yml $GITHUB_REPOSITORY $ATTEMPT completed success"
+          if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then echo "no commit from the build job: '$SHA'" >&2; exit 1; fi
+          now=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '"\(.head_sha) \(.event) \(.path) \(.head_branch) \(.head_repository.full_name) \(.run_attempt) \(.status) \(.conclusion)"')
+          want="$SHA push .github/workflows/ci.yml main $GITHUB_REPOSITORY $ATTEMPT completed success"
           if [ "$now" != "$want" ]; then
             echo "ci run $RUN should be: $want" >&2
             echo "it is now:              $now" >&2
@@ -215,7 +250,7 @@ jobs:
 
   tag:
     name: git tags and releases
-    needs: publish
+    needs: [build, publish]
     runs-on: ubuntu-latest
     permissions:
       contents: write # create tags and releases
@@ -233,12 +268,13 @@ jobs:
         with:
           name: release
           path: release
+      # The tags point at the commit the tarballs were packed from, not this push's.
       - name: Tag and release what was published
         id: tag
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
+          SHA: ${{ needs.build.outputs.sha }}
         working-directory: release
         run: |
           for row in $(jq -c '.[]' plan.json); do
@@ -255,7 +291,7 @@ jobs:
 
   standalone:
     name: standalone executables
-    needs: tag
+    needs: [build, tag]
     if: needs.tag.outputs.browser-version != ''
     permissions:
       contents: write # upload the archives to the turno-browser release
@@ -267,12 +303,15 @@ jobs:
     with:
       version: ${{ needs.tag.outputs.browser-version }}
       release-artifact: release
+      ref: ${{ needs.build.outputs.sha }}
 
   registry:
     name: MCP Registry entry
-    needs: tag
+    needs: [build, tag]
     if: needs.tag.outputs.browser-version != ''
     permissions:
       id-token: write # sign in to the MCP Registry
       contents: read # check out server.json
     uses: ./.github/workflows/registry.yml # zizmor: ignore[self-repository]
+    with:
+      ref: ${{ needs.build.outputs.sha }}

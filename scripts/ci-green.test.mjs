@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { look, NotGreen, needsProblems, PASSED_JOB, waitForGreen } from "./ci-green.mjs";
+import { look, NotGreen, needsProblems, PASSED_JOB, releaseOptions, waitForGreen } from "./ci-green.mjs";
 
 const repo = "owner/repo";
 const sha = "a".repeat(40);
@@ -77,6 +77,48 @@ test("a run of another commit, event or repository never counts", () => {
     run({ head_repository: { full_name: "fork/repo" } }),
   ];
   assert.match(look({ repo, sha, api: fakeApi(runs) }).wait, /no ci run/);
+});
+
+test("release: checks the commit of --sha, or else GITHUB_SHA, and knows when it is the older one", () => {
+  const env = { GITHUB_REPOSITORY: repo, GITHUB_SHA: sha };
+  const version = "b".repeat(40);
+  assert.deepEqual(releaseOptions(["release", "--wait", "240"], env), {
+    repo,
+    sha,
+    older: false,
+    waitMs: 240 * 60_000,
+  });
+  assert.deepEqual(releaseOptions(["release", "--wait", "240", "--sha", version], env), {
+    repo,
+    sha: version,
+    older: true,
+    waitMs: 240 * 60_000,
+  });
+  assert.equal(releaseOptions(["release", "--sha", sha, "--wait", "1"], env).older, false);
+  for (const args of [["release"], ["release", "--sha", version], ["release", "--wait", "x"], ["release", "--wait"]])
+    assert.throws(() => releaseOptions(args, env), /usage/);
+  assert.throws(() => releaseOptions(["release", "--wait", "1", "--sha", "main"], env), /not a full commit id/);
+  assert.throws(() => releaseOptions(["release", "--wait", "1"], { GITHUB_REPOSITORY: repo }), /must be set/);
+});
+
+test("an older commit with no ci run of its push fails at once: it never gets one", async () => {
+  const none = fakeApi(() => []);
+  assert.throws(
+    () => look({ repo, sha, api: none, older: true }),
+    /no ci run of a push of a{40} to main: .*on its own/,
+  );
+  assert.match(look({ repo, sha, api: none }).wait, /no ci run/);
+  let clock = 0;
+  const pause = async (ms) => {
+    clock += ms;
+  };
+  await assert.rejects(
+    waitForGreen({ repo, sha, older: true, waitMs: 60 * 60_000, api: none, pause, now: () => clock, log: () => {} }),
+    NotGreen,
+  );
+  assert.equal(clock, 0);
+  // When its push has a run, an older commit is checked as any other.
+  assert.equal(look({ repo, sha, api: fakeApi(() => [run()]), older: true }).pass.id, 1);
 });
 
 test("waits while ci runs, then passes; gives up with the reason when the wait is over", async () => {
