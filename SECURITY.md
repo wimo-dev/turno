@@ -514,8 +514,10 @@ carries a CycloneDX SBOM. Details: [docs/RELEASING.md](docs/RELEASING.md).
 
 To verify what you installed:
 
-- On npmjs.com, each version shows its provenance: the commit and the workflow run that built
-  it.
+- On npmjs.com, each version shows its provenance: the workflow run that published it and the
+  commit of the push that started that run. The tarball was packed from the version commit,
+  the one its `name@version` git tag points at: the same commit, or an older one when a later
+  push's run released it.
 - `npm pack turno-cli@<version>`, then
   `gh attestation verify turno-cli-<version>.tgz --repo wimo-dev/turno`, checks that tarball
   against the build attestation of the release.

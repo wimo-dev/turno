@@ -100,7 +100,8 @@ export function releaseNotes({ changelog, name, version, hasPage }) {
 /** Whether npm has this version of the package. */
 export function onNpm(name, version) {
   try {
-    execFileSync("npm", ["view", `${name}@${version}`, "version"], { stdio: ["ignore", "pipe", "ignore"] });
+    const args = ["view", `${name}@${version}`, "version"];
+    execFileSync("npm", args, { stdio: ["ignore", "pipe", "ignore"] });
     return true;
   } catch {
     return false; // E404: not published yet

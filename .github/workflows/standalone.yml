@@ -32,7 +32,8 @@ on:
         type: string
         default: ""
       ref:
-        description: commit to check out (release.yml passes the commit it packed); empty for the run's own
+        # release.yml passes the commit it packed; empty for the run's own commit.
+        description: commit to check out
         required: false
         type: string
         default: ""

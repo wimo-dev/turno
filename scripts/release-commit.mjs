@@ -6,19 +6,24 @@
 // Run from a checkout with the full history. Writes to GITHUB_OUTPUT:
 //   sha=<commit>, empty when every version is on npm (nothing to release)
 //   packages=[{"name","version"}] of the packages to release, sorted by name
-// Stops when the packages to release had their versions set by different commits: no single
-// tree then holds the versions to publish.
+// and, when there is a commit to release, that commit, the packages and a link to the commit's
+// ci run to GITHUB_STEP_SUMMARY, for the person who approves the npm deployment (GH_TOKEN reads
+// the run). Stops when the packages to release had their versions set by different commits: no
+// single tree then holds the versions to publish.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ghApi } from "./ci-green.mjs";
 import { onNpm } from "./release-plan.mjs";
 
 /**
  * The last commit that changed a package's version. `history` lists, newest first, each commit
  * that touched the package.json with the version the file holds after it (undefined where the
  * commit deleted it). Edits that leave the version as it was are passed over. The oldest commit
- * counts as a change, since it created the file. Undefined for an empty history.
+ * counts as a change, since it created the file, unless it is marked `moved`: the file came
+ * there from another path, whose history this does not follow, so it throws.
+ * Undefined for an empty history.
  */
 export function versionCommit(history) {
   let newer;
@@ -26,6 +31,11 @@ export function versionCommit(history) {
     if (newer && entry.version !== newer.version) return newer.commit;
     newer = entry;
   }
+  if (newer?.moved)
+    throw new Error(
+      `${newer.path} was moved there in ${newer.commit}, and the commit that set its version ` +
+        "may be older, under its earlier path: version the package again after the move",
+    );
   return newer?.commit;
 }
 
@@ -38,48 +48,87 @@ export function releaseCommit(unpublished) {
   if (!unpublished.length) return undefined;
   const commits = new Set(unpublished.map((pkg) => pkg.commit));
   if (commits.size === 1 && unpublished[0].commit) return unpublished[0].commit;
-  const lines = unpublished.map((pkg) => `  ${pkg.name}@${pkg.version}: ${pkg.commit ?? "no commit found"}`);
+  const row = (pkg) => `  ${pkg.name}@${pkg.version}: ${pkg.commit ?? "none found"}`;
+  const rows = unpublished.map(row);
   throw new Error(
-    "the packages not on npm had their versions set by different commits, so no single tree holds " +
-      `the versions to publish:\n${lines.join("\n")}\n` +
-      "Release them from one version commit: version the packages again in one version pull request.",
+    "the packages not on npm had their versions set by different commits, so no single tree " +
+      `holds the versions to publish:\n${rows.join("\n")}\n` +
+      "Release them from one version commit: version them again in one version pull request.",
   );
 }
 
-/** Runs git in `cwd` and returns its output. */
+/** Runs git in `cwd` and returns its output; a failure throws with git's stderr. */
 function git(cwd, args) {
-  return execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 50 * 1024 * 1024 });
+  const options = { cwd, encoding: "utf8", maxBuffer: 50 * 1024 * 1024 };
+  return execFileSync("git", args, { ...options, stdio: ["ignore", "pipe", "pipe"] });
 }
+
+const lines = (text) => text.split("\n").filter(Boolean);
 
 /**
  * The history of one file for versionCommit, read lazily: the commits that touched it, newest
- * first, each with the version in the file after that commit.
+ * first, each with the version in the file after that commit. The oldest is marked `moved` when
+ * git sees the file there as a rename of another path.
  */
 export function* versionHistory(cwd, path) {
-  for (const commit of git(cwd, ["log", "--format=%H", "--", path]).split("\n").filter(Boolean)) {
-    let version;
-    try {
-      version = JSON.parse(git(cwd, ["show", `${commit}:${path}`])).version;
-    } catch (error) {
-      // The commit deleted the file; any other failure is real.
-      if (!/does not exist|exists on disk, but not in/.test(String(error.stderr ?? error.message))) throw error;
+  const commits = lines(git(cwd, ["log", "--format=%H", "--", path]));
+  for (const [i, commit] of commits.entries()) {
+    // Empty when the commit deleted the file. Asked of the tree, not read from an error message.
+    const present = git(cwd, ["ls-tree", "--name-only", commit, "--", path]).trim() === path;
+    const file = present ? git(cwd, ["show", `${commit}:${path}`]) : undefined;
+    const version = file === undefined ? undefined : JSON.parse(file).version;
+    if (i < commits.length - 1) {
+      yield { commit, version };
+      continue;
     }
-    yield { commit, version };
+    const followed = lines(git(cwd, ["log", "--follow", "--format=%H", "--", path]));
+    yield { commit, version, path, moved: followed.length > commits.length };
   }
 }
 
 /** The packages in packages/ not on npm, each with the commit that set its version. */
 export function unpublishedPackages(root, published = onNpm) {
   if (git(root, ["rev-parse", "--is-shallow-repository"]).trim() !== "false")
-    throw new Error("the checkout is shallow: the commit that set a version may be older than its history");
+    throw new Error("the checkout is shallow: the commit that set a version may be older than it");
   const out = [];
   for (const dir of readdirSync(join(root, "packages")).sort()) {
     const path = `packages/${dir}/package.json`;
     const pkg = JSON.parse(readFileSync(join(root, path), "utf8"));
     if (pkg.private || published(pkg.name, pkg.version)) continue;
-    out.push({ name: pkg.name, version: pkg.version, commit: versionCommit(versionHistory(root, path)) });
+    const commit = versionCommit(versionHistory(root, path));
+    out.push({ name: pkg.name, version: pkg.version, commit });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * The job summary of a release: the commit it packs, its packages, and its ci run (`run`, the
+ * newest ci run of a push of that commit to main, or undefined while there is none yet).
+ */
+export function releaseSummary({ server, repo, head, sha, packages, run }) {
+  const commit = (id) => `[\`${id.slice(0, 12)}\`](${server}/${repo}/commit/${id})`;
+  const state = run && [run.status, run.conclusion].filter(Boolean).join(", ");
+  const ci = run ? `[ci run ${run.id}](${run.html_url}), ${state}` : "no run of its push yet";
+  const later = `This run is of a later push, ${commit(head)}: the npm provenance names that one.`;
+  return [
+    `### Release of the version commit ${commit(sha)}`,
+    "",
+    ...packages.map((pkg) => `- ${pkg.name}@${pkg.version}`),
+    "",
+    `The tarballs are packed from this commit and the tags point at it. Its ci: ${ci}.`,
+    "Approve the npm deployment only once that run is green.",
+    ...(sha === head ? [] : ["", later]),
+    "",
+  ].join("\n");
+}
+
+/** The newest ci run of a push of `sha` to main, or undefined. */
+function ciRun(repo, sha) {
+  const query = `head_sha=${sha}&event=push&branch=main&per_page=100`;
+  const runs = ghApi(`repos/${repo}/actions/workflows/ci.yml/runs?${query}`).workflow_runs;
+  const mine = (run) => run.head_sha === sha && run.head_repository?.full_name === repo;
+  const ours = runs.filter(mine);
+  return ours.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id)[0];
 }
 
 const isMain = process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
@@ -87,10 +136,16 @@ if (isMain) {
   try {
     const unpublished = unpublishedPackages(fileURLToPath(new URL("..", import.meta.url)));
     const sha = releaseCommit(unpublished) ?? "";
-    for (const pkg of unpublished) console.log(`${pkg.name}@${pkg.version} not on npm, versioned in ${pkg.commit}`);
+    for (const pkg of unpublished) console.log(`${pkg.name}@${pkg.version}: ${pkg.commit}`);
     console.log(sha ? `release ${sha}` : "every version is on npm: nothing to release");
-    const packages = JSON.stringify(unpublished.map(({ name, version }) => ({ name, version })));
-    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `sha=${sha}\npackages=${packages}\n`);
+    const packages = unpublished.map(({ name, version }) => ({ name, version }));
+    const { GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary } = process.env;
+    if (output) appendFileSync(output, `sha=${sha}\npackages=${JSON.stringify(packages)}\n`);
+    if (sha && summary) {
+      const { GITHUB_SERVER_URL: server, GITHUB_REPOSITORY: repo, GITHUB_SHA: head } = process.env;
+      const run = ciRun(repo, sha);
+      appendFileSync(summary, releaseSummary({ server, repo, head, sha, packages, run }));
+    }
   } catch (error) {
     console.error(`release-commit: ${error.message}`);
     process.exit(1);

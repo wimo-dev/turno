@@ -10,13 +10,15 @@
  * npm approval. It finds the ci run of the push of the commit to main (`--sha`, the commit the
  * release packs, or else `GITHUB_SHA`; the newest run, whatever its result) and passes only when
  * that run, in its current attempt, completed with success and its `ci passed` job succeeded.
- * A commit older than `GITHUB_SHA` that has no such run never gets one (it reached main inside a
- * push of later commits, such as a merge queue group), so that fails at once. While there is no such run yet, or it is still running, it asks again every
- * 120 seconds until the wait is over (release.yml gives it 240 minutes, as a push's ci on main can
- * take over two hours when macOS runners are scarce, and up to three attempts, see below). An API call that fails for a while is asked
- * again; one that will fail every time (a 4xx other than a rate limit) ends the wait at once. It
- * writes the run id and attempt to `GITHUB_OUTPUT`, for the publish job to check again that they
- * are unchanged.
+ * A commit older than `GITHUB_SHA` that has no such run never gets one, so that fails at once.
+ * Every squash merge is a push of its own with its own run; a commit that reached main in one
+ * push with later commits (as a merge queue group would push them) has none.
+ * While there is no such run yet, or it is still running, it asks again every 120 seconds until
+ * the wait is over (release.yml gives it 240 minutes, as a push's ci on main can take over two
+ * hours when macOS runners are scarce, and up to three attempts, see below). An API call that
+ * fails for a while is asked again; one that will fail every time (a 4xx other than a rate
+ * limit) ends the wait at once. It writes the run id and attempt to `GITHUB_OUTPUT`, for the
+ * publish job to check again that they are unchanged.
  *
  * A run that failed only because GitHub gave some of its jobs no runner (macOS runners run short,
  * and GitHub cancels a job it could not place after 15 minutes to an hour) is not a failure yet:
@@ -93,8 +95,9 @@ export function look({ repo, sha, api, now = Date.now, older = false }) {
   );
   if (!runs.length && older)
     throw new NotGreen(
-      `no ci run of a push of ${sha} to main: it reached main in one push with later commits, so ci never ` +
-        "ran on its tree; merge the version pull request on its own, in a merge queue group of one",
+      `no ci run of a push of ${sha} to main: it reached main in one push with later ` +
+        "commits, so ci never ran on its tree alone; squash merge the version pull request, " +
+        "which pushes it on its own",
     );
   if (!runs.length) return { wait: `no ci run of a push of ${sha} to main yet` };
   const run = runs.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id)[0];
@@ -166,16 +169,17 @@ export async function waitForGreen({
  * whether it is older than `GITHUB_SHA`, and the wait. Throws the usage on anything else.
  */
 export function releaseOptions(args, env) {
-  const usage = "usage: ci-green.mjs needs | ci-green.mjs release --wait <minutes> [--sha <commit>]";
+  const usage = "usage: ci-green.mjs needs | ci-green.mjs release --wait <minutes> [--sha <c>]";
   const [mode, ...rest] = args;
   const flags = {};
   for (let i = 0; i < rest.length; i += 2) {
-    if (!["--wait", "--sha"].includes(rest[i]) || rest[i + 1] === undefined || rest[i] in flags) throw new Error(usage);
-    flags[rest[i]] = rest[i + 1];
+    const [flag, value] = [rest[i], rest[i + 1]];
+    const known = ["--wait", "--sha"].includes(flag);
+    if (!known || value === undefined || flag in flags) throw new Error(usage);
+    flags[flag] = value;
   }
   const minutes = Number(flags["--wait"]);
-  if (mode !== "release" || flags["--wait"] === undefined || !Number.isFinite(minutes) || minutes < 0)
-    throw new Error(usage);
+  if (mode !== "release" || !Number.isFinite(minutes) || minutes < 0) throw new Error(usage);
   const { GITHUB_REPOSITORY: repo, GITHUB_SHA: head } = env;
   if (!repo || !head) throw new Error("GITHUB_REPOSITORY and GITHUB_SHA must be set");
   const sha = flags["--sha"] ?? head;

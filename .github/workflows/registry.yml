@@ -10,7 +10,8 @@ on:
   workflow_call:
     inputs:
       ref:
-        description: commit to read server.json from (release.yml passes the commit it packed); empty for the run's own
+        # release.yml passes the commit it packed; empty for the run's own commit.
+        description: commit to read server.json from
         required: false
         type: string
         default: ""
