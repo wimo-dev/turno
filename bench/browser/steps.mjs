@@ -37,7 +37,7 @@ import { parseArgs } from "node:util";
 import { startSite } from "./lib/fixtures.mjs";
 import { runInfo } from "./lib/run-info.mjs";
 import { DEFAULT_BIN, startServer, warmUp } from "./lib/server.mjs";
-import { estimateTokens, median } from "./lib/stats.mjs";
+import { estimateTokens, jsonWeight, median } from "./lib/stats.mjs";
 
 const LEVELS = ["off", "light", "full", "auto"];
 
@@ -148,8 +148,7 @@ async function measureTools(client) {
   const t0 = performance.now();
   const { tools } = await client.listTools();
   const ms = Math.round(performance.now() - t0);
-  const bytes = Buffer.byteLength(JSON.stringify(tools));
-  return { ms, count: tools.length, bytes, tokens: estimateTokens(bytes) };
+  return { ms, count: tools.length, ...jsonWeight(tools) };
 }
 
 async function measurePage(client, page) {

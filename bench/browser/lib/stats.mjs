@@ -80,3 +80,9 @@ export function paired(pairs, { seed = 1 } = {}) {
 export function estimateTokens(bytes) {
   return Math.ceil(bytes / 4);
 }
+
+/** Measure the compact JSON representation, including any array delimiters. */
+export function jsonWeight(value) {
+  const bytes = Buffer.byteLength(JSON.stringify(value));
+  return { bytes, tokens: estimateTokens(bytes) };
+}
