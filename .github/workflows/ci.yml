@@ -79,25 +79,40 @@ jobs:
             echo "macOS check skipped: nothing in this change behaves differently on macOS."
           fi
 
-  check:
-    name: check (${{ matrix.os }}, node ${{ matrix.node }})
+  # The browser suite is most of the time a check takes, so it runs in parts that take about as
+  # long (packages/browser/test/helpers/shard-sequencer.ts), each on a runner of its own. A pull
+  # request or a merge group runs it once, in six parts across the three Linux Node lines. Main
+  # runs it in full on every Node line: on Linux in two parts per line; on macOS whole, in one job
+  # per line as before, since every macOS job is one more wait for a scarce runner.
+  # The first part of each line also runs the rest of `pnpm check` (`pnpm check:fast`: the static
+  # checks, the other packages' suites and the script tests) and the pack check.
+  browser:
+    name: >-
+      ${{ matrix.part == 'all' && format('check ({0}, node {1})', matrix.os, matrix.node)
+      || format('browser ({0}, node {1}, {2})', matrix.os, matrix.node, matrix.part) }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
-        # Every Node line that is LTS (active or maintenance) at release time.
-        node: [22, 24, 26]
-        # A pull request or a merge group runs macOS in the job below, only when macos-scope says
-        # so; main runs every line on both systems.
-        exclude: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && fromJSON('[{"os":"macos-latest","node":22},{"os":"macos-latest","node":24},{"os":"macos-latest","node":26}]') || fromJSON('[]') }}
+        include: >-
+          ${{ fromJSON(github.event_name == 'push' && '[
+          {"os":"ubuntu-latest","node":22,"part":"1/2","fast":true},{"os":"ubuntu-latest","node":22,"part":"2/2","fast":false},
+          {"os":"ubuntu-latest","node":24,"part":"1/2","fast":true},{"os":"ubuntu-latest","node":24,"part":"2/2","fast":false},
+          {"os":"ubuntu-latest","node":26,"part":"1/2","fast":true},{"os":"ubuntu-latest","node":26,"part":"2/2","fast":false},
+          {"os":"macos-latest","node":22,"part":"all","fast":true},{"os":"macos-latest","node":24,"part":"all","fast":true},
+          {"os":"macos-latest","node":26,"part":"all","fast":true}]' || '[
+          {"os":"ubuntu-latest","node":22,"part":"1/6","fast":true},{"os":"ubuntu-latest","node":22,"part":"2/6","fast":false},
+          {"os":"ubuntu-latest","node":24,"part":"3/6","fast":true},{"os":"ubuntu-latest","node":24,"part":"4/6","fast":false},
+          {"os":"ubuntu-latest","node":26,"part":"5/6","fast":true},{"os":"ubuntu-latest","node":26,"part":"6/6","fast":false}]') }}
     runs-on: ${{ matrix.os }}
+    # A part takes about 6 minutes on a pull request, 17 on main; a whole macOS run about 45. A run
+    # that hangs gives its runner back at the limit instead of holding it for hours.
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 75 || 30 }}
     permissions:
       contents: read # check out the code
     env:
       NODE_LINE: ${{ matrix.node }}
-      # Share the browser suite across Linux lines before merge (packages/browser/vitest.config.ts).
-      # Main tests every line in full.
-      TURNO_BROWSER_SHARD: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && (matrix.node == 22 && '1/3' || matrix.node == 24 && '2/3' || matrix.node == 26 && '3/3') || '' }}
+      CHECK_FAST: ${{ matrix.fast }}
+      TURNO_BROWSER_SHARD: ${{ matrix.part != 'all' && matrix.part || '' }}
     steps: &check-steps
       - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
         if: runner.os == 'Linux'
@@ -140,25 +155,65 @@ jobs:
       - run: pnpm install --frozen-lockfile
         if: steps.scope.outputs.docs_only != 'true'
       - run: pnpm build
+        id: build
         if: steps.scope.outputs.docs_only != 'true'
-      - run: pnpm check
-        if: steps.scope.outputs.docs_only != 'true'
+      - run: pnpm check:fast
+        if: steps.scope.outputs.docs_only != 'true' && env.CHECK_FAST == 'true'
         env:
           # The end-to-end test needs a signed-in claude; CI skips it.
           TURNO_SKIP_E2E: "1"
       - run: node scripts/pack-check.mjs
-        if: steps.scope.outputs.docs_only != 'true'
+        if: steps.scope.outputs.docs_only != 'true' && env.CHECK_FAST == 'true'
+      # Runs even when a check above failed, so one run says both.
+      - name: Browser suite
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: pnpm --filter turno-browser run test
+        env:
+          # On main each Linux part keeps how long its files took, for scripts/browser-timings.mjs.
+          TURNO_BROWSER_TIMINGS: ${{ github.event_name == 'push' && runner.os == 'Linux' && format('{0}/timings.json', runner.temp) || '' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && github.event_name == 'push' && runner.os == 'Linux' && steps.build.outcome == 'success' }}
+        with:
+          name: browser-timings-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/timings.json
+          if-no-files-found: ignore
+          retention-days: 14
       # The two repository-wide checks that read docs content and changesets still run, with the
       # runner's own Node: they need no dependencies.
       - name: Docs-only checks
-        if: steps.scope.outputs.docs_only == 'true'
+        if: steps.scope.outputs.docs_only == 'true' && env.CHECK_FAST == 'true'
         run: |
           node scripts/no-em-dash.mjs
           node scripts/changeset-names.mjs
 
+  # The required checks of a pull request, by the names the branch rule lists: each passes when
+  # every part of the browser job did (that job also runs the rest of the check on each Linux Node
+  # line), so no part's failure can be merged. Main needs no such names: the release reads ci passed.
+  check:
+    name: check (ubuntu-latest, node ${{ matrix.node }})
+    needs: browser
+    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && !cancelled() }}
+    strategy:
+      matrix:
+        node: [22, 24, 26]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read # check out the script
+    steps:
+      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node scripts/ci-green.mjs needs
+        env:
+          NEEDS: ${{ toJSON(needs) }}
 
-  # The pull request's macOS check, on the steps above, when macos-scope asks for it. Its name is
-  # not one of the matrix's, so every job of a run has a name of its own.
+  # The pull request's macOS check, on the steps above with the whole browser suite, when
+  # macos-scope asks for it. Its name is not one of the matrix's, so every job of a run has a name
+  # of its own.
   check-macos:
     name: check (macos-latest, node 24, scoped)
     needs: macos-scope
@@ -175,6 +230,8 @@ jobs:
     timeout-minutes: 90
     env:
       NODE_LINE: "24"
+      CHECK_FAST: "true"
+      TURNO_BROWSER_SHARD: ""
     permissions:
       contents: read # check out the code
     steps: *check-steps
@@ -183,20 +240,29 @@ jobs:
     # turno-browser and the turno-core parts it uses on Windows. turno-cli (mcpd, launchd) is
     # not supported there, so only these two packages build and test here. Not a required check:
     # it runs on the pull request (Node 24) and on main (Node 22 and 24), not again on a merge group.
-    name: browser on windows (node ${{ matrix.node }})
+    # The browser suite runs in parts as in the browser job: five on a pull request, two per line on
+    # main. The first part of each line also runs the type check, the core suite and the npm install.
+    name: browser on windows (node ${{ matrix.node }}, ${{ matrix.part }})
     if: github.event_name != 'merge_group'
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
-        exclude: ${{ github.event_name == 'pull_request' && fromJSON('[{"node":22}]') || fromJSON('[]') }}
+        include: >-
+          ${{ fromJSON(github.event_name == 'push' && '[
+          {"node":22,"part":"1/2","first":true},{"node":22,"part":"2/2","first":false},
+          {"node":24,"part":"1/2","first":true},{"node":24,"part":"2/2","first":false}]' || '[
+          {"node":24,"part":"1/5","first":true},{"node":24,"part":"2/5","first":false},{"node":24,"part":"3/5","first":false},
+          {"node":24,"part":"4/5","first":false},{"node":24,"part":"5/5","first":false}]') }}
     runs-on: windows-latest
+    # A part takes about 10 minutes on a pull request, 21 on main.
+    timeout-minutes: 35
     permissions:
       contents: read # check out the code
     env:
       # The package scripts (rm -rf, chmod) are POSIX; pnpm runs them with Git Bash here. pnpm reads
       # its own pnpm_config_ variables only: an npm_config_script_shell would leave them to cmd.
       pnpm_config_script_shell: C:\Program Files\Git\bin\bash.exe
+      TURNO_BROWSER_SHARD: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -208,15 +274,19 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter turno-core --filter turno-browser run build
+        id: build
       - run: pnpm --filter turno-core --filter turno-browser run typecheck
+        if: matrix.first
       # The core suite, the Windows secret store's DPAPI round trip included.
       - run: pnpm --filter turno-core run test
-      - run: pnpm --filter turno-browser run test
-        if: ${{ !cancelled() }}
+        if: matrix.first
+      - name: Browser suite, part ${{ matrix.part }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: pnpm --filter turno-browser run test
       # What a person gets from npm: the packed packages installed with npm (its .cmd shims),
       # then install-browser and a smoke launch of Chrome through doctor, in a scratch turno folder.
       - name: Install the packed packages with npm and run them
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.first && steps.build.outcome == 'success' }}
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -375,7 +445,7 @@ jobs:
   # succeed; on a pull request or a merge group a job or line left out there may be skipped.
   ci-passed:
     name: ci passed
-    needs: [check, windows, turno-input]
+    needs: [browser, windows, turno-input]
     if: always()
     runs-on: ubuntu-latest
     permissions:

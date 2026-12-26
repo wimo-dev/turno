@@ -103,7 +103,7 @@ test("waits while ci runs, then passes; gives up with the reason when the wait i
 
 // Jobs that run only for a pull request or a merge group, and so are skipped on a push. Every
 // other job of ci.yml must be one the ci passed job needs, or the release would not wait for it.
-const PULL_REQUEST_ONLY = ["macos-scope", "check-macos", "pull-request"];
+const PULL_REQUEST_ONLY = ["macos-scope", "check", "check-macos", "pull-request"];
 
 test("ci.yml: the ci passed job needs every job a push runs", () => {
   const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
