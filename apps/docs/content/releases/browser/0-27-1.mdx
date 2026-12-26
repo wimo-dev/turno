@@ -1,17 +1,32 @@
 ---
 title: turno-browser 0.27.1
-description: "The challenge detector decides whether a page is short (1,500 characters or less, where a phrase in the body counts) from its visible text at the common window width that shows the most text, not only at the width it is read at."
+description: "A long docs page that mentions a captcha in its prose is no longer read as a captcha page at a wide window, and listing tabs no longer fails when one closes during the list."
 product: browser
 version: 0.27.1
 date: 2026-12-26
 ---
 
-The challenge detector decides whether a page is short (1,500 characters or less, where a phrase in the body counts) from its visible text at the common window width that shows the most text, not only at the width it is read at.
+Two fixes. The [challenge detector](/docs/browser/library#tell-a-challenge-page-from-your-own-code) no longer reads a long docs page that mentions a captcha in its prose as a captcha page because its contents are hidden at a wide window, and `browser_tabs` with `action: "list"` no longer fails when a tab closes while the list is read. Read [Changed behavior](#changed-behavior) if you call `classifyPage` or `classifyChallenge` from your own code.
+
+## Upgrade
+
+Update turno-browser on its own with `npm install --global turno-browser`, or with the tool that installed it. `turno upgrade` brings it too; if that run also updates turno, run it once more. turno-cli has no new version this time. A background server started before the upgrade picks up the new version with:
+
+```sh
+turno-browser background restart <id> --when-idle
+```
+
+An agent's `turno-browser-mcp` keeps its version until the agent session that started it ends.
 
 ## Fixes
 
-- The challenge detector decides whether a page is short (1,500 characters or less, where a phrase in the body counts) from its visible text at the common window width that shows the most text, not only at the width it is read at. Since 0.27.0 a docs page whose contents are shown only on narrower screens read as short at a 1280 pixel window, and a word such as "captcha" in its prose made it a captcha page. A block page that repeats its menu for phones and desktops is as long as one copy, so it stays short, and text hidden at every width still does not count.
-- `browser_tabs` with `action: "list"` no longer fails when a tab closes while the tabs are read (a popup the domain policy takes back, a page that closes itself): the list runs once more while the browser is open, and a second failure comes back as it is.
+- **[Short pages, at any width](/docs/browser/library#tell-a-challenge-page-from-your-own-code)**: the challenge detector counts a phrase in the body, such as the word "captcha", only on a short page: 1,500 characters of visible text or less. It now decides whether a page is short at the common window width that shows the most text (12 common widths from 320 to 1920 pixels), not only at the width it reads the page at. Since 0.27.0 a docs page whose contents are shown only on narrower screens read as short at a 1280 pixel window, and a word such as "captcha" in its prose made it a captcha page. A block page that repeats its menu for phones and desktops is as long as one copy, so it stays short, and text hidden at every width still does not count. The phrase and vendor checks still read only what is shown at the width the detector reads the page at.
+- **Listing tabs while one closes**: `browser_tabs` with `action: "list"` failed with "Target page, context or browser has been closed" when a tab closed while the tabs were read, for example a popup the domain policy takes back or a page that closes itself. The list now runs once more while the browser is open, and a second failure comes back as it is. Other actions of `browser_tabs` and other calls run once, as before.
+
+## Changed behavior
+
+- **Fewer pages read as challenges**: a page that passes 1,500 characters of visible text at some common width is no longer short, so a phrase in its body, a bot protection vendor's mark or an unavailable-site title no longer makes it a challenge. `classifyPage` and `classifyChallenge` can return `undefined`, or another kind, where 0.27.0 returned a kind. Where nothing else on such a page matches, the server's own reads count it as an ordinary page too: no note to the agent, no notification that a person may be needed, no line in the log of the challenges each site showed, and so no `full` humanize under `adaptive` on its account. A page that is short at every common width reads as before.
+- **Some short pages take longer to read**: a short page is read again for each different set of elements its breakpoint classes hide across the common widths. A page whose classes hide the same elements at every width is read once, and a long page stops at the first width where it is long.
 
 ## Links
 
