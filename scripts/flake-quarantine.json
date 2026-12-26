@@ -1,19 +1,5 @@
 [
   {
-    "file": "packages/browser/test/call-watchdog.test.ts",
-    "name": "call watchdog and dialogs > reports the alert a form POST answered with in a Chrome with a window",
-    "tracking": "https://github.com/wimo-dev/turno/issues/630",
-    "pr": null,
-    "added": "2026-12-18"
-  },
-  {
-    "file": "packages/browser/test/browser-tools.test.ts",
-    "name": "browser tools on real Chrome > with --background-throttling, slows a tab in the background and still acts at once on the current tab",
-    "tracking": "https://github.com/wimo-dev/turno/issues/469",
-    "pr": null,
-    "added": "2026-12-19"
-  },
-  {
     "file": "packages/browser/test/press-key-read-chrome.test.ts",
     "name": "the focused-field read before a key press > follows the focus into a frame of a frame from another origin, and reads it again when that frame navigates",
     "tracking": "https://github.com/wimo-dev/turno/issues/702",

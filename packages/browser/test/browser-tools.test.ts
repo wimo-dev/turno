@@ -1004,7 +1004,9 @@ describe.skipIf(reason !== undefined)(
       // A click that waited for that frame would hang until a timeout and fail; the bound is loose
       // so a loaded CI runner, which can take a few seconds for any click, does not fail it.
       expect(Date.now() - t0).toBeLessThan(15_000);
-      expect(await call(client, "browser_evaluate", { function: "() => document.title" })).toContain('"clicked"');
+      // Read without a script: after one, the storage guard also reads the same-origin window in
+      // front, which this flag may slow past its limit, and the result is then withheld (#469).
+      expect(await call(client, "browser_snapshot", {})).toContain("Page Title: clicked");
     }, 60_000);
   },
 );
