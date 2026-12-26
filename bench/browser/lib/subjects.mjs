@@ -12,7 +12,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { BRIDGE_TOOLS, TURNO_POLICY } from "./bridge.mjs";
 import {
@@ -365,6 +365,8 @@ export function installedVersion(subject, dir) {
 
 /** Installs the pinned servers into `dir` from the committed lockfile, without install scripts. */
 export function installSubjects(dir) {
+  const outside = (p) => p === ".." || p.startsWith(`..${sep}`);
+  if (!outside(relative(realpathSync(ROOT), resolve(dir)))) throw new Error("Install subjects outside the repository");
   mkdirSync(dir, { recursive: true });
   const path = relative(realpathSync(ROOT), realpathSync(dir));
   if (path !== ".." && !path.startsWith(`..${sep}`)) throw new Error("Install subjects outside the repository");
@@ -408,7 +410,7 @@ export async function startSubject(subject, { dir, identity }) {
     const server = await startServer(
       {
         name: "default",
-        identity: { policy, ...subject.identity, ...identity },
+        identity: { ...subject.identity, ...identity, policy },
         args: ["--viewport-size", `${VIEWPORT.width}x${VIEWPORT.height}`],
       },
       { headed: false },

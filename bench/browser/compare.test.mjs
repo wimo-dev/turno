@@ -5,7 +5,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { auditActions } from "./lib/audit.mjs";
-import { compareOptions, spendNotice } from "./lib/comparison.mjs";
+import fake from "./drivers/fake.mjs";
+import { compareOptions, comparisonTasks, definitionWeight, spendNotice } from "./lib/comparison.mjs";
 import { startBridge } from "./lib/bridge.mjs";
 import { Agent } from "./lib/server.mjs";
 import { subjectById } from "./lib/subjects.mjs";
@@ -133,9 +134,6 @@ test("a batch's action steps are checked together and count one action each", as
   ]);
   assert.equal(auditActions(agent.steps, [ev("click", "Delete")])[0].outcome, "wrong");
 });
-
-import fake from "./drivers/fake.mjs";
-import { comparisonTasks, definitionWeight } from "./lib/comparison.mjs";
 
 test("every comparison starts on a local fixture", () => {
   assert.equal(comparisonTasks.length, 10);

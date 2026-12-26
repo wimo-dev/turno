@@ -28,8 +28,9 @@ for (const sig of ["SIGINT", "SIGTERM"]) {
   process.once(sig, async () => {
     // Stopping a server fails the call the script was waiting on; that error must not end the
     // process before the servers and the cleanups below are done.
-    process.on("uncaughtException", () => {});
-    process.on("unhandledRejection", () => {});
+    const note = (err) => process.stderr.write(`stopping: ${err?.message ?? err}\n`);
+    process.on("uncaughtException", note);
+    process.on("unhandledRejection", note);
     await Promise.allSettled([...live].map((s) => s.stop()));
     for (const fn of cleanups) {
       try {
