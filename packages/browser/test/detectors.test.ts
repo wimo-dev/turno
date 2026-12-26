@@ -692,6 +692,31 @@ describe("attributes read by name", () => {
     expect(classifyChallenge(page, { width: 375 })?.kind).toBe("captcha");
   });
 
+  it("counts text shown only below a custom max breakpoint", () => {
+    const page = `<nav class="hidden min-[401px]:block max-[420px]:hidden">${"x".repeat(1600)}</nav><p>Complete the captcha</p>`;
+    expect(classifyChallenge(page, { width: 375 })).toBeUndefined();
+  });
+
+  it("does not spend the class budget on variants that never depend on the width", () => {
+    const extra = Array.from(
+      { length: 600 },
+      (_, i) => `<a class="item-${i} hover:underline focus:ring dark:text-white"></a>`,
+    ).join("");
+    const page = `<p>Complete the captcha</p><nav class="hidden md:block">${"x".repeat(1600)}</nav>${extra}`;
+    expect(classifyChallenge(page, { width: 375 })).toBeUndefined();
+  });
+
+  it("does not read a class from a tag that a comment splits", () => {
+    const page = `<p>Complete the captcha</p><div<!--x--> class="hidden md:block">${"x".repeat(1600)}</div>`;
+    expect(classifyChallenge(page, { width: 375 })).toBeUndefined();
+  });
+
+  it("reads every width at exactly the class budget", () => {
+    const extra = Array.from({ length: 511 }, (_, i) => `<div class="item-${i} md:hidden"></div>`).join("");
+    const page = `<p>Complete the captcha</p><nav class="hidden md:block">${"x".repeat(1600)}</nav>${extra}`;
+    expect(classifyChallenge(page, { width: 375 })).toBeUndefined();
+  });
+
   it("uses only the read width past the class budget", () => {
     const extra = Array.from({ length: 513 }, (_, i) => `<div class="item-${i} md:hidden"></div>`).join("");
     const page = `<p>Complete the captcha</p><nav class="hidden md:block">${"x".repeat(1600)}</nav>${extra}`;

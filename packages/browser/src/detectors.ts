@@ -571,11 +571,12 @@ function longAtSomeWidth(html: string, width: number, here: number, limit: numbe
   if (here > limit) return true;
   const lists = new Set<string>();
   const widths = new Set(ANY_WIDTH);
-  for (const opening of throughLastTag(html).matchAll(OPEN_TAG)) {
+  // Comments are left out as the text read leaves them out, so a tag the comment splits is not read.
+  for (const opening of throughLastTag(stripInvisible(html)).matchAll(OPEN_TAG)) {
     const attrs = opening[2]!;
     if (!/\bclass\s*=/i.test(attrs)) continue;
     const value = attributesOf(attrs).get("class");
-    if (!value || lists.has(value) || !/:|\b(?:d|visible|hidden)-/.test(value)) continue;
+    if (!value || lists.has(value) || !dependsOnWidth(value)) continue;
     lists.add(value);
     if (lists.size > MAX_CLASS_LISTS) return false;
     // A narrow range can fall between two samples. A max variant stops applying at
@@ -598,6 +599,21 @@ function longAtSomeWidth(html: string, width: number, here: number, limit: numbe
     if (read.has(hides)) continue;
     read.add(hides);
     if (plain(textOf(shownOf(html, w))).length > limit) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a class list holds a class whose effect can change with the window's width: a width
+ * variant (`md:`, `min-[701px]:`, `max-lg:`, `@md:`) or a sized Bootstrap display class. `hover:`,
+ * `focus:` or `dark:` never do, so a page full of them does not use up the class budget.
+ */
+function dependsOnWidth(value: string): boolean {
+  for (const name of value.split(/\s+/)) {
+    const variants = name.split(":").slice(0, -1);
+    if (variants.some((v) => variantWidth(v, 0) !== undefined)) return true;
+    const last = name.slice(name.lastIndexOf(":") + 1).replace(/^!/, "");
+    if (BOOTSTRAP_DISPLAY.exec(last)?.[1] || /^(?:visible|hidden)-(?:xs|sm|md|lg)\b/.test(last)) return true;
   }
   return false;
 }
