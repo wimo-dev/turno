@@ -56,8 +56,9 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { auditActions, clickTimings } from "./lib/audit.mjs";
-import { isHeaded, knownConfigs, readConfigsFile, resolveConfig } from "./lib/configs.mjs";
+import { isHeaded, knownConfigs, readConfigsFile, resolveConfig, taskConfig } from "./lib/configs.mjs";
 import { startSite } from "./lib/fixtures.mjs";
+import { runInfo } from "./lib/run-info.mjs";
 import { DEFAULT_BIN, UnsupportedConfig, buildVersions, memorySampler, startServer, warmUp } from "./lib/server.mjs";
 import { median, paired, schedule } from "./lib/stats.mjs";
 import { TASKS, pickTasks } from "./lib/tasks.mjs";
@@ -165,7 +166,8 @@ async function runOne({ task, config, round }) {
   let server;
   try {
     try {
-      server = await startServer(driver ? drivenConfig(config) : config, { headed: isHeaded(config, values.headed) });
+      const run = taskConfig(config, task);
+      server = await startServer(driver ? drivenConfig(run) : run, { headed: isHeaded(config, values.headed) });
     } catch (err) {
       if (err instanceof UnsupportedConfig) return { ...base, status: "unsupported", detail: err.message };
       return { ...base, status: "error", detail: err.message };
@@ -232,6 +234,7 @@ async function runOne({ task, config, round }) {
 }
 
 const startedAt = new Date();
+const run = runInfo({ bins: Object.fromEntries(configs.map((c) => [c.name, c.bin ?? DEFAULT_BIN])) });
 const plan = schedule(tasks, configs, rounds);
 const unsupported = new Map();
 const results = [];
@@ -357,6 +360,8 @@ const firstBrowser = results.find((r) => r.browser)?.browser;
 const report = {
   version: 1,
   kind: "turno-browser-eval",
+  // The command, commits, OS, load and start time (UTC) of the run.
+  run,
   startedAt: startedAt.toISOString(),
   finishedAt: new Date().toISOString(),
   machine: {

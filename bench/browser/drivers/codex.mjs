@@ -100,7 +100,7 @@ export default {
       : { ok: false, reason: "codex is not logged in (codex login)" };
   },
 
-  /** One task; bench:compare passes the same extra fields as to the Claude Code driver. */
+  /** One task; bench:compare passes the same extra fields as to the other CLI driver. */
   async run({ goal, startUrl, agent, tools, model, report, policy, instructions, server = SERVER, toolWords, prompt }) {
     const dir = mkdtempSync(join(tmpdir(), "turno-eval-codex-"));
     const cleanup = () => rmSync(dir, { recursive: true, force: true });

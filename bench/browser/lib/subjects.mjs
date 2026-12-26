@@ -94,7 +94,7 @@ function actionAdapter(refsOf, table, refOf = (v) => v) {
  * The subjects. `policy` is what the bridge shows the model (the rest of the server's tools are
  * listed in `excluded` with the reason); `navigate` and `evaluate` give the tool call that opens
  * a page and the one that runs a function in it, which the suite uses only before and after a
- * run (launching the browser, reading what a public task left on the page), never counted.
+ * run (launching the browser and measuring its viewport), never counted.
  */
 export const ALL_SUBJECTS = [
   {
