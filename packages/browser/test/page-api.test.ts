@@ -311,18 +311,19 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
    */
   const BUSY = `<p id="t">0</p><script>let n = 0; (function f() { document.getElementById("t").textContent = ++n; requestAnimationFrame(f); })();</script>`;
   /**
-   * Runs `step(i)` in every task for `ms` after the click, then `last()`: the action's own work. A
-   * MessageChannel, not requestAnimationFrame or a timer: when Chrome skips frames for 100 ms, a
-   * loop on frames stops, and the quiet rule in action-wait.ts then settles the wait (two ticks
-   * with no change) before `last()`. The wait's tick runs after the page's queued messages, so a
-   * loop on messages changes the page between any two ticks; a timer has its own queue and can
-   * miss two ticks paced by fast frames. `step` runs at most once every `gap` ms, shorter than any
-   * two ticks: run in every message, it added up to 12,200 nodes in 300 ms where the frame loop
-   * added about 18, and the page under the wait was no longer the page the test is about. The
-   * loop stops by itself after `ms` or `messages` messages, whichever comes first, so it never
-   * keeps the page's queue full.
+   * Runs `step(i)` for `ms` after the click, at most once every `gap` ms, then `last()`: the
+   * action's own work. A MessageChannel, not requestAnimationFrame or a timer: when Chrome skips
+   * frames for 100 ms, a loop on frames stops, and the quiet rule in action-wait.ts then settles the
+   * wait (two ticks with no change) before `last()`. The wait's tick runs after the page's queued
+   * messages, so a loop on messages runs before every tick; a timer has its own queue and can miss
+   * two ticks paced by fast frames. Run in every message, `step` added up to 12,200 nodes in 300 ms
+   * where the frame loop added about 18, and the page under the wait was no longer the page the
+   * test is about. Two quiet ticks in a row span at least a frame or the 50 ms fallback, longer than
+   * `gap`, so a step still lands between them. The loop stops by itself after `ms` or `messages`
+   * messages (skipped ones included), whichever comes first, so it never keeps the page's queue
+   * full.
    */
-  const forFrames = (step: string, last: string, ms = 300, gap = 4, messages = 50_000) =>
+  const forLoop = (step: string, last: string, ms = 300, gap = 4, messages = 50_000) =>
     `const end = performance.now() + ${ms}; let i = 0, k = 0, at = -Infinity; const c = new MessageChannel(); c.port1.onmessage = () => { const now = performance.now(); if (now < end && ++k <= ${messages}) { if (now - at >= ${gap}) { at = now; ${step}; } c.port2.postMessage(0); } else { c.port1.close(); window.loopEnded = true; ${last}; } }; c.port2.postMessage(0)`;
   /** The action's loop ended by itself: no message is left in the page's queue. */
   const loopEnded = (page: Page) =>
@@ -371,9 +372,10 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     const page = await browser.newPage();
     await busySite(page, { "/": `<a href="/busy">Go</a>`, "/busy": BUSY });
     await page.goto("https://app.test/");
-    // The utility world is made on its first script: made now, the sample starts in time. Made by
-    // the sample itself on a loaded runner, it took over 100 ms, the sample was not trusted, and
-    // the new page's own changes all counted until the ceiling.
+    // The utility world is made on its first script. Made here, before the click, the sample
+    // usually starts well inside SAMPLE_WAIT_MS. Left to the sample on a loaded runner, making it
+    // took over 100 ms, the sample was not trusted, and the new page's own changes all counted
+    // until the ceiling.
     await page.evaluate(() => 0);
     const reports: SettleReport[] = [];
     await settleAfter(page, () => page.click("a"), { onReport: (r) => reports.push(r) });
@@ -388,12 +390,13 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
   it("still waits for a change the action made to a node that was already animating", async () => {
     const page = await browser.newPage();
     // For 300 ms after the click, a new attribute of the animated node changes every 4 ms.
-    const go = forFrames("t.dataset.step = ++i", "t.dataset.state = 'done'");
+    const go = forLoop("t.dataset.step = ++i", "t.dataset.state = 'done'");
     await busySite(page, {
       "/": `<button onclick="const t = document.getElementById('t'); ${go}">Go</button>${BUSY}`,
     });
     await page.goto("https://app.test/");
-    // The utility world is made on its first script: made now, the sample starts in time.
+    // The utility world is made on its first script: made here, the sample usually starts well
+    // inside SAMPLE_WAIT_MS.
     await page.evaluate(() => 0);
     const reports: SettleReport[] = [];
     await settleAfter(page, () => page.click("button"), { settle: 3_000, onReport: (r) => reports.push(r) });
@@ -411,7 +414,7 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     const rotate = `<ul id="r"><li class="spin">0</li></ul><script>let n = 0; const r = document.getElementById("r"); (function f() { r.querySelector(".spin").remove(); const li = document.createElement("li"); li.className = "spin"; li.textContent = ++n; r.append(li); requestAnimationFrame(f); })();</script>`;
     // The count stays out of the page: an attribute set in every frame would be a change of its
     // own for the wait to follow, and the test would pass without the added nodes.
-    const go = forFrames(
+    const go = forLoop(
       "const li = document.createElement('li'); li.className = 'added'; r.append(li); window.added = ++i",
       "r.dataset.state = 'done'",
     );
@@ -419,7 +422,8 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
       "/": `<button onclick="const r = document.getElementById('r'); ${go}">Go</button>${rotate}`,
     });
     await page.goto("https://app.test/");
-    // The utility world is made on its first script: made now, the sample starts in time.
+    // The utility world is made on its first script: made here, the sample usually starts well
+    // inside SAMPLE_WAIT_MS.
     await page.evaluate(() => 0);
     const reports: SettleReport[] = [];
     await settleAfter(page, () => page.click("button"), { settle: 3_000, onReport: (r) => reports.push(r) });
@@ -566,9 +570,10 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     const hydrating = `${BUSY}<script>setInterval(() => { const t = performance.now(); while (performance.now() - t < 200); }, 300);</script>`;
     await busySite(page, { "/": `<a href="/hydrating">Go</a>`, "/hydrating": hydrating });
     await page.goto("https://app.test/");
-    // The utility world is made on its first script: made now, the sample starts in time. Made by
-    // the sample itself on a loaded runner, it took over 100 ms, the sample was not trusted, and
-    // the new page's own changes all counted until the ceiling.
+    // The utility world is made on its first script. Made here, before the click, the sample
+    // usually starts well inside SAMPLE_WAIT_MS. Left to the sample on a loaded runner, making it
+    // took over 100 ms, the sample was not trusted, and the new page's own changes all counted
+    // until the ceiling.
     await page.evaluate(() => 0);
     const reports: SettleReport[] = [];
     await settleAfter(page, () => page.click("a"), { settle: 4_000, onReport: (r) => reports.push(r) });
