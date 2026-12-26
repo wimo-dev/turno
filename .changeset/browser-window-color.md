@@ -1,0 +1,5 @@
+---
+"turno-browser": minor
+---
+
+Add `windowColor` to identity.json (format 20), off by default: with `true`, the identity's Chrome window takes its color, in Chrome and Chrome for Testing, the `login` window included. turno leaves a theme color chosen in the profile. A profile signed in to Chrome (its account read from `Preferences` and `Secure Preferences`) gets no color and loses one turno wrote before the sign-in, and the log says so: turno's own launches run with sync off, but the same profile in a Chrome with sync on would carry the color to the person's other Chromes. Turning it off removes only what turno wrote, and a record of it that turno cannot read never stops a start: one line in the log, and the color stays as it is. A browser the color does not apply to, and the `login` window of a Lightpanda or attached identity, get no color and lose the one turno wrote for Chrome; the agent's Chrome is the Chrome turno launches, so with `--engine chrome` it takes the color whatever engine identity.json names.

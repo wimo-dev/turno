@@ -118,6 +118,8 @@ import { parseDuration, parseSize } from "./units.js";
  *   keeps the page untouched, `"visual"`, `"balanced"`, `"fast"` or `"auto"`.
  * - `color` (format 19): the identity's palette, one of `PALETTE_NAMES` (`presence.ts`); absent,
  *   the palette its id hashes to.
+ * - `windowColor` (format 20): `true` gives the identity's Chrome window its color
+ *   (`window-color.ts`); off by default, and only the person sets it.
  *
  * A key that is not in the file takes the default the code resolves at launch (`defaults.ts`),
  * from the context: headless or windowed, the live view, memory pressure, the engine, the policy.
@@ -131,7 +133,7 @@ import { parseDuration, parseSize } from "./units.js";
  * only when it uses one of them, so an older turno-browser keeps reading every other file and
  * refuses one it would misread with "update turno-browser".
  */
-export const IDENTITY_FORMAT_VERSION = 19;
+export const IDENTITY_FORMAT_VERSION = 20;
 
 /** The keys format 2 added. */
 const FORMAT_2_KEYS = ["tabs", "backgroundThrottling", "settle", "block", "cache"] as const;
@@ -208,6 +210,8 @@ const FORMAT_17_KEYS = ["typeCodes", "consent"] as const;
 const FORMAT_18_KEYS = ["extensions", "geolocation"] as const;
 /** The keys format 19 added: how the agent shows itself and in which colors (`presence.ts`). */
 const FORMAT_19_KEYS = ["presence", "color"] as const;
+/** The keys format 20 added: the window color (`window-color.ts`). */
+const FORMAT_20_KEYS = ["windowColor"] as const;
 
 /** The values of `componentUpdates` (`network.ts`). */
 const COMPONENT_UPDATE_MODES = ["proxy", "off"] as const;
@@ -377,6 +381,8 @@ export interface IdentitySettings {
   extensions?: string[];
   /** Coordinates, or "exit" for the proxy's exit point (`geolocation.ts`); the system's when absent. */
   geolocation?: Geolocation;
+  /** The identity's color on its Chrome window (`window-color.ts`); off by default. */
+  windowColor?: boolean;
   /** ISO dates. */
   created: string;
   updated: string;
@@ -407,7 +413,8 @@ export type SettingsPatch = {
     | (typeof FORMAT_16_KEYS)[number]
     | (typeof FORMAT_17_KEYS)[number]
     | (typeof FORMAT_18_KEYS)[number]
-    | (typeof FORMAT_19_KEYS)[number]]?: IdentitySettings[K] | null;
+    | (typeof FORMAT_19_KEYS)[number]
+    | (typeof FORMAT_20_KEYS)[number]]?: IdentitySettings[K] | null;
 };
 
 const KEYS = new Set([
@@ -435,6 +442,7 @@ const KEYS = new Set([
   ...FORMAT_17_KEYS,
   ...FORMAT_18_KEYS,
   ...FORMAT_19_KEYS,
+  ...FORMAT_20_KEYS,
   "created",
   "updated",
 ]);
@@ -561,6 +569,8 @@ function browserProblems(v: Record<string, unknown>, out: string[], enabling: Se
   if (networkClash) out.push(networkClash);
   if (v.typeCodes !== undefined && typeof v.typeCodes !== "boolean") out.push("typeCodes must be true or false");
   if (v.consent !== undefined && v.consent !== "full") out.push('consent must be "full" (--consent off removes it)');
+  if (v.windowColor !== undefined && v.windowColor !== true)
+    out.push("windowColor must be true; leaving it out turns it off");
   // A policy can turn off a saved preference. Reject requests to enable it while that policy applies.
   extensionProblems(v.extensions, out);
   const extensionsClash = extensionsEngineClash(engineOf(v), v.extensions as string[] | undefined);
@@ -932,6 +942,7 @@ function patched(current: IdentitySettings | undefined, patch: SettingsPatch, no
   if (FORMAT_18_KEYS.some((k) => next[k] !== undefined) || (Array.isArray(disabled) && disabled.includes("extensions")))
     next.version = 18;
   if (FORMAT_19_KEYS.some((k) => next[k] !== undefined)) next.version = 19;
+  if (FORMAT_20_KEYS.some((k) => next[k] !== undefined)) next.version = 20;
   if (typeof next.locale === "string") next.locale = canonicalLocale(next.locale) ?? next.locale;
   if (Array.isArray(next.languages)) next.languages = (next.languages as string[]).map((l) => canonicalLocale(l) ?? l);
   if (typeof next.region === "string" && /^[a-z]{2}$/i.test(next.region)) next.region = next.region.toUpperCase();

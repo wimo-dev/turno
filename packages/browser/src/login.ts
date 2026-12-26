@@ -13,6 +13,7 @@ import { CHROME_PROXY_ARGS, componentUpdateArgs, resolveProxy } from "./network.
 import { readChromeMetadata } from "./network-chrome.js";
 import type { McpConfig } from "./upstream.js";
 import { quietPasswordServices } from "./chrome-prefs.js";
+import { type WindowColorOutcome, identityWindowColor } from "./window-color.js";
 import { acquireRuntimeLock } from "./runtime-lock.js";
 import {
   launchWithoutLastSessionTabs,
@@ -168,11 +169,14 @@ export async function loginIdentity(id: string, options: LoginOptions = {}): Pro
     // Chrome's session restore keeps the sign-in's session cookies when the window closes, and
     // brings them back without the last session's tabs.
     const keep = sessionCookieArgs(settings);
-    quietPasswordServices(dir);
+    const launch = identityBrowserLaunch(settings, env, names().browser);
+    const color: WindowColorOutcome = { notes: [] };
+    quietPasswordServices(dir, identityWindowColor(id, env, settings, dir, launch, color));
+    for (const note of color.notes) process.stderr.write(`${note}\n`);
     const launchFor = { id, browser: settings?.browser, env };
     const ctx = await launchWithoutLastSessionTabs(dir, settings, id, () =>
       launchChrome(dir, launchFor, {
-        ...identityBrowserLaunch(settings, env, names().browser),
+        ...launch,
         headless: false,
         viewport: null,
         ...(applied.args.length || proxy || keep.length || components.length

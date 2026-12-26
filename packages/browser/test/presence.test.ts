@@ -61,7 +61,7 @@ describe("presence", () => {
   });
 
   it("moves an older file to format 19 when presence or color is added, and back when both go", () => {
-    expect(IDENTITY_FORMAT_VERSION).toBe(19);
+    expect(IDENTITY_FORMAT_VERSION).toBeGreaterThanOrEqual(19);
     expect(writeIdentitySettings("school", { cursor: "on" }, sb.env).version).toBe(12);
     const moved = writeIdentitySettings("school", { presence: "balanced", color: "moss" }, sb.env);
     expect(moved).toMatchObject({ version: 19, cursor: "on", presence: "balanced", color: "moss" });

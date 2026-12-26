@@ -17,8 +17,15 @@ import { replaceFileSync } from "turno-core/paths";
  */
 const PASSWORD_PREFS = { credentials_enable_service: false, "profile.password_manager_leak_detection": false };
 
-/** Sets the preferences above in every profile folder of `userDataDir` before Chrome starts. */
-export function quietPasswordServices(userDataDir: string): void {
+/**
+ * Sets the preferences above in every profile folder of `userDataDir` before Chrome starts, and
+ * hands the `Default` folder's to `editDefault` in the same pass (`window-color.ts`); the step it
+ * returns runs once that file is written.
+ */
+export function quietPasswordServices(
+  userDataDir: string,
+  editDefault?: (prefs: Record<string, unknown>) => (() => void) | undefined,
+): void {
   mkdirSync(userDataDir, { recursive: true, mode: 0o700 });
   const folders = new Set(["Default"]);
   for (const entry of readdirSync(userDataDir, { withFileTypes: true }))
@@ -51,9 +58,11 @@ export function quietPasswordServices(userDataDir: string): void {
       }
       at[keys.at(-1)!] = value;
     }
+    const afterWrite = folder === "Default" ? editDefault?.(prefs) : undefined;
     mkdirSync(join(userDataDir, folder), { recursive: true, mode: 0o700 });
     const tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(prefs), { mode: 0o600 });
     replaceFileSync(tmp, file);
+    afterWrite?.();
   }
 }

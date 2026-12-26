@@ -17,6 +17,7 @@ import { acquireRuntimeLock } from "./runtime-lock.js";
 import { applyPermissions, permissionsEngineClash } from "./permissions.js";
 import { replaceStartupTab } from "./startup-tab.js";
 import { quietPasswordServices } from "./chrome-prefs.js";
+import { type WindowColorOutcome, identityWindowColor } from "./window-color.js";
 import { identitySignInHosts } from "./session-cookies-summary.js";
 import {
   launchWithoutLastSessionTabs,
@@ -400,9 +401,32 @@ const chromeEngine: Engine = {
                 ...(Array.isArray(ignore) ? ignore : []),
               ],
       };
+      // A line about the window color goes to the log once, though a failed user agent check opens twice.
+      const colorNotes = new Set<string>();
       const open = async (options: typeof launchOptions) => {
         // Chrome rewrites its preferences when it exits; Firefox and WebKit have none of these.
-        if (config.browser.browserName === "chromium") quietPasswordServices(userDataDir);
+        if (config.browser.browserName === "chromium") {
+          // With the identity's color on the window, in its own profile folder only (`window-color.ts`).
+          const color: WindowColorOutcome = { notes: [] };
+          quietPasswordServices(
+            userDataDir,
+            identity &&
+              // This is the Chrome turno launches, whatever engine identity.json names (`--engine chrome`).
+              identityWindowColor(
+                identity.id,
+                identity.env,
+                { windowColor: settings?.windowColor },
+                userDataDir,
+                options,
+                color,
+              ),
+          );
+          for (const note of color.notes) {
+            if (colorNotes.has(note)) continue;
+            colorNotes.add(note);
+            process.stderr.write(`turno-browser-mcp: ${note}\n`);
+          }
+        }
         try {
           // Every launch, the one after a failed user agent check too: session restore brings back
           // the session cookies, without the last session's tabs (`session-cookies.ts`).
