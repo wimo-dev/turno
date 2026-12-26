@@ -59,6 +59,7 @@ import {
   chromeEnv,
   systemTimezone,
 } from "./settings.js";
+import { windowColorCaveats, windowColorOf } from "./window-color.js";
 import { extensionReport } from "./extensions.js";
 import { PALETTE_NAMES, PRESENCE_OF_CURSOR, presenceOf } from "./presence.js";
 import { mcpCommand, setupConfig } from "./cli/setup.js";
@@ -627,6 +628,7 @@ function identityChecks(
   servers: readonly ServedIdentity[] = [],
   installed: readonly DetectedBrowser[] = [],
   procs: () => ProcTable | undefined = () => undefined,
+  platform: NodeJS.Platform = process.platform,
 ): DoctorCheck[] {
   const area = `identity ${id}`;
   const out: DoctorCheck[] = [];
@@ -668,6 +670,10 @@ function identityChecks(
         ? { manual: `look at ${e.dir}; set it again (--extension) if you trust it, or remove it (--no-extension)` }
         : {}),
     });
+  if (settings?.windowColor) {
+    add({ level: "ok", text: `window color: ${windowColorOf(id).palette} (--window-color on)` });
+    for (const [level, text] of windowColorCaveats(settings, identityDir(id, env), platform, env)) add({ level, text });
+  }
   if (!problems.length) for (const c of providerRows(id, settings, env)) add(c);
   out.push(...browserRows(id, env, installed));
   if (!problems.length) for (const c of servingRows(id, settings, servers)) add(c);
@@ -1365,7 +1371,7 @@ async function collect(
   const installed = [...(chrome ? [{ id: "chrome" as const, label: "Google Chrome", ...chrome }] : []), ...others];
   for (const id of ids)
     checks.push(
-      ...identityChecks(id, env, now, opts.servers, installed, procs),
+      ...identityChecks(id, env, now, opts.servers, installed, procs, platform),
       ...(await networkRows(id, env, opts)),
       ...(await vaultRows(id, env, opts)),
       ...passkeyRows(id, env),

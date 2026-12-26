@@ -204,8 +204,9 @@ Usage:
       [--no-proxy] [--component-updates proxy|off] [--policy-file <file>]
       [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit
       true|false] [--no-policy] [--consent full|off] [--geolocation
-      <lat>,<lon>[,<m>]|exit|none] [--type-codes] [--no-type-codes] [--extension
-      <folder>]... [--no-extension <folder>]... [--no-extensions] [--browser
+      <lat>,<lon>[,<m>]|exit|none] [--window-color on|off] [--type-codes]
+      [--no-type-codes] [--extension <folder>]... [--no-extension <folder>]...
+      [--no-extensions] [--browser
       chrome|edge|brave|chromium|chrome-for-testing|<path>] [--pace
       <host/path>=<n>/<window>]... [--pace-default <interval>~<jitter>%]
       [--no-pace] [--force] [--dry-run] [--json]
@@ -406,6 +407,8 @@ Consent (from your own terminal only; read when the server starts):
                                   where pages are told they are, to sites --permissions lets ask;
                                   exit: where the proxy exits, and denied to every site without
                                   one. none (the default) leaves the system's
+  --window-color on|off           on: the window takes the identity's color, in Chrome and
+                                  Chrome for Testing. off (the default) removes it
 
 Your own extensions (from your own terminal only; loaded each time the agent's Chrome starts, not in login):
   --extension <folder>            add an unpacked Manifest V3 extension (an absolute path; up to

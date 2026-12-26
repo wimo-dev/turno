@@ -96,6 +96,7 @@ Every feature has a default that turno works out when Chrome starts, from what i
 | [Natural language actions](/docs/browser/natural-language-and-captchas#which-model-answers) | on | when the client offers MCP sampling, an API key is in the environment, or the Claude Code CLI or Codex is on the PATH; off when the policy turns them off |
 | [Proxy](/docs/browser/network#the-systems-proxy) | the system's | when `identity.json` has none; `--proxy-server off` connects directly |
 | [Captcha solving](/docs/browser/natural-language-and-captchas#captcha-solving) | a person answers | solved when `TURNO_BROWSER_CAPTCHA_ENDPOINT` and `TURNO_BROWSER_CAPTCHA_KEY` are set |
+| [Window color](#window-color) | off | `turno-browser set <id> --window-color on` |
 
 A tool of a capability that is off, by one of these defaults or because the server's `--caps` leaves it out, is not in the agent's tool list, and a call to it is refused before the browser starts, with the reason, instead of failing as an unknown tool:
 
@@ -150,6 +151,10 @@ turno-browser set app --geolocation none                # the system's again
 ```
 
 `exit` takes the point from the proxy exit lookup, to two decimals (about 1 km), kept for a day per proxy and proxy user name; the user name is kept only as a hash keyed by a random salt in `exit-geo.salt` (0600) next to the cache, and the exit check keys its lookups the same way. A salt that is not a regular 0600 file of 32 bytes is made again, but a folder in its place is left alone; with a folder there, or when it cannot be made, no lookup is kept. With no proxy, with the lookup off (`TURNO_BROWSER_EXIT_CHECK=0`), or when it fails, every site is denied the location, and the server's log says why: it never falls back to the computer's own location, which would contradict the proxy. Only the Chrome turno launches sets it, and a session export never carries it.
+
+## Window color
+
+`turno-browser set <id> --window-color on` (`windowColor` in `identity.json`, format 20) gives the identity's Chrome window its own color, one of six picked from its id, so you can tell its windows apart. It is off by default, and only you turn it on, from your own terminal. It applies at the next start of the identity's Chrome, the `login` window included, in Chrome and Chrome for Testing; another browser keeps its own look, loses a color turno wrote while the identity ran Chrome, and `set`, `show` and `doctor` say so. Camoufox, Lightpanda and an attached Chrome never open that profile in the agent's sessions, so `set`, `show` and `doctor` warn that the color does not show there; the `login` window of a Lightpanda or attached identity gets no color and loses turno's, and with `--engine chrome` the agent's Chrome takes it like any Chrome identity, so for such an identity a sign-in removes the color and the next agent start writes it again. A theme color you picked in that profile with Customize Chrome stays: turno leaves it and says so. A color identical to turno's counts as turno's, so `--window-color off` removes it. A profile signed in to Chrome gets no color, and loses one turno wrote before the sign-in; `set`, `show`, `doctor` and the server's log say so. turno's own launches run with sync off, but the same profile in a Chrome with sync on (a client config that drops turno's default switches, or the profile opened outside turno) would carry the color to your other Chromes on that account. `--window-color off` removes only the color turno wrote, at the next start. On Windows the taskbar icon stays Chrome's.
 
 ## Your own extensions
 

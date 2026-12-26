@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { replaceFileSync } from "turno-core/paths";
-import { type BrowserId, browserLabel, launchedBrowser } from "./browsers.js";
+import { type BrowserId, browserLabel, isBrowserId, launchedBrowser } from "./browsers.js";
 import { identityDir, identityStateDir } from "./ids.js";
 
 /**
@@ -107,6 +107,33 @@ const otherEngine = (s: EngineChoice | undefined): string | undefined =>
         : undefined;
 const otherEngineNote = (engine: string): string =>
   `the window color applies to the Chrome turno launches: ${engine} keeps its own`;
+
+/**
+ * What `set`, `show` and `doctor` add while the setting is on: another engine or browser, a
+ * profile signed in to Chrome (or one whose preferences cannot be read) and the taskbar on Windows.
+ */
+export function windowColorCaveats(
+  settings: ({ browser?: string } & EngineChoice) | undefined,
+  userDataDir: string,
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+): ["warn" | "info", string][] {
+  const out: ["warn" | "info", string][] = [];
+  const engine = otherEngine(settings);
+  const browser = settings?.browser;
+  // A path is the browser installed there: Chrome's own path is Chrome.
+  const id =
+    browser === undefined || isBrowserId(browser)
+      ? browser
+      : launchedBrowser({ executablePath: browser }, env, platform);
+  if (engine) out.push(["warn", otherEngineNote(engine)]);
+  else if (id !== undefined && !windowColorApplies(id)) out.push(["warn", otherBrowserNote(browserLabel(browser!))]);
+  const signedIn = profileSignedIn(userDataDir);
+  if (signedIn === true) out.push(["warn", SIGNED_IN_NOTE]);
+  else if (signedIn !== false) out.push(["warn", signedIn]);
+  if (platform === "win32") out.push(["info", "the taskbar icon stays Chrome's on Windows"]);
+  return out;
+}
 
 /**
  * Edits a profile's preferences in place. On, it writes the color when the profile is not signed

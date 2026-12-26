@@ -42,7 +42,7 @@ it("identity.json windowColor is format 20, true only, and never exported", () =
     /windowColor must be true/,
   );
   expect(planSettings({ windowColor: true }, undefined).leftOut).toEqual([
-    { key: "windowColor", why: expect.stringMatching(/only the person turns it on/) },
+    { key: "windowColor", why: expect.stringMatching(/only turno-browser set <id> --window-color on/) },
   ]);
 });
 

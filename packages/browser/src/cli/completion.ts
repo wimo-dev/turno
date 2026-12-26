@@ -54,6 +54,7 @@ const FLAG_VALUES: Record<string, readonly string[] | "identity" | "file"> = {
   "--cursor": CURSOR_MODES,
   "--resources": RESOURCE_MODES,
   "--browser": BROWSER_IDS,
+  "--window-color": ["on", "off"],
 };
 
 const GLOBAL_FLAGS = ["--help", "--version", "--no-input", "--color"];

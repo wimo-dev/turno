@@ -355,7 +355,7 @@ const PERSON_KEYS: Record<string, string> = {
   extensions:
     "none here: the folders are this machine's; turno-browser set <id> --extension <folder>, run in your own terminal, adds one",
   geolocation: "the system's here: only turno-browser set <id> --geolocation, run in your own terminal, sets one",
-  windowColor: "off here: only the person turns it on, from their own terminal",
+  windowColor: "off here: only turno-browser set <id> --window-color on, run in your own terminal, turns it on",
 };
 
 /** identity.json as an export holds it: without the keys only the person sets (`PERSON_KEYS`). */

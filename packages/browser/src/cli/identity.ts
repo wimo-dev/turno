@@ -49,6 +49,7 @@ import { captchaSourceLabel, resolveCaptchaSource } from "../captcha.js";
 import type { CliNames, Ctx } from "./context.js";
 import { proxyLine } from "./proxy-line.js";
 import { describeGeolocation, parseGeolocation } from "../geolocation.js";
+import { windowColorCaveats, windowColorOf } from "../window-color.js";
 import { inAgentSession } from "./vault-export.js";
 import {
   MAX_EXTENSIONS,
@@ -959,6 +960,11 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
     for (const [i, e] of extensionReport(id, io.env, settings.extensions ?? []).entries())
       rows.push([i ? "" : "extensions", e.warn ? s.warn(e.text) : e.text]);
     if (settings.geolocation) rows.push(["geolocation", describeGeolocation(settings.geolocation)]);
+    if (settings.windowColor) {
+      rows.push(["window color", `${windowColorOf(id).palette} ${s.muted("(--window-color on)")}`]);
+      for (const [level, note] of windowColorCaveats(settings, m.identityDir(id, io.env), process.platform, io.env))
+        rows.push(["", level === "warn" ? s.warn(note) : note]);
+    }
     const permissionsText = describePermissions(settings.permissions);
     if (permissionsText) rows.push(["permissions", `${permissionsText}; every other one as the profile has it`]);
     if (settings.browser !== undefined) rows.push(["browser", m.browserLabel(settings.browser)]);
@@ -1043,6 +1049,7 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
   io.out(s.muted("defaults (not in identity.json; decided at every launch):"));
   for (const line of defaultLines(effective, undefined, settings?.consent ? [...SAID_APART, "consent"] : SAID_APART))
     io.out(`  ${personOnly(line, id)}`);
+  if (!settings?.windowColor) io.out(`  ${personOnly("window color: off (default)", id)}`);
   const proxy = proxyInUse(settings, effective, io.env);
   for (const problem of exitProblems(id, settings, effective, proxy?.server, io.env)) io.out(s.note("warn", problem));
   for (const problem of problems) io.out(s.note("err", `identity.json ${problem}`));
@@ -1060,6 +1067,8 @@ const SET_FLAGS: FlagSpec = {
   "no-extension": { type: "string", multiple: true },
   "no-extensions": { type: "boolean" },
   geolocation: { type: "string" },
+  // The window color (format 20): only `set` takes it, from the person's own terminal.
+  "window-color": { type: "string" },
   force: { type: "boolean" },
   "dry-run": { type: "boolean" },
   ...JSON_FLAG,
@@ -1074,7 +1083,7 @@ export const SET_SYNOPSIS =
   "[--act] [--act-sampling true|false] [--act-provider chat-completions] [--act-endpoint <url>] [--act-model <name>] [--act-key keychain:<item>] [--act-max-steps <n>] [--act-max-tokens <n>] [--act-timeout <duration>] [--no-act] " +
   "[--captcha-provider task-api] [--captcha-endpoint <url>] [--captcha-key keychain:<item>] [--captcha-timeout <duration>] [--no-captcha] [--live true|false|auto] [--live-wait <duration>] [--no-live] " +
   "[--user-agent coherent|auto|off] [--proxy [<scheme>://]<user>@<host>:<port>|-] [--proxy-server <url>|off] [--proxy-username <name|keychain:item>] [--proxy-password keychain:<item>] [--no-proxy] [--component-updates proxy|off] " +
-  "[--policy-file <file>] [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit true|false] [--no-policy] [--consent full|off] [--geolocation <lat>,<lon>[,<m>]|exit|none] [--type-codes] [--no-type-codes] [--extension <folder>]... [--no-extension <folder>]... [--no-extensions] [--browser chrome|edge|brave|chromium|chrome-for-testing|<path>] [--pace <host/path>=<n>/<window>]... [--pace-default <interval>~<jitter>%] [--no-pace] [--force] [--dry-run] [--json]";
+  "[--policy-file <file>] [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit true|false] [--no-policy] [--consent full|off] [--geolocation <lat>,<lon>[,<m>]|exit|none] [--window-color on|off] [--type-codes] [--no-type-codes] [--extension <folder>]... [--no-extension <folder>]... [--no-extensions] [--browser chrome|edge|brave|chromium|chrome-for-testing|<path>] [--pace <host/path>=<n>/<window>]... [--pace-default <interval>~<jitter>%] [--no-pace] [--force] [--dry-run] [--json]";
 
 /** `--disable`'s help, from the policy's own list so it cannot drift: 61 columns after the flag column. */
 const DISABLE_HELP = wrap(`features that do not exist for it: ${FEATURE_NAMES.join(", ")}`, 61).join(
@@ -1277,6 +1286,8 @@ Consent (from your own terminal only; read when the server starts):
                                   where pages are told they are, to sites --permissions lets ask;
                                   exit: where the proxy exits, and denied to every site without
                                   one. none (the default) leaves the system's
+  --window-color on|off           on: the window takes the identity's color, in Chrome and
+                                  Chrome for Testing. off (the default) removes it
 
 Your own extensions (from your own terminal only; loaded each time the agent's Chrome starts, not in login):
   --extension <folder>            add an unpacked Manifest V3 extension (an absolute path; up to
@@ -1302,7 +1313,7 @@ A pace for your own sessions on a site (none by default):
 }
 
 /** The flags of `set`, for completion. */
-export const SET_FLAG_NAMES = ["--dry-run", "--json", "--force", "--proxy", ...SETTINGS_FLAG_NAMES];
+export const SET_FLAG_NAMES = ["--dry-run", "--json", "--force", "--proxy", "--window-color", ...SETTINGS_FLAG_NAMES];
 
 /**
  * The package's own validation, run on a copy: identity.json is copied to a throwaway data
@@ -1446,7 +1457,11 @@ export function refuseAgentProxy(p: Parsed, env: NodeJS.ProcessEnv): void {
 }
 
 /** Settings only the person turns on, in their own terminal: their default line in show says how. */
-const PERSON_ONLY: Record<string, string> = { consent: "--consent full", typeCodes: "--type-codes" };
+const PERSON_ONLY: Record<string, string> = {
+  consent: "--consent full",
+  typeCodes: "--type-codes",
+  "window color": "--window-color on",
+};
 
 function personOnly(line: string, id: string): string {
   const flag = PERSON_ONLY[line.slice(0, line.indexOf(":"))];
@@ -1520,8 +1535,16 @@ export async function set(c: Ctx, id: string, args: string[], io: Io): Promise<n
       return fail((err as Error).message);
     }
   }
+  const windowColor = str(p, "window-color")?.trim().toLowerCase();
+  if (windowColor !== undefined && windowColor !== "on" && windowColor !== "off")
+    return fail("--window-color takes on or off");
+  if (windowColor === "on" && inAgentSession(io.env))
+    return fail("--window-color on is set only in your own terminal, not in an agent session");
+  if (windowColor !== undefined) patch.windowColor = windowColor === "on" ? true : null;
   if (!hasSettings(patch))
-    return fail(`nothing to set: pass ${SETTINGS_FLAG_NAMES.join(", ")} (an empty value removes one)`);
+    return fail(
+      `nothing to set: pass ${[...SETTINGS_FLAG_NAMES, "--window-color"].join(", ")} (an empty value removes one)`,
+    );
   const switched = patch.browser !== undefined ? browserSwitch(c, id, current, patch, bool(p, "force"), io) : undefined;
   const dryRun = bool(p, "dry-run");
   let settings: IdentitySettings;
@@ -1557,6 +1580,13 @@ export async function set(c: Ctx, id: string, args: string[], io: Io): Promise<n
   const sharing = patch.sharing !== undefined ? c.host.sharingNote?.(id, settings.sharing) : undefined;
   if (sharing) io.out(`\n${sharing}`);
   for (const note of optInNotes(c, id, patch)) io.out(style(io).note("warn", note));
+  if (patch.windowColor === null && current?.windowColor)
+    io.out(style(io).note("info", `the window color goes at the next start of browser-${id}`));
+  if (patch.windowColor) {
+    io.out(style(io).note("info", `the window takes the identity's color at the next start of browser-${id}`));
+    for (const [level, note] of windowColorCaveats(settings, m.identityDir(id, io.env), process.platform, io.env))
+      io.out(style(io).note(level, note));
+  }
   if (typeof patch.attach === "string") {
     const s = style(io);
     io.out(
