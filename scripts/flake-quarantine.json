@@ -1,23 +1,9 @@
 [
   {
     "file": "packages/browser/test/page-api.test.ts",
-    "name": "turno-browser/page on a real Chrome > still waits for nodes the action adds while the page rotates its animated nodes",
-    "tracking": "https://github.com/wimo-dev/turno/issues/759",
-    "pr": "https://github.com/wimo-dev/turno/pull/862",
-    "added": "2026-12-21"
-  },
-  {
-    "file": "packages/browser/test/page-api.test.ts",
     "name": "turno-browser/page on a real Chrome > follows a link to a page that changes every frame without waiting for the cap",
     "tracking": "https://github.com/wimo-dev/turno/issues/814",
     "pr": null,
     "added": "2026-12-24"
-  },
-  {
-    "file": "packages/browser/test/page-api.test.ts",
-    "name": "turno-browser/page on a real Chrome > still waits for a change the action made to a node that was already animating",
-    "tracking": "https://github.com/wimo-dev/turno/issues/759",
-    "pr": null,
-    "added": "2026-12-26"
   }
 ]
