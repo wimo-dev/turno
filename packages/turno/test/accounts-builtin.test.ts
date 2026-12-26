@@ -361,6 +361,7 @@ describe("accounts builtin through mcpd", () => {
       task: "create an issue titled Hello",
       write: true,
     });
+    expect((c.transport as StreamableHTTPClientTransport).protocolVersion).toBe("2025-11-25");
     expect(r.isError).toBe(false);
     expect(elicitations).toHaveLength(1);
     const msg = elicitations[0] as {
@@ -395,6 +396,53 @@ describe("accounts builtin through mcpd", () => {
       outcome: "refused",
       decision: { asked: true, confirmed: false },
     });
+  });
+
+  it("refuses writes until mcpd can relay confirmations for stateless MCP requests", async () => {
+    const version = "2026-07-28";
+    const name = "accounts_delegate";
+    const write = async (clientCapabilities: Record<string, unknown>) => {
+      const response = await fetch(`http://127.0.0.1:${port}/mcp/accounts`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${profileToken(TOKEN, "personal")}`,
+          "X-Turno-Profile": "personal",
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          "MCP-Protocol-Version": version,
+          "Mcp-Method": "tools/call",
+          "Mcp-Name": name,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name,
+            arguments: { account: "linear:work", task: "post a comment", write: true },
+            _meta: {
+              "io.modelcontextprotocol/protocolVersion": version,
+              "io.modelcontextprotocol/clientCapabilities": clientCapabilities,
+            },
+          },
+        }),
+      });
+      expect(response.status).toBe(200);
+      return ((await response.json()) as { result: { isError: boolean; content: { text: string }[] } }).result;
+    };
+    expect(await write({ elicitation: { form: {} } })).toMatchObject({
+      isError: true,
+      content: [
+        {
+          text: "Write delegation to linear:work refused: This client uses MCP 2026-07-28 through mcpd, and mcpd cannot relay confirmations on this revision, so this call cannot be confirmed by the user. Write delegation is refused: do it in the owning profile directly. Nothing was run.",
+        },
+      ],
+    });
+    // A client that never declared elicitation gets the usual answer, not the relay one.
+    const plain = await write({});
+    expect(plain.isError).toBe(true);
+    expect(plain.content[0]?.text).toContain("does not support MCP elicitation");
+    expect(runs).toHaveLength(0);
   });
 
   it("refuses writes when the client does not support elicitation", async () => {

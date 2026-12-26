@@ -32,6 +32,8 @@ export interface ClientContext {
   sessionId: string;
   /** What the downstream client declared in initialize (elicitation, roots, ...). Unknown when undefined. */
   clientCapabilities?: Record<string, unknown>;
+  /** The stateless MCP revision on which the client declared elicitation and mcpd dropped it: mcpd cannot relay it there. */
+  elicitationDroppedOn?: string;
   /** The client's name from initialize (clientInfo.name), for the call log. */
   clientName?: string;
 }
