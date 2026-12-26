@@ -26,7 +26,7 @@
     "typecheck": "pnpm --filter \"./packages/*\" run typecheck",
     "lint": "biome check && knip",
     "format": "biome format --write",
-    "check": "pnpm check:fast && pnpm --filter turno-browser run test",
+    "check": "pnpm check:fast && pnpm --fail-if-no-match --filter turno-browser run test",
     "check:fast": "pnpm check:static && pnpm --filter \"./packages/*\" --filter \"!turno-browser\" run test && node --test scripts/*.test.mjs bench/browser/*.test.mjs",
     "check:static": "pnpm typecheck && pnpm lint && node scripts/no-em-dash.mjs && node scripts/node-floor.mjs && node scripts/changeset-names.mjs && node scripts/patchright-guard.mjs && node scripts/licenses.mjs && node scripts/flake-quarantine.mjs",
     "changeset": "changeset",

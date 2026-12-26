@@ -167,16 +167,19 @@ jobs:
       # Runs even when a check above failed, so one run says both.
       - name: Browser suite
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: pnpm --filter turno-browser run test
+        run: pnpm --fail-if-no-match --filter turno-browser run test
         env:
           # On main each Linux part keeps how long its files took, for scripts/browser-timings.mjs.
           TURNO_BROWSER_TIMINGS: ${{ github.event_name == 'push' && runner.os == 'Linux' && format('{0}/timings.json', runner.temp) || '' }}
+      # Only for refreshing the timings: a failed upload never fails the check.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && github.event_name == 'push' && runner.os == 'Linux' && steps.build.outcome == 'success' }}
+        continue-on-error: true
         with:
           name: browser-timings-${{ strategy.job-index }}
           path: ${{ runner.temp }}/timings.json
           if-no-files-found: ignore
+          overwrite: true
           retention-days: 14
       # The two repository-wide checks that read docs content and changesets still run, with the
       # runner's own Node: they need no dependencies.
@@ -186,9 +189,10 @@ jobs:
           node scripts/no-em-dash.mjs
           node scripts/changeset-names.mjs
 
-  # The required checks of a pull request, by the names the branch rule lists: each passes when
-  # every part of the browser job did (that job also runs the rest of the check on each Linux Node
-  # line), so no part's failure can be merged. Main needs no such names: the release reads ci passed.
+  # The required checks of a pull request, by the names the branch rule lists: each passes only when
+  # every part of the browser job succeeded (that job also runs the rest of the check on each Linux
+  # Node line), so no part's failure, skip or cancellation can be merged. Main needs no such names:
+  # the release reads ci passed.
   check:
     name: check (ubuntu-latest, node ${{ matrix.node }})
     needs: browser
@@ -199,19 +203,15 @@ jobs:
       matrix:
         node: [22, 24, 26]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read # check out the script
+    timeout-minutes: 5
+    permissions: {}
     steps:
-      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
-        with:
-          egress-policy: audit
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: node scripts/ci-green.mjs needs
+      - name: Every part of the browser job succeeded
         env:
-          NEEDS: ${{ toJSON(needs) }}
+          RESULT: ${{ needs.browser.result }}
+        run: |
+          echo "browser: $RESULT"
+          [ "$RESULT" = success ]
 
   # The pull request's macOS check, on the steps above with the whole browser suite, when
   # macos-scope asks for it. Its name is not one of the matrix's, so every job of a run has a name
@@ -284,7 +284,7 @@ jobs:
         if: matrix.first
       - name: Browser suite, part ${{ matrix.part }}
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: pnpm --filter turno-browser run test
+        run: pnpm --fail-if-no-match --filter turno-browser run test
       # What a person gets from npm: the packed packages installed with npm (its .cmd shims),
       # then install-browser and a smoke launch of Chrome through doctor, in a scratch turno folder.
       - name: Install the packed packages with npm and run them

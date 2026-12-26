@@ -45,9 +45,9 @@ describe("the browser suite's parts", () => {
     expect(assignShards([...FILES].reverse(), TIMINGS, 6)).toEqual(parts);
   });
 
-  it("count a file with no timing as the median file, and leave none out", () => {
+  it("count a file with no timing as the mean file, and leave none out", () => {
     const timings = { "test/a.test.ts": 100, "test/b.test.ts": 10, "test/c.test.ts": 1 };
-    expect(costOf(timings)("test/new.test.ts")).toBe(10);
+    expect(costOf(timings)("test/new.test.ts")).toBe(37);
     expect(costOf({})("test/new.test.ts")).toBe(1);
     const parts = assignShards(["test/a.test.ts", "test/b.test.ts", "test/c.test.ts", "test/new.test.ts"], timings, 2);
     expect(parts.get("test/a.test.ts")).toBe(0);

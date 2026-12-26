@@ -3,8 +3,9 @@
 // which CI uses to split the suite into parts that take about as long (shard-sequencer.ts).
 // CI on main keeps a Vitest JSON report of each Linux part as an artifact (ci.yml):
 //
-//   gh run download <ci run of main> --pattern 'browser-timings-*' --dir "$TMPDIR/timings"
-//   node scripts/browser-timings.mjs "$TMPDIR"/timings/*/timings.json
+//   dir=$(mktemp -d)
+//   gh run download <ci run of main> --pattern 'browser-timings-*' --dir "$dir"
+//   node scripts/browser-timings.mjs "$dir"/*/timings.json
 //
 // A file in several reports gets the mean. A file in no report keeps its old timing, and a file
 // that no longer exists is dropped.
@@ -16,7 +17,7 @@ const PKG = fileURLToPath(new URL("../packages/browser/", import.meta.url));
 export const TIMINGS = join(PKG, "test", "shard-timings.json");
 
 // A report names each file by its absolute path on the runner that wrote it (/home/runner/work/...
-// or D:\a\...), so the key is what follows the last packages/browser/ in it.
+// or D:\a\...), so the key is the test/ path that follows packages/browser/ in it.
 const IN_PACKAGE = /(?:^|\/)packages\/browser\/(test\/.+)$/;
 
 /** Seconds per file key (`test/x.test.ts`) from Vitest JSON reports, merged into `old`. */

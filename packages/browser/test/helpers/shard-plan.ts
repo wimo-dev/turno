@@ -8,11 +8,15 @@ export function timingKey(root: string, file: string): string {
   return relative(root, file).split(sep).join("/");
 }
 
-/** Seconds a file is expected to take: its timing, or the median of all timings. */
+/**
+ * Seconds a file is expected to take: its timing, or for a file with none (a new one) the mean of
+ * all timings. Most files take a second or two and a few take minutes, so the mean, not the median,
+ * keeps a new Chrome test from counting as a trivial one.
+ */
 export function costOf(timings: Timings): (key: string) => number {
-  const known = Object.values(timings).sort((a, b) => a - b);
-  const median = known[Math.floor(known.length / 2)] ?? 1;
-  return (key) => (Object.hasOwn(timings, key) ? (timings[key] ?? median) : median);
+  const known = Object.values(timings);
+  const mean = known.length ? Math.round(known.reduce((a, b) => a + b, 0) / known.length) : 1;
+  return (key) => (Object.hasOwn(timings, key) ? (timings[key] ?? mean) : mean);
 }
 
 /** Longest first; equal costs by key, so every runner computes the same order. */

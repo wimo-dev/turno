@@ -135,6 +135,13 @@ test("ci.yml: every split of the browser suite runs each part exactly once", () 
   assert.ok(lists.length >= 4, "the browser and windows jobs each list a push and a pull request matrix");
   for (const list of lists) {
     const groups = new Map();
+    // On each Node line exactly one part also runs the rest of the check (`fast`, or `first` on
+    // Windows), so none of it is skipped or run twice.
+    const lines = Map.groupBy(list, ({ os = "windows-latest", node }) => `${os} ${node}`);
+    for (const [line, entries] of lines) {
+      const extra = entries.filter((entry) => entry.fast ?? entry.first).length;
+      assert.equal(extra, 1, `${line}: ${extra} parts run the rest of the check`);
+    }
     for (const { os = "windows-latest", node, part } of list) {
       if (part === "all") continue;
       const [k, n] = part.split("/").map(Number);
