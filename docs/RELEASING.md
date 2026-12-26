@@ -100,6 +100,13 @@ to `main`, in four jobs:
    within 30 days): on the version commit no changeset is pending, so it builds and releases it.
    Otherwise the next version pull request must bump every package still waiting, or the build
    stops with "different commits".
+
+   release-commit.mjs reads one path's history and does not follow a package folder that moved.
+   So when the version of a package not on npm was set before its folder moved (the commit that
+   moved it kept the name and version it had at the old path), the build stops and names that
+   commit. To get past it, change the package's version in a commit after the move (a version
+   pull request does). A commit that moves a folder and changes its version is that package's
+   version commit, and a new package added while another is removed is not a move.
 3. **publish**: in the protected `npm` environment, downloads the tarballs, attests them
    (`actions/attest-build-provenance`) and runs `npm publish <tarball> --provenance` for each,
    dependencies first: `release-plan.mjs` lists a package after the workspace packages it

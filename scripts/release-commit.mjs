@@ -21,9 +21,9 @@ import { onNpm } from "./release-plan.mjs";
  * The last commit that changed a package's version. `history` lists, newest first, each commit
  * that touched the package.json with the version the file holds after it (undefined where the
  * commit deleted it). Edits that leave the version as it was are passed over. The oldest commit
- * counts as a change, since it created the file, unless it is marked `moved`: the file came
- * there from another path, whose history this does not follow, so it throws.
- * Undefined for an empty history.
+ * counts as a change, since it created the file there, unless it has `from`: the package came
+ * there from that path with the same name and version, so its version was set before the move,
+ * in a history this does not follow, and it throws. Undefined for an empty history.
  */
 export function versionCommit(history) {
   let newer;
@@ -31,10 +31,10 @@ export function versionCommit(history) {
     if (newer && entry.version !== newer.version) return newer.commit;
     newer = entry;
   }
-  if (newer?.moved)
+  if (newer?.from)
     throw new Error(
-      `${newer.path} was moved there in ${newer.commit}, and the commit that set its version ` +
-        "may be older, under its earlier path: version the package again after the move",
+      `${newer.path} came from ${newer.from} in ${newer.commit} with the same version, which ` +
+        "was set before the move: version the package again in a commit after the move",
     );
   return newer?.commit;
 }
@@ -67,8 +67,10 @@ const lines = (text) => text.split("\n").filter(Boolean);
 
 /**
  * The history of one file for versionCommit, read lazily: the commits that touched it, newest
- * first, each with the version in the file after that commit. The oldest is marked `moved` when
- * git sees the file there as a rename of another path.
+ * first, each with the version in the file after that commit. The oldest carries `from` when it
+ * moved the package there: its parent has a package.json at another path with the same name and
+ * version. A package with another name removed in the same commit is not a move, whatever git's
+ * rename detection pairs, and a commit that moves the package and changes its version set it.
  */
 export function* versionHistory(cwd, path) {
   const commits = lines(git(cwd, ["log", "--format=%H", "--", path]));
@@ -81,9 +83,21 @@ export function* versionHistory(cwd, path) {
       yield { commit, version };
       continue;
     }
-    const followed = lines(git(cwd, ["log", "--follow", "--format=%H", "--", path]));
-    yield { commit, version, path, moved: followed.length > commits.length };
+    const from = file === undefined ? undefined : movedFrom(cwd, commit, path, JSON.parse(file));
+    yield { commit, version, path, from };
   }
+}
+
+/** The other path of a package.json with this name and version in the commit's parent, if any. */
+function movedFrom(cwd, commit, path, { name, version }) {
+  const [parent] = git(cwd, ["log", "-n1", "--format=%P", commit]).trim().split(" ");
+  if (!parent) return undefined;
+  const files = lines(git(cwd, ["ls-tree", "-r", "--name-only", parent]));
+  for (const other of files.filter((f) => /(^|\/)package\.json$/.test(f) && f !== path)) {
+    const pkg = JSON.parse(git(cwd, ["show", `${parent}:${other}`]));
+    if (pkg.name === name && pkg.version === version) return other;
+  }
+  return undefined;
 }
 
 /** The packages in packages/ not on npm, each with the commit that set its version. */

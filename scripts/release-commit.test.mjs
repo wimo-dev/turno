@@ -127,7 +127,7 @@ test("a package.json deleted and created again: its version was set when it came
   );
 });
 
-test("refuses a package folder moved after its version commit: it does not follow moves", (t) => {
+test("refuses a package moved with the version it already had, until a later bump", (t) => {
   const { dir, git, write, commit } = repo(t);
   write("a", { name: "turno-core", version: "0.1.0" });
   commit("first");
@@ -135,7 +135,60 @@ test("refuses a package folder moved after its version commit: it does not follo
   commit("chore(release): version packages");
   git("mv", "packages/a", "packages/core");
   const moved = commit("refactor: move the folder");
-  assert.throws(() => unpublishedPackages(dir, () => false), new RegExp(`moved there in ${moved}`));
+  const from = new RegExp(`came from packages/a/package\\.json in ${moved} with the same version`);
+  assert.throws(() => unpublishedPackages(dir, () => false), from);
+  // A version bump in a later commit gets past it: that commit is the version commit.
+  write("core", { name: "turno-core", version: "0.3.0" });
+  const bump = commit("chore(release): version packages");
+  const expected = [{ name: "turno-core", version: "0.3.0", commit: bump }];
+  assert.deepEqual(
+    unpublishedPackages(dir, () => false),
+    expected,
+  );
+});
+
+test("a package created once and never changed: its creating commit set its version", (t) => {
+  const { dir, write, commit } = repo(t);
+  write("core", { name: "turno-core", version: "0.1.0" });
+  commit("first");
+  write("fonts", { name: "turno-fonts", version: "0.1.0" });
+  const created = commit("feat(fonts): a new package");
+  writeFileSync(join(dir, "README.md"), "later\n");
+  commit("docs: later");
+  const onNpm = (name) => name === "turno-core";
+  const expected = [{ name: "turno-fonts", version: "0.1.0", commit: created }];
+  assert.deepEqual(unpublishedPackages(dir, onNpm), expected);
+});
+
+test("a commit that moves a package folder and changes its version is its version commit", (t) => {
+  const { dir, git, write, commit } = repo(t);
+  write("a", { name: "turno-core", version: "0.1.0" });
+  commit("first");
+  git("mv", "packages/a", "packages/core");
+  write("core", { name: "turno-core", version: "0.2.0" });
+  const both = commit("chore(release): move core and version it");
+  const expected = [{ name: "turno-core", version: "0.2.0", commit: both }];
+  assert.deepEqual(
+    unpublishedPackages(dir, () => false),
+    expected,
+  );
+});
+
+test("a new package added as another one is removed is not a move, though git pairs them", (t) => {
+  const { dir, git, write, commit } = repo(t);
+  const manifest = { version: "0.1.0", description: "the same long description in both" };
+  write("old", { name: "turno-old", ...manifest });
+  commit("first");
+  git("rm", "--quiet", "-r", "packages/old");
+  write("new", { name: "turno-new", ...manifest });
+  const added = commit("feat: replace turno-old with turno-new");
+  // git's rename detection sees a move.
+  assert.match(git("show", "-M", "--name-status", "--format=", added), /^R\d+/m);
+  const expected = [{ name: "turno-new", version: "0.1.0", commit: added }];
+  assert.deepEqual(
+    unpublishedPackages(dir, () => false),
+    expected,
+  );
 });
 
 test("refuses a shallow clone, where the version commit may be cut off", (t) => {
