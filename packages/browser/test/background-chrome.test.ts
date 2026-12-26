@@ -575,26 +575,46 @@ describe.skipIf(reason !== undefined)(
       const cli = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli", "main.js");
       const run = { env: { ...env, TURNO_NO_INPUT: "1" }, encoding: "utf8" as const, timeout: 60_000 };
       const tb = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], run);
-      const loop =
-        "function=() => { const t = performance.now(); let x = 0; for (let i = 0; i < 3e7; i++) x += i; return performance.now() - t; }";
-      // Wall time of a fixed loop, the fastest of 3: a runner busy with other work only adds to it.
-      const once = () =>
-        Number(/### Result\n([\d.]+)/.exec(tb("do", ID, "call", "browser_evaluate", "--arg", loop).stdout)?.[1]);
-      const took = () => Math.min(once(), once(), once());
+      // A short loop can finish between throttle pauses. Measure work over many timer
+      // ticks, keeping the result live and warming up again in each new document.
+      const loop = `function=() => {
+        let x = 1;
+        function sample(ms) {
+          const start = performance.now();
+          let batches = 0, elapsed;
+          do {
+            for (let i = 0; i < 10000; i++) x = Math.imul(x, 1664525) + 1013904223 | 0;
+            batches++;
+            elapsed = performance.now() - start;
+          } while (elapsed < ms);
+          return elapsed / batches;
+        }
+        sample(100);
+        const best = Math.min(sample(300), sample(300), sample(300));
+        globalThis.loopResult = x;
+        return best * 10000;
+      }`;
+      const took = () => {
+        const result = tb("do", ID, "call", "browser_evaluate", "--arg", loop);
+        expect(result.status, result.stderr).toBe(0);
+        const time = Number(/### Result\n([\d.]+)/.exec(result.stdout)?.[1]);
+        expect(time).toBeGreaterThan(0);
+        return time;
+      };
       expect(tb("add", ID).status).toBe(0);
       expect(tb("background", "start", ID, "--headless").status).toBe(0);
       // Each check compares two measurements taken one after the other. Chrome's throttle holds the
       // thread to 1/rate of a CPU, so a busy machine reads rate x f (f: the share it gets): 20, not 6.
-      tb("do", ID, "open", page("one"));
+      expect(tb("do", ID, "open", page("one")).status).toBe(0);
       const base = took();
       expect(tb("do", ID, "emulate", "--cpu", "20").stdout).toContain("emulating: cpu 20x slower");
-      tb("do", ID, "open", page("two"));
+      expect(tb("do", ID, "open", page("two")).status).toBe(0);
       let slowed = took();
       expect(slowed / base).toBeGreaterThan(2);
       expect(tb("do", ID, "session").stdout).toContain("emulating: cpu 20x slower");
       expect(tb("do", ID, "emulate", "--cpu", "default").stdout).toContain("emulating: nothing");
       expect(took()).toBeLessThan(slowed / 2);
-      tb("do", ID, "emulate", "--cpu", "20");
+      expect(tb("do", ID, "emulate", "--cpu", "20").stdout).toContain("emulating: cpu 20x slower");
       slowed = took();
       expect(tb("do", ID, "end").status).toBe(0);
       const two = /(\d+): [^\n]*\[two\]/.exec(tb("do", ID, "tabs").stdout)?.[1];

@@ -35,20 +35,6 @@
     "added": "2026-12-22"
   },
   {
-    "file": "packages/browser/test/route-rewrite-chrome.test.ts",
-    "name": "route rewrite > rewrites in the same site behind the pace, and keeps the route guards of a route with a body",
-    "tracking": "https://github.com/wimo-dev/turno/issues/801",
-    "pr": null,
-    "added": "2026-12-23"
-  },
-  {
-    "file": "packages/browser/test/call-watchdog-opening.test.ts",
-    "name": "the first call's limit leaves its opening out > counts from the browser's start in session mode",
-    "tracking": "https://github.com/wimo-dev/turno/issues/804",
-    "pr": null,
-    "added": "2026-12-24"
-  },
-  {
     "file": "packages/browser/test/page-api.test.ts",
     "name": "turno-browser/page on a real Chrome > follows a link to a page that changes every frame without waiting for the cap",
     "tracking": "https://github.com/wimo-dev/turno/issues/814",
@@ -56,10 +42,10 @@
     "added": "2026-12-24"
   },
   {
-    "file": "packages/browser/test/background-chrome.test.ts",
-    "name": "background server with a real Chrome > do emulate --cpu slows the session's tab down, through navigations, until default or end",
-    "tracking": "https://github.com/wimo-dev/turno/issues/507",
+    "file": "packages/browser/test/page-api.test.ts",
+    "name": "turno-browser/page on a real Chrome > still waits for a change the action made to a node that was already animating",
+    "tracking": "https://github.com/wimo-dev/turno/issues/759",
     "pr": null,
-    "added": "2026-12-25"
+    "added": "2026-12-26"
   }
 ]

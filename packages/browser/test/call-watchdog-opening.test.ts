@@ -16,9 +16,9 @@ import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 /**
  * A call's limit counts once the call has the page its action uses: the time it spends starting
- * the browser or opening its tab goes uncounted, up to 30 s. Each path to that page is slowed by
- * 2.5 s under a 2 s limit, and the call then navigates to a page that never answers: its request
- * reaches the server, and the call is answered about 2 s after it has its page.
+ * the browser or opening its tab goes uncounted, up to 30 s. Each opening is delayed
+ * beyond the call limit, and the call then navigates to a page that never answers: its request
+ * reaches the server, and the call is answered one limit later.
  */
 
 const reason = chromeUnavailable();
@@ -125,9 +125,9 @@ async function start(sharing: "tabs" | "session"): Promise<Call> {
   };
 }
 
-/** Delays the next call of `proto[method]` by SLOW_MS, as a slow start does. */
+/** Delays the next call of `proto[method]` by the given interval, as a slow start does. */
 let returnedAt = 0;
-function slowNext<T extends object>(proto: T, method: keyof T & string): void {
+function slowNext<T extends object>(proto: T, method: keyof T & string, wait = SLOW_MS): void {
   const own = proto[method] as (...a: unknown[]) => Promise<unknown>;
   returnedAt = 0;
   let slow = true;
@@ -135,7 +135,7 @@ function slowNext<T extends object>(proto: T, method: keyof T & string): void {
     const first = slow;
     if (slow) {
       slow = false;
-      await new Promise((r) => setTimeout(r, SLOW_MS));
+      await new Promise((r) => setTimeout(r, wait));
     }
     const result = await own.apply(this, a);
     if (first) returnedAt = Date.now();
@@ -143,17 +143,17 @@ function slowNext<T extends object>(proto: T, method: keyof T & string): void {
   } as never);
 }
 
-/** The call to /hang ran (its request came) and was answered about 2 s after its slowed page. */
-function hungAfterPage({ text, ms }: { text: string; ms: number }): void {
+/** The call to /hang ran (its request came) and was answered one limit after its slowed page. */
+function hungAfterPage({ text, ms }: { text: string; ms: number }, seconds = 2, maxMs = 20_000): void {
   // The call's answer says where it was when the limit ended, if the request never came.
   expect(asked, text).toContain("/hang");
-  expect(text).toContain("did not finish within 2 s");
+  expect(text).toContain(`did not finish within ${seconds} s`);
   expect(text).toContain("What it did in the browser stays done");
   expect(text).not.toContain("was not run");
   const elapsed = Date.now() - returnedAt;
-  expect(elapsed).toBeGreaterThanOrEqual(1800);
-  expect(elapsed).toBeLessThan(6000);
-  expect(ms).toBeLessThan(20000);
+  expect(elapsed).toBeGreaterThanOrEqual(seconds * 1000 - 200);
+  expect(elapsed).toBeLessThan(seconds * 1000 + 4000);
+  expect(ms).toBeLessThan(maxMs);
 }
 
 it.each(["browser_record", "browser_flows"])(
@@ -288,8 +288,14 @@ describe.skipIf(reason)("the first call's limit leaves its opening out", () => {
   it("counts from the browser's start in session mode", async () => {
     const call = await start("session");
     const url = await site();
-    slowNext(backend, "browser");
-    hungAfterPage(await call("browser_navigate", { url: `${url}/hang` }));
+    // Session mode counts tab setup after browser() returns. Give it time to send the
+    // request, while keeping the opening alone longer than the whole limit.
+    const seconds = 6;
+    sb.env.TURNO_BROWSER_CALL_TIMEOUT = `${seconds}s`;
+    slowNext(backend, "browser", seconds * 1000 + 500);
+    // The whole call also holds a cold Chrome start: up to 11 s past the opening and the limit on
+    // Windows runners, so its ceiling stays under the 30 s the opening may take uncounted.
+    hungAfterPage(await call("browser_navigate", { url: `${url}/hang` }), seconds, 30_000);
   }, 60_000);
 
   it("counts from a second session's own tab in a browser already open", async () => {
