@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { MAX_ATTEMPTS } from "./ci-green.mjs";
 import { decide } from "./ci-retry.mjs";
 
 const repo = "owner/repo";
@@ -46,6 +48,16 @@ test("retry: runs again the jobs main's tip, or a commit a release waits on, got
     /a newer push/,
   );
   assert.match(decide(setup({}, [cut], { 5: [NO_RUNNER] }, older)).skip, /a newer push/);
+});
+
+test("retry: the usual cut, with the ci passed job that ran and failed with it", () => {
+  const passed = { id: 9, name: "ci passed", conclusion: "failure", steps: [{ name: "check" }] };
+  assert.deepEqual(decide(setup({}, [cut, passed])), { rerun: ["check (macos-latest, node 22)"] });
+});
+
+test("retry: ci-retry.yml stops at the same attempt as the scripts", () => {
+  const yml = readFileSync(new URL("../.github/workflows/ci-retry.yml", import.meta.url), "utf8");
+  assert.match(yml, new RegExp(`run_attempt < ${MAX_ATTEMPTS}\\n`));
 });
 
 test("retry: leaves the run alone at its last attempt, on any other failure and off main", () => {

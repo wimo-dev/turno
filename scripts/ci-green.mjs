@@ -10,8 +10,8 @@
  * It finds the ci run of the push of `GITHUB_SHA` to main (the newest, whatever its result) and
  * passes only when that run, in its current attempt, completed with success and its `ci passed`
  * job succeeded. While there is no such run yet, or it is still running, it asks again every
- * 120 seconds until the wait is over (release.yml gives it 150 minutes, as a push's ci on main can
- * take over two hours when macOS runners are scarce). An API call that fails for a while is asked
+ * 120 seconds until the wait is over (release.yml gives it 240 minutes, as a push's ci on main can
+ * take over two hours when macOS runners are scarce, and up to three attempts, see below). An API call that fails for a while is asked
  * again; one that will fail every time (a 4xx other than a rate limit) ends the wait at once. It
  * writes the run id and attempt to `GITHUB_OUTPUT`, for the publish job to check again that they
  * are unchanged.
@@ -33,7 +33,7 @@ export const MAX_ATTEMPTS = 3;
 const RETRY_GRACE_MS = 45 * 60_000;
 // The annotation GitHub leaves on a job it cancelled because no runner took it.
 const NO_RUNNER = /\bwas not acquired by Runner\b/;
-const FAILED = ["failure", "cancelled", "timed_out", "startup_failure"];
+const FAILED = ["failure", "cancelled", "timed_out"];
 
 /** A clear answer that ci did not pass, as opposed to an API call that failed and is retried. */
 export class NotGreen extends Error {}
@@ -90,7 +90,8 @@ export function look({ repo, sha, api, now = Date.now }) {
   const at = `ci run ${run.html_url} (attempt ${run.run_attempt})`;
   if (run.status !== "completed") return { wait: `${at} is ${run.status}` };
   if (run.conclusion !== "success") {
-    const cuts = run.run_attempt < MAX_ATTEMPTS ? runnerCuts({ repo, run, api }) : [];
+    // As ci-retry.yml, which acts only on a run that ended in failure.
+    const cuts = run.conclusion === "failure" && run.run_attempt < MAX_ATTEMPTS ? runnerCuts({ repo, run, api }) : [];
     if (!cuts.length) throw new NotGreen(`${at} ended with ${run.conclusion}`);
     if (now() - Date.parse(run.updated_at) < RETRY_GRACE_MS)
       return { wait: `${at} got no runner for ${cuts.join(", ")}; ci-retry runs them again` };

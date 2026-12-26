@@ -141,6 +141,19 @@ test("any other failure beside a missing runner fails the run at once", () => {
     cutApi({ updated_at: ended }, [{ id: 9, name: PASSED_JOB, conclusion: "failure", steps: [{ name: "check" }] }]),
   ];
   for (const api of failing) assert.throws(() => look({ repo, sha, api, now }), NotGreen);
+  // The usual shape: the cut job, and the ci passed job that ran and failed with it.
+  const usual = cutApi(
+    { updated_at: ended },
+    [macos, { id: 9, name: PASSED_JOB, conclusion: "failure", steps: [{ name: "check" }] }],
+    { 5: [NO_RUNNER] },
+  );
+  assert.match(
+    look({ repo, sha, api: usual, now }).wait,
+    /got no runner for check \(macos-latest, node 22\); ci-retry/,
+  );
+  // A run cancelled as a whole is not ci-retry's to run again.
+  const cancelled = cutApi({ updated_at: ended, conclusion: "cancelled" }, [macos], { 5: [NO_RUNNER] });
+  assert.throws(() => look({ repo, sha, api: cancelled, now }), /ended with cancelled/);
   // The ci passed job itself may be the one that got no runner.
   const passedCut = cutApi({ updated_at: ended }, [{ id: 9, name: PASSED_JOB, conclusion: "cancelled", steps: [] }], {
     9: [NO_RUNNER],

@@ -118,16 +118,16 @@ jobs:
       - id: plan
         run: node scripts/release-plan.mjs release
       # Every job of ci on the push of this commit passed, in its current attempt. It waits for ci
-      # to finish, for up to 150 minutes: a push's ci on main has taken from about half an hour to
-      # over two, most of it waiting for macOS runners, and waiting longer costs nothing, since a
-      # ci that failed fails this step at once (unless all that failed is jobs GitHub gave no
-      # runner, which ci-retry.yml runs again). It comes before the upload, so a run whose ci
+      # to finish, for up to 240 minutes: a push's ci on main has taken from about half an hour to
+      # over two, most of it waiting for macOS runners, and up to three attempts when ci-retry.yml
+      # runs again the jobs GitHub gave no runner. Waiting longer costs nothing, since a ci that
+      # failed for any other reason fails this step at once. It comes before the upload, so a run whose ci
       # failed leaves no artifact, and "Re-run failed jobs" after a green ci rerun starts from
       # here. The approval stays a person's: this only makes the check that comes before it
       # mechanical.
       - id: ci
         if: steps.plan.outputs.count != '0'
-        run: node scripts/ci-green.mjs release --wait 150
+        run: node scripts/ci-green.mjs release --wait 240
         env:
           GH_TOKEN: ${{ github.token }}
       - if: steps.plan.outputs.count != '0'
