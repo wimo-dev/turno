@@ -9,6 +9,13 @@ the Nerd Fonts icon sets, which carry their own licenses (SIL OFL 1.1, MIT,
 CC BY 4.0, Apache 2.0). The full texts and attributions are in
 packages/fonts/LICENSE.txt.
 
+packages/browser/src/cdp-cbor.ts is derived from cborCodec.ts of Flashwright
+(https://github.com/xcodebeast/flashwright, commit af826c536d4b4cb6447242da65164506e9d1acfd),
+a fork of Playwright, Copyright (c) Microsoft Corporation, under the Apache License 2.0. Its
+header keeps the upstream license notice and says what turno changed. Playwright's NOTICE reads:
+"This software contains code derived from the Puppeteer project
+(https://github.com/puppeteer/puppeteer), available under the Apache 2.0 license."
+
 Third-party npm dependencies are installed from the registry with their own
 licenses; THIRD_PARTY_NOTICES.md lists them.
 
