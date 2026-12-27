@@ -1,5 +1,6 @@
 import { readFileSync, realpathSync } from "node:fs";
 import module, { createRequire } from "node:module";
+import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { applyDriverPatches, DRIVER_FILE, type DriverPatch, type PatchOutcome } from "./format.js";
 import { DRIVER_PATCHES } from "./index.js";
@@ -121,9 +122,13 @@ export function installDriverHook(
       return state;
     }
     const edit: Edit = (source) => editOrKeep(source, patches, write, options.pinned ?? DRIVER_FILE.sha256);
+    const name = basename(target);
+    // Only a file of the same name is resolved, so the other modules load at their usual cost.
     const isTarget = (path: string): boolean => {
+      if (path === target) return true;
+      if (basename(path) !== name) return false;
       try {
-        return path === target || realpathSync(path) === target;
+        return realpathSync(path) === target;
       } catch {
         return false;
       }
