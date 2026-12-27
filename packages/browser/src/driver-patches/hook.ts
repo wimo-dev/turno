@@ -31,7 +31,7 @@ export function driverHookState(): DriverHookState {
   return state;
 }
 
-/** The env variable of a patch's setting: --cdp-cbor reads TURNO_BROWSER_CDP_CBOR. */
+/** The env variable of a patch's setting: --<setting> reads TURNO_BROWSER_<SETTING>. */
 export function settingEnv(setting: string): string {
   return `TURNO_BROWSER_${setting.replace(/^--/, "").replace(/-/g, "_").toUpperCase()}`;
 }
