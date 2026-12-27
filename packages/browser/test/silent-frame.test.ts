@@ -2,10 +2,10 @@ import { type Server, createServer } from "node:http";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { type Browser, chromium } from "patchright-core";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { type Browser, type Page, chromium } from "patchright-core";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { settleAfter } from "../src/action-wait.js";
-import { boundSnapshots, silentFrames } from "../src/frame-answer.js";
+import { boundSnapshots, silentFrames, snapshotCheck } from "../src/frame-answer.js";
 import { createHost, serve } from "../src/host.js";
 import { chromeEnv } from "../src/settings.js";
 import { upstream } from "../src/upstream.js";
@@ -25,7 +25,11 @@ import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 const reason = chromeUnavailable();
 
-let web: { url: string; frame: string; server: Server };
+let web: { url: string; frame: string; flipping: string; flip: string; busy: string; server: Server };
+/** Who waits for the frame at /flip to say it spins. */
+const spinWaiters: (() => void)[] = [];
+/** Who waits for the page at /busy to say its main thread is busy. */
+const busyWaiters: (() => void)[] = [];
 
 beforeAll(async () => {
   const server = createServer((req, res) => {
@@ -39,6 +43,40 @@ beforeAll(async () => {
       return;
     }
     const { port } = server.address() as { port: number };
+    if (req.url === "/spinning") {
+      res.end("ok");
+      for (const spun of spinWaiters.splice(0)) spun();
+      return;
+    }
+    // Told to spin, it says so with a synchronous request, the last thing it does before its loop.
+    if (req.url === "/flip") {
+      res.end(
+        `<p>ad</p><script>addEventListener("message", (e) => { if (e.data === "spin") { const x = new XMLHttpRequest(); x.open("GET", "/spinning", false); x.send(); for (;;) {} } })</script>`,
+      );
+      return;
+    }
+    if (req.url === "/leaf") {
+      res.end("<p>leaf</p>");
+      return;
+    }
+    if (req.url === "/busying") {
+      res.end("ok");
+      for (const busy of busyWaiters.splice(0)) busy();
+      return;
+    }
+    // A page whose own main thread is busy for 14 s, beside a cross-site frame that answers. It
+    // says so with a synchronous request, then loops.
+    if (req.url === "/busy") {
+      res.end(
+        `<title>quote</title><button>Quote</button><iframe src="http://localhost:${port}/leaf"></iframe>` +
+          `<script>addEventListener("load", () => setTimeout(() => { const x = new XMLHttpRequest(); x.open("GET", "/busying", false); x.send(); const t = Date.now(); while (Date.now() - t < 14000) {} }, 0))</script>`,
+      );
+      return;
+    }
+    if (req.url === "/flipping") {
+      res.end(`<title>quote</title><button>Quote</button><iframe src="http://localhost:${port}/flip"></iframe>`);
+      return;
+    }
     res.end(
       `<title>quote</title><button id="go" onclick="fetch('/price').then(() => { document.getElementById('out').textContent = 'done'; })">Quote</button><p id="out"></p>` +
         `<input type="password" value="hunter2" aria-label="Password">` +
@@ -47,7 +85,14 @@ beforeAll(async () => {
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as { port: number };
-  web = { url: `http://127.0.0.1:${port}/`, frame: `http://localhost:${port}/spin`, server };
+  web = {
+    url: `http://127.0.0.1:${port}/`,
+    frame: `http://localhost:${port}/spin`,
+    flipping: `http://127.0.0.1:${port}/flipping`,
+    flip: `http://localhost:${port}/flip`,
+    busy: `http://127.0.0.1:${port}/busy`,
+    server,
+  };
 });
 
 afterAll(async () => {
@@ -56,8 +101,30 @@ afterAll(async () => {
 });
 
 /** Waits until the iframe's script has started its loop (it starts 200 ms after load). */
-async function spinning(page: import("patchright-core").Page): Promise<void> {
+async function spinning(page: Page): Promise<void> {
   await page.waitForTimeout(600);
+}
+
+/**
+ * Makes the frame at /flip start its endless loop right after it answers the frame check that
+ * comes with a snapshot (`snapshotCheck`): it answered the check, and is silent by the time the
+ * snapshot reads it. Driven by the check itself, not by a timer: the check's result counts only
+ * once the frame said, from inside the task that then loops, that it spins.
+ */
+function flipAfterCheck(): { flipped: () => boolean } {
+  let flipped = false;
+  snapshotCheck.after = async (page, silent) => {
+    const frame = page.frames().find((f) => f.url().endsWith("/flip"));
+    if (flipped || !frame || silent.includes(frame)) return;
+    flipped = true;
+    const spun = new Promise<void>((resolve) => spinWaiters.push(resolve));
+    await frame.evaluate(() => window.postMessage("spin", "*"), undefined, { isolatedContext: false });
+    await spun;
+  };
+  onTestFinished(() => {
+    snapshotCheck.after = undefined;
+  });
+  return { flipped: () => flipped };
 }
 
 describe.skipIf(reason)(`a frame that never answers, on a real page${reason ? ` (skipped: ${reason})` : ""}`, () => {
@@ -96,6 +163,38 @@ describe.skipIf(reason)(`a frame that never answers, on a real page${reason ? ` 
     expect(heard).toContain(web.frame);
     await page.close();
   }, 30_000);
+
+  it("leaves out, within seconds, a frame that goes silent right after it answered the check", async () => {
+    const page = await browser.newPage();
+    await page.goto(web.flipping);
+    const flip = flipAfterCheck();
+    const heard: string[] = [];
+    boundSnapshots(page, (frames) => heard.push(...frames.map((f) => f.url())));
+    const started = performance.now();
+    const snapshot = await page.ariaSnapshot({ mode: "ai" });
+    expect(flip.flipped()).toBe(true);
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(snapshot).toContain('button "Quote"');
+    expect(heard).toContain(web.flip);
+    await page.close();
+  }, 60_000);
+
+  it("answers late, not with an error, when the page itself is busy for 14 s", async () => {
+    const page = await browser.newPage();
+    const busy = new Promise<void>((resolve) => busyWaiters.push(resolve));
+    await page.goto(web.busy);
+    await busy;
+    const heard: string[] = [];
+    boundSnapshots(page, (frames) => heard.push(...frames.map((f) => f.url())));
+    const started = performance.now();
+    const snapshot = await page.ariaSnapshot({ mode: "ai" });
+    // The snapshot waited for the page's own work.
+    expect(performance.now() - started).toBeGreaterThan(12_000);
+    expect(snapshot).toContain('button "Quote"');
+    // The cross-site frame answered all along.
+    expect(heard).toEqual([]);
+    await page.close();
+  }, 60_000);
 
   it("does not hold the wait after an action that sent a request until its ceiling", async () => {
     const page = await browser.newPage();
@@ -184,5 +283,18 @@ describe.skipIf(reason)(`the MCP server on such a page${reason ? ` (skipped: ${r
     expect(read.error).toBe(false);
     expect(read.ms).toBeLessThan(10_000);
     expect(read.text).toContain("done");
+  }, 90_000);
+
+  it("answers navigate and snapshot in seconds when the frame goes silent right after it answered", async () => {
+    const flip = flipAfterCheck();
+    const client = await start();
+    const nav = await timed(client, "browser_navigate", { url: web.flipping });
+    expect(nav.error).toBe(false);
+    expect(flip.flipped()).toBe(true);
+    expect(nav.ms).toBeLessThan(5_000);
+    expect(nav.text).toContain(web.flip);
+    const snap = await timed(client, "browser_snapshot");
+    expect(snap.error).toBe(false);
+    expect(snap.ms).toBeLessThan(5_000);
   }, 90_000);
 });
