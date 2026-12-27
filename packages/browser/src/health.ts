@@ -15,7 +15,8 @@ import { names } from "./names.js";
  * message that tells the user to sign in again (`turno browser login <id>`), and
  * `turno browser doctor` shows it. A page that does not load is an error, not NEEDS_AUTH.
  *
- * The result is kept in `<state>/browser/identities/<id>/health.json`; a login clears it.
+ * The result is kept in `<state>/browser/identities/<id>/health.json`, for doctor and status: a
+ * new launch checks again rather than trust a failure there, and a sign-in checks again too.
  */
 
 type HealthStatus = "ok" | "needs_auth" | "error";
@@ -30,8 +31,22 @@ export interface HealthRecord {
 
 /** A passing check is trusted this long before the next launch checks again. */
 const HEALTH_TTL_MS = 30 * 60_000;
-/** After NEEDS_AUTH, calls fail without launching Chrome for this long (no window per call). */
+/** After a server's own check found NEEDS_AUTH, its calls fail without launching Chrome for this long. */
 export const NEEDS_AUTH_HOLD_MS = 60_000;
+
+/**
+ * What a browser that waits for a sign-in (`gate`) does with a call: `open` with no gate, or with
+ * no check of the identity's own any more (turned off or removed while it waits); `recheck` once
+ * the gate is older than the hold; else `closed`.
+ */
+export function gateState(
+  gate: HealthRecord | undefined,
+  ownCheck: boolean,
+  now = Date.now(),
+): "open" | "closed" | "recheck" {
+  if (!gate || !ownCheck) return "open";
+  return now - Date.parse(gate.checkedAt) >= NEEDS_AUTH_HOLD_MS ? "recheck" : "closed";
+}
 
 export function healthPath(id: string, env: NodeJS.ProcessEnv = process.env): string {
   return join(identityStateDir(id, env), "health.json");
@@ -81,11 +96,13 @@ export function needsAuthMessage(id: string, record: HealthRecord): string {
 
 interface LocatorLike {
   first(): LocatorLike;
+  filter(options: { visible: true }): LocatorLike;
+  and(locator: LocatorLike): LocatorLike;
   waitFor(options: { state: "visible" | "attached"; timeout: number }): Promise<void>;
 }
 
 interface FrameLike {
-  getByText(text: string): LocatorLike;
+  getByText(text: string | RegExp): LocatorLike;
   locator(selector: string): LocatorLike;
   url(): string;
 }
@@ -188,6 +205,28 @@ function inAnyFrame(
   });
 }
 
+/** Controls whose words prove nothing: a link, a button or a label shows signed out too. */
+const CONTROLS = ["a", "button", "label", "select", "option", "summary", "textarea"]
+  .concat(["link", "button", "menuitem", "tab", "option", "checkbox", "radio", "switch"].map((r) => `[role=${r}]`))
+  .map((c) => `:not(${c}):not(${c} *)`)
+  .join("");
+
+/**
+ * The two ways a text proof shows. The first copy of the text in the page, once visible, as
+ * always (a substring, case and spacing aside). Or a visible element whose whole text is the
+ * words, case and spacing aside, that is no control and in none: a signed-in page can keep a
+ * hidden copy first (a closed menu) and render its visible heading later, and the first way
+ * waits on the hidden copy only.
+ */
+function textFinds(text: string): ((frame: FrameLike) => LocatorLike)[] {
+  const words = text
+    .trim()
+    .split(/\s+/)
+    .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const whole = new RegExp(`^\\s*${words.join("\\s+")}\\s*$`, "i");
+  return [(f) => f.getByText(text), (f) => f.getByText(whole).and(f.locator(CONTROLS)).filter({ visible: true })];
+}
+
 /** Runs the check in a new tab of the identity's browser and closes the tab. */
 export async function runHealthCheck(
   context: HealthContext,
@@ -209,13 +248,16 @@ export async function runHealthCheck(
       return done("error", `could not load the page: ${firstLine(err)}`);
     }
     const waitMs = opts.waitMs ?? 10_000;
-    const proofs: [(frame: FrameLike) => LocatorLike, "visible" | "attached", string][] = [];
+    const proofs: [((frame: FrameLike) => LocatorLike)[], "visible" | "attached", string][] = [];
     const { text, selector } = check;
-    if (text) proofs.push([(f) => f.getByText(text), "visible", `the page did not show "${text}"`]);
-    if (selector) proofs.push([(f) => f.locator(selector), "attached", `no element matched ${selector}`]);
-    for (const [find, state, missing] of proofs) {
+    if (text) proofs.push([textFinds(text), "visible", `the page did not show "${text}"`]);
+    if (selector) proofs.push([[(f) => f.locator(selector)], "attached", `no element matched ${selector}`]);
+    for (const [finds, state, missing] of proofs) {
       try {
-        await inAnyFrame(page, find, state, waitMs);
+        await Promise.any(finds.map((find) => inAnyFrame(page, find, state, waitMs))).catch((err: AggregateError) => {
+          // The first way's error stands for all of them.
+          throw err.errors[0];
+        });
       } catch (err) {
         if ((err as Error).name === "TimeoutError") return done("needs_auth", missing);
         return done("error", firstLine(err));

@@ -48,7 +48,9 @@ import {
 import { TabGovernor, type TabView } from "./governor.js";
 import {
   type HealthContext,
+  type HealthRecord,
   NEEDS_AUTH_HOLD_MS,
+  gateState,
   healthDue,
   needsAuthMessage,
   readHealth,
@@ -184,7 +186,7 @@ import {
 import { type SessionView, TabSharing, settledWithin, viewConfig } from "./sharing.js";
 import { DEFAULT_TAB_LOCKS, DIRECT_SESSION, type TabLockPolicy } from "./tab-locks.js";
 import { identityIdsWithSettings } from "./identities.js";
-import { type IdentitySettings, readIdentitySettings } from "./settings.js";
+import { type HealthCheck, type IdentitySettings, readIdentitySettings } from "./settings.js";
 import {
   DEFAULT_CAPS,
   type DefaultsContext,
@@ -213,9 +215,17 @@ import { CallClock, type CallPhase, currentClock, resultTokens, timed, withClock
 import { type Tuning, type TuningFlags, resolveTuning } from "./tuning.js";
 import { type UiLocale, uiLocale, uiStrings } from "./ui-strings.js";
 import { codeHelper } from "./code-helper.js";
-import { VaultRedaction, vaultHasSites, vaultHostsWithoutTotp, vaultTotpHosts } from "./vault.js";
+import {
+  VaultRedaction,
+  type VaultSite,
+  originAllowed,
+  vaultHasSites,
+  vaultHostsWithoutTotp,
+  vaultTotpHosts,
+} from "./vault.js";
 import { VaultAuthenticators } from "./virtual-authenticator.js";
 import { recordedLoginMethod } from "./login-passkey.js";
+import { NOT_SUBMITTED } from "./login-tool.js";
 import {
   type BrowserBackendInstance,
   type ClientInfo,
@@ -1129,6 +1139,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       actFallback?: ActFallback;
       /** Where the captcha solver's key comes from, when this server lists browser_solve_captcha. */
       solver?: string;
+      /** The NEEDS_AUTH this server's own check found last (`refuseWhileNeedsAuth`). */
+      health: { needsAuth?: HealthRecord };
       /** How long the person's input must stop before an automatic pause ends (tests shorten it). */
       idleMs?: number;
     },
@@ -1141,6 +1153,105 @@ class SessionBackend extends EventEmitter implements ServerBackend {
 
   async initialize(clientInfo: ClientInfo): Promise<void> {
     this.clientInfo = clientInfo;
+  }
+
+  /**
+   * While set, this browser was launched for browser_login on a NEEDS_AUTH identity and no check
+   * has passed since: every other call gets this NEEDS_AUTH, as with no browser.
+   */
+  private signInGate: HealthRecord | undefined;
+  /** The check a refused call runs once the gate is older than the hold, shared by every such call. */
+  private rechecking: Promise<void> | undefined;
+  /** browser_login calls in flight: browser_close leaves the browser to them. */
+  private signIns = 0;
+
+  /**
+   * A launch as a call sees it. browser_login is never refused for NEEDS_AUTH: when the launch it
+   * joined failed the check, it launches again for the sign-in. Any other call is refused while
+   * the browser waits for a sign-in (`signInGate`); once the gate is older than the hold, the call
+   * runs the check again first, as a new launch would, and goes on when it passes.
+   */
+  private gated(launch: Promise<Running>, repair: boolean): Promise<Running> {
+    if (repair)
+      return launch.catch((error: unknown) => {
+        if (error instanceof NeedsAuthError) return this.browser(true);
+        throw error;
+      });
+    return launch.then(async (running) => {
+      const identity = this.host.identity;
+      const found = identity && healthCheckOf(identity);
+      const state = gateState(this.signInGate, !!found && !found.detected);
+      if (state === "open") this.signInGate = undefined;
+      else if (state === "recheck" && found) {
+        this.rechecking ??= this.checkAgain(running, found.check).finally(() => {
+          this.rechecking = undefined;
+        });
+        await this.rechecking;
+      }
+      if (identity && this.signInGate) throw new NeedsAuthError(needsAuthMessage(identity.id, this.signInGate));
+      return running;
+    });
+  }
+
+  /**
+   * The health check again in this browser, its tab kept out of the tab cap. NEEDS_AUTH closes
+   * the browser to every call but browser_login; any other result opens it. A check that does not
+   * run changes nothing, and a result that cannot be written still counts; both are logged.
+   */
+  private async checkAgain(running: Running, check: HealthCheck): Promise<void> {
+    const identity = this.host.identity!;
+    const log = (what: string, error: unknown) => {
+      process.stderr.write(`turno-browser-mcp: the health check ${what}: ${String(error)}\n`);
+    };
+    let record: HealthRecord;
+    running.governor.beginCall();
+    try {
+      record = await runHealthCheck(running.launched.context as unknown as HealthContext, check);
+    } catch (error) {
+      return log("did not run", error);
+    } finally {
+      await running.governor.afterCall().catch(() => {});
+      running.governor.endCall();
+    }
+    try {
+      writeHealth(identity.id, identity.env, record);
+    } catch (error) {
+      log("result was not written", error);
+    }
+    this.signInGate = record.status === "needs_auth" ? record : undefined;
+    if (this.signInGate) this.host.health.needsAuth = record;
+  }
+
+  /**
+   * After a successful browser_login that sent the form, on an identity whose own check last
+   * found NEEDS_AUTH: the check runs again here, so a healthy identity pays nothing.
+   */
+  private async afterSignIn(running: Running, result: ToolResult): Promise<void> {
+    const identity = this.host.identity;
+    const found = identity && healthCheckOf(identity);
+    const text = result.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
+    if (!found || found.detected || text.includes(NOT_SUBMITTED)) return;
+    if (this.signInGate || readHealth(identity.id, identity.env)?.status === "needs_auth")
+      await this.checkAgain(running, found.check);
+  }
+
+  /** The open browser as a call would get it: none, or the NEEDS_AUTH error while it waits for a sign-in. */
+  private openBrowser(name: string): Promise<Running | NeedsAuthError | undefined> {
+    if (!this.current) return Promise.resolve(undefined);
+    return this.gated(this.current, name === "browser_login").catch((error: unknown) =>
+      error instanceof NeedsAuthError ? error : undefined,
+    );
+  }
+
+  /**
+   * browser_close on a browser that waits for a sign-in: Chrome closes (and lets go of the
+   * profile, so `turno browser login` can run) unless a browser_login is still at work in it.
+   */
+  private async closeGated(): Promise<ToolResult | undefined> {
+    const launched = this.launched;
+    if (!this.signInGate || this.signIns > 0 || !launched?.isOpen()) return undefined;
+    await launched.close();
+    return { content: [{ type: "text", text: "### Result\nClosed the browser, which was waiting for a sign-in." }] };
   }
 
   /** The flow recorder of a client session (identities only). */
@@ -1187,8 +1298,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     return browserSlot(label, identity?.env ?? process.env, onWait, this.closing.signal);
   }
 
-  /** The browser of this session, launched on first use and again after it closed. */
-  private browser(): Promise<Running> {
+  /**
+   * The browser of this session, launched on first use and again after it closed. `repair`: the
+   * launch is for browser_login, which a NEEDS_AUTH never refuses, since signing in is the fix.
+   */
+  private browser(repair = false): Promise<Running> {
     if (this.disposed) return Promise.reject(new Error("the session is closed"));
     if (this.current && this.launched && !this.launched.isOpen()) {
       // Closed (idle limit, crash) before Playwright reported it: let it go and launch again.
@@ -1200,7 +1314,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     }
     if (this.current) {
       waitsFor(this.launchWait);
-      return this.current;
+      return this.gated(this.current, repair);
     }
     const launchWait: LaunchWait = {};
     this.launchWait = launchWait;
@@ -1214,7 +1328,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       if (identity) {
         // While the identity's background server runs, it alone launches its browser.
         refuseWhileBackground(identity);
-        refuseWhileNeedsAuth(identity);
+        if (!repair) refuseWhileNeedsAuth(identity, this.host.health);
       }
       const settings = identity ? readIdentitySettings(identity.id, identity.env) : undefined;
       const located =
@@ -1346,9 +1460,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         });
       if (identity && profile) {
         try {
-          await afterIdentityLaunch(
+          this.signInGate = await afterIdentityLaunch(
             identity,
             launched,
+            this.host.health,
+            repair,
             (event) => aim?.noteChallenge(event.site),
             (page, found) => this.challenges.set(page, found),
           );
@@ -1739,7 +1855,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       if (this.current === promise) this.current = undefined;
     });
     this.current = promise;
-    return promise;
+    return this.gated(promise, repair);
   }
 
   /**
@@ -1839,7 +1955,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (meta?.metrics === true) {
       const { metrics: _, ...rest } = meta;
       const call = { ...args, _meta: rest };
-      const running = await this.current?.catch(() => undefined);
+      const running = await this.openBrowser(name);
+      if (running instanceof Error) return errorResult(running.message, json);
       const page = await this.currentPageOf(session ?? DIRECT_SESSION);
       if (!running || !page)
         return errorResult("there is no tab to measure yet: open a page, then measure the next call", json);
@@ -1863,7 +1980,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const { cpuRate, ...others } = (args._meta ?? {}) as { cpuRate?: unknown };
     if (name === "browser_emulate_media" && cpuRate !== undefined) {
       const call = { ...args, _meta: others };
-      const running = await this.current?.catch(() => undefined);
+      const running = await this.openBrowser(name);
+      if (running instanceof Error) return errorResult(running.message, json);
       const page = await this.currentPageOf(session ?? DIRECT_SESSION).catch(() => undefined);
       if (typeof cpuRate !== "number" || !(cpuRate >= 1)) return errorResult("_meta.cpuRate must be 1 or more", json);
       if (!running || !page) return errorResult("there is no tab to throttle yet: open a page first", json);
@@ -3276,6 +3394,21 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     sample?: Sampler,
     progress?: Progress,
   ): Promise<ToolResult> {
+    if (name !== "browser_login") return await this.callTurno(name, args, signal, session, sample, progress);
+    this.signIns++;
+    return await this.callTurno(name, args, signal, session, sample, progress).finally(() => {
+      this.signIns--;
+    });
+  }
+
+  private async callTurno(
+    name: string,
+    args: Record<string, unknown>,
+    signal?: AbortSignal,
+    session?: string,
+    sample?: Sampler,
+    progress?: Progress,
+  ): Promise<ToolResult> {
     this.waitNote = progress && ((message) => progress(0, message));
     const tool = this.host.turno.get(name);
     if (!tool) return await this.callStock(name, args, signal, {}, session);
@@ -3327,11 +3460,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     let rewrite: RewriteAccess | undefined;
     let devtools: (() => string | undefined) | undefined;
     let authenticators: VaultAuthenticators | undefined;
+    let runningNow: Running | undefined;
     let unchosenNow: (() => { page: Page; index: number } | undefined) | undefined;
     // The session's view, for a script tool's checks on its current page (`refuseScript`).
     let scriptView: SessionView | undefined;
     if (tool.browser !== false) {
-      const running = await this.browser();
+      const running = await this.browser(name === "browser_login");
       // Attach mode: a turno tool acts on the current page (browser_login fills it, a captcha is
       // solved in it), so it too waits until the agent selects a person's tab it works in.
       const unchosen = running.launched.userBrowser
@@ -3340,6 +3474,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       if (unchosen) return errorResult(unchosen, json);
       devtools = () => [...running.devtools][0];
       authenticators = running.authenticators;
+      runningNow = running;
       engine = running.launched.engine;
       input = running.input;
       endCall = running.idle?.begin();
@@ -3386,6 +3521,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         unchosenNow ? () => unchosenTab() !== undefined : undefined,
         shared?.call,
         reports,
+        name === "browser_login",
       );
       recording = running.recording;
       if (name === CAPTURE_TOOL) {
@@ -3519,6 +3655,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
                 refuseFill: (page: Page) =>
                   this.host.agentCode.refusal(page, "browser_login", session ?? DIRECT_SESSION),
                 fillStarts: () => this.host.agentCode.fillStarts(),
+                ...(this.signInGate ? { signInUrl: (site: VaultSite) => signInUrlOf(this.host.identity!, site) } : {}),
                 ...(this.host.vaultStore ? { store: this.host.vaultStore } : {}),
                 ...(secretHook ? { beforeFill: (page: Page) => secretHook(page) } : {}),
                 ...(input ? { input } : {}),
@@ -3584,6 +3721,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           // password sign-in would then run on the signed-in page.
           const method = recordedLoginMethod(result);
           await recorder?.record("browser_login", { site: parsed.params.site, ...(method ? { method } : {}) });
+          if (runningNow && engine !== "lightpanda" && engine !== "attach") await this.afterSignIn(runningNow, result);
         }
         await recording?.afterStep({ tool: name, ok: !result.isError, screenshot: false });
       }
@@ -3614,7 +3752,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     name: string,
     args: Record<string, unknown>,
     signal?: AbortSignal,
-    options: { snapshot?: boolean; fromSecretStore?: boolean; step?: boolean; outerCall?: number } = {},
+    options: {
+      snapshot?: boolean;
+      fromSecretStore?: boolean;
+      step?: boolean;
+      outerCall?: number;
+      repair?: boolean;
+    } = {},
     session?: string,
   ): Promise<ToolResult> {
     args = workspaceArgs(args);
@@ -3634,7 +3778,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       endPolicy?.();
     }
     if (refusal) return errorResult(refusal, !!(args._meta as { json?: boolean } | undefined)?.json);
-    const running = await this.browser();
+    const closed = name === "browser_close" && !options.step ? await this.closeGated() : undefined;
+    if (closed) return closed;
+    const running = await this.browser(options.repair === true);
     const { governor, tuning, idle, sharing, launched } = running;
     if (!sharing) pageReady();
     const json = !!(args._meta as { json?: boolean } | undefined)?.json;
@@ -4516,6 +4662,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     hidden?: () => boolean,
     outerCall?: number,
     reports?: StepReports,
+    /** The steps of a browser_login: a browser that waits for a sign-in serves them. */
+    repair = false,
   ): StockAccess {
     const current = () => {
       if (hidden?.()) return undefined;
@@ -4558,7 +4706,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           name,
           args,
           signal,
-          { ...options, step: true, ...(outerCall === undefined ? {} : { outerCall }) },
+          { ...options, step: true, repair, ...(outerCall === undefined ? {} : { outerCall }) },
           session,
         ).then((result) => {
           reports?.note(result);
@@ -5133,31 +5281,64 @@ function userSetSettle(config: McpConfig, cliOptions: Record<string, unknown>): 
   }
 }
 
-/** After NEEDS_AUTH, fail at once for a short while instead of opening Chrome on every call. */
-function refuseWhileNeedsAuth(identity: IdentityRef): void {
-  const health = readIdentitySettings(identity.id, identity.env)?.health;
+/**
+ * This server's own NEEDS_AUTH while it holds: for `NEEDS_AUTH_HOLD_MS`, and only while health.json
+ * still holds the same record (a `turno browser login`, or another server's check, moves it on).
+ */
+function heldNeedsAuth(identity: IdentityRef, hold: { needsAuth?: HealthRecord }): HealthRecord | undefined {
+  const held = hold.needsAuth;
   const last = readHealth(identity.id, identity.env);
-  if (
-    health &&
-    last?.status === "needs_auth" &&
-    last.url === health.url &&
-    Date.now() - Date.parse(last.checkedAt) < NEEDS_AUTH_HOLD_MS
-  ) {
-    throw new Error(needsAuthMessage(identity.id, last));
-  }
+  const url = healthCheckOf(identity)?.check.url;
+  if (held && held.url === url && last?.status === "needs_auth" && last.checkedAt === held.checkedAt)
+    if (Date.now() - Date.parse(held.checkedAt) < NEEDS_AUTH_HOLD_MS) return held;
+  hold.needsAuth = undefined;
+  return undefined;
+}
+
+/** After NEEDS_AUTH, fail at once for a short while instead of opening Chrome on every call. */
+function refuseWhileNeedsAuth(identity: IdentityRef, hold: { needsAuth?: HealthRecord }): void {
+  const held = heldNeedsAuth(identity, hold);
+  if (held) throw new NeedsAuthError(needsAuthMessage(identity.id, held));
+}
+
+/** The refusal of an identity that is not signed in: browser_login launches again after it. */
+class NeedsAuthError extends Error {}
+
+/**
+ * Where browser_login goes first on a browser that waits for a sign-in, when its page is on none
+ * of the site's origins: the health check's page when the site may be filled there (signed out,
+ * it usually leads to the sign-in form), else the site's first origin. The vault keeps origins,
+ * not the sign-in page itself.
+ */
+function signInUrlOf(identity: IdentityRef, site: VaultSite): string | undefined {
+  const url = healthCheckOf(identity)?.check.url;
+  return url && originAllowed(site, url) ? url : site.origins[0];
+}
+
+/** The check a launch runs: identity.json's own, else the one `login` found (a guess). */
+function healthCheckOf(identity: IdentityRef): { check: HealthCheck; detected: boolean } | undefined {
+  const own = readIdentitySettings(identity.id, identity.env)?.health;
+  if (own) return { check: own, detected: false };
+  // `false` (the user turned it off) runs no check, not even the found one.
+  const detected = own === undefined && readDetectedHealth(identity.id, identity.env);
+  return detected ? { check: detected, detected: true } : undefined;
 }
 
 /**
  * Once an identity's Chrome runs: watch its pages for challenges (the reputation
  * log) and, when identity.json has a health check that is due, run it; a page without the
- * proof of a signed-in session throws NEEDS_AUTH, and the call fails with that message.
+ * proof of a signed-in session throws NEEDS_AUTH, and the call fails with that message. A launch
+ * for browser_login (`repair`) throws nothing: it returns the NEEDS_AUTH the browser then waits
+ * on (`signInGate`), this server's own while it holds (no check then), else its check's.
  */
 async function afterIdentityLaunch(
   identity: IdentityRef,
   launched: LaunchedBrowser,
+  hold: { needsAuth?: HealthRecord },
+  repair: boolean,
   onChallenge?: (event: Omit<ChallengeEvent, "ts">) => void,
   onCheck?: (page: Page, found: Promise<PageChallenge | undefined>) => void,
-): Promise<void> {
+): Promise<HealthRecord | undefined> {
   const { id, env } = identity;
   watchChallenges(
     launched.context,
@@ -5171,19 +5352,22 @@ async function afterIdentityLaunch(
     },
     onCheck ? { onCheck: (page, found) => onCheck(page as unknown as Page, found) } : {},
   );
-  const own = readIdentitySettings(id, env)?.health;
-  // The check `login` found is a guess: it is run and reported, but it never refuses the launch.
-  const detected = own === undefined ? readDetectedHealth(id, env) : undefined;
-  const check = own || detected;
-  if (!check || !healthDue(readHealth(id, env), check)) return;
-  const record = await runHealthCheck(launched.context as unknown as HealthContext, check);
+  const found = healthCheckOf(identity);
+  if (!found) return undefined;
+  const held = repair && !found.detected ? heldNeedsAuth(identity, hold) : undefined;
+  if (held) return held;
+  if (!healthDue(readHealth(id, env), found.check)) return undefined;
+  const record = await runHealthCheck(launched.context as unknown as HealthContext, found.check);
   writeHealth(id, env, record);
-  if (record.status === "needs_auth") {
-    process.stderr.write(
-      `turno-browser-mcp: ${id} needs a new sign-in (${record.detail} at ${new UrlMask().text(record.url)})\n`,
-    );
-    if (!detected) throw new Error(needsAuthMessage(id, record));
-  }
+  if (record.status !== "needs_auth") return undefined;
+  process.stderr.write(
+    `turno-browser-mcp: ${id} needs a new sign-in (${record.detail} at ${new UrlMask().text(record.url)})\n`,
+  );
+  // The check `login` found is a guess: it is run and reported, but it never refuses the launch.
+  if (found.detected) return undefined;
+  hold.needsAuth = record;
+  if (repair) return record;
+  throw new NeedsAuthError(needsAuthMessage(id, record));
 }
 
 /**
@@ -5428,6 +5612,7 @@ export function createHost(options: HostOptions): Host {
     consent: tools.consent,
     captchaClick: tools.captchaClick,
     storage: new StorageGuard(redactor),
+    health: {},
     ...(vaultRedaction ? { vaultRedaction } : {}),
     tabLocks: options.tabLocks ?? {},
     engineFlags,

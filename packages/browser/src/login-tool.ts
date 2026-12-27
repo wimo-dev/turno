@@ -87,7 +87,15 @@ export interface VaultAccess {
   authenticators?: VaultAuthenticators;
   /** The call asked for a JSON result (`_meta.json`). */
   json?: boolean;
+  /**
+   * On a browser that waits for a sign-in to pass the health check: where to go first when the
+   * page is on none of the site's origins.
+   */
+  signInUrl?: (site: VaultSite) => string | undefined;
 }
+
+/** How a browser_login result says the form was not sent (`submit confirm`). */
+export const NOT_SUBMITTED = "Nothing was submitted";
 
 export type LoginField = "username" | "password" | "code";
 type Field = LoginField;
@@ -304,6 +312,8 @@ export function loginTool(): TurnoTool {
         const totpOff = vault.policy?.disabled?.includes("totp") === true;
         const page = ctx.stock?.currentPage();
         if (!page) throw new VaultError("no page is open; navigate to the sign-in page first");
+        const signIn = originAllowed(site, page.url()) ? undefined : vault.signInUrl?.(site);
+        if (signIn) await page.goto(signIn, { waitUntil: "domcontentloaded", timeout: 20_000 });
         if (!originAllowed(site, page.url())) {
           throw new VaultError(
             `this page is on ${safeOrigin(page.url())}, not on an origin "${siteKey}" was stored for (${site.origins.join(", ")}); navigate to its sign-in page first`,
@@ -535,7 +545,7 @@ export function loginTool(): TurnoTool {
               `${PRESSED} in the last filled field, which is in no form, and the page stayed at its address: if it did not sign in, click its sign-in button yourself (it is in the snapshot below).`,
             );
         } else {
-          lines.push("Nothing was submitted: click the sign-in button yourself (it is in the snapshot below).");
+          lines.push(`${NOT_SUBMITTED}: click the sign-in button yourself (it is in the snapshot below).`);
         }
         const snapshot = ctx.stock ? await ctx.stock.call("browser_snapshot", {}, { snapshot: true }) : undefined;
         const text = [`### Result`, ...lines].join("\n");

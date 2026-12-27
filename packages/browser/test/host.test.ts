@@ -14,6 +14,7 @@ import {
   usesChromeEngine,
 } from "../src/engine.js";
 import { readHealth } from "../src/health.js";
+import { writeDetectedHealth } from "../src/health-detect.js";
 import { writeIdentitySettings } from "../src/settings.js";
 import {
   CallIdleTimer,
@@ -227,7 +228,12 @@ function signedOutEngine(): Engine & { launches: LaunchRequest[]; closed: number
     async launch(request: LaunchRequest): Promise<LaunchedBrowser> {
       engine.launches.push(request);
       const timeout = Object.assign(new Error("Timeout 10000ms exceeded"), { name: "TimeoutError" });
-      const missing = { first: () => missing, waitFor: async () => Promise.reject(timeout) };
+      const missing = {
+        first: () => missing,
+        filter: () => missing,
+        and: () => missing,
+        waitFor: async () => Promise.reject(timeout),
+      };
       const page = Object.assign(new EventEmitter(), {
         url: () => "about:blank",
         content: async () => "",
@@ -279,6 +285,15 @@ describe("identity", () => {
     const again = await client.callTool({ name: "browser_snapshot", arguments: {} });
     expect((again.content as { text: string }[])[0]!.text).toMatch(/NEEDS_AUTH/);
     expect(engine.launches).toHaveLength(1);
+    await client.close();
+  });
+
+  it("never refuses a call for the check login found, which is a guess", async () => {
+    writeDetectedHealth("found", sb.env, { url: "https://bank.example.com/", selector: "#account" });
+    const client = await connect(await config(), [], signedOutEngine(), { id: "found", env: sb.env });
+    const res = await client.callTool({ name: "browser_snapshot", arguments: {} });
+    expect((res.content as { text: string }[])[0]!.text).not.toMatch(/NEEDS_AUTH/);
+    expect(readHealth("found", sb.env)).toMatchObject({ status: "needs_auth", url: "https://bank.example.com/" });
     await client.close();
   });
 

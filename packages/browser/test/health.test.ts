@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   clearHealth,
+  gateState,
   healthDue,
   healthPath,
   needsAuthMessage,
@@ -42,6 +43,8 @@ function fakeContext(opts: {
   const log: string[] = [];
   const locator = (found: boolean, what: string) => ({
     first: () => locator(found, what),
+    filter: () => locator(found, what),
+    and: () => locator(found, what),
     waitFor: async (o: { state?: string; timeout?: number }) => {
       log.push(`wait ${what} ${o.state}`);
       if (found) return;
@@ -52,7 +55,8 @@ function fakeContext(opts: {
   });
   let at = "about:blank";
   const frameOf = (name: string, texts: string[], selectors: string[], url: () => string) => ({
-    getByText: (text: string) => locator(texts.includes(text), `${name}text:${text}`),
+    getByText: (text: string | RegExp) =>
+      locator(typeof text === "string" ? texts.includes(text) : texts.some((t) => text.test(t)), `${name}text:${text}`),
     locator: (sel: string) => locator(selectors.includes(sel), `${name}sel:${sel}`),
     url,
   });
@@ -97,6 +101,8 @@ describe("runHealthCheck", () => {
       "newPage",
       "goto https://mail.example.com/ domcontentloaded",
       "wait text:Inbox visible",
+      // The second way: a visible element whose whole text is the words.
+      "wait text:/^\\s*Inbox\\s*$/i visible",
       "close",
     ]);
   });
@@ -181,6 +187,23 @@ describe("runHealthCheck", () => {
       detail: "could not load the page: net::ERR_INTERNET_DISCONNECTED at https://mail.example.com/",
     });
     expect(log.at(-1)).toBe("close");
+  });
+});
+
+describe("a browser that waits for a sign-in", () => {
+  it("stays closed within the hold, checks again after it, and opens once the check is turned off", () => {
+    const now = 1_000_000_000_000;
+    const gate = (age: number) => ({
+      status: "needs_auth" as const,
+      url: "https://mail.example.com/",
+      checkedAt: new Date(now - age).toISOString(),
+    });
+    expect(gateState(undefined, true, now)).toBe("open");
+    expect(gateState(gate(10_000), true, now)).toBe("closed");
+    expect(gateState(gate(61_000), true, now)).toBe("recheck");
+    // `--health off`, or the check removed, while it waits: nothing to wait for.
+    expect(gateState(gate(10_000), false, now)).toBe("open");
+    expect(gateState(gate(61_000), false, now)).toBe("open");
   });
 });
 

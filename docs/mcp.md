@@ -429,7 +429,9 @@ Each identity also has:
   --health-text <text>` names a page and what it shows only when signed in. When Chrome starts
   (at most every 30 minutes while it passes) turno checks it; if the proof is missing, the
   identity is NEEDS_AUTH and tool calls fail with a message that asks the user to run
-  `turno browser login <id>`.
+  `turno browser login <id>`. A NEEDS_AUTH does not refuse `browser_login`; every other tool
+  except `browser_close` keeps failing until the check passes, after a sign-in that sent the form
+  or on a call made once the NEEDS_AUTH is a minute old.
 - **A reputation log**: each captcha, "verify it's you" or block page the identity meets, with
   the site's host name only. `turno browser reputation [<id>]` shows the counts per site and
   whether they go up or down.
