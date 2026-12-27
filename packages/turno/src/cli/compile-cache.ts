@@ -11,7 +11,7 @@ export function compileCacheDir(env: NodeJS.ProcessEnv): string {
 }
 
 /**
- * Turn on Node's on-disk compile cache (module.enableCompileCache, Node 22.1+), so later runs
+ * Turn on Node's on-disk compile cache (module.enableCompileCache, Node 22.8+), so later runs
  * skip compiling the modules they import. Only the CLI entry calls it, before it imports any
  * command. NODE_COMPILE_CACHE picks another folder and NODE_DISABLE_COMPILE_CACHE turns it off,
  * as for any Node program. A Node without the API, or a cache that cannot be written, only
@@ -20,10 +20,13 @@ export function compileCacheDir(env: NodeJS.ProcessEnv): string {
  */
 export function enableCompileCache(argv: string[], env: NodeJS.ProcessEnv = process.env): void {
   if (argv[0] === "demo") return;
+  // Node reads NODE_COMPILE_CACHE itself when it starts; asking again here would fall back to
+  // the shared temp dir when that folder cannot be used.
+  if (env.NODE_COMPILE_CACHE) return;
   const enable = (module as { enableCompileCache?: (dir?: string) => unknown }).enableCompileCache;
   if (typeof enable !== "function") return;
   try {
-    enable(env.NODE_COMPILE_CACHE ? undefined : compileCacheDir(env));
+    enable(compileCacheDir(env));
   } catch {
     /* never fail a command over the cache */
   }

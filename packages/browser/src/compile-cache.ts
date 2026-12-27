@@ -12,7 +12,7 @@ export function compileCacheDir(env: NodeJS.ProcessEnv): string {
 }
 
 /**
- * Turn on Node's on-disk compile cache (module.enableCompileCache, Node 22.1+), so later runs
+ * Turn on Node's on-disk compile cache (module.enableCompileCache, Node 22.8+), so later runs
  * skip compiling the modules they import: an agent runs `turno-browser do` again and again, and
  * each run starts a new Node. The entries call it before they import the rest of the program.
  * NODE_COMPILE_CACHE picks another folder and NODE_DISABLE_COMPILE_CACHE turns it off, as for any
@@ -20,10 +20,13 @@ export function compileCacheDir(env: NodeJS.ProcessEnv): string {
  * little slower.
  */
 export function enableCompileCache(env: NodeJS.ProcessEnv = process.env): void {
+  // Node reads NODE_COMPILE_CACHE itself when it starts; asking again here would fall back to
+  // the shared temp dir when that folder cannot be used.
+  if (env.NODE_COMPILE_CACHE) return;
   const enable = (module as { enableCompileCache?: (dir?: string) => unknown }).enableCompileCache;
   if (typeof enable !== "function") return;
   try {
-    enable(env.NODE_COMPILE_CACHE ? undefined : compileCacheDir(env));
+    enable(compileCacheDir(env));
   } catch {
     /* never fail a start over the cache */
   }
