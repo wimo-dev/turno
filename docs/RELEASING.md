@@ -38,7 +38,7 @@ runner expression sends to the self-hosted Mac, labeled `turno-macos-air`, only 
 own events that run macOS: a merge group, the nightly, a run by hand, and a pull request from a
 branch of this repository that Dependabot did not open. Every other event, a fork's or
 Dependabot's pull request included, gets `macos-latest` from it. Unset, or any other value, means
-GitHub's. A run by hand (`gh workflow run ci.yml --ref main -f macos_runner=air`) takes its
+GitHub's. A run by hand (`gh workflow run ci.yml --ref refs/heads/main -f macos_runner=air`) takes its
 `macos_runner` input, `github` by default, instead of the variable, for that run only; no other
 event reads the input. The other workflows' macOS jobs (install, bench, standalone) keep GitHub's
 runners. The scoped check keeps its name, `check (macos-latest, node 24, scoped)`, on either

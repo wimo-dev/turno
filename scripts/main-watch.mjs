@@ -56,14 +56,21 @@ function trackingIssue() {
   return open[0].number;
 }
 
+/** The steps of ci.yml's macos commit job that refuse a sha input. */
+export const SHA_CHECKS = ["A full commit id", "On main"];
+
 /**
  * The comment's first line. The nightly and a run by hand are the macOS runs: it says so. A run
  * by hand for a commit (named `ci macos for <sha>`) tested that commit, not main's head: it names
- * it. One whose sha input the macos commit job (only on a run by hand) refused ran no macOS: it
- * says that instead.
+ * it. One whose sha input the macos commit job (only on a run by hand) refused, at one of its two
+ * checks, ran no macOS: it says that instead.
  */
 export function headline(run, jobs = []) {
-  const refused = jobs.some((job) => job.name === "macos commit" && job.conclusion === "failure");
+  const refused = jobs.some(
+    (job) =>
+      job.name === "macos commit" &&
+      job.steps?.some((step) => step.conclusion === "failure" && SHA_CHECKS.includes(step.name)),
+  );
   if (refused)
     return `[CI run](${run.html_url}) (workflow_dispatch) ran no macOS: its sha input was refused, not a full commit id on main.`;
   const kind = run.event === "push" ? "" : ` (${run.event}, macOS)`;
@@ -73,12 +80,10 @@ export function headline(run, jobs = []) {
   return `[CI run](${run.html_url})${kind} failed on main at \`${run.head_sha.slice(0, 7)}\`.`;
 }
 
-function report(run) {
-  const issue = trackingIssue();
-  const pages = JSON.parse(api(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`, ["--paginate", "--slurp"]));
-  const jobs = pages.flatMap((page) => page.jobs);
+/** The comment's lines for a run's jobs, and the jobs whose log `logOf(id)` could not read. */
+export function comment(run, jobs, logOf) {
   const lines = [headline(run, jobs)];
-  let unread = 0;
+  const unread = [];
   for (const { id, name, conclusion, steps } of jobs) {
     if (conclusion === "cancelled") {
       lines.push("", `- ${name}: cancelled${steps?.length ? "" : " (no logs)"}`);
@@ -87,11 +92,9 @@ function report(run) {
       if (!steps?.length) continue;
       let tests;
       try {
-        // Vitest colours its FAIL lines, and gh refuses to print escape codes unless told to.
-        tests = failedTests(api(`actions/jobs/${id}/logs`, ["--allow-escape-sequences"]));
+        tests = failedTests(logOf(id));
       } catch (error) {
-        unread++;
-        console.error(`Cannot read the log of ${name}: ${error.message}`);
+        unread.push(`${name}: ${error.message}`);
         lines.push("", "  its log could not be read");
         continue;
       }
@@ -101,10 +104,20 @@ function report(run) {
       if (shown.length) lines.push("", ...shown);
     }
   }
+  return { lines, unread };
+}
+
+function report(run) {
+  const issue = trackingIssue();
+  const pages = JSON.parse(api(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`, ["--paginate", "--slurp"]));
+  const jobs = pages.flatMap((page) => page.jobs);
+  // Vitest colours its FAIL lines, and gh refuses to print escape codes unless told to.
+  const { lines, unread } = comment(run, jobs, (id) => api(`actions/jobs/${id}/logs`, ["--allow-escape-sequences"]));
+  for (const job of unread) console.error(`Cannot read the log of ${job}`);
   // The body goes on stdin: a long one would not fit in one command-line argument.
   api(`issues/${issue}/comments`, ["--input", "-", "--silent"], JSON.stringify({ body: lines.join("\n") }));
   // The comment is posted all the same; the job still fails so that a missing log is seen.
-  if (unread) process.exitCode = 1;
+  if (unread.length) process.exitCode = 1;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -964,6 +964,7 @@ test("release.yml: macos for V runs before build, in block mode, and build does 
   assert.match(job("macos-for-v"), /run: node scripts\/release-commit\.mjs --no-summary\n/);
   assert.match(job("macos-for-v"), /VERSION_SHA: \$\{\{ steps\.commit\.outputs\.sha \}\}\n/);
   assert.match(job("macos-for-v"), /harden-runner@[0-9a-f]{40} # v\S+\n {8}with:\n {10}egress-policy: block\n/);
+  assert.match(job("macos-for-v"), /checkout@[0-9a-f]{40} # v\S+\n {8}with:\n {10}persist-credentials: false\n/);
   assert.match(
     job("build"),
     /\n {4}needs: \[version, macos-for-v\]\n {4}if: needs\.version\.outputs\.has-changesets == 'false'\n/,
