@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { packument, serve } from "./local-registry.mjs";
+import { packument, readTarballs, serve } from "./local-registry.mjs";
 
 /** A folder with one packed package, as `npm pack` lays it out. */
 function folderWith(manifest) {
@@ -39,6 +39,16 @@ test("serves the packument and the tarball of each packed package", async () => 
     assert.deepEqual(Buffer.from(await res.arrayBuffer()), readFileSync(file));
   } finally {
     server.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("refuses two tarballs of one package, so it never picks one of them", () => {
+  const { root, folder, file } = folderWith({ name: "turno-core", version: "0.0.0" });
+  try {
+    writeFileSync(join(folder, "turno-core-0.0.0-copy.tgz"), readFileSync(file));
+    assert.throws(() => readTarballs(folder), /two tarballs of turno-core/);
+  } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });

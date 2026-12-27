@@ -8,32 +8,30 @@
  *
  * `node scripts/ci-green.mjs release --wait <minutes> [--sha <commit>]`: release.yml, before the
  * npm approval. It finds the ci run of the push of the commit to main (`--sha`, the commit the
- * release packs, or else `GITHUB_SHA`; the newest run, whatever its result) and passes only when
- * that run, in its current attempt, completed with success and its `ci passed` job succeeded:
- * Linux on that commit. Windows, in beta, is not checked. macOS does not run on a push; it must also have passed (its
- * `macos passed` job) on that commit itself (see macosOnV): in the version pull request's run or
- * the nightly on a commit with its tree, or in a run by hand that tested it (the release's macos
- * for V job starts one with `macos-dispatch`, below, when there is none).
+ * release packs, or else `GITHUB_SHA`; the newest run, whatever its result) and passes once the
+ * `build` job of that run's current attempt has succeeded: install, build and type check on that
+ * commit, the required check. The rest of the run is not waited for: the test suites, macOS and
+ * Windows are the nightly's, and release.yml's smoke jobs test the tarballs.
  * A commit older than `GITHUB_SHA` that has no such run never gets one, so that fails at once.
  * Every squash merge is a push of its own with its own run; a commit that reached main in one
  * push with later commits (as a merge queue group would push them) has none.
- * While there is no such run yet, or it is still running, it asks again every 120 seconds until
- * the wait is over (release.yml gives it 240 minutes, for a push's ci on main and up to three
- * attempts, see below). An API call that
- * fails for a while is asked again; one that will fail every time (a 4xx other than a rate
- * limit) ends the wait at once. It writes the run id and attempt of the push's run and of the
- * macOS run to `GITHUB_OUTPUT`, for the publish job to check again that they are unchanged.
+ * While there is no such run yet, or its build job has not ended, it asks again every 120 seconds
+ * until the wait is over (release.yml gives it 240 minutes, for up to three attempts, see below).
+ * An API call that fails for a while is asked again; one that will fail every time (a 4xx other
+ * than a rate limit) ends the wait at once. It writes the run id to `GITHUB_OUTPUT`, for the
+ * publish job to check again that its build job still passed.
  *
- * `node scripts/ci-green.mjs macos-dispatch`: release.yml's macos for V job, before build. When no
- * ci run has tested the version commit (`VERSION_SHA`) on macOS, it runs ci on main by hand for it
- * (see dispatchMacos), so that build's wait finds that run.
+ * `node scripts/ci-green.mjs smoke-macos --wait-start <minutes>`: release.yml's gate on the macOS
+ * smoke job of the same run (see smokeMacosVerdict): it fails when that job failed, and passes
+ * when it passed or never got a runner. Its pass on a missing runner is not the last word: the
+ * publish job reads that job again before it attests anything and right before each npm publish,
+ * waits while it runs or has been queued less than 30 minutes, and stops if it started and failed.
  *
  * A run that failed only because GitHub gave some of its jobs no runner (macOS runners run short,
  * and GitHub cancels a job it could not place after 15 minutes to an hour) is not a failure yet:
  * ci-retry.yml runs those jobs again, up to MAX_ATTEMPTS attempts in all, and the wait goes on for
  * the new attempt. Should none start within RETRY_GRACE_MS of the run's end (ci-retry itself may
- * wait for a runner), the run counts as failed. ci-retry also runs the nightly's, so the same
- * holds for a nightly macOS run.
+ * wait for a runner), the run counts as failed.
  */
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
@@ -47,12 +45,12 @@ export const MACOS_JOB = "macos passed";
 /** The name the windows job's parts start with: in beta, so a failure there decides nothing. */
 export const WINDOWS_PART = "browser on windows (";
 export const NIGHTLY_EVENTS = ["schedule", "workflow_dispatch"];
-/** The name of a run by hand of ci that tests `sha` on macOS (ci.yml's `sha` input). */
-export const macosRunName = (sha) => `ci macos for ${sha}`;
 /** The macos_runner input for MACOS_RUNNER: `air` in any case, as ci.yml's runs-on compares it, or `github`. */
 export const macosRunnerInput = (value) => (value?.toLowerCase() === "air" ? "air" : "github");
-/** The branch of the version pull request, the only pull request whose ci runs the macos job. */
-export const VERSION_BRANCH = "changeset-release/main";
+/** The required job of ci that the release reads on the push of the version commit. */
+export const BUILD_JOB = "build";
+/** release.yml's macOS smoke job, which the smoke-macos gate reads. */
+export const SMOKE_MACOS_JOB = "smoke (macos-latest)";
 /** Attempts a ci run on main gets in all when GitHub gives some of its jobs no runner. */
 export const MAX_ATTEMPTS = 3;
 const RETRY_GRACE_MS = 45 * 60_000;
@@ -103,29 +101,12 @@ export function runnerCuts({ repo, run, api }) {
 }
 
 /**
- * One look at ci on `sha`: `{ pass, macos }` (the push's run and the macOS run), `{ wait }` with
- * the reason, or it throws why it fails. `older`: `sha` is older than the push that started the
- * release, so its push, and the ci run of that push if there is one, came before.
+ * One look at ci on `sha`: `{ pass }` with the push's run, `{ wait }` with the reason, or it throws
+ * why it fails. `older`: `sha` is older than the push that started the release, so its push, and
+ * the ci run of that push if there is one, came before.
  */
 export function look({ repo, sha, api, now = Date.now, older = false }) {
   const workflow = ciWorkflow({ repo, api });
-  const push = lookPush({ repo, sha, api, now, older, workflow });
-  const macos = lookMacos({ repo, sha, api, now, workflow });
-  const waits = [push.wait, macos.wait].filter(Boolean);
-  if (waits.length) return { wait: waits.join("; ") };
-  return { pass: push.pass, macos: macos.pass };
-}
-
-/** The id of the ci workflow, checked to be ci.yml. */
-function ciWorkflow({ repo, api }) {
-  const workflow = api(`repos/${repo}/actions/workflows/ci.yml`);
-  if (workflow.path !== ".github/workflows/ci.yml")
-    throw new NotGreen(`the ci workflow is at ${workflow.path}, not .github/workflows/ci.yml`);
-  return workflow.id;
-}
-
-/** The ci run of the push of `sha` to main: Linux. */
-function lookPush({ repo, sha, api, now, older, workflow }) {
   const query = `head_sha=${sha}&event=push&branch=main&per_page=100`;
   const runs = api(`repos/${repo}/actions/workflows/${workflow}/runs?${query}`).workflow_runs.filter(
     (run) => run.head_sha === sha && run.event === "push" && run.head_repository?.full_name === repo,
@@ -139,133 +120,57 @@ function lookPush({ repo, sha, api, now, older, workflow }) {
   if (!runs.length) return { wait: `no ci run of a push of ${sha} to main yet` };
   const run = runs.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id)[0];
   const at = `ci run ${run.html_url} (attempt ${run.run_attempt})`;
-  if (run.status !== "completed") return { wait: `${at} is ${run.status}` };
-  if (run.conclusion !== "success") {
-    // As ci-retry.yml, which acts only on a run that ended in failure.
-    const cuts = run.conclusion === "failure" && run.run_attempt < MAX_ATTEMPTS ? runnerCuts({ repo, run, api }) : [];
-    if (!cuts.length) throw new NotGreen(`${at} ended with ${run.conclusion}`);
-    if (now() - Date.parse(run.updated_at) < RETRY_GRACE_MS)
-      return { wait: `${at} got no runner for ${cuts.join(", ")}; ci-retry runs them again` };
-    const grace = `${RETRY_GRACE_MS / 60_000} minutes`;
-    throw new NotGreen(
-      `${at} got no runner for ${cuts.join(", ")}, and no new attempt started within ${grace}: ` +
-        "rerun ci's failed jobs, then this release's",
-    );
-  }
-  const passed = attemptJobs({ repo, run, api }).filter((job) => job.name === PASSED_JOB);
-  if (passed.length !== 1 || passed[0].conclusion !== "success")
-    throw new NotGreen(
-      `${at} has ${passed.length} "${PASSED_JOB}" job(s), ${passed.map((j) => j.conclusion).join(", ") || "none"}`,
-    );
-  return { pass: { id: run.id, attempt: run.run_attempt, url: run.html_url } };
-}
-
-const newestFirst = (a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id;
-
-/**
- * macOS on `sha` itself, from ci runs other than its push's: the newest run that tested it and in
- * which the macos job ran decides (see macosVerdict). A run tested `sha` when it is
- *   - the version pull request's run or the nightly, on a commit with `sha`'s tree: both check out
- *     their head, and a commit's tree hash covers every byte of every file the job checks out, so
- *     the same tree is the same code under test, whatever the commit around it (the version pull
- *     request's head is never `sha` itself, which the squash merge made);
- *   - a run by hand on main named for `sha` (macosRunName): it checked out the commit of its `sha`
- *     input, after ci.yml checked that commit is on main. A run started by hand is never matched
- *     by its head, which is main's head when it started, only by that name. Its head must be on
- *     main (as the nightly's), so its workflow is main's.
- * So a green run on `sha` after a red one counts, and a red one after a green one fails.
- */
-export function macosOnV({ repo, sha, api, now = Date.now, workflow }) {
-  const tree = api(`repos/${repo}/git/commits/${sha}`).tree.sha;
-  const runs = (event, branch) => ciRuns({ repo, api, workflow, event, branch });
-  const onMain = commitsOnMain({ repo, api });
-  const tested = [
-    ...runs("pull_request", VERSION_BRANCH).filter((run) => run.head_commit?.tree_id === tree),
-    ...runs("schedule", "main").filter((run) => run.head_commit?.tree_id === tree && onMain(run.head_sha)),
-    ...runs("workflow_dispatch", "main").filter(
-      (run) => run.display_title === macosRunName(sha) && onMain(run.head_sha),
-    ),
-  ];
-  return macosVerdict({ repo, api, now, runs: tested.sort(newestFirst), what: `on ${sha}` });
-}
-
-/** ci's runs of `event` on `branch` in this repository, newest 100. */
-function ciRuns({ repo, api, workflow, event, branch }) {
-  const query = `event=${event}&branch=${encodeURIComponent(branch)}&per_page=100`;
-  return api(`repos/${repo}/actions/workflows/${workflow}/runs?${query}`).workflow_runs.filter(
-    (run) => run.event === event && run.head_branch === branch && run.head_repository?.full_name === repo,
-  );
-}
-
-/**
- * Whether a commit is main's head or an ancestor of it. A run's head_branch alone does not say
- * where its workflow came from: a run by hand on a tag named main would report the same.
- * Main's head is read from the branch, once, and only when a run needs it.
- */
-function commitsOnMain({ repo, api }) {
-  let main;
-  return (commit) => {
-    main ??= api(`repos/${repo}/branches/main`).commit.sha;
-    return commit === main || ["ahead", "identical"].includes(api(`repos/${repo}/compare/${commit}...${main}`).status);
-  };
-}
-
-/** macosOnV's `{ pass }` or `{ wait }`; otherwise it throws why, with what to do. */
-export function lookMacos({ repo, sha, api, now = Date.now, workflow }) {
-  const seen = macosOnV({ repo, sha, api, now, workflow });
-  if (seen.pass || seen.wait) return seen;
+  const builds = attemptJobs({ repo, run, api }).filter((job) => job.name === BUILD_JOB);
+  if (builds.length > 1) throw new NotGreen(`${at} has ${builds.length} "${BUILD_JOB}" jobs`);
+  const [build] = builds;
+  if (!build && run.status !== "completed") return { wait: `${at} has no ${BUILD_JOB} job yet` };
+  if (!build) throw new NotGreen(`${at} ended with no "${BUILD_JOB}" job`);
+  if (build.status !== "completed") return { wait: `${at}: ${BUILD_JOB} is ${build.status}` };
+  if (build.conclusion === "success") return { pass: { id: run.id, attempt: run.run_attempt, url: run.html_url } };
+  // A build that ran and failed fails at once. One that got no runner may run again:
+  // ci-retry.yml acts only on a run that ended in failure with nothing else wrong.
+  if (build.steps?.length) throw new NotGreen(`${at}: ${BUILD_JOB} ended with ${build.conclusion}`);
+  if (run.status !== "completed") return { wait: `${at}: ${BUILD_JOB} got no runner; waiting for the run to end` };
+  const cuts = run.conclusion === "failure" && run.run_attempt < MAX_ATTEMPTS ? runnerCuts({ repo, run, api }) : [];
+  if (!cuts.includes(BUILD_JOB)) throw new NotGreen(`${at}: ${BUILD_JOB} ended with ${build.conclusion}`);
+  if (now() - Date.parse(run.updated_at) < RETRY_GRACE_MS)
+    return { wait: `${at} got no runner for ${cuts.join(", ")}; ci-retry runs them again` };
+  const grace = `${RETRY_GRACE_MS / 60_000} minutes`;
   throw new NotGreen(
-    `macOS has not passed on ${sha}: ${seen.fail ?? "no ci run that tested it ran macOS"}. When that run ` +
-      "failed on a flaky test, re-run its failed jobs; otherwise run ci on it by hand " +
-      `(gh workflow run ci.yml --ref refs/heads/main -f sha=${sha}). Once its macOS jobs pass, re-run this ` +
-      "release's failed jobs",
+    `${at} got no runner for ${cuts.join(", ")}, and no new attempt started within ${grace}: ` +
+      "rerun ci's failed jobs, then this release's",
   );
 }
 
-/** The name the macos job's parts start with, on GitHub's runner and on the Mac alike. */
-const MACOS_PART = "browser (macos-latest, ";
+/** The id of the ci workflow, checked to be ci.yml. */
+function ciWorkflow({ repo, api }) {
+  const workflow = api(`repos/${repo}/actions/workflows/ci.yml`);
+  if (workflow.path !== ".github/workflows/ci.yml")
+    throw new NotGreen(`the ci workflow is at ${workflow.path}, not .github/workflows/ci.yml`);
+  return workflow.id;
+}
 
 /**
- * The verdict of `runs` (newest first) in which the macos job ran: the newest that ended decides,
- * `{ pass }` or `{ fail }`; a newer one still running (or whose cut jobs ci-retry may run again)
- * turns a failure into `{ wait }` but never hides a pass; `{}` when there is none. A run
- * cancelled after one of its macos parts started (has steps), before its gate ran, is a failure:
- * passing over it would let an older green run count in its place. One cancelled before any part
- * started did not run macOS, and is passed over.
+ * The gate on the macOS smoke job of this run (`job`, undefined while it does not exist), read
+ * at `now`: `{ pass }` with what to report, `{ wait }`, or it throws why it fails. Only the job's
+ * install and start can fail it (the rest of it is continue-on-error), so a failure, or a timeout
+ * once it started, is real. A job still queued `waitStartMs` after it was created, or cancelled
+ * before it ran a step (no runner took it), passes: that is a missing runner, not a
+ * failure, and its result is only reported until publish, which reads the job again and stops
+ * when it got a runner since and failed (release.yml, "The macOS smoke did not fail since its gate").
  */
-function macosVerdict({ repo, api, now, runs, what }) {
-  let pending;
-  for (const run of runs) {
-    const at = `macOS ${what}, ci run ${run.html_url} (attempt ${run.run_attempt})`;
-    if (run.status !== "completed") {
-      pending ??= { wait: `${at} is ${run.status}` };
-      continue;
-    }
-    const jobs = attemptJobs({ repo, run, api });
-    const gate = jobs.find((job) => job.name === MACOS_JOB);
-    if (!gate || gate.conclusion === "skipped") {
-      const parts = jobs.filter(
-        (job) => job.name.startsWith(MACOS_PART) && job.steps?.length && job.conclusion !== "skipped",
-      );
-      if (!parts.length) continue;
-      const states = parts.map((job) => `${job.name} ${job.conclusion}`).join(", ");
-      return pending ?? { fail: `${at} ended ${run.conclusion} before its ${MACOS_JOB} job ran (${states})` };
-    }
-    if (gate.conclusion === "success")
-      return {
-        pass: { id: run.id, attempt: run.run_attempt, url: run.html_url, event: run.event, head: run.head_sha },
-      };
-    // ci-retry.yml runs again only the cut jobs of a run on main.
-    const retried = run.head_branch === "main" && NIGHTLY_EVENTS.includes(run.event);
-    const cuts =
-      retried && run.conclusion === "failure" && run.run_attempt < MAX_ATTEMPTS ? runnerCuts({ repo, run, api }) : [];
-    if (cuts.length && now() - Date.parse(run.updated_at) < RETRY_GRACE_MS) {
-      pending ??= { wait: `${at} got no runner for ${cuts.join(", ")}; ci-retry runs them again` };
-      continue;
-    }
-    return pending ?? { fail: `${at}: ${MACOS_JOB} ${gate.conclusion}` };
+export function smokeMacosVerdict(job, now, waitStartMs) {
+  if (!job) return { wait: `no "${SMOKE_MACOS_JOB}" job in this run yet` };
+  const minutes = `${waitStartMs / 60_000} minutes`;
+  if (job.status !== "completed") {
+    if (job.status !== "in_progress" && now - Date.parse(job.created_at) >= waitStartMs)
+      return { pass: `${SMOKE_MACOS_JOB} got no runner within ${minutes}: not waited for, only reported` };
+    return { wait: `${SMOKE_MACOS_JOB} is ${job.status}` };
   }
-  return pending ?? {};
+  if (job.conclusion === "success") return { pass: `${SMOKE_MACOS_JOB} passed` };
+  if (job.conclusion === "cancelled" && !job.steps?.length)
+    return { pass: `${SMOKE_MACOS_JOB} was cancelled before a runner took it: not waited for, only reported` };
+  throw new NotGreen(`${SMOKE_MACOS_JOB} ended with ${job.conclusion}: npm installed or started nothing on macOS`);
 }
 
 /**
@@ -295,7 +200,7 @@ export async function waitForGreen({
     let reason;
     try {
       const seen = look({ repo, sha, api, now, older });
-      if (seen.pass) return { ...seen.pass, macos: seen.macos };
+      if (seen.pass) return seen.pass;
       reason = seen.wait;
     } catch (error) {
       if (error instanceof NotGreen || lasting(error)) throw error;
@@ -310,32 +215,39 @@ export async function waitForGreen({
 }
 
 /**
- * `macos-dispatch`: when no ci run has tested `sha` on macOS (macosOnV finds none), runs ci on main
- * by hand for it, on the runner `macosRunner` names (MACOS_RUNNER), and waits until that run
- * shows, so that build's wait finds it. A run that passed or is running is only named, and a
- * failed one stands: build fails on it at once and a person decides. Returns what it found or
- * did; throws when an API call or the dispatch fails or the run does not show, and then build,
- * which needs this job, does not run.
+ * `smoke-macos`: asks every 30 seconds for the macOS smoke job of run `run` (attempt `attempt`)
+ * until smokeMacosVerdict decides, for up to `waitStartMs` plus that job's own 20-minute limit.
  */
-export async function dispatchMacos({ repo, sha, api = ghApi, gh, macosRunner, pause = sleep, now = Date.now }) {
-  const workflow = ciWorkflow({ repo, api });
-  const seen = macosOnV({ repo, sha, api, now, workflow });
-  if (seen.pass) return `macOS passed on ${sha}: ${seen.pass.url}`;
-  if (seen.wait) return `${seen.wait}: build waits for it`;
-  if (seen.fail) return `${seen.fail}: not run again, so build fails on it`;
-  const named = () =>
-    ciRuns({ repo, api, workflow, event: "workflow_dispatch", branch: "main" }).filter(
-      (run) => run.display_title === macosRunName(sha),
-    );
-  const before = new Set(named().map((run) => run.id));
-  const runner = macosRunnerInput(macosRunner);
-  gh(["workflow", "run", "ci.yml", "--ref", "refs/heads/main", "-f", `sha=${sha}`, "-f", `macos_runner=${runner}`]);
-  for (let tries = 0; tries < 24; tries++) {
-    const run = named().find((run) => !before.has(run.id));
-    if (run) return `no ci run had tested ${sha} on macOS: ran ci on main by hand for it, ${run.html_url}`;
-    await pause(5_000);
+export async function waitForMacosSmoke({
+  repo,
+  run,
+  attempt,
+  waitStartMs,
+  api = ghApi,
+  pause = sleep,
+  now = Date.now,
+  log = console.log,
+}) {
+  const deadline = now() + waitStartMs + 25 * 60_000;
+  for (;;) {
+    let reason;
+    try {
+      const jobs = attemptJobs({ repo, run: { id: run, run_attempt: attempt }, api });
+      const seen = smokeMacosVerdict(
+        jobs.find((job) => job.name === SMOKE_MACOS_JOB),
+        now(),
+        waitStartMs,
+      );
+      if (seen.pass) return seen.pass;
+      reason = seen.wait;
+    } catch (error) {
+      if (error instanceof NotGreen || lasting(error)) throw error;
+      reason = `the API call failed: ${error.message}`;
+    }
+    if (now() + 30_000 > deadline) throw new Error(`gave up after the wait: ${reason}`);
+    log(`${reason}; asking again in 30 s`);
+    await pause(30_000);
   }
-  throw new Error(`ran ci on main by hand for ${sha}, but no run named "${macosRunName(sha)}" showed in 2 minutes`);
 }
 
 /**
@@ -343,7 +255,7 @@ export async function dispatchMacos({ repo, sha, api = ghApi, gh, macosRunner, p
  * whether it is older than `GITHUB_SHA`, and the wait. Throws the usage on anything else.
  */
 export function releaseOptions(args, env) {
-  const usage = "usage: ci-green.mjs needs | macos-dispatch | release --wait <minutes> [--sha <c>]";
+  const usage = "usage: ci-green.mjs needs | smoke-macos --wait-start <minutes> | release --wait <minutes> [--sha <c>]";
   const [mode, ...rest] = args;
   const flags = {};
   for (let i = 0; i < rest.length; i += 2) {
@@ -369,45 +281,25 @@ async function main(args) {
     console.log("every job passed");
     return;
   }
-  if (mode === "macos-dispatch") {
-    const { GITHUB_REPOSITORY: repo, VERSION_SHA: sha, MACOS_RUNNER, GITHUB_STEP_SUMMARY: summary } = process.env;
-    if (!repo) throw new Error("GITHUB_REPOSITORY must be set");
-    if (!sha) return console.log("nothing to release");
-    if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(`VERSION_SHA is not a full commit id: '${sha}'`);
-    const gh = (ghArgs) => execFileSync("gh", ghArgs, { stdio: "inherit" });
-    let said;
-    try {
-      said = await dispatchMacos({ repo, sha, gh, macosRunner: MACOS_RUNNER });
-    } catch (error) {
-      said =
-        `${error.message}. Build does not run. Re-run this release's failed jobs, which runs this job ` +
-        `again, or first run ci for ${sha} by hand (gh workflow run ci.yml --ref refs/heads/main -f sha=${sha})`;
-      if (summary) appendFileSync(summary, `macos for V failed: ${said}\n`);
-      throw new Error(said);
-    }
+  const { GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary } = process.env;
+  if (mode === "smoke-macos") {
+    const minutes = Number(args[2]);
+    if (args[1] !== "--wait-start" || args.length !== 3 || !(minutes >= 0))
+      throw new Error("usage: ci-green.mjs smoke-macos --wait-start <minutes>");
+    const { GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: run, GITHUB_RUN_ATTEMPT: attempt } = process.env;
+    if (!repo || !run || !attempt)
+      throw new Error("GITHUB_REPOSITORY, GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT must be set");
+    const said = await waitForMacosSmoke({ repo, run, attempt, waitStartMs: minutes * 60_000 });
     console.log(said);
-    if (summary) appendFileSync(summary, `macos for V: ${said}\n`);
+    if (summary) appendFileSync(summary, `macOS smoke: ${said}.\n`);
     return;
   }
   const options = releaseOptions(args, process.env);
   const run = await waitForGreen(options);
-  const { macos } = run;
-  // The commit macOS tested: the version commit, or the version pull request's head or the
-  // nightly's commit, which has its tree.
-  const source = { pull_request: "the version pull request", schedule: "the nightly" }[macos.event] ?? "a run by hand";
-  const on =
-    macos.event === "workflow_dispatch" || macos.head === options.sha
-      ? options.sha
-      : `${macos.head}, which has its tree`;
-  console.log(`ci is green on ${options.sha}: ${run.url} (attempt ${run.attempt})`);
-  console.log(`macOS is green on ${on} (${source}): ${macos.url} (attempt ${macos.attempt})`);
-  const { GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary } = process.env;
-  if (output)
-    appendFileSync(
-      output,
-      `ci-run=${run.id}\nci-attempt=${run.attempt}\nmacos-run=${macos.id}\nmacos-attempt=${macos.attempt}\n`,
-    );
-  if (summary) appendFileSync(summary, `macOS passed on ${on} (${source}): [ci run ${macos.id}](${macos.url}).\n`);
+  console.log(`ci's ${BUILD_JOB} job passed on ${options.sha}: ${run.url} (attempt ${run.attempt})`);
+  if (output) appendFileSync(output, `ci-run=${run.id}\n`);
+  if (summary)
+    appendFileSync(summary, `ci's ${BUILD_JOB} job passed on ${options.sha}: [ci run ${run.id}](${run.url}).\n`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

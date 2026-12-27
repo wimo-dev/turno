@@ -8,8 +8,8 @@
 //   packages=[{"name","version"}] of the packages to release, sorted by name
 // and, when there is a commit to release, that commit, the packages and a link to the commit's
 // ci run to GITHUB_STEP_SUMMARY, for the person who approves the npm deployment (GH_TOKEN reads
-// the run); with --no-summary it writes none and reads no run (release.yml's macos for V job,
-// which only needs the commit). Stops when the packages to release had their versions set by
+// the run); with --no-summary it writes none and reads no run, for a caller that only needs the
+// commit. Stops when the packages to release had their versions set by
 // different commits: no single tree then holds the versions to publish.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, readdirSync, realpathSync } from "node:fs";

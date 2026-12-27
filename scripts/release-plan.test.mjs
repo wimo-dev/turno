@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changelogSection, publishOrder, releaseNotes, releasePagePath, releaseSlug } from "./release-plan.mjs";
+import {
+  changelogSection,
+  publishOrder,
+  releaseNotes,
+  releasePagePath,
+  releaseSlug,
+  strayTarballs,
+} from "./release-plan.mjs";
 
 const pkg = (dir, name, dependencies = {}, extra = {}) => ({
   dir,
@@ -79,4 +86,11 @@ test("release notes link the release page on its product's site, or the list whe
   );
   const prerelease = releaseNotes({ changelog: "", name: "turno-browser", version: "0.22.0-next.0", hasPage: false });
   assert.match(prerelease, /^Every release of turno-browser: https:\/\/turno\.wimo\.dev\/releases\/browser\n/);
+});
+
+test("a tarball in the out folder that the plan does not list stops the plan", () => {
+  const plan = [{ tarball: "turno-core-1.0.0.tgz" }, { tarball: "turno-browser-1.0.0.tgz" }];
+  const files = ["turno-browser-1.0.0.tgz", "turno-core-1.0.0.tgz", "turno-core-1.0.0.cdx.json", "plan.json"];
+  assert.deepEqual(strayTarballs(plan, files), []);
+  assert.deepEqual(strayTarballs(plan, [...files, "turno-core-0.9.0.tgz", "a.tgz"]), ["a.tgz", "turno-core-0.9.0.tgz"]);
 });

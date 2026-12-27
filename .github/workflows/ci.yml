@@ -1,5 +1,5 @@
 name: ci
-# A run by hand for a commit (the sha input) is named for it: the release finds it by that name.
+# A run by hand for a commit (the sha input) is named for it, so it can be found by that name.
 # Every other run keeps GitHub's name.
 run-name: ${{ inputs.sha && format('ci macos for {0}', inputs.sha) || '' }}
 
@@ -23,8 +23,8 @@ on:
         type: choice
         options: [github, air]
         default: github
-      # The commit the macos job tests in place of the run's own, for the release's macos for V
-      # job; the macos commit job checks it first. Read by run-name and that job only.
+      # The commit the macos job tests in place of the run's own, to test one commit on macOS by
+      # hand; the macos commit job checks it first. Read by run-name and that job only.
       sha:
         description: "Commit for the macos job to test: a full id on main (empty: the run's own)"
         type: string
@@ -34,7 +34,7 @@ permissions: {}
 
 # A new push to a pull request cancels the run of the push before it. Every push to main, every
 # nightly and every run by hand gets a group of its own and is never cancelled, so each merge's
-# run on main finishes, and a run by hand (the release's, among others) neither waits for the
+# run on main finishes, and a run by hand neither waits for the
 # nightly nor is cancelled by a later one.
 concurrency:
   group: ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.run_id || '' }}
@@ -52,12 +52,39 @@ jobs:
   # scripts/linux-runner.test.mjs pins it. harden-runner's egress policy is not enforced on a
   # self-hosted runner: there the host's firewall blocks egress.
 
+  # The required check, with pull request rules: install, build and type check, about 2 minutes.
+  # Always on the hosted Linux runner, never the route above, so a stopped self-hosted box never holds a
+  # merge. The release reads it on the push of the version commit (scripts/ci-green.mjs). The other
+  # jobs still run but are not required.
+  build:
+    name: build
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read # check out the code
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm typecheck
+
   # macOS runners are few, so a pull request runs the macOS check only when it changes a path that
   # behaves differently there (the list, with a reason for each, is scripts/macos-scope.mjs), or
   # when it carries the `macos` label (read at the next push: adding a label does not start a
   # run). Otherwise the check is skipped. The check is not required: the ruleset does not list it,
-  # so a red macOS check does not stop a merge, and the release's gate is what enforces macOS
-  # (scripts/ci-green.mjs). The version pull request, main once a night and a run by hand check
+  # so a red macOS check does not stop a merge; the release smoke also runs on macOS
+  # (release.yml). The version pull request, main once a night and a run by hand check
   # every Node line on macOS instead (the macos job).
   # A merge group is scoped the same way, but against main's tip (merge_group.base_ref, fetched),
   # not merge_group.base_sha: when groups queue one after another, a group's base_sha is the head of
@@ -217,10 +244,9 @@ jobs:
           node scripts/no-em-dash.mjs
           node scripts/changeset-names.mjs
 
-  # The required checks of a pull request, by the names the branch rule lists: each passes only when
-  # every part of the browser job succeeded (that job also runs the rest of the check on each Linux
-  # Node line), so no part's failure, skip or cancellation can be merged. Main needs no such names:
-  # the release reads ci passed.
+  # One check per Linux Node line of a pull request: each passes only when every part of the
+  # browser job succeeded (that job also runs the rest of the check on each Linux Node line). Not
+  # required any more (build and pull request rules are), so they report and hold nothing.
   check:
     name: check (ubuntu-latest, node ${{ matrix.node }})
     needs: browser
@@ -315,11 +341,9 @@ jobs:
 
   # macOS on every Node line, a third of the browser suite on each and the rest of the check on
   # all three, as main ran it on every push before: on the version pull request, and on main once
-  # a night and by hand. The release (scripts/ci-green.mjs) takes macOS from here, from a run that
-  # tested the version commit: the version pull request's or the nightly on a commit with its
-  # tree, or a run by hand for it. The version pull request checks out its head, not the merge
-  # with main, so the tree it tested is its head commit's; a run by hand with the sha input
-  # checks out that commit. Runner as in check-macos.
+  # a night and by hand. No gate waits for it. The version pull request checks out its head, not
+  # the merge with main, so the tree it tested is its head commit's; a run by hand with the sha
+  # input checks out that commit. Runner as in check-macos.
   macos:
     name: browser (macos-latest, node ${{ matrix.node }}, ${{ matrix.part }})
     needs: macos-commit
@@ -345,8 +369,7 @@ jobs:
       CHECKOUT_REF: ${{ needs.macos-commit.outputs.sha || github.event.pull_request.head.sha }}
     steps: *check-steps
 
-  # One name for "every part of the macos job succeeded", which the release reads (not the parts'
-  # names). It runs only where the macos job ran; elsewhere it is skipped.
+  # One name for "every part of the macos job succeeded" (not the parts' names). It runs only where the macos job ran; elsewhere it is skipped.
   macos-passed:
     name: macos passed
     needs: macos
@@ -572,8 +595,8 @@ jobs:
           fail-on-severity: moderate
           deny-licenses: GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, SSPL-1.0
 
-  # One job that says every job this run needed passed: the release reads it (scripts/ci-green.mjs)
-  # rather than a list of job names, and GitHub expands the matrices. Its needs are every job a
+  # One job that says every job this run needed passed, rather than a list of job names (GitHub
+  # expands the matrices); no gate reads it any more, but a red one says the run failed where. Its needs are every job a
   # push runs; scripts/ci-green.test.mjs fails when a job is missing. On a push each one must
   # succeed; on a pull request or a merge group a job or line left out there may be skipped. The
   # nightly and a run by hand run only the macos job, which macos passed answers for, and the

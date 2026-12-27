@@ -109,15 +109,16 @@ test("route: every Linux job carries the same expression, and no choose job is l
     for (const entry of JSON.parse(list[1])) assert.equal(entry.os, HOSTED);
 });
 
-test("route: ci passed, the macOS jobs and Windows stay on GitHub's runners", () => {
-  for (const id of ["ci-passed", "macos-commit", "macos-passed"]) assert.equal(runsOn(id), HOSTED, id);
+test("route: build, ci passed, the macOS jobs and Windows stay on the hosted runners", () => {
+  // build is required: a stopped self-hosted box must never hold a merge.
+  for (const id of ["build", "ci-passed", "macos-commit", "macos-passed"]) assert.equal(runsOn(id), HOSTED, id);
   assert.equal(runsOn("windows"), "windows-latest");
   for (const id of ["check-macos", "macos"]) {
     assert.match(runsOn(id), /'macos-latest' \}\}$/, id);
     assert.doesNotMatch(runsOn(id), new RegExp(LABEL), id);
   }
   // Every job is one or the other: a new job has to be placed here.
-  const placed = [...ROUTED, "ci-passed", "macos-commit", "macos-passed", "windows", "check-macos", "macos"];
+  const placed = [...ROUTED, "build", "ci-passed", "macos-commit", "macos-passed", "windows", "check-macos", "macos"];
   assert.deepEqual([...ids].sort(), placed.sort());
   assert.equal(yml.split(LABEL).length - 1, ROUTED.length + 1, "the label only in the routed jobs and the comment");
 });
@@ -154,7 +155,12 @@ test("route: the expression sends only this repository's push to main and own pu
 
 test("route: the required checks keep their names", () => {
   const names = [...yml.matchAll(/^ {4}name: (.*)$/gm)].map((m) => m[1]);
-  for (const name of ["check (ubuntu-latest, node ${{ matrix.node }})", "turno-input (linux)", "pull request rules"])
+  for (const name of [
+    "build",
+    "check (ubuntu-latest, node ${{ matrix.node }})",
+    "turno-input (linux)",
+    "pull request rules",
+  ])
     assert.ok(names.includes(name), name);
   assert.match(block("check"), /\n {8}node: \[22, 24, 26\]\n/);
 });

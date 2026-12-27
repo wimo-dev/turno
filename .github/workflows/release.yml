@@ -1,20 +1,22 @@
 name: release
 
-# Three jobs, so the one that can publish never runs project code (the lesson of the
-# 2026-05 Mini Shai-Hulud attack):
+# Several jobs, so the one that can publish never runs project code:
 #   version  with pending changesets, opens or updates the "Version packages" pull request.
 #   build    after that pull request is merged: finds the commit that set the versions not on
 #            npm yet (scripts/release-commit.mjs) and checks out that commit, whatever was
 #            merged after it; checks, packs every unpublished package
 #            (prepack writes its npm-shrinkwrap.json; pack:check verifies it and that nothing
 #            in the published tree has an install script), writes an SBOM per package,
-#            uploads them as an artifact. No id-token, no secrets.
-#   macos for V  before build: when no ci run has tested the version commit on macOS, runs ci on
-#            main by hand for it (scripts/ci-green.mjs macos-dispatch), so build's wait finds that
-#            run. `contents: read` and `actions: write`; installs nothing. When it fails, build
-#            does not run.
-#   version, macos for V, build, publish and tag run on Linux with Harden-Runner in block mode,
-#   each with its own allow list.
+#            uploads them as an artifact with their sha256 digests in plan.json, and outputs
+#            those digests. No id-token, no secrets.
+#   smoke    the only test before npm: checks that its copy of the artifact holds exactly the
+#            files and digests the build job output, npm installs those tarballs into a clean
+#            prefix and runs them against local fixture pages (scripts/release-smoke.mjs).
+#            Publish needs it. The same smoke runs on macOS beside it; smoke on macOS, or no
+#            runner, lets publish go on unless macOS really failed to install or start, and
+#            publish reads that job again before it attests anything.
+#   version, build, the Linux smoke, the macOS smoke's gate, publish and tag run on Linux with
+#   Harden-Runner in block mode, each with its own allow list.
 #   publish  downloads the tarballs, attests them and publishes with npm trusted publishing.
 #            No checkout, no install, no cache, runs in the protected "npm" environment,
 #            with Harden-Runner blocking every host outside its allow list (as in tag).
@@ -78,60 +80,9 @@ jobs:
           create-github-releases: false
           push-git-tags: false
 
-  # The version commit's macOS run, started here when no ci run has tested it (see
-  # scripts/ci-green.mjs, macos-dispatch): a run by hand of ci on main with the version commit as
-  # its sha input, which its macos job checks out. The version commit is the one build releases:
-  # release-commit.mjs on this push's full history, as build runs it. No install and no package
-  # code: release-commit.mjs and ci-green.mjs import only Node's own modules.
-  macos-for-v:
-    name: macos for V
-    needs: version
-    if: needs.version.outputs.has-changesets == 'false'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read # check out the history release-commit.mjs reads; read the commit's tree
-      actions: write # read ci's runs and run ci on main by hand
-    steps:
-      # Block mode: checkout (github.com), release-commit's `npm view` (registry.npmjs.org), the
-      # ci runs and the dispatch (api.github.com), and setup-node's downloads as in build.
-      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
-        with:
-          egress-policy: block
-          allowed-endpoints: >
-            github.com:443
-            api.github.com:443
-            registry.npmjs.org:443
-            objects.githubusercontent.com:443
-            release-assets.githubusercontent.com:443
-            raw.githubusercontent.com:443
-            nodejs.org:443
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          # As in build: release-commit.mjs refuses a shallow history.
-          fetch-depth: 0
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      # The same commit build releases (empty when every version is on npm). Build writes the
-      # release's summary; this step writes none, and needs no token.
-      - id: commit
-        run: node scripts/release-commit.mjs --no-summary
-      - name: Run ci on main for the version commit when no run has tested it on macOS
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION_SHA: ${{ steps.commit.outputs.sha }}
-          # The runner the repository chose; a run by hand would otherwise take its input's default.
-          MACOS_RUNNER: ${{ vars.MACOS_RUNNER }}
-        run: node scripts/ci-green.mjs macos-dispatch
-
   build:
     name: check and pack
-    # After macos for V. When that job fails (an API call, the dispatch, or a run that did not
-    # show), build does not run, and so neither do publish and tag: re-run the failed jobs (the
-    # job's error and summary say so) instead of a 240-minute wait that publish would not follow.
-    needs: [version, macos-for-v]
+    needs: version
     if: needs.version.outputs.has-changesets == 'false'
     runs-on: ubuntu-latest
     permissions:
@@ -142,9 +93,7 @@ jobs:
       count: ${{ steps.plan.outputs.count }}
       sha: ${{ steps.commit.outputs.sha }}
       ci-run: ${{ steps.ci.outputs.ci-run }}
-      ci-attempt: ${{ steps.ci.outputs.ci-attempt }}
-      macos-run: ${{ steps.ci.outputs.macos-run }}
-      macos-attempt: ${{ steps.ci.outputs.macos-attempt }}
+      files: ${{ steps.files.outputs.files }}
     steps:
       # Block mode: checkout (github.com), pnpm, the install and release-commit's and release-plan's
       # `npm view` (registry.npmjs.org), tool downloads as in the version job, and the ci check
@@ -189,8 +138,8 @@ jobs:
       # turno-core resolves through its dist/ exports, so the packages are built before the
       # type check, as in ci.yml.
       - run: pnpm build
-      # The checks that read the code, not the test suites: ci ran those on this same push, and
-      # a step below waits for it to pass.
+      # The checks that read the code, not the test suites: those run in ci and every night, and
+      # the smoke jobs below test the tarballs this job packs.
       - run: pnpm check:static
       - run: pnpm pack:check
       - id: plan
@@ -208,23 +157,25 @@ jobs:
             echo "not on npm:              $want" >&2
             exit 1
           fi
-      # Every job of ci on the push of the commit packed above passed, in its current attempt
-      # (every squash merge is a push of its own; a commit that reached main in one push with
-      # later commits has no such run, and fails at once): Linux. Windows, in beta, is not
-      # checked. And macOS passed, which a push no longer runs, on that commit itself: the version
-      # pull request's run or the nightly on a commit with its tree, or a run by hand for it (the
-      # one macos for V started, when none had tested it). It waits for ci to finish, for up to 240
-      # minutes, up to three attempts when ci-retry.yml runs again the jobs GitHub gave no runner.
-      # Waiting longer costs nothing, since a ci that failed for any other reason, or no macOS run
-      # at all, fails this step at once. It comes before the upload, so a run whose ci failed leaves no artifact, and
-      # "Re-run failed jobs" after a green ci rerun starts from here. The approval stays a
-      # person's: this only makes the check that comes before it mechanical.
+      # The build job of ci on the push of the commit packed above passed, in that run's current
+      # attempt (every squash merge is a push of its own; a commit that reached main in one push
+      # with later commits has no such run, and fails at once). Only that required job: the other
+      # test jobs and macOS are the nightly's, and the smoke jobs below test the tarballs. It waits
+      # for up to 240 minutes, for the job and for up to three attempts when ci-retry.yml runs again
+      # a job GitHub gave no runner; a build that failed fails this step at once. It comes before
+      # the upload, so a run whose build failed leaves no artifact. The approval stays a person's.
       - id: ci
         if: steps.plan.outputs.count != '0'
         run: node scripts/ci-green.mjs release --wait 240 --sha "$SHA"
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ steps.commit.outputs.sha }}
+      # The file name and sha256 of each tarball, as release-plan.mjs packed it. A job output, so
+      # the smoke and publish jobs check their copy of the artifact against what this job packed,
+      # not against the artifact's own plan.json alone.
+      - id: files
+        if: steps.plan.outputs.count != '0'
+        run: echo "files=$(jq -c 'map({tarball, sha256})' release/plan.json)" >> "$GITHUB_OUTPUT"
       - if: steps.plan.outputs.count != '0'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -233,9 +184,155 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The only test before npm, on the tarballs the build job packed (its artifact, the files that
+  # go to npm, checked against the digests the build job output), installed by npm into a clean
+  # prefix through a local registry that serves them and forwards the rest to the package
+  # registry (scripts/local-registry.mjs), then run against the bench's local fixture pages
+  # (scripts/release-smoke.mjs). It checks out the version commit for its scripts and fixtures
+  # and installs nothing from the workspace. Publish needs this job.
+  smoke:
+    name: smoke (ubuntu-latest)
+    needs: build
+    if: needs.build.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read # check out the version commit's scripts and fixtures
+    steps: &smoke-steps
+      # Block mode on Linux: checkout, the dependencies of the tarballs from the package registry,
+      # and setup-node's downloads as in build.
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        if: runner.os == 'Linux'
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            registry.npmjs.org:443
+            objects.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+            raw.githubusercontent.com:443
+            nodejs.org:443
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.build.outputs.sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      # The artifact holds exactly the tarballs the build job output, by name and sha256, and
+      # plan.json lists each of them once, one per package. Publish runs the same step on its copy.
+      - &verify-release
+        name: The tarballs are the ones the build job packed
+        working-directory: release
+        env:
+          FILES: ${{ needs.build.outputs.files }}
+        run: |
+          shopt -s nullglob
+          want=$(jq -c 'sort_by(.tarball)' <<<"$FILES")
+          got=$(jq -c 'map({tarball, sha256}) | sort_by(.tarball)' plan.json)
+          if [ -z "$FILES" ] || [ "$got" != "$want" ]; then
+            echo "plan.json lists: $got" >&2
+            echo "the build job packed: $FILES" >&2
+            exit 1
+          fi
+          names=$(jq -r '.[].name' plan.json | sort)
+          if [ "$names" != "$(sort -u <<<"$names")" ]; then
+            echo "plan.json lists a package twice: $names" >&2
+            exit 1
+          fi
+          tarballs=(*.tgz)
+          have=$(printf '%s\n' "${tarballs[@]}" | sort)
+          if [ "$have" != "$(jq -r '.[].tarball' plan.json | sort)" ]; then
+            echo "the artifact's tarballs are not exactly plan.json's: $have" >&2
+            exit 1
+          fi
+          while read -r digest tarball; do
+            case "$tarball" in '' | -* | */*) echo "not a tarball name: '$tarball'" >&2; exit 1 ;; esac
+            sum=$({ sha256sum -- "$tarball" 2>/dev/null || shasum -a 256 -- "$tarball"; } | cut -d' ' -f1)
+            if [ "$sum" != "$digest" ]; then
+              echo "$tarball: sha256 $sum, the build job packed $digest" >&2
+              exit 1
+            fi
+          done < <(jq -r '.[] | "\(.sha256) \(.tarball)"' plan.json)
+          echo "${#tarballs[@]} tarball(s), each the file the build job packed"
+      # Every package of plan.json, and turno-browser at the version commit's version (from the
+      # package registry when this release does not carry it), with an empty cache.
+      - name: Install the tarballs with npm into a clean prefix
+        run: |
+          node scripts/local-registry.mjs release > "$RUNNER_TEMP/registry.url" &
+          registry_pid=$!
+          for _ in $(seq 1 50); do [ -s "$RUNNER_TEMP/registry.url" ] && break; sleep 0.1; done
+          registry=$(cat "$RUNNER_TEMP/registry.url")
+          [ -n "$registry" ] || { echo "the local registry did not start" >&2; exit 1; }
+          packages=()
+          while IFS= read -r package; do packages+=("$package"); done < <(jq -r '.[] | "\(.name)@\(.version)"' release/plan.json)
+          packages+=("turno-browser@$(jq -r .version packages/browser/package.json)")
+          npm install --global --prefix "$RUNNER_TEMP/prefix" --registry "$registry" \
+            --cache "$RUNNER_TEMP/npm-cache" --no-audit --no-fund "${packages[@]}"
+          kill "$registry_pid"
+      - name: The CLI and the MCP server start
+        run: node scripts/release-smoke.mjs "$RUNNER_TEMP/prefix" start
+      # On macOS a failure here is reported, not blocking: only the install and the start are.
+      - name: Navigate, snapshot, read, type, click and log in
+        continue-on-error: ${{ runner.os == 'macOS' }}
+        timeout-minutes: 10
+        run: node scripts/release-smoke.mjs "$RUNNER_TEMP/prefix" critical
+
+  # The same smoke on macOS, in parallel. Publish does not need it: a macOS runner that never
+  # arrives would hold publish for as long as the job stays queued. The gate below reads it.
+  smoke-macos:
+    name: smoke (macos-latest)
+    needs: build
+    if: needs.build.outputs.count != '0'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read # check out the version commit's scripts and fixtures
+    steps: *smoke-steps
+
+  # What publish needs from macOS (scripts/ci-green.mjs smoke-macos): it fails when the macOS
+  # smoke job failed, which only its install or its start can do (the rest of it is
+  # continue-on-error), or timed out. It passes when that job passed, when it is still queued 30
+  # minutes after it was created, or when it was cancelled without a runner: the summary says
+  # so. A job that gets a runner after that is read again by publish (below). On the hosted Linux
+  # runner, so it always arrives.
+  smoke-macos-gate:
+    name: smoke on macOS, or no runner
+    needs: build
+    if: needs.build.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    permissions:
+      contents: read # check out the script
+      actions: read # read the macOS smoke job of this run
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+            objects.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+            raw.githubusercontent.com:443
+            nodejs.org:443
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: node scripts/ci-green.mjs smoke-macos --wait-start 30
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   publish:
     name: publish to npm
-    needs: build
+    needs: [build, smoke, smoke-macos-gate]
     if: needs.build.outputs.count != '0'
     runs-on: ubuntu-latest
     environment: npm
@@ -264,97 +361,76 @@ jobs:
             release-assets.githubusercontent.com:443
             raw.githubusercontent.com:443
             nodejs.org:443
-      # ci on this commit is still the run and attempt that passed before the approval. A ci rerun
-      # during the wait fails this step: re-run the release once that rerun passes. It comes first,
-      # so a release that stops here has attested and published nothing. The run is
-      # checked to be the push to main of the very commit the build job packed (the version
-      # commit), since the build job that named both ran project code. No checkout here, so no
-      # script.
-      - name: ci still passed
+      # The ci run the build job named is still the push to main of the very commit it packed (the
+      # version commit), since the build job that named it ran project code, and the build job of
+      # that run's current attempt still passed. It comes first, so a release that stops here has
+      # attested and published nothing. No checkout here, so no script.
+      - name: ci build still passed
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ needs.build.outputs.sha }}
           RUN: ${{ needs.build.outputs.ci-run }}
-          ATTEMPT: ${{ needs.build.outputs.ci-attempt }}
         run: |
-          for n in "$RUN" "$ATTEMPT"; do
-            case "$n" in ''|*[!0-9]*) echo "no ci run and attempt from the build job: '$RUN' '$ATTEMPT'" >&2; exit 1 ;; esac
-          done
+          case "$RUN" in ''|*[!0-9]*) echo "no ci run from the build job: '$RUN'" >&2; exit 1 ;; esac
           if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
             echo "no commit from the build job: '$SHA'" >&2
             exit 1
           fi
-          fields='"\(.head_sha) \(.event) \(.path) \(.head_branch) \(.head_repository.full_name)'
-          fields+=' \(.run_attempt) \(.status) \(.conclusion)"'
-          now=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq "$fields")
-          want="$SHA push .github/workflows/ci.yml main $GITHUB_REPOSITORY $ATTEMPT"
-          want+=" completed success"
+          fields='"\(.head_sha) \(.event) \(.path) \(.head_branch) \(.head_repository.full_name) \(.run_attempt)"'
+          read -r head event path branch repo attempt <<<"$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq "$fields")"
+          now="$head $event $path $branch $repo"
+          want="$SHA push .github/workflows/ci.yml main $GITHUB_REPOSITORY"
           if [ "$now" != "$want" ]; then
             echo "ci run $RUN should be: $want" >&2
             echo "it is now:              $now" >&2
             exit 1
           fi
-      # The macOS run the build job named is still the attempt that passed, its macos passed job
-      # succeeded, and it tested the version commit, by scripts/ci-green.mjs's rule: the version
-      # pull request's run or the nightly on a commit with its tree, or a run by hand on main named
-      # for it (never by its head, which is main's); the nightly's and a run by hand's head must be
-      # on main. No checkout here, so no script.
-      - name: macOS still passed
+          build=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$attempt/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name == "build") | .conclusion')
+          if [ "$build" != success ]; then
+            echo "ci run $RUN (attempt $attempt): build is '$build', not success" >&2
+            exit 1
+          fi
+      # The gate above may have passed on a macOS smoke job with no runner yet, and that job may
+      # have started since. Read it again before anything is attested, and once more right before
+      # each npm publish (the step that publishes sources the same check): passed, cancelled
+      # before a runner took it, or still queued 30 minutes (the gate's limit) after it was
+      # created, go on (it is only reported); running, or queued for less than that, wait for it
+      # (every 30 seconds, up to 25 minutes; its own timeout is 20); failed, timed out or
+      # cancelled once started (its install or its start failed, the rest is continue-on-error),
+      # stop. A failure that starts after a version reached npm is handled as a broken release
+      # (RELEASING.md): revert the change and ship a patch.
+      - name: The macOS smoke did not fail since its gate
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ needs.build.outputs.sha }}
-          RUN: ${{ needs.build.outputs.macos-run }}
-          ATTEMPT: ${{ needs.build.outputs.macos-attempt }}
         run: |
-          for n in "$RUN" "$ATTEMPT"; do
-            case "$n" in ''|*[!0-9]*) echo "no macOS run and attempt from the build job: '$RUN' '$ATTEMPT'" >&2; exit 1 ;; esac
-          done
-          if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "no commit from the build job: '$SHA'" >&2
-            exit 1
-          fi
-          api="repos/$GITHUB_REPOSITORY"
-          fields='"\(.path) \(.head_repository.full_name) \(.run_attempt) \(.status) \(.event) \(.head_branch) \(.head_sha) \(.head_commit.tree_id) \(.display_title)"'
-          read -r path repo attempt status event branch head tree name <<<"$(gh api "$api/actions/runs/$RUN" --jq "$fields")"
-          now="$path $repo $attempt $status"
-          want=".github/workflows/ci.yml $GITHUB_REPOSITORY $ATTEMPT completed"
-          if [ "$now" != "$want" ]; then
-            echo "macOS run $RUN should be: $want" >&2
-            echo "it is now:                $now" >&2
-            exit 1
-          fi
-          gate=$(gh api --paginate "$api/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
-            --jq '.jobs[] | select(.name == "macos passed") | .conclusion')
-          if [ "$gate" != success ]; then
-            echo "macOS run $RUN: macos passed is '$gate', not success" >&2
-            exit 1
-          fi
-          # head_branch alone does not say the workflow came from main (a tag can be named main):
-          # the run's head must be main's head or an ancestor of it.
-          on_main() {
-            [[ "$head" =~ ^[0-9a-f]{40}$ ]] || return 1
-            local tip relation
-            tip=$(gh api "$api/branches/main" --jq .commit.sha)
-            [ "$head" = "$tip" ] && return 0
-            relation=$(gh api "$api/compare/$head...$tip" --jq .status)
-            [ "$relation" = ahead ] || [ "$relation" = identical ]
+          cat > "$RUNNER_TEMP/macos-smoke.sh" <<'CHECK'
+          macos_smoke_check() {
+            local jobs pick status conclusion steps age url
+            jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100"
+            pick='[.jobs[] | select(.name == "smoke (macos-latest)")] | if length == 1 then .[0] | "\(.status) \(.conclusion) \(.steps | length) \((now - (.created_at | fromdateiso8601)) / 60 | floor) \(.html_url)" else "missing \(length) 0 0 -" end'
+            for _ in $(seq 1 50); do
+              read -r status conclusion steps age url <<<"$(gh api "$jobs" --jq "$pick")"
+              case "$status $conclusion $steps" in
+                "in_progress "*) ;;
+                "completed success "*) echo "The macOS smoke passed: $url"; return 0 ;;
+                "completed cancelled 0") echo "The macOS smoke was cancelled before a runner took it, only reported: $url"; return 0 ;;
+                "queued "* | "waiting "* | "pending "* | "requested "*)
+                  if [ "$age" -ge 30 ]; then
+                    echo "The macOS smoke has had no runner for $age minutes, only reported: $url"
+                    return 0
+                  fi
+                  ;;
+                *) echo "The macOS smoke is $status ($conclusion) since its gate passed: $url" >&2; return 1 ;;
+              esac
+              sleep 30
+            done
+            echo "The macOS smoke is still $status after 25 minutes: $url" >&2
+            return 1
           }
-          if [ "$event" = workflow_dispatch ] && [ "$branch" = main ] && [ "$name" = "ci macos for $SHA" ] && on_main; then
-            echo "macOS run $RUN, by hand on main, tested $SHA"
-            exit 0
-          fi
-          want_tree=$(gh api "$api/git/commits/$SHA" --jq .tree.sha)
-          if ! [[ "$want_tree" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "no tree for $SHA: '$want_tree'" >&2
-            exit 1
-          fi
-          if [ "$tree" = "$want_tree" ] && { { [ "$event" = pull_request ] && [ "$branch" = changeset-release/main ]; } ||
-            { [ "$event" = schedule ] && [ "$branch" = main ] && on_main; }; }; then
-            echo "macOS run $RUN ($event) tested the tree of $SHA"
-            exit 0
-          fi
-          echo "macOS run $RUN ($event on $branch, named '$name') did not test $SHA" >&2
-          exit 1
+          CHECK
+          . "$RUNNER_TEMP/macos-smoke.sh"
+          macos_smoke_check
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -363,6 +439,7 @@ jobs:
         with:
           name: release
           path: release
+      - *verify-release
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: release/*.tgz
@@ -371,11 +448,16 @@ jobs:
       # first time needs its trusted publisher set up by hand first (RELEASING.md, "A new package").
       - name: Publish the tarballs (dependencies first)
         working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          . "$RUNNER_TEMP/macos-smoke.sh"
           for row in $(jq -c '.[]' plan.json); do
             tarball=$(jq -r .tarball <<<"$row")
             tag=$(jq -r .tag <<<"$row")
-            npm publish "$tarball" --provenance --access public --tag "$tag"
+            # The macOS smoke again, seconds before this version goes to npm.
+            macos_smoke_check
+            npm publish "./$tarball" --provenance --access public --tag "$tag"
           done
 
   tag:

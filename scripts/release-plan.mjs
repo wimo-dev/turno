@@ -4,11 +4,15 @@
 // each package (<name>-<version>.notes.md) and plan.json to <out>.
 // Packing runs each package's prepack, which writes its npm-shrinkwrap.json.
 //   node scripts/release-plan.mjs <out>
-// plan.json: [{ "name", "version", "tag", "tarball" }]. The dist-tag is "latest", or the
+// plan.json: [{ "name", "version", "tag", "tarball", "sha256" }], sha256 being the tarball's digest
+// when it was packed: the build job hands those digests to the smoke and publish jobs, which check
+// that their copy holds exactly those files (release.yml). The out folder must hold no other
+// tarball: a leftover one stops it. The dist-tag is "latest", or the
 // prerelease id ("next" for 1.2.0-next.0) so a prerelease never becomes the default install.
 // The plan lists a package after the workspace packages it depends on (turno-core before
 // turno-browser, turno-browser before turno-cli), and the publish job publishes in that order.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -97,6 +101,12 @@ export function releaseNotes({ changelog, name, version, hasPage }) {
   return `${page}\n\n${section}\n\nA CycloneDX SBOM is attached.\n`;
 }
 
+/** The tarballs of `files` (a folder's names) that `plan` does not list. */
+export function strayTarballs(plan, files) {
+  const listed = new Set(plan.map((entry) => entry.tarball));
+  return files.filter((file) => file.endsWith(".tgz") && !listed.has(file)).sort();
+}
+
 /** Whether npm has this version of the package. */
 export function onNpm(name, version) {
   try {
@@ -162,9 +172,14 @@ function main() {
       }),
     );
     const pre = /-([a-z]+)/.exec(pkg.version);
-    plan.push({ name: pkg.name, version: pkg.version, tag: pre ? pre[1] : "latest", tarball });
+    const sha256 = createHash("sha256")
+      .update(readFileSync(join(out, tarball)))
+      .digest("hex");
+    plan.push({ name: pkg.name, version: pkg.version, tag: pre ? pre[1] : "latest", tarball, sha256 });
     console.log(`pack ${pkg.name}@${pkg.version} -> ${tarball}`);
   }
+  const stray = strayTarballs(plan, readdirSync(out));
+  if (stray.length) throw new Error(`${out} holds tarballs the plan does not list: ${stray.join(", ")}`);
   writeFileSync(join(out, "plan.json"), `${JSON.stringify(plan, null, 2)}\n`);
   console.log(`${plan.length} package(s) to publish`);
   if (process.env.GITHUB_OUTPUT) {

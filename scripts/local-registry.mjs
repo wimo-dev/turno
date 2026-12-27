@@ -23,14 +23,17 @@ function manifestOf(file) {
   return JSON.parse(execFileSync("tar", ["-xzOf", file, "package/package.json"], { encoding: "utf8" }));
 }
 
-/** name -> { manifest, file, bytes } for every .tgz in the folder. */
+/** name -> { manifest, file, bytes } for every .tgz in the folder. Two tarballs of one package throw. */
 export function readTarballs(folder) {
   const out = new Map();
   for (const name of readdirSync(folder)
     .filter((n) => n.endsWith(".tgz"))
     .sort()) {
     const file = join(folder, name);
-    out.set(manifestOf(file).name, { manifest: manifestOf(file), file, bytes: readFileSync(file) });
+    const manifest = manifestOf(file);
+    const twin = out.get(manifest.name);
+    if (twin) throw new Error(`two tarballs of ${manifest.name}: ${twin.file} and ${file}`);
+    out.set(manifest.name, { manifest, file, bytes: readFileSync(file) });
   }
   return out;
 }
