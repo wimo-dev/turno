@@ -1,10 +1,21 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  type Dirent,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { type Server, type ServerResponse, createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { pathWithin, privateRoots } from "turno-core/paths";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { bodySite } from "./helpers/capture-body-site.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
@@ -48,11 +59,33 @@ async function start(): Promise<Client> {
   return client;
 }
 
-/** Every file named `name` the server wrote under the sandbox's home (its workspace). */
-function written(name: string): string[] {
-  return readdirSync(sb.home, { recursive: true, withFileTypes: true })
-    .filter((d) => d.isFile() && d.name === name)
-    .map((d) => join(d.parentPath, d.name));
+/**
+ * Every file named `name` the server wrote under the sandbox's home (its workspace, and upstream's
+ * output folder in it), outside turno's own folders: a file argument never reaches those
+ * (`privateFileRefusal`), and the live Chrome profile in them deletes its folders while the walk
+ * runs. A folder that goes away during the walk has no file in it to find. `seen` runs for each
+ * folder the walk reads.
+ */
+function written(name: string, seen: (dir: string) => void = () => {}): string[] {
+  const own = privateRoots(sb.env);
+  const found: string[] = [];
+  const walk = (dir: string) => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
+    }
+    seen(dir);
+    for (const d of entries) {
+      const path = join(dir, d.name);
+      if (d.isDirectory() && !own.some((root) => pathWithin(path, root))) walk(path);
+      else if (d.isFile() && d.name === name) found.push(path);
+    }
+  };
+  walk(sb.home);
+  return found;
 }
 
 async function call(client: Client, name: string, args: Record<string, unknown> = {}) {
@@ -94,6 +127,36 @@ async function site() {
       }),
   };
 }
+
+describe("written", () => {
+  it("finds a saved file wherever the server may put it, leaves turno's own folders out, and goes on past a folder removed during the walk", () => {
+    const [config, state, data] = privateRoots(sb.env) as [string, string, string];
+    sb.write("saved.txt", "workspace");
+    sb.write(join("nested", "deeper", "saved.txt"), "nested");
+    sb.write(join(".playwright-mcp", "saved.txt"), "output folder");
+    // The live profile, where Chrome removes its scoped_dir folders while it runs.
+    mkdirSync(join(data, "identities", "net", "Default", "Web Applications", "Temp", "scoped_dir1"), {
+      recursive: true,
+    });
+    for (const root of [config, state, data]) sb.write(join(root.slice(sb.home.length + 1), "saved.txt"), "own");
+    mkdirSync(join(sb.home, "gone", "inner"), { recursive: true });
+    const read: string[] = [];
+    const found = written("saved.txt", (dir) => {
+      read.push(dir);
+      // Listed under home, removed before the walk reaches it.
+      if (dir === sb.home) rmSync(join(sb.home, "gone"), { recursive: true });
+    });
+    expect(found.sort()).toEqual(
+      [
+        join(sb.home, "saved.txt"),
+        join(sb.home, "nested", "deeper", "saved.txt"),
+        join(sb.home, ".playwright-mcp", "saved.txt"),
+      ].sort(),
+    );
+    expect(read).not.toContain(join(sb.home, "gone"));
+    expect(read.filter((dir) => [config, state, data].some((root) => pathWithin(dir, root)))).toEqual([]);
+  });
+});
 
 describe.skipIf(reason !== undefined)("browser_network_request on a real Chrome", () => {
   it("says a request has no response yet, or failed, instead of an empty result, and reads it once it answered", async () => {
