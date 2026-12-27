@@ -82,6 +82,10 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         "on: an error for a target that is not on the page also lists up to 3 elements of the page now with a similar role and name, each with its ref, from one page snapshot of at most 500 ms; never a field's value (default: off; turno-browser-mcp --nearest wins)",
       ],
       [
+        "TURNO_BROWSER_ROLE_PREFILTER",
+        "on: role queries with a name skip the elements whose names cannot match before computing those names; content a browser extension adds before or after an element is not seen (default: off; turno-browser-mcp --role-prefilter wins)",
+      ],
+      [
         "TURNO_BROWSER_PAGE_SCRIPTS",
         "on: turno-browser also lists browser_evaluate_page, which runs a function in the page's own context, where its globals and functions are (default: off; an identity with consent lists it too)",
       ],

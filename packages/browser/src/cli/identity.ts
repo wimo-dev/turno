@@ -61,6 +61,8 @@ import {
 } from "../extensions.js";
 import { type ServerView, megabytes, serverViews } from "../runtime-stats.js";
 import { nearestSetting } from "../nearest.js";
+import { serverDriverPatches } from "../driver-patches/report.js";
+import type { ServedIdentity } from "../doctor.js";
 
 /** `show --json` (`turno identity show browser:<id> --json` in turno). */
 export const SHOW_JSON = jsonOutput([
@@ -79,6 +81,7 @@ export const SHOW_JSON = jsonOutput([
   "sessionCookies",
   "servers",
   "nearest",
+  "driverPatches",
 ]);
 /** `set --json`: what changed, or would. */
 export const SET_JSON = jsonOutput(["id", "settingsFile", "dryRun", "changes", "settings"]);
@@ -870,9 +873,11 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
   const effective = effectiveSettings(id, { env: io.env });
   const sessionCookies = sessionCookieSummary(id, io.env, settings, c.names.browser);
   const servers = serverViews(id, io.env);
-  // `--nearest` of the mcp.toml servers that run this identity, when the host reads mcp.toml.
+  // The mcp.toml servers that run this identity, when the host reads mcp.toml: their `--nearest`
+  // and the driver patches they turn on.
   const served = c.host.servers?.(io.env).filter((v) => v.identity === id);
   const nearestOn = served?.filter((v) => nearestSetting(v.nearest, {})).map((v) => v.name);
+  const patches = driverPatchesOf(served);
   if (bool(p, "json")) {
     emit(io, p, SHOW_JSON, {
       id: `browser:${id}`,
@@ -892,6 +897,7 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
         : null,
       servers,
       nearest: nearestOn ? { on: nearestOn.length > 0, servers: nearestOn } : null,
+      driverPatches: patches ?? null,
     });
     return Exit.ok;
   }
@@ -1042,6 +1048,13 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
       nearestOn.length
         ? `on in ${nearestOn.map((n) => `[server.${n}]`).join(", ")}: a not-found error lists the nearest elements`
         : s.muted("off (--nearest on in the server's args lists the nearest elements under a not-found error)"),
+    ]);
+  if (patches)
+    rows.push([
+      "driver patches",
+      patches.length
+        ? patches.map((d) => `${d.id} on in ${d.servers.map((n) => `[server.${n}]`).join(", ")}`).join("; ")
+        : s.muted("none on (each is off by default; turno-browser-mcp --help lists them)"),
     ]);
   io.out(s.bold(`browser:${id}`));
   const width = Math.max(...rows.map(([k]) => k.length));
@@ -1800,4 +1813,19 @@ export function reputation(c: Ctx, args: string[], io: Io, checkId: (id: string)
       io.out(l);
   }
   return Exit.ok;
+}
+
+/**
+ * The driver patches that the given mcp.toml servers turn on, from their args and environment,
+ * each with the servers that turn it on; undefined when the host does not read mcp.toml.
+ */
+function driverPatchesOf(
+  served: readonly ServedIdentity[] | undefined,
+): Array<{ id: string; servers: string[] }> | undefined {
+  if (!served) return undefined;
+  const out = new Map<string, string[]>();
+  for (const v of served)
+    for (const patch of serverDriverPatches(v.args ?? [], v.env ?? {}))
+      out.set(patch.id, [...(out.get(patch.id) ?? []), v.name]);
+  return [...out].map(([id, servers]) => ({ id, servers }));
 }

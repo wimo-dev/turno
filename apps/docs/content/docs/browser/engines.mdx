@@ -79,6 +79,34 @@ with `on` it exits with the install command instead.
 `turno-browser doctor` says whether the setting is on and Xvfb is installed, lists the Xvfb of
 each running server, and warns about one a server left behind.
 
+## Driver patches
+
+turno-browser drives Chrome through patchright-core. A driver patch changes one part of that
+driver, in memory, as turno-browser's own programs load it: `turno-browser-mcp` and the
+`turno-browser` command. Each one has its own setting, and stays off until you turn it on:
+
+| Patch | Turn it on | What it changes |
+|---|---|---|
+| `role-prefilter` | `--role-prefilter on`, or `TURNO_BROWSER_ROLE_PREFILTER=on` | role queries with a name (`getByRole`, `role=` selectors) skip the elements whose names cannot match before computing those names |
+
+```sh
+# one server
+turno-browser-mcp --identity work --role-prefilter on
+```
+
+A server with a patch on says so when it starts, and `turno-browser doctor` and
+`turno-browser show <id>` list the patches each mcp.toml server turns on. A patch edits only
+turno-browser's own copy of the driver, and only the version it is written for: when the
+installed patchright-core is another version, or the code a patch edits is not there exactly
+once, the patch does not apply, the driver runs as shipped, the server prints one line about it
+and doctor warns. A program that imports turno-browser as a library runs the driver as shipped.
+
+`role-prefilter` reads the page's style sheets to know which elements can get text from CSS
+before or after them, and computes a name only where it can match. A browser extension can add
+such text with styles of its own, which no style sheet of the page lists: a query whose name
+includes text an extension added can then miss the element. That is why it stays off until you
+turn it on.
+
 ## Read mode (Lightpanda)
 
 [Lightpanda](https://github.com/lightpanda-io/browser) is a headless browser built for

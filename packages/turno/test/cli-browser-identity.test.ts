@@ -488,7 +488,7 @@ describe("turno browser doctor and mcp.toml", () => {
         "[server.browser-client]",
         'command = "turno-browser-mcp"',
         'args = ["--identity", "client"]',
-        'env = { PLAYWRIGHT_MCP_CONFIG = "/opt/agent.json", API = "keychain:api" }',
+        'env = { PLAYWRIGHT_MCP_CONFIG = "/opt/agent.json", API = "keychain:api", TURNO_BROWSER_ROLE_PREFILTER = "on" }',
         'scope = "shared"',
         "exclusive = false",
         "",
@@ -513,7 +513,7 @@ describe("turno browser doctor and mcp.toml", () => {
         scope: "shared",
         args: ["--identity", "client"],
         // A value resolved when the server starts (keychain:, env:) is not known here.
-        env: { PLAYWRIGHT_MCP_CONFIG: "/opt/agent.json" },
+        env: { PLAYWRIGHT_MCP_CONFIG: "/opt/agent.json", TURNO_BROWSER_ROLE_PREFILTER: "on" },
       },
       {
         name: "bank",
@@ -525,6 +525,21 @@ describe("turno browser doctor and mcp.toml", () => {
         args: ["/opt/turno/bin/turno-browser-mcp", "--identity=browser:bank", "--sharing", "tabs"],
       },
     ]);
+  });
+
+  it("lists, through the real package, the driver patches an mcp.toml server turns on", async () => {
+    const mod = await real();
+    mod.addIdentity("client", sb.env);
+    sb.write(
+      ".config/turno/mcp.toml",
+      '[server.browser-client]\ncommand = "turno-browser-mcp"\nargs = ["--identity", "client", "--role-prefilter", "on"]\n',
+    );
+    const report = await mod.runDoctor({ env: sb.env, launch: false, servers: servedIdentities(sb.env) });
+    expect(report.checks.find((c) => c.text.startsWith("driver patch role-prefilter"))).toMatchObject({
+      area: "engines",
+      level: "info",
+      text: expect.stringContaining("is on (--role-prefilter on) in [server.browser-client]"),
+    });
   });
 
   it("warns, through the real package, when sessions of a one-session identity would share a tab", async () => {

@@ -1,11 +1,24 @@
 import { readFileSync } from "node:fs";
 import { applyDriverPatches, type DriverPatch, type PatchOutcome } from "./format.js";
-import { driverFilePaths } from "./hook.js";
+import { driverFilePaths, enabledDriverPatches, takeDriverArgs } from "./hook.js";
+import { DRIVER_PATCHES } from "./index.js";
 
 /**
- * Whether each driver patch that is on applies to the installed driver, for the programs' start
- * line and for doctor. Nothing here loads the driver: it reads the file the hook would edit.
+ * Which driver patches are on where, and whether each applies to the installed driver, for the
+ * programs' start line, doctor and show. Nothing here loads the driver: it reads the file the hook
+ * would edit.
  */
+
+/** The patches a turno-browser-mcp server turns on, from its arguments, then its environment. */
+export function serverDriverPatches(
+  args: readonly string[],
+  env: Readonly<Record<string, string | undefined>>,
+  patches: readonly DriverPatch[] = DRIVER_PATCHES,
+): DriverPatch[] {
+  const copy: NodeJS.ProcessEnv = { ...env };
+  takeDriverArgs(args, copy, patches);
+  return enabledDriverPatches(copy, patches);
+}
 
 /** What applying these patches together to the installed driver file gives, without loading it. */
 export function driverPatchOutcomes(
@@ -23,7 +36,7 @@ export function driverPatchOutcomes(
 }
 
 /** Why a patch did not apply, for a person. */
-function unavailableReason(why: Exclude<PatchOutcome, { applied: true }>["why"]): string {
+export function unavailableReason(why: Exclude<PatchOutcome, { applied: true }>["why"]): string {
   switch (why) {
     case "version":
       return "the installed patchright-core is not the version it is written for";

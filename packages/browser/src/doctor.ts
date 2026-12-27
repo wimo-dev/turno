@@ -79,6 +79,9 @@ import {
 } from "./agent-mcp.js";
 import { vaultItem, vaultSite, vaultSummary } from "./vault.js";
 import { NEAREST_MS, nearestSetting } from "./nearest.js";
+import { enabledDriverPatches, settingEnv } from "./driver-patches/hook.js";
+import { DRIVER_PATCHES } from "./driver-patches/index.js";
+import { driverPatchOutcomes, serverDriverPatches, unavailableReason } from "./driver-patches/report.js";
 
 /**
  * `turno browser doctor`: what a browser identity needs to work, one check per row,
@@ -172,6 +175,8 @@ export interface DoctorOptions {
   now?: Date;
   /** The installed patchright-core version (tests inject one). */
   patchrightVersion?: () => string | undefined;
+  /** The driver file the patches edit, read as text (tests inject one). */
+  driverSource?: () => string;
   /** The X displays running here, like `:99`, from their sockets (tests inject them); Linux only. */
   xDisplays?: () => string[];
 }
@@ -191,6 +196,10 @@ export interface ServedIdentity {
   nearest?: string;
   /** The launcher and its options as mcp.toml gives them. */
   command?: string;
+  /**
+   * The server's arguments and environment, as mcp.toml gives them: login and the session commands
+   * read its config from them, and their TURNO_BROWSER_* variables turn driver patches on (`driver-patches/`).
+   */
   args?: readonly string[];
   env?: Readonly<Record<string, string>>;
 }
@@ -412,6 +421,42 @@ function patchrightCheck(version: string | undefined): DoctorCheck {
     text: `patchright-core ${version ?? "(version unreadable)"} is not ${verified.version}, the version the reputation suite last passed with: how init scripts reach pages and the automation leak checks were not verified on it`,
     manual: `install the turno-browser release as published (its npm-shrinkwrap.json pins patchright-core ${verified.version}), or run the reputation bench on this version before relying on it`,
   };
+}
+
+/**
+ * The driver patches that are on, in this shell's environment (the CLI's own server) or in an
+ * mcp.toml server's args or environment: each is listed (an option that is on shows here), and
+ * one that cannot apply to the installed driver is a warning, since that server then runs the
+ * driver as shipped. Each is off by default; none on gives no row.
+ */
+function driverPatchChecks(
+  env: NodeJS.ProcessEnv,
+  servers: readonly ServedIdentity[],
+  read?: () => string,
+): DoctorCheck[] {
+  const where = new Map<string, string[]>();
+  const on = (id: string, place: string) => where.set(id, [...(where.get(id) ?? []), place]);
+  for (const p of enabledDriverPatches(env)) on(p.id, `this shell (${settingEnv(p.setting)})`);
+  for (const s of servers)
+    for (const p of serverDriverPatches(s.args ?? [], s.env ?? {})) on(p.id, `[server.${s.name}]`);
+  const patches = DRIVER_PATCHES.filter((p) => where.has(p.id));
+  return driverPatchOutcomes(patches, read).map((o): DoctorCheck => {
+    const patch = patches.find((p) => p.id === o.id)!;
+    const places = where.get(o.id)!.join(", ");
+    return o.applied
+      ? {
+          area: "engines",
+          level: "info",
+          text: `driver patch ${o.id} is on (${patch.setting} on) in ${places}: ${patch.reason}`,
+        }
+      : {
+          area: "engines",
+          level: "warn",
+          text: `driver patch ${o.id} is on in ${places}, but ${unavailableReason(o.why)}, so the driver runs as shipped there`,
+          manual:
+            "install the turno-browser release as published: its npm-shrinkwrap.json pins the patchright-core its patches are written for",
+        };
+  });
 }
 
 /**
@@ -1361,6 +1406,7 @@ async function collect(
   checks.push(
     ...engineChecks({ ...opts, procTable: procs }, env, ids),
     patchrightCheck((opts.patchrightVersion ?? patchrightCoreVersion)()),
+    ...driverPatchChecks(env, opts.servers ?? [], opts.driverSource),
   );
   if (!ids.length)
     checks.push({

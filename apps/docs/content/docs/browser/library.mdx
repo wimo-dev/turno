@@ -7,6 +7,8 @@ A program that already drives a Playwright or patchright page in its own process
 loop, a scraper, a test) can use what the MCP server does with every page, without the server:
 `turno-browser/page` exports the compact snapshot, the changes after an action and the wait
 after an action. Nothing in it starts a browser or a server, reads an identity or touches files.
+It does not apply the [driver patches](/docs/browser/engines#driver-patches) either: the driver
+your program loads runs as shipped.
 
 ```sh
 npm install turno-browser

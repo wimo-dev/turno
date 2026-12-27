@@ -1015,3 +1015,58 @@ it("doctor lists what the last exit lookup found, as show and status do: time zo
   writeIdentitySettings("work", { geolocation: "exit" }, sb.env);
   expect((await doctor()).checks.some((c) => /km from/.test(c.text))).toBe(false);
 });
+
+describe("browser doctor: driver patches", () => {
+  const server = (args: string[], env: Record<string, string> = {}) => ({
+    name: "browser-work",
+    identity: "work",
+    exclusive: false,
+    scope: "shared",
+    args,
+    env,
+  });
+  const rows = (checks: DoctorCheck[]) => checks.filter((c) => c.text.startsWith("driver patch "));
+
+  it("lists none while every patch is off, as they are by default", async () => {
+    expect(rows((await doctor({ servers: [server(["--identity", "work"])] })).checks)).toEqual([]);
+  });
+
+  it("lists a patch an mcp.toml server or this shell turns on, and whether it applies", async () => {
+    const env = { ...sb.env, TURNO_BROWSER_ROLE_PREFILTER: "on" };
+    const servers = [
+      server(["--identity", "work", "--role-prefilter=on"]),
+      { ...server([], { TURNO_BROWSER_ROLE_PREFILTER: "on" }), name: "b" },
+    ];
+    expect(rows((await doctor({ env, servers })).checks)).toEqual([
+      {
+        area: "engines",
+        level: "info",
+        text: expect.stringMatching(
+          /^driver patch role-prefilter is on \(--role-prefilter on\) in this shell \(TURNO_BROWSER_ROLE_PREFILTER\), \[server\.browser-work\], \[server\.b\]: /,
+        ),
+      },
+    ]);
+    // A server's flag wins over its environment; off is off.
+    expect(
+      rows(
+        (await doctor({ servers: [server(["--role-prefilter", "off"], { TURNO_BROWSER_ROLE_PREFILTER: "on" })] }))
+          .checks,
+      ),
+    ).toEqual([]);
+  });
+
+  it("warns when a patch that is on cannot apply to the installed driver", async () => {
+    const { checks } = await doctor({
+      servers: [server(["--role-prefilter", "on"])],
+      driverSource: () => "not the pinned driver file",
+    });
+    expect(rows(checks)).toEqual([
+      {
+        area: "engines",
+        level: "warn",
+        text: "driver patch role-prefilter is on in [server.browser-work], but the installed patchright-core is not the version it is written for, so the driver runs as shipped there",
+        manual: expect.stringContaining("npm-shrinkwrap.json"),
+      },
+    ]);
+  });
+});

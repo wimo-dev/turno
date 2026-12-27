@@ -21,6 +21,13 @@ patchright-core (Copyright (c) Microsoft Corporation, under the Apache License 2
 turno-browser loads it, only when a person turns a patch on. The file on disk is not changed, its
 license notices are kept, and each edit carries a "turno: <id>" marker naming the patch.
 
+With --role-prefilter on, turno-browser modifies, in memory as it loads, the file
+lib/coreBundle.js of patchright-core (Copyright (c) Microsoft Corporation and the patchright
+authors, under the Apache License 2.0): packages/browser/src/driver-patches/role-prefilter.ts
+adds checks to the role queries of its injected script, following roleSelectorEngine.ts,
+roleUtils.ts and pseudoContent.ts of Flashwright (commit
+af826c536d4b4cb6447242da65164506e9d1acfd). The file's license notices are not changed.
+
 Third-party npm dependencies are installed from the registry with their own
 licenses; THIRD_PARTY_NOTICES.md lists them.
 
