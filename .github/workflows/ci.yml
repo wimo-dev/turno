@@ -47,9 +47,9 @@ jobs:
   # ignores case, so Self-Hosted too) and the run is this repository's push to main or its own pull
   # request (not Dependabot's), and ubuntu-latest otherwise: a fork, a merge group, a run by hand
   # and the nightly always. The box and a watcher on a separate machine set the variable from the
-  # box's heartbeat (docs/RELEASING.md, "The self-hosted Linux runner"). Each job carries the same expression;
-  # scripts/linux-runner.test.mjs pins it. harden-runner's egress policy is not enforced on a
-  # self-hosted runner: there the host's firewall blocks egress.
+  # box's heartbeat (docs/RELEASING.md, "The self-hosted Linux runner"). Each job carries the same
+  # expression; scripts/linux-runner.test.mjs pins it. harden-runner's egress policy is not enforced
+  # on a self-hosted runner: there the host's firewall blocks egress.
 
   # macOS runners are few, so a pull request runs the macOS check only when it changes a path that
   # behaves differently there (the list, with a reason for each, is scripts/macos-scope.mjs), or

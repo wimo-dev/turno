@@ -81,8 +81,9 @@ Two writers keep the route. Each compares with the variable's live value and wri
 differs. The box sets `self-hosted` only when it can take a job now: `ready`, or `busy` with a free
 slot. A watcher, a user service on a separate machine, sets `hosted` when the heartbeat is over 180
 seconds old, or the box is `stopping`, loaded (no free slot), `stuck` or `draining`. As it runs
-apart from the box, new runs go hosted even when the box is gone entirely. The heartbeat is the
-repository variable `LINUX_RUNNER_HEARTBEAT`, `{"ts", "state", "free", "slots"}`, which the box
+apart from the box, new runs go hosted even when the box is gone entirely. If the watcher's machine
+is down when the box goes away, nothing writes `hosted`: hold the route (below). The heartbeat is
+the repository variable `LINUX_RUNNER_HEARTBEAT`, `{"ts", "state", "free", "slots"}`, which the box
 rewrites every minute, with `ts` as `YYYY-MM-DDTHH:MM:SSZ`.
 
 To keep the jobs on GitHub's runners, hold the route:
@@ -91,23 +92,30 @@ To keep the jobs on GitHub's runners, hold the route:
 gh variable set LINUX_RUNNER_ROUTE --repo wimo-dev/turno --body hosted-hold
 ```
 
-Neither writer ever overwrites `hosted-hold`, and the route
-sends any value other than `self-hosted` to `ubuntu-latest`. To release the hold, set `hosted`: the
-box claims `self-hosted` at its next `ready`. Do not delete the variable, as `vars` would then read
-an organization variable of the same name, if there is one.
+Neither writer overwrites the hold. They compare it without case and ignore surrounding spaces, but
+write it in lowercase as above. Only the hold stops self-hosted routing: the box replaces any other
+value, and recreates a deleted variable, as `self-hosted` as soon as it can take a job (the writers
+read the variable at most once a minute), so a `hosted` set by hand does not stick. The route sends
+any value other than `self-hosted` to `ubuntu-latest`. To release the hold, set `hosted`: the box
+claims `self-hosted` as soon as it can take a job. Do not delete the variable to hold it, as `vars`
+would then read an organization variable of the same name, if there is one. A hold moves no run
+already created; see below for those.
 
 A run created while the route said `self-hosted` keeps its jobs on the label even if the box stops
 before it picks them up. For those, ci-retry's sweep, every ten minutes, cancels a ci run with a job
 queued 15 minutes or more on the label (after a heartbeat over 780 seconds old, or a state of
 `stuck`, `draining` or `stopping`). On a later tick it runs a cancelled pull request run again,
 once, while it is the newest of its branch, or a main push run while it is main's tip or a release
-waits on it; the rerun goes to GitHub's runners. A heartbeat it cannot read, including one whose
-state is none of the five while it is 780 seconds old or less, or one over 60 seconds ahead, cancels
-nothing and fails the sweep's run with the value. A `release --wait` on a commit whose run the sweep
-cancels fails at once: rerun that ci run (`gh run rerun <id>`), then the release's failed jobs. If
-the runner comes back before the sweep's next tick, nothing is run again: rerun the cancelled runs
-by hand. To turn the runner off for good, hold the route, stop the host and delete
-`LINUX_RUNNER_HEARTBEAT`, which also stops the sweep.
+waits on it; the rerun goes to GitHub's runners (to confirm: nobody has measured whether a rerun
+reads the route again or keeps its run's). A heartbeat it cannot read, including one whose state is
+none of the five while it is 780 seconds old or less, or one over 60 seconds ahead, cancels nothing
+and fails the sweep's run with the value. A `release --wait` on a commit whose run the sweep cancels
+fails at once: rerun that ci run (`gh run rerun <id>`), then the release's failed jobs; while the
+box is down, hold the route first if it still says `self-hosted` (that the rerun then goes to
+GitHub's runners is to confirm, as above). If the runner comes back before the sweep's next tick,
+nothing is run again: rerun the cancelled runs by hand. To turn the runner off for good, hold the
+route, stop the host and the watcher, and delete `LINUX_RUNNER_HEARTBEAT`, which also stops the
+sweep.
 
 ## Every change
 

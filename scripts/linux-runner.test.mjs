@@ -138,6 +138,9 @@ test("route: the expression sends only this repository's push to main and own pu
     ["route unset", { route: null }, HOSTED],
     ["route empty", { route: "" }, HOSTED],
     ["route hosted", { route: "hosted" }, HOSTED],
+    // The manual hold (docs/RELEASING.md): hosted in any case, as any value but self-hosted.
+    ["route hosted-hold", { route: "hosted-hold" }, HOSTED],
+    ["route Hosted-Hold", { route: " Hosted-Hold " }, HOSTED],
     // GitHub's == ignores case: a mixed-case value routes as self-hosted does (docs/RELEASING.md).
     ["route Self-Hosted", { route: "Self-Hosted" }, LABEL],
     ["route self-hosted with a space", { route: "self-hosted " }, HOSTED],
