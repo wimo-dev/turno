@@ -25,6 +25,32 @@ can check is in [SECURITY.md](../SECURITY.md#releases-and-how-to-verify-them).
   full check on macOS, on Node 24 only. A Node line leaves the matrix, and `engines`, in the
   first minor release after its end of life.
 
+  ci.yml's macOS jobs run on GitHub's `macos-latest` unless the repository variable `MACOS_RUNNER`
+  is `air` (in any case, as GitHub compares strings). Then the runner expression on those two jobs
+  routes only this repository's own trusted events to the self-hosted Mac with the label
+  `turno-macos-air`: a push to main, a merge group, and a pull request from a branch of this
+  repository that Dependabot did not open. Every other event, a fork's pull request and a
+  Dependabot pull request included, gets `macos-latest` from that expression. Unset, or any other
+  value, means GitHub's. The other workflows' macOS jobs (install, bench, standalone) keep
+  GitHub's runners. The scoped check keeps its name, `check (macos-latest, node 24, scoped)`, on
+  either runner.
+
+  The expression is not what keeps a fork off the Mac. A fork's pull request runs its own copy of
+  the workflow files, so it can name the label itself, and so can a reusable workflow (`uses:`)
+  that runs on this repository's runners; a merge group, which has no pull request author, also
+  carries a fork's or Dependabot's change (no merge queue is on). Two things gate the Mac: the
+  repository's approval rule for runs from forks (approval for all external contributors), and the
+  self-hosted runner's job-started hook, which refuses any job whose repository or head repository
+  is not `wimo-dev/turno`, reusable workflows included. The hook ships with the runner's setup,
+  not with this repository. A fork can name the label whether or not `MACOS_RUNNER` is set, so the
+  exposure starts when a runner with that label serves this repository: do not register a
+  self-hosted runner labeled `turno-macos-air` for this repository until its job-started hook is
+  live, and keep `MACOS_RUNNER` unset until then too.
+
+  One runner takes a push's three macOS jobs one after another. While the Mac is offline its jobs
+  wait in the queue, up to 24 hours before GitHub cancels them, and `ci passed` on main waits with
+  them; unsetting the variable does not move jobs already queued: cancel them and run them again.
+
 ## Every change
 
 A change a user would notice gets a changeset in the same pull request:
