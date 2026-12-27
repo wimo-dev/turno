@@ -223,7 +223,7 @@ get their token only after turno checks that the process on the port is your mcp
 
 **Linux? Windows?** Linux works too: secrets go to the Secret Service (`secret-tool`), mcpd runs
 as a `systemd --user` unit, and links open with `xdg-open` (without a display, turno prints them). turno itself does not run on Windows,
-but turno-browser does, on its own: `npm install --global turno-browser` (see
+but turno-browser does, in beta, on its own: `npm install --global turno-browser` (see
 [Get started](https://turno.wimo.dev/docs/browser/get-started#on-windows)).
 
 **Can scripts and agents run turno?** Yes. turno asks only when a person is at a terminal: with

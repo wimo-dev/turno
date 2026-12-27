@@ -4,13 +4,13 @@
  * `node scripts/ci-green.mjs needs`: the `ci passed` job of ci.yml. It reads its jobs' results
  * (`NEEDS`, the `needs` context as JSON) and fails unless each one passed. On a push every result
  * must be `success`, as on any event but a pull request or a merge group, which also accept
- * `skipped`, for the lines only main runs (Windows on Node 22) and the jobs a merge group leaves out.
+ * `skipped`, for the jobs a pull request or a merge group leaves out.
  *
  * `node scripts/ci-green.mjs release --wait <minutes> [--sha <commit>]`: release.yml, before the
  * npm approval. It finds the ci run of the push of the commit to main (`--sha`, the commit the
  * release packs, or else `GITHUB_SHA`; the newest run, whatever its result) and passes only when
  * that run, in its current attempt, completed with success and its `ci passed` job succeeded:
- * Linux and Windows on that commit. macOS does not run on a push; it must also have passed (its
+ * Linux on that commit. Windows, in beta, is not checked. macOS does not run on a push; it must also have passed (its
  * `macos passed` job) on that commit itself (see macosOnV): in the version pull request's run or
  * the nightly on a commit with its tree, or in a run by hand that tested it (the release's macos
  * for V job starts one with `macos-dispatch`, below, when there is none).
@@ -43,7 +43,9 @@ import { pathToFileURL } from "node:url";
 export const PASSED_JOB = "ci passed";
 /** The job that says every macOS part of a run succeeded. */
 export const MACOS_JOB = "macos passed";
-/** The events of ci's runs on main that run only macOS: the nightly and a run by hand. */
+/** The events of ci's runs on main that run only macOS and Windows: the nightly and a run by hand. */
+/** The name the windows job's parts start with: in beta, so a failure there decides nothing. */
+export const WINDOWS_PART = "browser on windows (";
 export const NIGHTLY_EVENTS = ["schedule", "workflow_dispatch"];
 /** The name of a run by hand of ci that tests `sha` on macOS (ci.yml's `sha` input). */
 export const macosRunName = (sha) => `ci macos for ${sha}`;
@@ -84,12 +86,14 @@ function attemptJobs({ repo, run, api }) {
 
 /**
  * The jobs of a run's current attempt that GitHub gave no runner, by name, when those are all that
- * failed in it (the ci passed job aside when it ran, since it fails with them); otherwise an empty
- * list. Such a job ran no step, and GitHub's annotation on it says so.
+ * failed in it (the ci passed job aside when it ran, since it fails with them, and the Windows
+ * parts, in beta, which nothing waits for); otherwise an empty list. Such a job ran no step, and
+ * GitHub's annotation on it says so.
  */
 export function runnerCuts({ repo, run, api }) {
   const gate = (job) => [PASSED_JOB, MACOS_JOB].includes(job.name) && job.steps?.length;
-  const failed = attemptJobs({ repo, run, api }).filter((job) => FAILED.includes(job.conclusion) && !gate(job));
+  const skip = (job) => gate(job) || job.name.startsWith(WINDOWS_PART);
+  const failed = attemptJobs({ repo, run, api }).filter((job) => FAILED.includes(job.conclusion) && !skip(job));
   for (const job of failed) {
     if (job.steps?.length) return [];
     const notes = api(`repos/${repo}/check-runs/${job.id}/annotations?per_page=100`);
@@ -120,7 +124,7 @@ function ciWorkflow({ repo, api }) {
   return workflow.id;
 }
 
-/** The ci run of the push of `sha` to main: Linux and Windows. */
+/** The ci run of the push of `sha` to main: Linux. */
 function lookPush({ repo, sha, api, now, older, workflow }) {
   const query = `head_sha=${sha}&event=push&branch=main&per_page=100`;
   const runs = api(`repos/${repo}/actions/workflows/${workflow}/runs?${query}`).workflow_runs.filter(

@@ -10,8 +10,8 @@ on:
   # The merge queue runs the required checks on the queued group, as on a pull request: its base
   # is merge_group.base_sha and its head (what is checked out) merge_group.head_sha.
   merge_group:
-  # macOS on main: once a night and by hand, not on every push (see the macos job). These runs
-  # run only the macOS jobs.
+  # macOS and Windows on main: once a night and by hand, not on every push (see the macos and
+  # windows jobs). These runs run only those jobs.
   schedule:
     - cron: "41 6 * * *"
   workflow_dispatch:
@@ -364,25 +364,28 @@ jobs:
           [ "$RESULT" = success ]
 
   windows:
-    # turno-browser and the turno-core parts it uses on Windows. turno-cli (mcpd, launchd) is
-    # not supported there, so only these two packages build and test here. Not a required check:
-    # it runs on the pull request (Node 24) and on main (Node 22 and 24), not again on a merge group.
-    # The browser suite runs in parts as in the browser job: five on a pull request, two per line on
-    # main. The first part of each line also runs the type check, the core suite and the npm install.
+    # turno-browser and the turno-core parts it uses on Windows, which is in beta. turno-cli (mcpd,
+    # launchd) is not supported there, so only these two packages build and test here. It runs
+    # only on main, in the nightly and by hand, for information: never on a pull request (the
+    # version pull request included), a push or a merge group, and no job or script reads its
+    # result. A run by hand with the sha input tests that commit, as the macos job does. main-watch's
+    # comment on a failed run lists its failed parts with the rest. The browser suite runs in two
+    # parts per line, Node 22 and 24; the first part of each line also runs the type check, the
+    # core suite and the npm install.
     name: browser on windows (node ${{ matrix.node }}, ${{ matrix.part }})
-    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    needs: macos-commit
+    # macos commit is skipped without a sha input; when it fails, this does not run.
+    if: ${{ !cancelled() && !failure() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     strategy:
       fail-fast: false
       matrix:
         include: >-
-          ${{ fromJSON(github.event_name == 'push' && '[
+          ${{ fromJSON('[
           {"node":22,"part":"1/2","first":true},{"node":22,"part":"2/2","first":false},
-          {"node":24,"part":"1/2","first":true},{"node":24,"part":"2/2","first":false}]' || '[
-          {"node":24,"part":"1/5","first":true},{"node":24,"part":"2/5","first":false},{"node":24,"part":"3/5","first":false},
-          {"node":24,"part":"4/5","first":false},{"node":24,"part":"5/5","first":false}]') }}
+          {"node":24,"part":"1/2","first":true},{"node":24,"part":"2/2","first":false}]') }}
     runs-on: windows-latest
-    # A part takes about 10 minutes on a pull request and 20 to 28 on main.
-    timeout-minutes: ${{ github.event_name == 'push' && 50 || 35 }}
+    # A part takes 20 to 28 minutes.
+    timeout-minutes: 50
     permissions:
       contents: read # check out the code
     env:
@@ -394,6 +397,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ needs.macos-commit.outputs.sha }}
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -572,10 +576,11 @@ jobs:
   # rather than a list of job names, and GitHub expands the matrices. Its needs are every job a
   # push runs; scripts/ci-green.test.mjs fails when a job is missing. On a push each one must
   # succeed; on a pull request or a merge group a job or line left out there may be skipped. The
-  # nightly and a run by hand run only the macos job, which macos passed answers for.
+  # nightly and a run by hand run only the macos job, which macos passed answers for, and the
+  # windows job, which is in beta and which nothing reads.
   ci-passed:
     name: ci passed
-    needs: [browser, windows, turno-input]
+    needs: [browser, turno-input]
     if: ${{ always() && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     # GitHub's runner: with always() it would wait on a stopped self-hosted runner after a cancel.
     runs-on: ubuntu-latest

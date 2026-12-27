@@ -60,10 +60,10 @@ function trackingIssue() {
 export const SHA_CHECKS = ["A full commit id", "On main"];
 
 /**
- * The comment's first line. The nightly and a run by hand are the macOS runs: it says so. A run
- * by hand for a commit (named `ci macos for <sha>`) tested that commit, not main's head: it names
- * it. One whose sha input the macos commit job (only on a run by hand) refused, at one of its two
- * checks, ran no macOS: it says that instead.
+ * The comment's first line. The nightly and a run by hand are the macOS and Windows runs: it says
+ * so. A run by hand for a commit (named `ci macos for <sha>`) tested that commit, not main's head:
+ * it names it. One whose sha input the macos commit job (only on a run by hand) refused, at one of
+ * its two checks, ran no macOS or Windows: it says that instead.
  */
 export function headline(run, jobs = []) {
   const refused = jobs.some(
@@ -72,8 +72,8 @@ export function headline(run, jobs = []) {
       job.steps?.some((step) => step.conclusion === "failure" && SHA_CHECKS.includes(step.name)),
   );
   if (refused)
-    return `[CI run](${run.html_url}) (workflow_dispatch) ran no macOS: its sha input was refused, not a full commit id on main.`;
-  const kind = run.event === "push" ? "" : ` (${run.event}, macOS)`;
+    return `[CI run](${run.html_url}) (workflow_dispatch) ran no macOS or Windows: its sha input was refused, not a full commit id on main.`;
+  const kind = run.event === "push" ? "" : ` (${run.event}, macOS and Windows)`;
   const tested = /^ci macos for ([0-9a-f]{40})$/.exec(run.display_title ?? "")?.[1];
   if (run.event === "workflow_dispatch" && tested)
     return `[CI run](${run.html_url})${kind} failed for \`${tested.slice(0, 7)}\`, run by hand on main.`;

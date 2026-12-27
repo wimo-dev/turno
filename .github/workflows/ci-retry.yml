@@ -3,7 +3,7 @@ name: ci-retry
 # When runners run short, GitHub cancels a queued job it could not place after 15 minutes to an
 # hour ("The job was not acquired by Runner of type hosted even after multiple attempts") and ci
 # on main fails with no test run. When that is the only reason the run of main's tip, of a commit
-# a release waits on, or a nightly (or by hand) macOS run on main failed, this runs the failed jobs
+# a release waits on, or a nightly (or by hand) macOS and Windows run on main failed, this runs the failed jobs
 # again, up to three attempts in all (scripts/ci-retry.mjs); the release waits for the new attempt
 # (scripts/ci-green.mjs). Any other failure is left as it is.
 # It runs on workflow_run, with what the default branch holds: it reads the failed run through the

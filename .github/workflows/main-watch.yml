@@ -1,7 +1,7 @@
 name: main-watch
 
-# When ci fails on main (a push's run, or the nightly or a run by hand, where macOS runs), a
-# comment on one tracking issue says which run, which jobs and which tests, so a red main is seen
+# When ci fails on main (a push's run, or the nightly or a run by hand, where macOS and Windows run),
+# a comment on one tracking issue says which run, which jobs and which tests, so a red main is seen
 # at once. Test names only: never a test's output.
 # It runs on workflow_run, with what the default branch holds: it reads the failed run through the
 # API only, never checking out its code or downloading its artifacts.

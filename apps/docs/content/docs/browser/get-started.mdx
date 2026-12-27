@@ -15,7 +15,7 @@ This installs two commands: `turno-browser`, which manages identities, and `turn
 
 ### On Windows
 
-turno-browser runs on Windows 10 and 11 (x64) too. Install it the same way, from PowerShell or the Command Prompt, with no admin rights:
+turno-browser runs on Windows 10 and 11 (x64) too, in beta. Install it the same way, from PowerShell or the Command Prompt, with no admin rights:
 
 ```powershell
 npm install --global turno-browser
@@ -27,7 +27,7 @@ npm install --global turno-browser
 - **Secrets.** The [vault](/docs/browser/vault#on-windows) and `keychain:` secrets live in files encrypted with DPAPI for your Windows user.
 - **Not on Windows:** Lightpanda, which has no Windows build. Camoufox was not tried there: `TURNO_CAMOUFOX_PATH` can name its `camoufox.exe`. turno itself (`turno-cli`) does not install on Windows: npm refuses it.
 
-What was checked: the test suite, including the tests that start a real Google Chrome, on GitHub's `windows-latest` runner with Node 22 and 24, and an npm install of the packages followed by `install-browser` and `doctor`'s test launch. Edge and Brave are detected there but were not launched, and nobody has tried it by hand on a Windows 10 or 11 desktop or on ARM64 yet.
+What was checked: the test suite, including the tests that start a real Google Chrome, on GitHub's `windows-latest` runner with Node 22 and 24, every night (a release does not wait for it), and an npm install of the packages followed by `install-browser` and `doctor`'s test launch. Edge and Brave are detected there but were not launched, and nobody has tried it by hand on a Windows 10 or 11 desktop or on ARM64 yet.
 
 ## Install without Node
 

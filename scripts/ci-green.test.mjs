@@ -12,9 +12,11 @@ import {
   NotGreen,
   needsProblems,
   PASSED_JOB,
+  runnerCuts,
   waitForGreen,
 } from "./ci-green.mjs";
 import { releaseOptions } from "./ci-green.mjs";
+import { decide } from "./ci-retry.mjs";
 
 const repo = "owner/repo";
 const sha = "a".repeat(40);
@@ -283,12 +285,14 @@ test("any other failure beside a missing runner fails the run at once", () => {
   assert.match(look({ repo, sha, api: passedCut, now }).wait, /got no runner for ci passed/);
 });
 
-// Jobs that run only for a pull request or a merge group, and so are skipped on a push; and the
-// macOS jobs, which run on the version pull request, the nightly and by hand, never on a push.
+// Jobs that run only for a pull request or a merge group, and so are skipped on a push; the
+// macOS jobs, which run on the version pull request, the nightly and by hand, never on a push;
+// and the Windows job (in beta), which runs on main's nightly and by hand and which nothing reads.
 // Every other job of ci.yml must be one the ci passed job needs, or the release would not wait
 // for it.
 const PULL_REQUEST_ONLY = ["macos-scope", "check", "check-macos", "pull-request"];
 const MACOS_ONLY = ["macos-commit", "macos", "macos-passed"];
+const WINDOWS_BETA = ["windows"];
 
 /**
  * Whether a job whose `if` is `when` runs on `event`, with `inputs`, every other context read as
@@ -320,7 +324,7 @@ test("ci.yml: the ci passed job needs every job a push runs", () => {
   assert.match(block("ci-passed"), new RegExp(`name: ${PASSED_JOB}\\n`));
   for (const id of ids.filter((id) => id !== "ci-passed")) {
     const when = /^ {4}if: (.*)$/m.exec(block(id))?.[1] ?? "";
-    if (MACOS_ONLY.includes(id)) {
+    if (MACOS_ONLY.includes(id) || WINDOWS_BETA.includes(id)) {
       assert.doesNotMatch(when, /'push'|github\.event_name != /, `${id} never runs on a push`);
       assert.ok(!needs.includes(id), `${id} never runs on a push, so ci-passed must not need it`);
     } else if (PULL_REQUEST_ONLY.includes(id)) {
@@ -334,19 +338,67 @@ test("ci.yml: the ci passed job needs every job a push runs", () => {
     }
   }
   assert.match(block("macos-passed"), new RegExp(`name: ${MACOS_JOB}\\n {4}needs: macos\\n`));
-  // The nightly and a run by hand run only macOS: no other job, and no ci passed, runs then.
+  // The nightly and a run by hand run only macOS and Windows: no other job, and no ci passed.
   for (const id of ids) {
     const when = /^ {4}if: (.*)$/m.exec(block(id))?.[1] ?? "";
-    const macos = MACOS_ONLY.includes(id);
-    assert.equal(runsOn(when, "schedule"), macos && id !== "macos-commit", `${id} on the nightly`);
-    assert.equal(runsOn(when, "workflow_dispatch"), macos && id !== "macos-commit", `${id} by hand`);
-    assert.equal(runsOn(when, "workflow_dispatch", { sha }), macos, `${id} by hand for a commit`);
+    const nightly = (MACOS_ONLY.includes(id) && id !== "macos-commit") || WINDOWS_BETA.includes(id);
+    assert.equal(runsOn(when, "schedule"), nightly, `${id} on the nightly`);
+    assert.equal(runsOn(when, "workflow_dispatch"), nightly, `${id} by hand`);
+    assert.equal(
+      runsOn(when, "workflow_dispatch", { sha }),
+      nightly || id === "macos-commit",
+      `${id} by hand for a commit`,
+    );
   }
   // The version pull request runs the macos job, not the scoped check.
   assert.match(
     /^ {4}if: (.*)$/m.exec(block("check-macos"))?.[1] ?? "",
     / && !\(github\.head_ref == 'changeset-release\/main' && github\.event\.pull_request\.head\.repo\.full_name == github\.repository\) \}\}$/,
   );
+});
+
+test("ci.yml: Windows (in beta) runs only on main's nightly and by hand, and nothing reads it", () => {
+  const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const block = (id) => {
+    const header = `\n  ${id}:\n`;
+    return yml.slice(yml.indexOf(header) + header.length).split(/\n {2}[A-Za-z0-9_-]+:\s*\n/)[0];
+  };
+  const when = (id) => /^ {4}if: (.*)$/m.exec(block(id))?.[1];
+  assert.equal(
+    when("windows"),
+    "${{ !cancelled() && !failure() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}",
+  );
+  // A run by hand with the sha input tests that commit, once macos commit checked it.
+  assert.match(block("windows"), /\n {4}needs: macos-commit\n/);
+  assert.match(block("windows"), /\n {10}ref: \$\{\{ needs\.macos-commit\.outputs\.sha \}\}\n/);
+  assert.equal(runsOn(when("windows"), "schedule"), true, "the nightly");
+  assert.equal(runsOn(when("windows"), "workflow_dispatch"), true, "a run by hand");
+  assert.equal(runsOn(when("windows"), "workflow_dispatch", { sha }), true, "a run by hand for a commit");
+  // Never on a pull request (this repository's version pull request included), a push or a merge group.
+  const version = {
+    head_ref: "changeset-release/main",
+    "event.pull_request.head.repo.full_name": repo,
+    repository: repo,
+  };
+  const head = { ...version, head_ref: "fix/thing" };
+  assert.equal(runsOn(when("windows"), "pull_request", version), false, "the version pull request");
+  assert.equal(runsOn(when("windows"), "pull_request", head), false, "a pull request");
+  assert.equal(runsOn(when("windows"), "push"), false, "a push to main");
+  assert.equal(runsOn(when("windows"), "merge_group"), false, "a merge group");
+  // No job reads it: no needs and no needs.windows anywhere.
+  assert.doesNotMatch(yml, /needs: \[[^\]]*\bwindows\b|needs: windows\n|needs\.windows\b/);
+  // Every run that has it gets the fuller set: two parts on each of Node 22 and 24, and one
+  // timeout for all of them.
+  const lists = [...block("windows").matchAll(/'(\[\s*\{[^']*\])'/g)].map((m) => JSON.parse(m[1]));
+  assert.deepEqual(lists, [
+    [
+      { node: 22, part: "1/2", first: true },
+      { node: 22, part: "2/2", first: false },
+      { node: 24, part: "1/2", first: true },
+      { node: 24, part: "2/2", first: false },
+    ],
+  ]);
+  assert.match(block("windows"), /\n {4}timeout-minutes: 50\n/);
 });
 
 test("ci.yml: the macos job, its gate and the runs' concurrency, as the release reads them", () => {
@@ -389,7 +441,7 @@ test("ci.yml: every split of the browser suite runs each part exactly once", () 
   const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
   // The matrices' JSON literals, the push one and the pull request one of each job.
   const lists = [...yml.matchAll(/'(\[\s*\{[^']*\])'/g)].map((m) => JSON.parse(m[1]));
-  assert.ok(lists.length >= 5, "browser and windows list a push and a pull request matrix, macos one");
+  assert.ok(lists.length >= 4, "browser lists a push and a pull request matrix, macos and windows one each");
   // Each job that splits the suite tells each part which one it is.
   for (const id of ["browser", "macos", "windows"]) {
     const job = yml.slice(yml.indexOf(`\n  ${id}:\n`) + 1).split(/\n {2}[A-Za-z0-9_-]+:\s*\n/)[0];
@@ -575,14 +627,42 @@ test("macOS: a run still in progress, or a nightly whose jobs got no runner, is 
   assert.throws(() => lookWith(cutPr), /macos passed failure/);
 });
 
-test("Linux or Windows failing on the version commit fails, even with macOS green", () => {
+test("macOS: a nightly whose macOS part got no runner is run again and waited for, whatever Windows did", () => {
+  const cut = { id: 51, name: "browser (macos-latest, node 22, 1/3)", conclusion: "cancelled", steps: [] };
+  const windows = {
+    id: 52,
+    name: "browser on windows (node 24, 2/2)",
+    conclusion: "failure",
+    steps: [{ name: "Browser suite, part 2/2", conclusion: "failure" }],
+  };
+  const failed = nightly({ conclusion: "failure", updated_at: hoursAgo(0.1) });
+  const notes = { 51: [NO_RUNNER] };
+  const jobs = () => [cut, windows, ...macPassed("failure")];
+  const api = fakeApi(() => [run()], undefined, { runs: () => [failed], jobs, notes });
+  assert.deepEqual(runnerCuts({ repo, run: failed, api }), [cut.name]);
+  const retryApi = (path) =>
+    /check-runs\/51\//.test(path) ? [NO_RUNNER] : /check-runs\//.test(path) ? [] : [{ jobs: jobs() }];
+  assert.deepEqual(decide({ repo, run: failed, attempt: 1, api: retryApi }), { rerun: [cut.name] });
+  assert.match(
+    lookWith({ runs: () => [failed], jobs, notes }).wait,
+    /got no runner for browser \(macos-latest, node 22, 1\/3\)/,
+  );
+  // Windows that got no runner, alone, is not run again: nothing waits for it.
+  const onlyWindows = () => [{ ...windows, steps: [] }];
+  assert.deepEqual(
+    runnerCuts({ repo, run: failed, api: fakeApi(() => [run()], undefined, { jobs: onlyWindows }) }),
+    [],
+  );
+});
+
+test("Linux failing on the version commit fails, even with macOS green", () => {
   const failed = (name) => [
     [
       { name, conclusion: "failure", steps: [{ name: "Browser suite" }] },
       { name: PASSED_JOB, conclusion: "failure", steps: [{ name: "check" }] },
     ],
   ];
-  for (const name of ["browser (ubuntu-latest, node 22, 1/2)", "browser on windows (node 24, 1/2)"]) {
+  for (const name of ["browser (ubuntu-latest, node 22, 1/2)", "turno-input (linux)"]) {
     const api = fakeApi(
       () => [run({ conclusion: "failure" })],
       () => failed(name),

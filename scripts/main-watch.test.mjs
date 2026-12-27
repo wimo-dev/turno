@@ -39,25 +39,25 @@ test("main-watch: reports a failed push, nightly or by-hand run on main, and nam
   assert.equal(headline({ ...run, event: "push" }), "[CI run](https://example.test/run) failed on main at `abcdef1`.");
   assert.equal(
     headline({ ...run, event: "schedule" }),
-    "[CI run](https://example.test/run) (schedule, macOS) failed on main at `abcdef1`.",
+    "[CI run](https://example.test/run) (schedule, macOS and Windows) failed on main at `abcdef1`.",
   );
   assert.match(
     headline({ ...run, event: "workflow_dispatch" }),
-    /\(workflow_dispatch, macOS\) failed on main at `abcdef1`/,
+    /\(workflow_dispatch, macOS and Windows\) failed on main at `abcdef1`/,
   );
   // A run by hand for a commit names that commit, not main's head.
   const forV = { ...run, event: "workflow_dispatch", display_title: `ci macos for ${"1".repeat(40)}` };
   assert.equal(
     headline(forV),
-    "[CI run](https://example.test/run) (workflow_dispatch, macOS) failed for `1111111`, run by hand on main.",
+    "[CI run](https://example.test/run) (workflow_dispatch, macOS and Windows) failed for `1111111`, run by hand on main.",
   );
   // Only a run by hand, and only a full commit id, names a commit; otherwise main's head.
   for (const title of ["ci macos for 1111111", `ci macos for ${"1".repeat(41)}`, `x ${forV.display_title}`])
     assert.match(headline({ ...forV, display_title: title }), /failed on main at `abcdef1`\.$/, title);
   assert.match(headline({ ...forV, event: "push" }), /failed on main at `abcdef1`\.$/);
-  // A sha the macos commit job refused, at either check, ran no macOS.
+  // A sha the macos commit job refused, at either check, ran no macOS or Windows.
   const refusedText =
-    "[CI run](https://example.test/run) (workflow_dispatch) ran no macOS: its sha input was refused, not a full commit id on main.";
+    "[CI run](https://example.test/run) (workflow_dispatch) ran no macOS or Windows: its sha input was refused, not a full commit id on main.";
   const macosCommit = (failedStep) => ({
     name: "macos commit",
     conclusion: "failure",
@@ -118,5 +118,5 @@ test("main-watch: the comment heads with the headline and lists failed jobs with
     conclusion: "failure",
     steps: [{ name: "On main", conclusion: "failure" }],
   };
-  assert.match(comment(dispatched, [refused], logOf).lines[0], /ran no macOS: its sha input was refused/);
+  assert.match(comment(dispatched, [refused], logOf).lines[0], /ran no macOS or Windows: its sha input was refused/);
 });

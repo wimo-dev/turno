@@ -2,8 +2,8 @@
  * ci-retry.yml: when a ci run on main failed only because GitHub gave some of its jobs no runner
  * (macOS runners run short, and GitHub cancels a job it could not place after 15 minutes to an
  * hour, with no step run), asks GitHub to run the failed jobs again, the ci passed or macos passed
- * job with them, up to MAX_ATTEMPTS attempts in all. The runs on main are a push's (Linux and
- * Windows) and the nightly's or one by hand (macOS). A push's run is retried only while it still
+ * job with them, up to MAX_ATTEMPTS attempts in all. The runs on main are a push's (Linux) and
+ * the nightly's or one by hand (macOS and Windows). A push's run is retried only while it still
  * matters: the one of main's tip, or of a commit a release is waiting on (scripts/ci-green.mjs
  * waits for the new attempt); a newer push's run covers an older commit. A nightly run is always
  * retried: a release may take its macOS from it. Any other failure is left as it is. main-watch

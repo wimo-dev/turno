@@ -16,15 +16,17 @@ can check is in [SECURITY.md](../SECURITY.md#releases-and-how-to-verify-them).
   agent adapter interface are stable. From then on, breaking changes need a major version.
 - **Node**: every line that is LTS (active or maintenance) when a release ships. Today that is
   22, 24 and 26; `engines` says `>=22.11` (the floor of Changesets 3). CI on every push to main
-  tests all three on Linux, and Windows on Node 22 and 24. macOS tests all three on the version
-  pull request, every night on main and when ci is run by hand (the `macos` job), not on every
-  push. The browser suite, most of a check's time, runs in parts that take about as long, each on
-  a runner of its own (`packages/browser/test/helpers/shard-sequencer.ts`): on main, two per
-  Linux and Windows line; in the `macos` job a third per line, so each browser test runs once on
-  macOS while the other checks run on every line; on a pull request, six across the three Linux
-  lines (a merge group runs the same six) and five on Windows Node 24. A pull request also runs
-  the full check on macOS, on Node 24 only, when it changes a path that behaves differently there
-  (`scripts/macos-scope.mjs` lists them, each with its reason) or carries the `macos` label.
+  tests all three on Linux. macOS tests all three on the version pull request, every night on main
+  and when ci is run by hand (the `macos` job), not on every push. Windows is in beta: it runs only
+  in the nightly, for information, and no pull request, push, version pull request or release waits
+  for it. It tests Node 22 and 24 (the `windows` job), and a run of ci by hand on main runs it as
+  well. The browser suite, most of a check's time, runs in parts that take about as long, each on
+  a runner of its own (`packages/browser/test/helpers/shard-sequencer.ts`): on main, two per Linux
+  line; in the `windows` job, two per line; in the `macos` job a third per line, so
+  each browser test runs once on macOS while the other checks run on every line; on a pull
+  request, six across the three Linux lines (a merge group runs the same six). A pull request also
+  runs the full check on macOS, on Node 24 only, when it changes a path that behaves differently
+  there (`scripts/macos-scope.mjs` lists them, each with its reason) or carries the `macos` label.
   That check is not required: the ruleset does not list it, so a red macOS check does not stop a
   merge, and a change outside the list (a dependency bump among them) is first tested on macOS
   by the nightly after it merges. The release's gate is what enforces macOS (see build below). A
@@ -206,7 +208,7 @@ to `main`, in four jobs:
    checks that these are the packages release-commit.mjs found. Before the tarballs go up as a
    workflow artifact, `scripts/ci-green.mjs` waits, for up to 240 minutes, until the `ci` run of
    the push of the version commit has passed in its current attempt, with its `ci passed` job,
-   which needs every job a push runs (Linux and Windows). It also needs macOS green on the version
+   which needs every job a push runs (Linux). It also needs macOS green on the version
    commit itself: the `macos passed` job of the newest `ci` run that tested it, which is the
    version pull request's run or the nightly on a commit with the version commit's git tree (the
    version pull request's `macos` job checks out its head), or a run by hand on main for it (`gh
@@ -217,7 +219,9 @@ to `main`, in four jobs:
    say its workflow came from main, since a tag can be named main too. The newest of those runs
    that ended decides, so a green run on the version commit after a red one counts and a red one
    after a green one fails; a newer run still in progress holds back a red one but never hides a
-   green one; a nightly on a later commit does not count. A run cancelled after one of its macOS
+   green one; a nightly on a later commit does not count. A run is read only once it has finished,
+   so for a nightly or a run by hand build waits for the whole run to end, its Windows parts
+   included, even after its `macos passed` job has passed, though it never reads their result. A run cancelled after one of its macOS
    jobs started counts as a failure, while one cancelled before any started did not run macOS and
    is passed over. The version pull request's run only counts when its head's tree is the version
    commit's: the ruleset does not require a pull request to be up to date with main, so a version
@@ -355,8 +359,10 @@ line in the script's `LOGINS` first.
 
 The gate is the `npm` environment: the publish job waits until a required reviewer approves the
 deployment on GitHub. Approve it only once the `ci` run of the version commit on main is green
-(not cancelled) on every Linux and Windows line, and the macOS run the summary links is green on
-every Node line, since a pull request's scoped macOS check covers Node 24 only. That commit and
+(not cancelled) on every Linux line, and the macOS run the summary links is green on
+every Node line, since a pull request's scoped macOS check covers Node 24 only. When that run is
+a nightly or a run by hand it also has Windows parts (in beta), which hold nothing: see Node
+above. That commit and
 links to both runs are on the release run's summary page; it is the run's own commit unless a
 later push released it. The build job has already checked this by the API, and the publish job
 checks again that they are the same runs and attempts, that the `ci` run is of the version

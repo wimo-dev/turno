@@ -38,6 +38,7 @@ turno-browser init
 
 It runs on macOS, Linux and Windows 10 and 11 (x64), and `turno-browser setup` knows Claude Code,
 Codex, Cursor, Copilot, Gemini and Antigravity.
+Windows support is in beta.
 
 `init` asks a name for the identity, opens Chrome so you sign in by hand once, and gives the
 identity to your agent. Each step is also a command of its own (`turno-browser add`, `login` and

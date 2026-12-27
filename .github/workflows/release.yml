@@ -210,10 +210,10 @@ jobs:
           fi
       # Every job of ci on the push of the commit packed above passed, in its current attempt
       # (every squash merge is a push of its own; a commit that reached main in one push with
-      # later commits has no such run, and fails at once): Linux and Windows. And macOS passed,
-      # which a push no longer runs, on that commit itself: the version pull request's run or the
-      # nightly on a commit with its tree, or a run by hand for it (the one macos for V started,
-      # when none had tested it). It waits for ci to finish, for up to 240
+      # later commits has no such run, and fails at once): Linux. Windows, in beta, is not
+      # checked. And macOS passed, which a push no longer runs, on that commit itself: the version
+      # pull request's run or the nightly on a commit with its tree, or a run by hand for it (the
+      # one macos for V started, when none had tested it). It waits for ci to finish, for up to 240
       # minutes, up to three attempts when ci-retry.yml runs again the jobs GitHub gave no runner.
       # Waiting longer costs nothing, since a ci that failed for any other reason, or no macOS run
       # at all, fails this step at once. It comes before the upload, so a run whose ci failed leaves no artifact, and
