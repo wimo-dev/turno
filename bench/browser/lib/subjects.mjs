@@ -370,7 +370,7 @@ export function installSubjects(dir) {
   mkdirSync(dir, { recursive: true });
   const path = relative(realpathSync(ROOT), realpathSync(dir));
   if (path !== ".." && !path.startsWith(`..${sep}`)) throw new Error("Install subjects outside the repository");
-  for (const f of ["package.json", "pnpm-lock.yaml"]) {
+  for (const f of ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"]) {
     execFileSync("cp", [join(PINS_DIR, f), join(dir, f)]);
   }
   execFileSync("pnpm", ["install", "--frozen-lockfile", "--ignore-scripts", "--reporter", "append-only"], {
