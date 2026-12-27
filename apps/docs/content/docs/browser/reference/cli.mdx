@@ -1323,6 +1323,8 @@ Playwright MCP flags --browser and --executable-path win over identity.json for 
                            table of contents for a long page, and an action that stays on the
                            page answers with what changed; browser_read reads a part, or the
                            whole page with full: true)
+  TURNO_BROWSER_NEAREST=on
+                           the same as --nearest on (the flag wins)
   TURNO_BROWSER_PAGE_SCRIPTS=on
                            also list browser_evaluate_page, which runs a function in the
                            page's own context (its globals and functions), where
@@ -1363,6 +1365,13 @@ Input (wins over the identity's identity.json):
                            nothing in the page. on: a named arrow, a ring, click ripples
                            and a frame with a badge, as an element in each page that a
                            page script can see. off: neither
+
+Results:
+  --nearest <on|off>       on: an error for a target that is not on the page (a stale ref, a
+                           selector that matches nothing) also lists up to 3 elements of the
+                           page now with a similar role and name, each with its ref. Costs one
+                           page snapshot of at most 500 ms on that error only; names come from
+                           the snapshot, never what a field holds (default: off)
 
 Engines (these flags win over the identity's identity.json; all off by default):
   --engine lightpanda      read mode: Lightpanda instead of Chrome, for reading pages
