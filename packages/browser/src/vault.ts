@@ -165,6 +165,8 @@ const FIELD = /^[a-z][a-z0-9_-]{0,31}$/;
 const MAX_FIELDS = 8;
 /** Names an extra field cannot take: the values `browser_login` fills already. */
 const BUILT_IN_FIELDS = new Set(["username", "password", "code", "totp", "passkey"]);
+/** A vault site key, an extra field's name and the names a field cannot take, for checks elsewhere. */
+export const VAULT_NAMES = { site: SITE, field: FIELD, builtIn: BUILT_IN_FIELDS } as const;
 const MAX_ORIGINS = 10;
 /** Most passkeys one site holds (a parent and a subdomain relying party, one per machine). */
 export const MAX_PASSKEYS = 8;

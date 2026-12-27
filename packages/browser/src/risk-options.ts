@@ -1,3 +1,5 @@
+import { VAULT_NAMES } from "./vault.js";
+
 /**
  * Options that are off by default because they give up some of turno's protection: each one is
  * the person's choice, made with a warning that says what it exposes. Nothing here is read at
@@ -147,9 +149,34 @@ function recordAt(settings: Record<string, unknown>, option: RecordOption): unkn
   return second === undefined ? top : isObject(top) ? top[second] : undefined;
 }
 
-const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
-const SITE_KEY = /^[a-z0-9][a-z0-9._-]{0,63}$/;
-const ITEM = /^(?:password|totp|field:[A-Za-z0-9 ._-]{1,64})$/;
+const ISO_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?Z$/;
+/** An identity's name, as turno-browser takes it (`cli/do.ts`); `others` counts the rest. */
+const IDENTITY = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
+/** A time in UTC that names a real moment: `2025-02-30T...` is refused, not moved to March. */
+function utcTime(v: unknown): boolean {
+  if (typeof v !== "string") return false;
+  const m = ISO_TIME.exec(v);
+  if (!m) return false;
+  const [y, mo, d, h, mi, se] = m.slice(1).map(Number) as [number, number, number, number, number, number];
+  const t = new Date(Date.UTC(y, mo - 1, d, h, mi, se));
+  return (
+    t.getUTCFullYear() === y &&
+    t.getUTCMonth() === mo - 1 &&
+    t.getUTCDate() === d &&
+    t.getUTCHours() === h &&
+    t.getUTCMinutes() === mi &&
+    t.getUTCSeconds() === se
+  );
+}
+
+/** A vault item a record names, by the vault's own rules for site keys and field names. */
+function vaultItem(i: unknown): boolean {
+  if (i === "password" || i === "totp") return true;
+  if (typeof i !== "string" || !i.startsWith("field:")) return false;
+  const name = i.slice("field:".length);
+  return VAULT_NAMES.field.test(name) && !VAULT_NAMES.builtIn.has(name);
+}
 
 function namedProblems(option: RecordOption, at: string, named: unknown, out: string[]): void {
   if (named === undefined) return;
@@ -177,7 +204,7 @@ function namedProblems(option: RecordOption, at: string, named: unknown, out: st
     const v = named.vaultSites;
     if (
       !isObject(v) ||
-      !Object.entries(v).every(([k, n]) => k.length <= 64 && Number.isInteger(n) && (n as number) >= 0)
+      !Object.entries(v).every(([k, n]) => IDENTITY.test(k) && Number.isInteger(n) && (n as number) >= 0)
     )
       out.push(`${at}.named.vaultSites must map identity names (and "others") to whole numbers`);
   } else if (option === "echo" || option === "lengthMask" || option === "filledPageScripts") {
@@ -187,10 +214,10 @@ function namedProblems(option: RecordOption, at: string, named: unknown, out: st
       !isObject(sites) ||
       !Object.entries(sites).every(
         ([k, items]) =>
-          SITE_KEY.test(k) &&
+          VAULT_NAMES.site.test(k) &&
           Array.isArray(items) &&
           new Set(items).size === items.length &&
-          items.every((i) => typeof i === "string" && ITEM.test(i)),
+          items.every(vaultItem),
       )
     )
       out.push(`${at}.named.sites must map vault site keys to lists of "password", "totp" and "field:<name>"`);
@@ -213,8 +240,7 @@ function recordProblems(option: RecordOption, record: unknown, out: string[]): v
   for (const k of Object.keys(record))
     if (!["allow", "warning", "answered", "from", "named"].includes(k))
       out.push(`${at} has a key a record does not take: it holds only allow, warning, answered, from and named`);
-  if (typeof record.allow !== "string" || !ISO_TIME.test(record.allow) || Number.isNaN(Date.parse(record.allow)))
-    out.push(`${at}.allow must be a time in UTC, like "2026-12-27T09:10:00.000Z"`);
+  if (!utcTime(record.allow)) out.push(`${at}.allow must be a time in UTC, like "2026-12-27T09:10:00.000Z"`);
   if (typeof record.warning !== "number" || !Number.isInteger(record.warning) || record.warning < 1)
     out.push(`${at}.warning must be a whole number from 1`);
   if (record.answered !== undefined) {
@@ -327,20 +353,28 @@ function configArgs(facts: LaunchFacts): string[] {
   return Array.isArray(a) ? a.filter((x): x is string => typeof x === "string") : [];
 }
 
-/** The sources other than a record that turn a Chrome launch option on, best first. */
-function launchSource(option: RecordOption, facts: LaunchFacts): RiskSource | undefined {
+/**
+ * What other than a record turns a Chrome launch option on, as the launch resolves it: a server
+ * flag wins over the environment and both over the config file, and `--sandbox` keeps the
+ * sandbox on against all three. Only turno's own case (Chrome for Testing on Linux, which has no
+ * helper for the sandbox there) runs without it whatever the flags say.
+ */
+function launchSource(option: RecordOption, facts: LaunchFacts): { source?: RiskSource; keptOn?: boolean } {
   const args = facts.args ?? [];
   const config = configArgs(facts);
   if (option === "noSandbox") {
+    if (facts.turnoNoSandbox) return { source: "turno" };
+    if (args.includes("--sandbox")) return { keptOn: true };
+    if (args.includes("--no-sandbox")) return { source: "flag" };
     const env = facts.env?.PLAYWRIGHT_MCP_SANDBOX?.trim().toLowerCase();
-    if (args.includes("--no-sandbox") || env === "false" || env === "0") return "flag";
+    if (env === "false" || env === "0") return { source: "flag" };
+    if (env === "true" || env === "1") return { keptOn: true };
     if (facts.config?.browser?.launchOptions?.chromiumSandbox === false || config.includes("--no-sandbox"))
-      return "config";
-    if (facts.turnoNoSandbox) return "turno";
+      return { source: "config" };
   }
-  if (option === "noSiteIsolation" && config.includes("--disable-site-isolation-trials")) return "config";
-  if (option === "singleRenderer" && config.includes("--renderer-process-limit=1")) return "config";
-  return undefined;
+  if (option === "noSiteIsolation" && config.includes("--disable-site-isolation-trials")) return { source: "config" };
+  if (option === "singleRenderer" && config.includes("--renderer-process-limit=1")) return { source: "config" };
+  return {};
 }
 
 /** The sites and items of `vault` that `named.sites` of a record does not list. */
@@ -374,32 +408,36 @@ export function riskOptionStates(
   for (const option of Object.keys(RECORD_OPTIONS) as RecordOption[]) {
     const spec = RECORD_OPTIONS[option];
     const record = recordAt(settings, option);
-    const other = launchSource(option, facts);
+    const { source, keptOn } = launchSource(option, facts);
+    // The record's own facts, kept next to whatever else turns the option on.
+    let base: RiskState = { option, on: false };
+    let stale: string | undefined;
     if (isObject(record)) {
-      const from = record.from === "terminal" || record.from === "script" ? record.from : "outside";
-      const base = {
+      base = {
         option,
-        at: typeof record.allow === "string" ? record.allow : undefined,
-        warning: typeof record.warning === "number" ? record.warning : undefined,
-        from,
-      } as const;
-      let note: string | undefined;
+        on: false,
+        ...(typeof record.allow === "string" ? { at: record.allow } : {}),
+        ...(typeof record.warning === "number" ? { warning: record.warning } : {}),
+        from: record.from === "terminal" || record.from === "script" ? record.from : "outside",
+      };
       if (typeof record.warning !== "number" || record.warning < spec.warning)
-        note = `its warning changed since your allow (version ${spec.warning} now)`;
+        stale = `its warning changed since your allow (version ${spec.warning} now)`;
       else if (spec.feature === "secret_exposure") {
         const more = gained(record.named, vault);
-        if (more.length) note = `the vault gained what your allow did not name (${more.join(", ")})`;
+        if (more.length) stale = `the vault gained what your allow did not name (${more.join(", ")})`;
       }
-      if (option === "noSandbox" && (facts.args ?? []).includes("--sandbox"))
-        note = "a server flag (--sandbox) keeps the sandbox on";
-      if (note) {
-        out.push({ ...base, on: other !== undefined, ...(other ? { source: other } : {}), note });
-        continue;
-      }
-      out.push({ ...base, on: true, source: "person" });
+    } else if (!source) continue;
+    if (source) {
+      // A flag, the config file or turno turns it on whatever the record says: off the record
+      // takes nothing away, so the row stays at the source's level.
+      out.push({ ...base, on: true, source, ...(stale ? { note: stale } : {}) });
       continue;
     }
-    if (other) out.push({ option, on: true, source: other });
+    if (keptOn) {
+      out.push({ ...base, note: "a server flag (--sandbox or PLAYWRIGHT_MCP_SANDBOX) keeps the sandbox on" });
+      continue;
+    }
+    out.push(stale ? { ...base, note: stale } : { ...base, on: true, source: "person" });
   }
   for (const option of Object.keys(LINE_OPTIONS) as LineOption[])
     if (settings[option] === true) out.push({ option, on: true, source: "file" });
@@ -418,7 +456,10 @@ export function riskLevel(state: RiskState): "info" | "warn" {
 
 const WIDTH = 80;
 
-/** `text` cut into lines of at most `WIDTH` columns, the first at `first`, the rest at `rest`. */
+/**
+ * `text` cut into lines of at most `WIDTH` columns, the first at `first`, the rest at `rest`. A
+ * word is never cut: one longer than a line has a line of its own.
+ */
 function wrap(text: string, first = "", rest = first): string {
   const lines: string[] = [];
   let line = first;
@@ -444,11 +485,33 @@ const list = (names: readonly string[]) => names.join(", ");
 /** The server an identity's agent uses, as `mcp.toml` names it. */
 const serverOf = (id: string) => `browser-${id}`;
 
-function offLines(id: string, flag: string, when: "start" | "call" | "none"): string {
-  const off = `To turn it off:\nturno-browser set ${id} ${flag} off`;
-  if (when === "start") return `It applies from the next start of ${serverOf(id)}. ${off}`;
-  if (when === "call") return off;
-  return `To turn it off: turno-browser set ${id} ${flag} off`;
+/**
+ * A command on lines of at most `WIDTH` columns, joined with the shell's ` \` so it still runs
+ * when copied whole.
+ */
+function command(words: readonly string[]): string {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of words) {
+    if (line && line.length + 1 + word.length > WIDTH - 2) {
+      lines.push(`${line} \\`);
+      line = `  ${word}`;
+    } else line = line ? `${line} ${word}` : word;
+  }
+  lines.push(line);
+  return lines.join("\n");
+}
+
+/** When the option applies, and the command that turns it off, after `before`. */
+function offLines(id: string, flag: string, applies: "start" | "now", before?: string): string {
+  const lead = [
+    before,
+    applies === "start" ? `It applies from the next start of ${serverOf(id)}.` : undefined,
+    "To turn it off:",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return `${wrap(lead)}\n${command(["turno-browser", "set", id, flag, "off"])}`;
 }
 
 /** A vault site's items in words: `user name, password, one-time codes, pin`. */
@@ -461,7 +524,7 @@ function itemWords(site: VaultSite): string {
 }
 
 const askAgain = (id: string) =>
-  wrap(`turno asks again when "${id}" gains a saved sign-in, a one-time code or a secret field.`);
+  `turno asks again when "${id}" gains a saved sign-in, a one-time code or a secret field.`;
 
 /** The facts a warning names. Counts and names from the indexes only, never the secret store. */
 interface WarningFacts {
@@ -486,7 +549,7 @@ export function recordWarning(option: RecordOption, f: WarningFacts): string {
   switch (option) {
     case "mainWorld":
       return page(
-        `Allow main world signals for browser identity "${id}"?`,
+        wrap(`Allow main world signals for browser identity "${id}"?`),
         wrap(
           "turno's wait after each action reads pages from a separate script world, which a page's own scripts cannot reach. This option also adds wrappers around setTimeout, setInterval, fetch, XMLHttpRequest and WebSocket inside every page's own JavaScript, so the wait knows about timers, requests and socket messages the page still has pending.",
         ),
@@ -508,7 +571,7 @@ export function recordWarning(option: RecordOption, f: WarningFacts): string {
         ? `${store}: ${saved.join(", ")}, and the keys of your MCP servers`
         : `${store}, with the keys of your MCP servers`;
       return page(
-        `Turn off Chrome's sandbox for browser identity "${id}"?`,
+        wrap(`Turn off Chrome's sandbox for browser identity "${id}"?`),
         wrap(
           `Chrome runs pages in processes the operating system confines, so a page that takes over one of them through a bug in Chrome still cannot reach the rest of the computer. With this option turno starts the Chrome of "${id}" with --no-sandbox.`,
         ),
@@ -520,7 +583,7 @@ export function recordWarning(option: RecordOption, f: WarningFacts): string {
     }
     case "noSiteIsolation":
       return page(
-        `Turn off site isolation for browser identity "${id}"?`,
+        wrap(`Turn off site isolation for browser identity "${id}"?`),
         wrap(
           `Chrome keeps pages of different sites in different processes, so a page cannot read another site's data out of memory they share. With this option turno starts the Chrome of "${id}" without site isolation.`,
         ),
@@ -539,9 +602,9 @@ export function recordWarning(option: RecordOption, f: WarningFacts): string {
       );
     case "singleRenderer":
       return page(
-        `Run one renderer per site for browser identity "${id}"?`,
+        wrap(`Run one renderer per site for browser identity "${id}"?`),
         wrap(
-          `With this option turno starts the Chrome of "${id}" with --renderer-process-limit=1, so the tabs of one site share a process instead of getting one each. Site isolation still keeps different sites apart.`,
+          `With this option turno starts the Chrome of "${id}" with --renderer-process-limit=1, so the tabs of one site share a process instead of getting one each.${f.with?.noSiteIsolation ? "" : " Site isolation still keeps different sites apart."}`,
         ),
         `If you allow it:\n\n${[
           item(
@@ -561,7 +624,7 @@ export function recordWarning(option: RecordOption, f: WarningFacts): string {
       );
     case "echo":
       return page(
-        `Show vault values to the agent for browser identity "${id}"?`,
+        wrap(`Show vault values to the agent for browser identity "${id}"?`),
         wrap(
           "turno replaces every value it fills from the vault, and the values of password, one-time code and secret fields, with a mark such as [vault: github password] in everything the agent reads. With this option the agent reads them as they are.",
         ),
@@ -579,12 +642,12 @@ export function recordWarning(option: RecordOption, f: WarningFacts): string {
           "Those values then go wherever the agent's conversation goes: your agent's client and its history, the model's provider, logs, and anything the agent writes or sends. A page the agent reads can ask it to send them elsewhere. What has been shown cannot be taken back: if you later stop trusting it, change those passwords and set up those one-time codes again.",
         ),
         "Cookies and tokens in addresses stay masked.",
-        `${askAgain(id)} ${offLines(id, flag, "call")}`,
+        offLines(id, flag, "now", askAgain(id)),
         ask,
       );
     case "lengthMask":
       return page(
-        `Show the length of masked values for browser identity "${id}"?`,
+        wrap(`Show the length of masked values for browser identity "${id}"?`),
         wrap(
           "With this option the mark that replaces a value keeps its length, such as [vault: github password **************] for a 14-character password.",
         ),
@@ -599,12 +662,12 @@ export function recordWarning(option: RecordOption, f: WarningFacts): string {
         wrap(
           "A short password is easier to guess once its length is known, and the lengths go wherever the agent's conversation goes. The values themselves stay masked.",
         ),
-        `${askAgain(id)} ${offLines(id, flag, "call")}`,
+        offLines(id, flag, "now", askAgain(id)),
         ask,
       );
     case "filledPageScripts":
       return page(
-        `Allow page scripts on filled pages for browser identity "${id}"?`,
+        wrap(`Allow page scripts on filled pages for browser identity "${id}"?`),
         wrap(
           "turno refuses browser_evaluate and browser_evaluate_page on a page that holds values browser_login filled from the vault, and on the other tabs of its site, until the form is sent or the page leaves. With this option it runs them there.",
         ),
@@ -619,12 +682,12 @@ export function recordWarning(option: RecordOption, f: WarningFacts): string {
         wrap(
           "browser_run_code_unsafe keeps its own setting, and a policy that turns evaluate off still turns these scripts off.",
         ),
-        `${askAgain(id)} ${offLines(id, flag, "call")}`,
+        offLines(id, flag, "now", askAgain(id)),
         ask,
       );
     case "unredactedCaptions":
       return page(
-        `Allow unredacted captions in videos of browser identity "${id}"?`,
+        wrap(`Allow unredacted captions in videos of browser identity "${id}"?`),
         wrap(
           "turno's videos narrate each action in captions, and pass every caption through the same masking as the agent's results. With this option the captions show what the agent typed and the addresses it opened as they are.",
         ),
@@ -632,14 +695,18 @@ export function recordWarning(option: RecordOption, f: WarningFacts): string {
         wrap(
           "Anyone who gets the video or its captions file can read them. browser_login still does not fill while a video records.",
         ),
-        offLines(id, flag, "none"),
+        offLines(id, flag, "now"),
         ask,
       );
   }
 }
 
-/** The line a warning-line option prints on `set` and at launch. */
+/** The line a warning-line option prints on `set` and at launch, wrapped like the warnings. */
 export function lineWarning(option: LineOption, id: string): string {
+  return wrap(lineText(option, id));
+}
+
+function lineText(option: LineOption, id: string): string {
   switch (option) {
     case "instantAnimations":
       return `instant animations for "${id}": CSS animations and transitions on its pages finish at once instead of playing, so a page that times its steps on them can react differently.`;

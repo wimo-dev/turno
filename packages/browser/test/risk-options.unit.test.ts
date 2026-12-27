@@ -21,7 +21,7 @@ import {
   type VaultSite,
 } from "../src/risk-options.js";
 import { SENSITIVE_MARK } from "../src/sensitive.js";
-import { maskStorageValue } from "../src/storage-mask.js";
+import { maskCookieText, maskStorageValue } from "../src/storage-mask.js";
 
 const AT = "2026-12-27T09:10:00.000Z";
 const VAULT: VaultSite[] = [
@@ -83,6 +83,23 @@ describe("records", () => {
       "instantAnimations must be true, or left out",
     ]);
     for (const line of out) expect(line).not.toContain("hunter2");
+  });
+
+  it("refuses names the vault and turno-browser would refuse, and times that are not real", () => {
+    const bad: Record<string, unknown>[] = [
+      { chromeLaunch: { noSandbox: rec("noSandbox", { named: { vaultSites: { "": 1 } } }) } },
+      { secretExposure: { echo: rec("echo", { named: { sites: { work: ["field: "] } } }) } },
+      { secretExposure: { echo: rec("echo", { named: { sites: { work: ["field:password"] } } }) } },
+      { secretExposure: { echo: rec("echo", { named: { sites: { ["a".repeat(64)]: ["password"] } } }) } },
+      { mainWorld: rec("mainWorld", { allow: "2025-02-30T09:10:00.000Z" }) },
+      { mainWorld: rec("mainWorld", { allow: "2025-02-29T09:10:00.000Z" }) },
+      { mainWorld: rec("mainWorld", { allow: "2026-12-27T24:00:00.000Z" }) },
+    ];
+    for (const settings of bad) expect(problems(settings), JSON.stringify(settings)).toHaveLength(1);
+    expect(problems({ mainWorld: rec("mainWorld", { allow: "2024-02-29T09:10:00.000Z" }) })).toEqual([]);
+    expect(
+      problems({ secretExposure: { echo: rec("echo", { named: { sites: { ["a".repeat(63)]: ["field:pin"] } } }) } }),
+    ).toEqual([]);
   });
 
   it("refuses --yes for the options that take a person at the terminal", () => {
@@ -156,14 +173,45 @@ describe("effective state", () => {
       ["singleRenderer", "config"],
     ]);
     expect(on({ turnoNoSandbox: true })).toEqual([["noSandbox", "turno"]]);
-    const states = riskOptionStates({}, { args: ["--no-sandbox"], turnoNoSandbox: true });
-    expect(states.map(riskLevel)).toEqual(["warn"]);
+    expect(riskOptionStates({}, { args: ["--no-sandbox"] }).map(riskLevel)).toEqual(["warn"]);
     expect(riskOptionStates({}, { turnoNoSandbox: true }).map(riskLevel)).toEqual(["info"]);
   });
 
+  it("resolves the sources as the launch does: flag, then environment, then config", () => {
+    const on = (facts: Parameters<typeof riskOptionStates>[1]) =>
+      riskOptionStates({}, facts).map((s) => [s.option, s.on, s.source]);
+    const config = { browser: { launchOptions: { chromiumSandbox: false } } };
+    expect(on({ args: ["--sandbox"], env: { PLAYWRIGHT_MCP_SANDBOX: "false" }, config })).toEqual([]);
+    expect(on({ env: { PLAYWRIGHT_MCP_SANDBOX: "true" }, config })).toEqual([]);
+    expect(on({ env: { PLAYWRIGHT_MCP_SANDBOX: "false" }, config })).toEqual([["noSandbox", true, "flag"]]);
+    expect(on({ args: ["--sandbox"], turnoNoSandbox: true })).toEqual([["noSandbox", true, "turno"]]);
+  });
+
+  it("keeps a flag or a config file at warn under a record, with the record's facts", () => {
+    const settings = { chromeLaunch: { noSandbox: rec("noSandbox"), singleRenderer: rec("singleRenderer") } };
+    const states = riskOptionStates(settings, {
+      args: ["--no-sandbox"],
+      config: { browser: { launchOptions: { args: ["--renderer-process-limit=1"] } } },
+    });
+    expect(states).toEqual([
+      { option: "noSandbox", on: true, source: "flag", at: AT, warning: 1, from: "terminal" },
+      { option: "singleRenderer", on: true, source: "config", at: AT, warning: 1, from: "terminal" },
+    ]);
+    expect(states.map(riskLevel)).toEqual(["warn", "warn"]);
+  });
+
   it("lets --sandbox keep the sandbox on under a record, and says so", () => {
-    const [s] = riskOptionStates({ chromeLaunch: { noSandbox: rec("noSandbox") } }, { args: ["--sandbox"] });
-    expect(s).toMatchObject({ option: "noSandbox", on: false, note: "a server flag (--sandbox) keeps the sandbox on" });
+    for (const env of [{}, { PLAYWRIGHT_MCP_SANDBOX: "false" }]) {
+      const [s] = riskOptionStates({ chromeLaunch: { noSandbox: rec("noSandbox") } }, { args: ["--sandbox"], env });
+      expect(s).toEqual({
+        option: "noSandbox",
+        on: false,
+        at: AT,
+        warning: 1,
+        from: "terminal",
+        note: "a server flag (--sandbox or PLAYWRIGHT_MCP_SANDBOX) keeps the sandbox on",
+      });
+    }
   });
 
   it("counts a record as absent once its warning is newer", () => {
@@ -229,7 +277,24 @@ describe("warnings", () => {
     expect(echo).not.toContain("It applies from");
   });
 
+  it("keep to 80 columns with the longest identity name, and their commands run when copied", () => {
+    const id = "a".repeat(64);
+    const long = { ...facts, id, vault: [{ key: "b".repeat(63), host: "c".repeat(60), items: ["password" as const] }] };
+    for (const o of Object.keys(RECORD_OPTIONS) as RecordOption[]) {
+      const text = recordWarning(o, { ...long, with: { noSiteIsolation: true, singleRenderer: true, echo: true } });
+      for (const line of text.split("\n")) expect(line.length, `${o}: ${line}`).toBeLessThanOrEqual(80);
+      expect(text.replace(/ \\\n +/g, " ")).toContain(`turno-browser set ${id} ${RECORD_OPTIONS[o].flag} off`);
+    }
+    for (const o of Object.keys(LINE_OPTIONS) as LineOption[])
+      for (const name of ["work", id])
+        for (const line of lineWarning(o, name).split("\n")) expect(line.length, line).toBeLessThanOrEqual(80);
+  });
+
   it("add the lines that depend on the identity's other records", () => {
+    expect(recordWarning("singleRenderer", { id: "work" })).toContain("Site isolation still keeps");
+    expect(recordWarning("singleRenderer", { id: "work", with: { noSiteIsolation: true } })).not.toContain(
+      "Site isolation still keeps",
+    );
     expect(recordWarning("singleRenderer", { id: "work" })).not.toContain("site isolation is off");
     expect(recordWarning("singleRenderer", { id: "work", with: { noSiteIsolation: true } })).toContain(
       'site isolation is off for "work"',
@@ -245,7 +310,7 @@ describe("warnings", () => {
   it("have a version each, and lines for the warning-line options", () => {
     for (const o of Object.keys(RECORD_OPTIONS) as RecordOption[]) expect(RECORD_OPTIONS[o].warning).toBeGreaterThan(0);
     expect(RUN_WARNINGS).toEqual({ literalSecrets: 1, plaintextExport: 1 });
-    for (const o of Object.keys(LINE_OPTIONS) as LineOption[]) expect(lineWarning(o, "work")).toContain('"work"');
+    for (const o of Object.keys(LINE_OPTIONS) as LineOption[]) expect(flat(lineWarning(o, "work"))).toContain('"work"');
   });
 
   it("for the exports, name what the file holds and the git repository", () => {
@@ -279,50 +344,85 @@ describe("warnings", () => {
  * how long it was. Every default mark, for values from 4 to 64 characters, reads the same.
  */
 describe("no mask reveals a value's length (F2)", () => {
-  const LENGTHS = Array.from({ length: 61 }, (_, i) => i + 4);
+  const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => i + from);
   // Random-looking values, so token and storage masks apply at every length.
   const sample = (n: number) => Array.from({ length: n }, (_, i) => "Zq8xR3vK7pW2mN5t"[(i * 7 + n) % 16]).join("");
-  const same = (render: (value: string) => string) => {
-    const out = new Set(LENGTHS.map((n) => render(sample(n))));
+  /** What `render` gives for every length in `lengths`: one text, the same for all. */
+  const same = (render: (value: string) => string, lengths = range(4, 64)) => {
+    const out = new Set(lengths.map((n) => render(sample(n))));
     expect([...out]).toHaveLength(1);
-    return [...out][0]!;
+    const [text] = out;
+    // The value itself never shows, at any length.
+    for (const n of lengths) expect(text).not.toContain(sample(n));
+    return text!;
   };
+  const redactor = () => new Redactor({ markId: () => "m" });
 
   it("vault values", () => {
-    const mark = same((value) => {
-      const r = new Redactor({ markId: () => "m" });
-      r.add(value, "github password");
-      return r.text(`before ${value} after`);
-    });
-    expect(mark).toBe("before [vault: github password] after");
+    expect(
+      same((value) => {
+        const r = redactor();
+        r.add(value, "github password");
+        return r.text(`before ${value} after`);
+      }),
+    ).toBe("before [vault: github password] after");
   });
 
   it("user names", () => {
-    same((value) => {
-      const r = new Redactor({ markId: () => "m" });
-      r.addName(value, "github username");
-      return r.text(`signed in as ${value} today`);
-    });
+    expect(
+      same((value) => {
+        const r = redactor();
+        r.addName(value, "github username");
+        return r.text(`signed in as ${value} today`);
+      }),
+    ).toBe("signed in as [vault: github username] today");
   });
 
   it("sensitive fields", () => {
-    const mark = same((value) => {
-      const r = new Redactor({ markId: () => "m" });
-      r.addField(value, SENSITIVE_MARK);
-      return r.text(`code ${value} sent`);
-    });
-    expect(mark).toBe(`code ${SENSITIVE_MARK} sent`);
+    expect(
+      same((value) => {
+        const r = redactor();
+        r.addField(value, SENSITIVE_MARK);
+        return r.text(`code ${value} sent`);
+      }),
+    ).toBe(`code ${SENSITIVE_MARK} sent`);
   });
 
-  it("tokens in addresses", () => {
-    same((value) => {
-      const r = new Redactor({ markId: () => "m" });
-      return r.text(`opened https://app.example.com/cb?token=${value}&x=1 and ${value}`);
-    });
+  it("values masked elsewhere, where they show again", () => {
+    expect(
+      same((value) => {
+        const r = redactor();
+        r.addMasked(value, "[masked]");
+        return r.text(`cookie read back: ${value}.`);
+      }),
+    ).toBe("cookie read back: [masked].");
   });
 
-  it("storage values", () => {
-    same((value) => maskStorageValue("session", value));
-    same((value) => maskStorageValue("access_token", value));
+  it("tokens in an address's query, fragment, path and user info", () => {
+    const query = same((value) => redactor().text(`opened https://app.example.com/cb?token=${value}&x=1 now`));
+    expect(query).toMatch(/^opened https:\/\/app\.example\.com\/cb\?token=\[masked[^\]]*\]&x=1 now$/);
+    const fragment = same((value) => redactor().text(`opened https://app.example.com/cb#access_token=${value} now`));
+    expect(fragment).toMatch(/^opened https:\/\/app\.example\.com\/cb#access_token=\[masked[^\]]*\] now$/);
+    const userinfo = same((value) => redactor().text(`opened https://alice:${value}@app.example.com/ now`));
+    expect(userinfo).toMatch(/^opened https:\/\/\[masked[^\]]*\]@app\.example\.com\/ now$/);
+    // A path segment is a token only from 16 characters and random-looking.
+    const path = same(
+      (value) => redactor().text(`opened https://app.example.com/reset/${value}/done now`),
+      range(16, 64),
+    );
+    expect(path).toMatch(/^opened https:\/\/app\.example\.com\/reset\/\[masked[^\]]*\]\/done now$/);
+  });
+
+  it("storage values and cookies", () => {
+    expect(same((value) => maskStorageValue("session", value))).toBe("[masked]");
+    expect(same((value) => maskStorageValue("access_token", value))).toBe("[masked]");
+    const cookie = (value: string, httpOnly: boolean, name = "prefs") =>
+      maskCookieText(`${name}=${value} (domain: example.com, path: /)`, [
+        { name, domain: "example.com", path: "/", httpOnly },
+      ]);
+    expect(same((value) => cookie(value, true))).toBe("prefs=[masked] (domain: example.com, path: /)");
+    expect(same((value) => cookie(value, false, "session_id"))).toBe(
+      "session_id=[masked] (domain: example.com, path: /)",
+    );
   });
 });
