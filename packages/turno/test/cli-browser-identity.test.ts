@@ -481,13 +481,14 @@ describe("turno browser doctor", () => {
 });
 
 describe("turno browser doctor and mcp.toml", () => {
-  it("passes the servers that run turno-browser-mcp for an identity, with exclusive, scope and --sharing", () => {
+  it("passes the servers that run turno-browser-mcp for an identity, with exclusive, scope, --sharing, args and env", () => {
     sb.write(
       ".config/turno/mcp.toml",
       [
         "[server.browser-client]",
         'command = "turno-browser-mcp"',
         'args = ["--identity", "client"]',
+        'env = { PLAYWRIGHT_MCP_CONFIG = "/opt/agent.json", API = "keychain:api" }',
         'scope = "shared"',
         "exclusive = false",
         "",
@@ -504,8 +505,23 @@ describe("turno browser doctor and mcp.toml", () => {
       ].join("\n"),
     );
     expect(servedIdentities(sb.env)).toEqual([
-      { name: "browser-client", identity: "client", exclusive: false, scope: "shared" },
-      { name: "bank", identity: "bank", exclusive: true, scope: "shared", sharing: "tabs" },
+      {
+        name: "browser-client",
+        identity: "client",
+        exclusive: false,
+        scope: "shared",
+        args: ["--identity", "client"],
+        // A value resolved when the server starts (keychain:, env:) is not known here.
+        env: { PLAYWRIGHT_MCP_CONFIG: "/opt/agent.json" },
+      },
+      {
+        name: "bank",
+        identity: "bank",
+        exclusive: true,
+        scope: "shared",
+        sharing: "tabs",
+        args: ["/opt/turno/bin/turno-browser-mcp", "--identity=browser:bank", "--sharing", "tabs"],
+      },
     ]);
   });
 

@@ -6,7 +6,9 @@ import { backgroundOptionsPath } from "../src/background-state.js";
 import { runBench } from "../src/bench.js";
 import { runDoctor } from "../src/doctor.js";
 import { createEngine } from "../src/engine.js";
+import type { ServedIdentity } from "../src/doctor.js";
 import { addIdentity } from "../src/identities.js";
+import { standaloneHost } from "../src/cli/context.js";
 import { loginIdentity } from "../src/login.js";
 import { readChromeMetadata } from "../src/network-chrome.js";
 import { withProfile } from "../src/session-export.js";
@@ -22,12 +24,14 @@ import { type Sandbox, sandbox } from "./helpers/sandbox.js";
  */
 
 const VIA_HELPER = vi.hoisted(() => /[\\/]chrome-launch\.[cm]?[jt]s:\d/);
+/** What a captured launch throws: by default "launch captured". */
+const launchError = vi.hoisted(() => ({ message: "launch captured" }));
 const launches = vi.hoisted(() => [] as { options: Record<string, unknown>; viaHelper: boolean }[]);
 vi.mock("patchright-core", async (original) => {
   const capture = async (options: Record<string, unknown>) => {
     // A site that sets the options by hand, without the helper, fails here too.
     launches.push({ options, viaHelper: VIA_HELPER.test(new Error().stack ?? "") });
-    throw new Error("launch captured");
+    throw new Error(launchError.message);
   };
   return {
     ...(await original<object>()),
@@ -54,8 +58,10 @@ beforeEach(() => {
   // Not root, wherever the tests run: root is a case of its own below.
   if (process.getuid) vi.spyOn(process, "getuid").mockReturnValue(1000);
 });
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks();
+  launchError.message = "launch captured";
+  (await import("../src/chrome-launch.js")).useServedIdentities(undefined);
   sb.cleanup();
 });
 
@@ -271,6 +277,72 @@ describe("with the agent's browser opted out", () => {
     addIdentity("work", sb.env);
     register({ "browser-work": { args: ["--connect", "work", "--headless"] } });
     expect(await identityLaunches("work")).toEqual([true, true, true, true]);
+  });
+});
+
+describe("with the agent's browser opted out in mcp.toml", () => {
+  const served = (identity: string, args: string[], env?: Record<string, string>): ServedIdentity => ({
+    name: `browser-${identity}`,
+    identity,
+    exclusive: false,
+    scope: "shared",
+    args: ["--identity", identity, ...args],
+    ...(env ? { env } : {}),
+  });
+
+  it("in its block's arguments or environment, login and the session commands follow it", async () => {
+    const { useServedIdentities } = await import("../src/chrome-launch.js");
+    addIdentity("work", sb.env);
+    addIdentity("home", sb.env);
+    addIdentity("other", sb.env);
+    useServedIdentities(() => [
+      served("work", ["--config", optOut()]),
+      served("home", [], { PLAYWRIGHT_MCP_CONFIG: optOut() }),
+    ]);
+    expect(await identityLaunches("work")).toEqual([false, false, false, false]);
+    expect(await identityLaunches("home")).toEqual([false, false, false, false]);
+    expect(await identityLaunches("other")).toEqual([true, true, true, true]);
+  });
+
+  it("a host whose reader throws keeps the previous options, said once per command, and stops no launch", async () => {
+    const { useServedIdentities } = await import("../src/chrome-launch.js");
+    addIdentity("work", sb.env);
+    useServedIdentities(() => {
+      throw new Error("mcp.toml: mk9c2e1 is not valid");
+    });
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    expect(await identityLaunches("work")).toEqual([false, false, false, false]);
+    const printed = stderr.mock.calls.map(([t]) => String(t));
+    expect(printed.filter((t) => t.includes("could not be read"))).toHaveLength(4);
+    expect(printed.join("")).not.toContain("mk9c2e1");
+  });
+
+  it("the commands read the host's servers", async () => {
+    const { browserCli } = await import("../src/cli/commands.js");
+    const { api: functions } = await import("../src/api.js");
+    addIdentity("work", sb.env);
+    const host = { ...standaloneHost(), servers: () => [served("work", ["--config", optOut()])] };
+    browserCli(host, { api: functions } as never);
+    expect(await identityLaunches("work")).toEqual([false, false, false, false]);
+  });
+});
+
+describe("when Chrome finds no usable sandbox", () => {
+  it("the error names the opt-out the agent's browser takes, in one more line", async () => {
+    addIdentity("work", sb.env);
+    launchError.message =
+      "browserType.launchPersistentContext: Target page, context or browser has been closed\nNo usable sandbox!";
+    const err = await loginIdentity("work", { env: sb.env }).catch((e: Error) => e);
+    const lines = String((err as Error).message).split("\n");
+    expect(lines.slice(0, 2)).toEqual(launchError.message.split("\n"));
+    expect(lines).toHaveLength(3);
+    expect(lines[2]).toContain("--no-sandbox");
+    expect(lines[2]).toContain("chromiumSandbox");
+  });
+
+  it("other launch errors are left as they are", async () => {
+    addIdentity("work", sb.env);
+    await expect(loginIdentity("work", { env: sb.env })).rejects.toThrow(/^launch captured$/);
   });
 });
 

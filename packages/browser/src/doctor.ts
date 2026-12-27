@@ -188,6 +188,9 @@ export interface ServedIdentity {
   sharing?: string;
   /** `--nearest` in the server's args, else TURNO_BROWSER_NEAREST in its env (`nearest.ts`). */
   nearest?: string;
+  /** The server's arguments and environment, as mcp.toml gives them: login and the session commands read its config from them. */
+  args?: readonly string[];
+  env?: Readonly<Record<string, string>>;
 }
 
 export interface DoctorReport {

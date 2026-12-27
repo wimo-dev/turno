@@ -41,7 +41,10 @@ export interface BrowserCliHost {
   busy?: { holder: string; end: string };
   /** How the server starts again, for set's notes: "a new agent session". */
   restart: string;
-  /** The servers that run turno-browser-mcp for each identity, for the doctor's sharing check. */
+  /**
+   * The servers that run turno-browser-mcp for each identity, for the doctor's sharing check and
+   * the launch options of login and the session commands.
+   */
   servers?(env: NodeJS.ProcessEnv): ServedIdentity[];
   /**
    * The turno-browser servers in the agents' own config files, for the doctor's registration

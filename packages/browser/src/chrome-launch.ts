@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 import { browserEntries, entryIdentity } from "./agent-mcp.js";
 import { playwrightFlags } from "./argv.js";
 import { backgroundOptionsPath } from "./background-state.js";
+import type { ServedIdentity } from "./doctor.js";
 import { names } from "./names.js";
 import { type McpConfig, playwright, upstream } from "./upstream.js";
 
@@ -43,6 +44,12 @@ function problemOf(err: unknown): string {
   return "it does not resolve as a config of the agent's browser";
 }
 
+let served: ((env: NodeJS.ProcessEnv) => readonly ServedIdentity[]) | undefined;
+/** The host's servers for each identity (turno: mcp.toml), read like the agents' registrations. */
+export function useServedIdentities(servers: typeof served): void {
+  served = servers;
+}
+
 /** Upstream's flags, parsed as the server parses them (`runHost`), with an action that starts nothing. */
 function parseFlags(flags: string[]): Record<string, unknown> {
   const program = new (upstream().utils.program.constructor)();
@@ -72,6 +79,16 @@ async function agentTurnsOff(at: LaunchFor): Promise<boolean> {
     }
     for (const e of entries.filter((entry) => entryIdentity(entry) === at.id))
       sources.push({ source: e.file, args: e.args ?? [], env: { ...at.env, ...e.env } });
+    let blocks: readonly ServedIdentity[];
+    try {
+      blocks = served?.(at.env) ?? [];
+    } catch {
+      // A host whose reader throws cannot stop a launch: the previous options, said once.
+      report({ source: "the host's servers (mcp.toml)", message: "they cannot be read" });
+      return true;
+    }
+    for (const s of blocks.filter((server) => server.identity === at.id))
+      sources.push({ source: `[server.${s.name}]`, args: [...(s.args ?? [])], env: { ...at.env, ...s.env } });
   }
   for (const { source, args, env } of sources) {
     try {
@@ -106,6 +123,18 @@ export async function chromeLaunchOptions<T extends object>(
   return { ...options, chromiumSandbox: !off };
 }
 
+/**
+ * Where Chrome says no sandbox is usable here, its error gets one more line: the opt-out the
+ * agent's browser takes, for the person to choose. Nothing else changes.
+ */
+function namingOptOut<T>(launch: Promise<T>): Promise<T> {
+  return launch.catch((err: unknown) => {
+    if (err instanceof Error && /no usable sandbox/i.test(err.message))
+      err.message += `\n${names().browser}: to run Chrome without it, if you choose to, the agent's browser takes the server flag --no-sandbox or "chromiumSandbox": false under browser.launchOptions in its config file; login and the session commands follow it`;
+    throw err;
+  });
+}
+
 export interface PersistentLauncher<O, C> {
   launchPersistentContext(dir: string, options: O): Promise<C>;
 }
@@ -127,7 +156,7 @@ export async function launchChromeWith<O extends object, C>(
   at: LaunchFor,
   options: O,
 ): Promise<C> {
-  return chromium.launchPersistentContext(dir, await chromeLaunchOptions(options, at));
+  return namingOptOut(chromium.launchPersistentContext(dir, await chromeLaunchOptions(options, at)));
 }
 
 /**
@@ -139,7 +168,7 @@ export async function launchChromeFor(
   options: Parameters<BrowserType["launch"]>[0],
 ): Promise<Browser> {
   const { chromium } = await import("patchright-core");
-  return chromium.launch({ ...options, chromiumSandbox: launchOptions.chromiumSandbox !== false });
+  return namingOptOut(chromium.launch({ ...options, chromiumSandbox: launchOptions.chromiumSandbox !== false }));
 }
 
 /**
@@ -153,8 +182,10 @@ export function launchConfigured(
   options: Readonly<Record<string, unknown>>,
 ): Promise<BrowserContext> {
   type ??= playwright()[browserName];
-  return type.launchPersistentContext(
-    dir,
-    browserName === "chromium" ? { ...options, chromiumSandbox: options.chromiumSandbox !== false } : options,
+  return namingOptOut(
+    type.launchPersistentContext(
+      dir,
+      browserName === "chromium" ? { ...options, chromiumSandbox: options.chromiumSandbox !== false } : options,
+    ),
   );
 }

@@ -9,7 +9,7 @@ import type {
   ServedIdentity,
 } from "turno-browser";
 import { TURNO_NAMES } from "turno-core/paths";
-import { type Manifest, loadManifest } from "../../core/manifest.js";
+import { type Manifest, isSecretRef, loadManifest } from "../../core/manifest.js";
 import { paths, tildify } from "../../core/paths.js";
 import { setValue } from "../../core/toml-edit.js";
 import { bool } from "../args.js";
@@ -130,7 +130,8 @@ function lastFlagValue(args: readonly string[], flag: string): string | undefine
 
 /**
  * The mcp.toml servers that run turno-browser-mcp for an identity, for the doctor's check of
- * `exclusive` against the identity's `sharing`. An unreadable mcp.toml gives none (`turno doctor`
+ * `exclusive` against the identity's `sharing`, and for the launch options of login and the
+ * session commands (their args and env). An unreadable mcp.toml gives none (`turno doctor`
  * reports it).
  */
 export function servedIdentities(env: NodeJS.ProcessEnv): ServedIdentity[] {
@@ -149,6 +150,8 @@ export function servedIdentities(env: NodeJS.ProcessEnv): ServedIdentity[] {
     const sharing = flagValue(server.args, "--sharing");
     // The flag wins over the server's environment, as turno-browser-mcp reads them.
     const nearest = lastFlagValue(server.args, "--nearest") ?? server.env.TURNO_BROWSER_NEAREST;
+    // A value resolved when the server starts (keychain:, env:) is not known here.
+    const env = Object.entries(server.env).filter(([, v]) => !isSecretRef(v));
     out.push({
       name,
       identity: identity.replace(/^browser:/, ""),
@@ -156,6 +159,8 @@ export function servedIdentities(env: NodeJS.ProcessEnv): ServedIdentity[] {
       scope: server.scope,
       ...(sharing ? { sharing } : {}),
       ...(nearest ? { nearest } : {}),
+      args: server.args,
+      ...(env.length ? { env: Object.fromEntries(env) } : {}),
     });
   }
   return out;

@@ -25,6 +25,7 @@ import { type RemovalItem, type RemovalReport, planRemoval, runRemoval } from ".
 import { identityDir } from "../ids.js";
 import { endingChromeError, waitForEndingChrome } from "../lifecycle.js";
 import type { BrowserFunctions } from "../api.js";
+import { useServedIdentities } from "../chrome-launch.js";
 import { useNames } from "../names.js";
 import { SCRUB_DETAILS, SCRUB_JSON, scrub } from "./scrub.js";
 import { SITE_DATA_DETAILS, SITE_DATA_JSON, siteData } from "./site-data.js";
@@ -940,6 +941,7 @@ export interface BrowserCli {
 export function browserCli(host: BrowserCliHost, deps: CliDeps): BrowserCli {
   // Messages from the library (doctor fixes, errors) name the commands the way this host does.
   useNames(host.names);
+  useServedIdentities((env) => host.servers?.(env) ?? []);
   const c = context(host, deps);
   const subs = subcommands(c);
   const name = c.names.subject.trim() || c.names.program;

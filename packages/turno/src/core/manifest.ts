@@ -115,7 +115,7 @@ export interface Manifest {
 }
 
 /** A value resolved at spawn time: "keychain:<service>" or "env:<NAME>". */
-function isSecretRef(v: string): boolean {
+export function isSecretRef(v: string): boolean {
   return v.startsWith("keychain:") || v.startsWith("env:");
 }
 
