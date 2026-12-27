@@ -18,7 +18,7 @@ export const DRIVER_FILE = {
 } as const;
 
 /** Text that must occur exactly once in the pinned file, and what replaces it. */
-export interface DriverEdit {
+interface DriverEdit {
   anchor: string;
   replacement: string;
 }
@@ -34,7 +34,7 @@ export interface DriverPatch {
 }
 
 /** Why a patch did not apply. */
-export type Unavailable = "version" | "format" | "anchor" | "overlap" | "license";
+type Unavailable = "version" | "format" | "anchor" | "overlap" | "license";
 
 export type PatchOutcome = { id: string; applied: true } | { id: string; applied: false; why: Unavailable };
 
