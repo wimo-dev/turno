@@ -75,6 +75,7 @@ import {
   serverName,
 } from "./agent-mcp.js";
 import { vaultItem, vaultSite, vaultSummary } from "./vault.js";
+import { NEAREST_MS, nearestSetting } from "./nearest.js";
 
 /**
  * `turno browser doctor`: what a browser identity needs to work, one check per row,
@@ -178,6 +179,8 @@ export interface ServedIdentity {
   scope: string;
   /** A `--sharing` flag in the server's args, which wins over identity.json. */
   sharing?: string;
+  /** `--nearest` in the server's args, else TURNO_BROWSER_NEAREST in its env (`nearest.ts`). */
+  nearest?: string;
 }
 
 export interface DoctorReport {
@@ -497,16 +500,23 @@ function settingsFix(id: string, problem: string): string | undefined {
 }
 
 /**
- * A server that lets several client sessions in (`exclusive = false`, one server for all of
- * them) on an identity that serves one session at a time: those sessions silently share one
- * current tab, and one agent's navigation replaces the page another is reading.
+ * The mcp.toml servers of an identity: one with `--nearest on` says so (an option that is on shows
+ * here), and one that lets several client sessions in (`exclusive = false`, one server for all
+ * of them) on an identity that serves one session at a time is a warning: those sessions
+ * silently share one current tab, and one agent's navigation replaces the page another is reading.
  */
 function servingRows(id: string, settings: IdentitySettings | undefined, servers: readonly ServedIdentity[]) {
   const out: Omit<DoctorCheck, "area">[] = [];
   // "tabs" by default; attach mode is the user's own Chrome, served one session at a time.
   const byDefault = settings?.attach !== undefined ? "session" : "tabs";
   for (const server of servers) {
-    if (server.identity !== id || server.scope === "session") continue;
+    if (server.identity !== id) continue;
+    if (nearestSetting(server.nearest, {}))
+      out.push({
+        level: "info",
+        text: `[server.${server.name}] in mcp.toml lists the elements nearest to a target that is not on the page under its error (--nearest on): one page snapshot of at most ${NEAREST_MS} ms on that error`,
+      });
+    if (server.scope === "session") continue;
     const sharing = server.sharing ?? settings?.sharing ?? byDefault;
     if (server.exclusive) {
       // A block written before tabs became the default: it works, one session at a time.

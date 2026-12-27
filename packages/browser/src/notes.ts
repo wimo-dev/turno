@@ -27,6 +27,7 @@ export const NOTE_HEADINGS = [
   "Pace",
   "Challenge",
   "Tabs",
+  "Nearest on the page",
 ] as const;
 
 /** A heading of `NOTE_HEADINGS`. */

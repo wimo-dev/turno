@@ -53,6 +53,17 @@ describe("buildArgv", () => {
     expect(() => buildArgv(["--identity", "client", "--live=yes"], { env: sb.env })).toThrow("--live takes no value");
   });
 
+  it("takes --nearest out for the host and checks its value", () => {
+    const b = buildArgv(["--nearest", "on", "--headless"], { env: sb.env, makeTempDir: fakeTemp });
+    expect(b.nearest).toBe("on");
+    expect(b.args.some((a) => a.startsWith("--nearest") || a === "on")).toBe(false);
+    expect(buildArgv(["--nearest=off"], { env: sb.env, makeTempDir: fakeTemp }).nearest).toBe("off");
+    expect(buildArgv([], { env: sb.env, makeTempDir: fakeTemp }).nearest).toBeUndefined();
+    expect(() => buildArgv(["--nearest", "yes"], { env: sb.env, makeTempDir: fakeTemp })).toThrow(
+      '--nearest must be "on" or "off", not "yes"',
+    );
+  });
+
   it("uses the identity dir under the data dir", () => {
     const b = buildArgv(["--identity", "client"], { env: sb.env, makeTempDir: fakeTemp });
     const dir = join(sb.home, ".local", "share", "turno", "browser", "identities", "client");

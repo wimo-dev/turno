@@ -62,6 +62,8 @@ export interface BuiltArgv {
   engineFlags?: EngineFlags;
   /** `--live` and `--live-wait`, when given. */
   live?: LiveFlags;
+  /** `--nearest`, when given: candidates under a "not found" error (`nearest.ts`). */
+  nearest?: "on" | "off";
   /** `--virtual-display`: start an Xvfb of the server's own where there is no display (`virtual-display.ts`). */
   virtualDisplay?: boolean;
 }
@@ -279,6 +281,24 @@ function extractLive(args: string[]): { live?: LiveFlags; rest: string[] } {
   return out.live !== undefined || out.waitMs !== undefined ? { live: out, rest } : { rest };
 }
 
+/** Removes `--nearest <on|off>` from args and returns its value, checked (`nearest.ts`). */
+export function extractNearest(args: string[]): { nearest?: "on" | "off"; rest: string[] } {
+  const rest: string[] = [];
+  let nearest: "on" | "off" | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const given = valueAt(args, i, "--nearest");
+    if (!given) {
+      rest.push(args[i]!);
+      continue;
+    }
+    if (given.value !== "on" && given.value !== "off")
+      throw new Error(`--nearest must be "on" or "off", not "${given.value}"`);
+    nearest = given.value;
+    i += given.used - 1;
+  }
+  return nearest ? { nearest, rest } : { rest };
+}
+
 /** Removes `--identity <id>` / `--identity=<id>` from args and returns the id. */
 export function extractIdentity(args: string[]): { identity?: string; rest: string[] } {
   const rest: string[] = [];
@@ -312,7 +332,8 @@ export function buildArgv(rawArgs: string[], options: BuildOptions = {}): BuiltA
   const { identity, rest: afterIdentity } = extractIdentity(rawArgs);
   const { tuning, rest: afterTuning } = extractTuning(afterIdentity);
   const { engineFlags, rest: afterEngine } = extractEngine(afterTuning);
-  const { live, rest } = extractLive(afterEngine);
+  const { live, rest: afterLive } = extractLive(afterEngine);
+  const { nearest, rest } = extractNearest(afterLive);
   // The live view's control socket and live.json belong to the identity's state folder.
   if (live && identity === undefined) throw new Error("--live and --live-wait apply only with --identity");
   const allowHttp = rest.includes(ALLOW_HTTP_IDENTITY);
@@ -326,6 +347,7 @@ export function buildArgv(rawArgs: string[], options: BuildOptions = {}): BuiltA
     ...(tuning ? { tuning } : {}),
     ...(engineFlags ? { engineFlags } : {}),
     ...(live ? { live } : {}),
+    ...(nearest ? { nearest } : {}),
     ...(virtualDisplay ? { virtualDisplay } : {}),
   };
   const otherEngine =

@@ -46,6 +46,8 @@ export interface ServerStats {
   updatedAt: string;
   /** One per open browser; empty while none is open (before the first call, after the idle limit). */
   browsers: BrowserStats[];
+  /** The server's own options that are on (`--nearest on` is `nearest`); absent when none is. */
+  on?: string[];
 }
 
 function serversDir(id: string, env: NodeJS.ProcessEnv): string {
@@ -62,6 +64,7 @@ export class RuntimeReport {
   private readonly file: string;
   private readonly startedAt: string;
   private last = "";
+  private on: string[] = [];
 
   constructor(
     private readonly id: string,
@@ -75,6 +78,12 @@ export class RuntimeReport {
 
   set(key: object, stats: BrowserStats): void {
     this.browsers.set(key, stats);
+    this.write();
+  }
+
+  /** The server's own options that are on, as `show` lists them. */
+  options(on: readonly string[]): void {
+    this.on = [...on];
     this.write();
   }
 
@@ -95,6 +104,7 @@ export class RuntimeReport {
       version: PACKAGE_VERSION,
       startedAt: this.startedAt,
       browsers: [...this.browsers.values()],
+      ...(this.on.length ? { on: this.on } : {}),
     };
     const key = JSON.stringify(body);
     if (key === this.last) return;

@@ -2,13 +2,15 @@ import type { Page } from "patchright-core";
 import { describe, expect, it } from "vitest";
 import {
   NEAREST_MS,
+  SeenRefs,
   nearestBlock,
   nearestIn,
   nearestJson,
   nearestOnPage,
+  missingTarget,
   nearestSetting,
   similarity,
-  wantedOfRef,
+  wantedOf,
   wantedOfSelector,
 } from "../src/nearest.js";
 import { SENSITIVE_MARK, maskSnapshot } from "../src/sensitive.js";
@@ -28,20 +30,30 @@ const AFTER = `- main [ref=e1]:
   - textbox "Email" [ref=e5]: alice@example.com
   - textbox "Password" [ref=e6]: hunter2`;
 
-describe("wantedOfRef", () => {
-  it("reads the role and name a ref had in the page the session holds", () => {
-    expect(wantedOfRef(BEFORE, "e3")).toEqual({ role: "button", name: "Add to cart" });
-    expect(wantedOfRef(BEFORE, "e4")).toEqual({ role: "link", name: "Sign in" });
+describe("SeenRefs", () => {
+  it("remembers the role and name of each ref a session was shown, the last one shown winning", () => {
+    const seen = new SeenRefs();
+    seen.saw("a", `### Snapshot\n\`\`\`yaml\n${BEFORE}\n\`\`\``);
+    expect(seen.get("a", "e3")).toEqual({ role: "button", name: "Add to cart" });
+    expect(seen.get("a", "e4")).toEqual({ role: "link", name: "Sign in" });
+    seen.saw("a", '# Changes since the last snapshot\n- button "Sign in" [ref=e4] [cursor=pointer]');
+    expect(seen.get("a", "e4")).toEqual({ role: "button", name: "Sign in" });
+    expect(seen.get("b", "e3")).toBeUndefined();
+    seen.forget("a");
+    expect(seen.get("a", "e3")).toBeUndefined();
   });
 
-  it("knows nothing of a ref the session never saw, or without a held page", () => {
-    expect(wantedOfRef(BEFORE, "e99")).toBeUndefined();
-    expect(wantedOfRef(undefined, "e3")).toBeUndefined();
-    expect(wantedOfRef(BEFORE, "button")).toBeUndefined();
+  it("knows nothing of a ref the session never saw", () => {
+    const seen = new SeenRefs();
+    seen.saw("a", BEFORE);
+    expect(seen.get("a", "e99")).toBeUndefined();
   });
 
-  it("never takes what a field holds as its name", () => {
-    expect(wantedOfRef(BEFORE, "e5")).toEqual({ role: "textbox", name: "Email" });
+  it("never keeps what a field holds", () => {
+    const seen = new SeenRefs();
+    seen.saw("a", BEFORE);
+    expect(seen.get("a", "e5")).toEqual({ role: "textbox", name: "Email" });
+    expect(JSON.stringify(seen.get("a", "e5"))).not.toContain("alice");
   });
 });
 
@@ -126,7 +138,7 @@ describe("the block", () => {
       }
     }
     expect(nearestBlock(nearestIn(masked, { role: "textbox", name: "Password" }))).toBe(
-      '### Nearest on the page now\n- textbox "Password" [ref=e6]: same role and name',
+      '- textbox "Password" [ref=e6]: same role and name',
     );
   });
 
@@ -168,6 +180,31 @@ describe("nearestOnPage", () => {
     expect((await nearestOnPage(page, { role: "button" }, undefined)).candidates).toEqual([]);
     expect((await nearestOnPage(page, { name: "Help" }, undefined, Date.now() - 1)).candidates).toEqual([]);
     expect(page.asked).toBe(0);
+  });
+});
+
+describe("missingTarget", () => {
+  it.each([
+    ["Ref e12 not found in the current page snapshot. Try capturing new snapshot.", "e12"],
+    ["### Error\nNo element on the page has the ref f1e3 now. Take a snapshot for the current refs.", "f1e3"],
+    ['"button:has-text("Go")" does not match any elements.', 'button:has-text("Go")'],
+    ["No element matches #save on the page now (waited 5 s). Take a snapshot for the current refs.", "#save"],
+    ["ELEMENT_GONE: Could not select an option in e7: the element is no longer on the page.\nNext: ...", "e7"],
+  ])("%s", (error, target) => {
+    expect(missingTarget(error)).toBe(target);
+  });
+
+  it("names nothing for another error", () => {
+    expect(missingTarget("ELEMENT_COVERED: the button is under a banner")).toBeUndefined();
+  });
+
+  it("goes with what the session was shown of a ref, and with the selector's words otherwise", () => {
+    const seen = new SeenRefs();
+    seen.saw("a", BEFORE);
+    const shown = (ref: string) => seen.get("a", ref);
+    expect(wantedOf("e3", shown)).toEqual({ role: "button", name: "Add to cart" });
+    expect(wantedOf("e42", shown)).toBeUndefined();
+    expect(wantedOf("text=Help", shown)).toEqual({ name: "Help" });
   });
 });
 

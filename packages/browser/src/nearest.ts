@@ -7,8 +7,8 @@ import { within } from "./target-read.js";
  * selector that matches nothing), so the agent can retry with one of them instead of taking a
  * whole snapshot and looking again.
  *
- * What was wanted comes from the page the agent holds: for a ref, its role and name in the last
- * snapshot the session saw (`wantedOfRef`); for a selector, the role and the text it names
+ * What was wanted comes from what the agent was shown: for a ref, its role and name the last time
+ * a result showed it to the session (`SeenRefs`); for a selector, the role and the text it names
  * (`wantedOfSelector`). What is on the page now comes from one aria snapshot
  * (`page.ariaSnapshot({ mode: "ai" })`, the same call that writes every page snapshot, so it goes
  * through `maskSnapshots` and its refs are the ones an action resolves), taken only on this
@@ -94,15 +94,45 @@ function* walk(nodes: readonly SnapNode[]): Generator<SnapNode> {
   }
 }
 
-/** The role and name a ref had in a snapshot the session holds, when it is there. */
-export function wantedOfRef(yaml: string | undefined, ref: string): Wanted | undefined {
-  if (!yaml || !REF.test(ref)) return undefined;
-  for (const node of walk(parseSnapshot(yaml))) {
-    if (!node.parsed || refOf(node) !== ref) continue;
-    const name = unquote(node.name);
-    return { role: node.role, ...(name ? { name } : {}) };
+/** Most refs `SeenRefs` keeps per session; the oldest go first. */
+const SEEN_MAX = 20_000;
+
+/** A line of a snapshot or of its changes that names an element with a ref. */
+const REF_LINE = /^\s*- ([a-z][a-zA-Z-]*)(?: ("(?:[^"\\\n]|\\.)*"))?((?: \[[^\]\n]*\])*)/gm;
+const REF_IN_ATTRS = /\[ref=((?:f\d+)?e\d+)\]/;
+
+/**
+ * The role and name of every ref each session was shown, in a snapshot or in the changes after
+ * an action, so a ref of an element that has since gone can still be told. Only the key of a
+ * line is read (role, quoted name, ref): never what follows its colon.
+ */
+export class SeenRefs {
+  private readonly seen = new Map<string, Map<string, Wanted>>();
+
+  /** A result the session got: remembers the refs its text names. */
+  saw(session: string, text: string): void {
+    let refs = this.seen.get(session);
+    for (const m of text.matchAll(REF_LINE)) {
+      const ref = REF_IN_ATTRS.exec(m[3] ?? "")?.[1];
+      if (!ref) continue;
+      refs ??= new Map();
+      const name = unquote(m[2]);
+      refs.delete(ref);
+      refs.set(ref, { role: m[1]!, ...(name ? { name } : {}) });
+      if (refs.size > SEEN_MAX) refs.delete(refs.keys().next().value!);
+    }
+    if (refs?.size) this.seen.set(session, refs);
   }
-  return undefined;
+
+  /** What `ref` was when the session last saw it. */
+  get(session: string, ref: string): Wanted | undefined {
+    return this.seen.get(session)?.get(ref);
+  }
+
+  /** The session ended. */
+  forget(session: string): void {
+    this.seen.delete(session);
+  }
 }
 
 /** Tags whose role a selector names by its tag alone. */
@@ -238,12 +268,42 @@ export function nearestIn(yaml: string, wanted: Wanted, exclude?: string): Neare
   return { candidates, more };
 }
 
-/** The candidates as the text block under an error. Role, name and ref only. */
+/** The heading of the block under an error (`notes.ts`). */
+export const NEAREST_HEADING = "Nearest on the page";
+
+/** The candidates as the lines of the block under an error. Role, name and ref only. */
 export function nearestBlock(nearest: Nearest): string | undefined {
   if (!nearest.candidates.length) return undefined;
   const lines = nearest.candidates.map((c) => `- ${c.role} ${JSON.stringify(c.name)} [ref=${c.ref}]: ${c.reason}`);
   if (nearest.more) lines.push(`- and ${nearest.more} more like the last one`);
-  return `### Nearest on the page now\n${lines.join("\n")}`;
+  return lines.join("\n");
+}
+
+/** The errors that say a target is not on the page, with the target in them. */
+const MISSING: readonly RegExp[] = [
+  /Ref ((?:f\d+)?e\d+) not found in the current page snapshot/,
+  /No element on the page has the ref ((?:f\d+)?e\d+) now/,
+  /"(.+)" does not match any elements/,
+  /No element matches (.+) on the page now/,
+  // `diagnose.ts`: the element went while the action waited for it.
+  /Could not (?:click|hover over|type into|select an option in|drag|act on) (.+?): the element is no longer on the page/,
+];
+
+/**
+ * The target an error says is not on the page: a ref, or the selector as the agent wrote it.
+ * Undefined for any other error.
+ */
+export function missingTarget(error: string): string | undefined {
+  for (const re of MISSING) {
+    const m = re.exec(error);
+    if (m) return m[1];
+  }
+  return undefined;
+}
+
+/** What was wanted, from the target an error names and what the session was shown of a ref. */
+export function wantedOf(target: string, seen: (ref: string) => Wanted | undefined): Wanted | undefined {
+  return REF.test(target) ? seen(target) : wantedOfSelector(target);
 }
 
 /** The candidates for the JSON form of a result (`turno.nearest`). */
@@ -265,10 +325,10 @@ export async function nearestOnPage(
   const none: Nearest = { candidates: [], more: 0 };
   const left = until - Date.now();
   if (!wanted.name || left <= 0 || page.isClosed()) return none;
-  const taken = page.ariaSnapshot({ mode: "ai", timeout: left });
-  // A late snapshot that fails later is nobody's error.
-  taken.catch(() => {});
   try {
+    const taken = page.ariaSnapshot({ mode: "ai", timeout: left });
+    // A late snapshot that fails later is nobody's error.
+    taken.catch(() => {});
     const yaml = await within(taken, until);
     return yaml === "late" ? none : nearestIn(yaml, wanted, exclude);
   } catch {

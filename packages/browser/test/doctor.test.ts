@@ -637,6 +637,19 @@ describe("browser doctor: mcp.toml against the identity's sharing", () => {
     writeIdentitySettings("work", { sharing: null }, sb.env);
     expect(await warned([shared()])).toBeUndefined();
   });
+
+  it("says when a server lists the nearest elements under a not-found error, also one per session", async () => {
+    addIdentity("work", sb.env);
+    const said = async (servers: ReturnType<typeof shared>[]) =>
+      find((await doctor({ servers })).checks, "identity work", /nearest/);
+    expect(await said([{ ...shared({ scope: "session" }), nearest: "on" }])).toEqual({
+      area: "identity work",
+      level: "info",
+      text: "[server.browser-work] in mcp.toml lists the elements nearest to a target that is not on the page under its error (--nearest on): one page snapshot of at most 500 ms on that error",
+    });
+    expect(await said([{ ...shared(), nearest: "off" }])).toBeUndefined();
+    expect(await said([shared()])).toBeUndefined();
+  });
 });
 
 /** A secret store in memory: lookups only, as the doctor makes them. */

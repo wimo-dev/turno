@@ -137,12 +137,15 @@ export function servedIdentities(env: NodeJS.ProcessEnv): ServedIdentity[] {
     const identity = flagValue(server.args, "--identity");
     if (!runs || !identity) continue;
     const sharing = flagValue(server.args, "--sharing");
+    // The flag wins over the server's environment, as turno-browser-mcp reads them.
+    const nearest = flagValue(server.args, "--nearest") ?? server.env.TURNO_BROWSER_NEAREST;
     out.push({
       name,
       identity: identity.replace(/^browser:/, ""),
       exclusive: server.exclusive,
       scope: server.scope,
       ...(sharing ? { sharing } : {}),
+      ...(nearest ? { nearest } : {}),
     });
   }
   return out;
