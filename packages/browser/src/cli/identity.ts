@@ -794,7 +794,8 @@ export function serverLine(s: ServerView): string {
       }`,
     );
   }
-  if (Array.isArray(s.on) && s.on.includes("nearest")) parts.push("nearest elements listed under a not-found error (--nearest on)");
+  if (Array.isArray(s.on) && s.on.includes("nearest"))
+    parts.push("nearest elements listed under a not-found error (--nearest on)");
   if (s.memory)
     parts.push(
       `${megabytes(s.memory.totalBytes)} ${s.memory.metric.toUpperCase()} in ${s.memory.processes} process${

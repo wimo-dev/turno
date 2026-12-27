@@ -72,7 +72,9 @@ describe.skipIf(reason !== undefined)(reason ? `nearest (skipped: ${reason})` : 
 
     const after = await call("browser_snapshot", {});
     const moved = await call("browser_click", { target: signIn });
-    expect(moved).toContain(`- button "Sign in" [ref=${refIn(after, "button", "Sign in")}]: same name, a button, not a link`);
+    expect(moved).toContain(
+      `- button "Sign in" [ref=${refIn(after, "button", "Sign in")}]: same name, a button, not a link`,
+    );
 
     const selector = await call("browser_click", { target: 'role=button[name="Add to kart"]' });
     expect(selector).toContain('- button "Added to cart"');

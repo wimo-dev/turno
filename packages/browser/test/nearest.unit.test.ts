@@ -54,7 +54,12 @@ describe("SeenRefs", () => {
     seen.saw("a", `- 'button "Save: cart" [ref=e1]'\n- "link \\"Help\\" [ref=e2]": value\n- button "No ref"`);
     expect(seen.get("a", "e1")).toEqual({ role: "button", name: "Save: cart" });
     expect(seen.get("a", "e2")).toEqual({ role: "link", name: "Help" });
-    seen.saw("a", JSON.stringify({ snapshot: [{ role: "button", name: "Pay", ref: "e3", children: [{ role: "link", ref: "f1e4" }] }] }));
+    seen.saw(
+      "a",
+      JSON.stringify({
+        snapshot: [{ role: "button", name: "Pay", ref: "e3", children: [{ role: "link", ref: "f1e4" }] }],
+      }),
+    );
     expect(seen.get("a", "e3")).toEqual({ role: "button", name: "Pay" });
     expect(seen.get("a", "f1e4")).toEqual({ role: "link" });
   });
@@ -124,9 +129,7 @@ describe("nearestIn", () => {
   });
 
   it("never lists the ref that was not found", () => {
-    expect(nearestIn(AFTER, { role: "textbox", name: "Email" }, "e5").candidates.map((c) => c.ref)).not.toContain(
-      "e5",
-    );
+    expect(nearestIn(AFTER, { role: "textbox", name: "Email" }, "e5").candidates.map((c) => c.ref)).not.toContain("e5");
   });
 });
 

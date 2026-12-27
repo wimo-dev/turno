@@ -2442,7 +2442,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // Every page snapshot leaves compact; browser_read returns its part as it was asked for.
     if (this.host.snapshotForm !== "full" && name !== "browser_read") result = compactResult(result);
     // A target that is not on the page: the elements nearest to it, read before the held page goes.
-    if (this.host.nearest && result.isError) result = await timed("observe", () => this.withNearest(session, args, result));
+    if (this.host.nearest && result.isError)
+      result = await timed("observe", () => this.withNearest(session, args, result));
     if (this.host.snapshotForm === "delta") {
       // A failed call may have changed the page all the same: the next action answers whole.
       if (result.isError) this.deltas.forget(session ?? DIRECT_SESSION);
