@@ -833,6 +833,62 @@ function redactNetworkResult(result: ToolResult): ToolResult {
 }
 
 /**
+ * How long a session's call waits for that session's end before it goes on without it. The end
+ * gives each tab a dialog holds 1 s, all at once, and waits up to 2 s for other sessions' calls
+ * before it closes tabs: a wait this long means the end is stuck.
+ */
+export const SESSION_END_WAIT_MS = 10_000;
+
+/**
+ * The ends of client sessions still under way. A call of the session waits for its end, up to
+ * `waitMs` or until the call is cancelled, and then goes on as if no end were running. A wait that
+ * ran out marks the end overtaken: the end then leaves the session's tabs to the call, and the
+ * session's later calls no longer wait for it.
+ */
+export class SessionEnds {
+  private readonly ending = new Map<string, Promise<void>>();
+  private readonly overtaken = new WeakSet<Promise<void>>();
+
+  constructor(private readonly waitMs = SESSION_END_WAIT_MS) {}
+
+  /** Runs `end` as the end of `session`; `end` asks `overtaken` whether a call stopped waiting for it. */
+  async run(session: string, end: (overtaken: () => boolean) => Promise<void>): Promise<void> {
+    let ended: Promise<void> | undefined;
+    ended = end(() => ended !== undefined && this.overtaken.has(ended));
+    this.ending.set(session, ended);
+    try {
+      await ended;
+    } finally {
+      if (this.ending.get(session) === ended) this.ending.delete(session);
+    }
+  }
+
+  /** Resolves once the end of `session` under way settles, `waitMs` passes or `signal` aborts. */
+  async settled(session: string | undefined, signal?: AbortSignal): Promise<void> {
+    const ended = session === undefined ? undefined : this.ending.get(session);
+    if (!ended || this.overtaken.has(ended) || signal?.aborted) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let abort = () => {};
+    // A failed end is its caller's error, not the call's. A cancelled call goes on without taking
+    // the tabs from the end: it is about to answer.
+    const ranOut = await Promise.race([
+      ended.then(
+        () => false,
+        () => false,
+      ),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(true), this.waitMs);
+        abort = () => resolve(false);
+        signal?.addEventListener("abort", abort, { once: true });
+      }),
+    ]);
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", abort);
+    if (ranOut) this.overtaken.add(ended);
+  }
+}
+
+/**
  * One MCP session. Implements upstream's server backend contract, so upstream's HTTP server
  * can serve it as well as turno's stdio server.
  */
@@ -1014,6 +1070,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private readonly silentFrames = new Map<Page, Set<string>>();
   /** Each client session's flow recorder: a recording belongs to the session that started it. */
   private readonly recorders = new Map<string, FlowRecorder>();
+  /** The ends of client sessions still under way (`endSession`), which that session's next call waits for. */
+  private readonly ends = new SessionEnds();
   /** Each session's request capture (`capture.ts`), raw until read. */
   private readonly captures = new Map<string, SessionCapture>();
   /** The request rules of browser_route_rewrite: by session, then by pattern. */
@@ -1814,6 +1872,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     client?: string,
     progress?: Progress,
   ): Promise<ToolResult> {
+    // A session that ended may call again with the same id (`session.ts`): its call starts once
+    // the end is done, as the end drops the session's view of the tabs, a call's tabs with it.
+    await this.ends.settled(session, signal);
     const json = !!(args._meta as { json?: boolean } | undefined)?.json;
     args = workspaceArgs(args);
     // A level in the call's `_meta.humanize` holds for everything the call does (`human-input.ts`).
@@ -4668,6 +4729,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
    * inherit what this one emulated.
    */
   async endSession(session: string, everyTab = false): Promise<void> {
+    await this.ends.run(session, (overtaken) => this.ended(session, everyTab, overtaken));
+  }
+
+  private async ended(session: string, everyTab: boolean, overtaken: () => boolean): Promise<void> {
     // A flow the session was recording and never stopped is dropped with it.
     this.recorders.get(session)?.cancel();
     this.recorders.delete(session);
@@ -4698,6 +4763,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         ),
       );
     };
+    // A call of the session that stopped waiting for this end works in its tabs now: they stay its own.
+    if (overtaken()) return;
     if (running.sharing) await running.sharing.endSession(session, reset, () => shotsTaken(running));
     else if (everyTab) await reset(running.launched.context.pages());
   }

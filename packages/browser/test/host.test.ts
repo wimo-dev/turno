@@ -18,6 +18,8 @@ import { writeIdentitySettings } from "../src/settings.js";
 import {
   CallIdleTimer,
   SERVER_INFO,
+  SESSION_END_WAIT_MS,
+  SessionEnds,
   createHost,
   mergeTextParts,
   serve,
@@ -409,6 +411,109 @@ describe("idle limit", () => {
     expect(inner.armed).toBe(false);
     timer.poke();
     expect(inner.armed).toBe(false);
+  });
+});
+
+describe("session ends", () => {
+  const A = "aaaaaaaa-1111-4111-8111-111111111111";
+  const B = "bbbbbbbb-2222-4222-8222-222222222222";
+  afterEach(() => vi.useRealTimers());
+
+  /** Whether `p` has settled once the microtasks queued so far ran. */
+  async function settledNow(p: Promise<unknown>): Promise<boolean> {
+    let done = false;
+    void p.then(
+      () => {
+        done = true;
+      },
+      () => {
+        done = true;
+      },
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    return done;
+  }
+
+  it("holds a session's call until its end is done", async () => {
+    vi.useFakeTimers();
+    const ends = new SessionEnds();
+    let finish!: () => void;
+    const ending = ends.run(
+      A,
+      () =>
+        new Promise<void>((r) => {
+          finish = r;
+        }),
+    );
+    const call = ends.settled(A);
+    expect(await settledNow(call)).toBe(false);
+    finish();
+    expect(await settledNow(call)).toBe(true);
+    await ending;
+    // With the end done, the next call does not wait.
+    expect(await settledNow(ends.settled(A))).toBe(true);
+  });
+
+  it("lets a call go on once the bound passes when the end never settles, and leaves the tabs to it", async () => {
+    vi.useFakeTimers();
+    const ends = new SessionEnds();
+    let overtaken!: () => boolean;
+    void ends.run(A, (o) => {
+      overtaken = o;
+      return new Promise<void>(() => {});
+    });
+    const call = ends.settled(A);
+    await vi.advanceTimersByTimeAsync(SESSION_END_WAIT_MS - 1);
+    expect(await settledNow(call)).toBe(false);
+    expect(overtaken()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await settledNow(call)).toBe(true);
+    // The late end must not drop what the call works in, and the session's next calls do not wait again.
+    expect(overtaken()).toBe(true);
+    expect(await settledNow(ends.settled(A))).toBe(true);
+  });
+
+  it("lets a call go on when the end fails", async () => {
+    vi.useFakeTimers();
+    const ends = new SessionEnds();
+    let fail!: (e: Error) => void;
+    let overtaken!: () => boolean;
+    const ending = ends.run(A, (o) => {
+      overtaken = o;
+      return new Promise<void>((_, reject) => {
+        fail = reject;
+      });
+    });
+    ending.catch(() => {});
+    const call = ends.settled(A);
+    fail(new Error("the end failed"));
+    expect(await settledNow(call)).toBe(true);
+    await expect(ending).rejects.toThrow("the end failed");
+    expect(overtaken()).toBe(false);
+  });
+
+  it("lets a cancelled call go on at once, and the end keeps the tabs", async () => {
+    vi.useFakeTimers();
+    const ends = new SessionEnds();
+    let overtaken!: () => boolean;
+    void ends.run(A, (o) => {
+      overtaken = o;
+      return new Promise<void>(() => {});
+    });
+    const cancel = new AbortController();
+    const call = ends.settled(A, cancel.signal);
+    expect(await settledNow(call)).toBe(false);
+    cancel.abort();
+    expect(await settledNow(call)).toBe(true);
+    expect(overtaken()).toBe(false);
+  });
+
+  it("never holds another session's call, or a call with no session", async () => {
+    vi.useFakeTimers();
+    const ends = new SessionEnds();
+    void ends.run(A, () => new Promise<void>(() => {}));
+    expect(await settledNow(ends.settled(B))).toBe(true);
+    expect(await settledNow(ends.settled(undefined))).toBe(true);
   });
 });
 

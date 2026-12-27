@@ -311,6 +311,22 @@ describe.skipIf(reason !== undefined)(reason ? `tab sharing (skipped: ${reason})
     expect(Date.now() - ended).toBeLessThan(5000);
   }, 60_000);
 
+  it("keeps the tabs of a call a session makes with the same id while its end is still running", async () => {
+    const client = await start({ waitMs: 10_000, releaseMs: 60_000 });
+    // A's second tab opens an alert, which holds its end for 1 s; A works in its first tab.
+    await ok(client, A, "browser_navigate", { url: `${web.url}/a` });
+    await ok(client, A, "browser_tabs", { action: "new", url: `${web.url}/later?ms=1500` });
+    await ok(client, A, "browser_tabs", { action: "select", index: 0 });
+    await new Promise((r) => setTimeout(r, 2000)); // the alert is up
+    await client.notification({ method: SESSION_ENDED_METHOD, params: { session: A } } as never);
+    // A comes back with the same id at once. /wait answers after 3 s: an end that ran alongside the
+    // call would drop its tabs halfway, and the call would answer "No open tabs".
+    const back = await as(client, A, "browser_navigate", { url: `${web.url}/wait` });
+    expect(back.isError, back.text).toBe(false);
+    expect(back.text).toContain(`Page URL: ${web.url}/wait`);
+    expect(await ok(client, A, "browser_snapshot")).toContain('heading "Page wait"');
+  }, 60_000);
+
   it("starts a session whose tabs lapsed in its own tab again, and a new one apart", async () => {
     const client = await start({ waitMs: 400, releaseMs: 300 });
     await ok(client, A, "browser_navigate", { url: `${web.url}/a` });
