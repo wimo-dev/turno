@@ -17,12 +17,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # macOS runners are few, so a pull request runs the macOS check only when it changes code that
-  # behaves differently there: turno-cli and turno-core, a source or test file that branches on the
-  # platform or calls a system tool, the scripts, build and test config, the dependencies, or this
-  # workflow; or when it carries the `macos` label (read at the next push: adding a label does not
-  # start a run). Otherwise the check is skipped, which counts as passing. Pushes to main always run
-  # every Node line on macOS, each with a third of the browser suite (see the browser job).
+  # macOS runners are few, so a pull request runs the macOS check only when it changes a path that
+  # behaves differently there (the list, with a reason for each, is scripts/macos-scope.mjs), or
+  # when it carries the `macos` label (read at the next push: adding a label does not start a
+  # run). Otherwise the check is skipped, which counts as passing. Pushes to main always run every
+  # Node line on macOS, each with a third of the browser suite (see the browser job).
   # A merge group is scoped the same way, but against main's tip (merge_group.base_ref, fetched),
   # not merge_group.base_sha: when groups queue one after another, a group's base_sha is the head of
   # the group before it, so a diff against it would see only this group's pull request while its
@@ -59,19 +58,8 @@ jobs:
           git diff -z --no-renames --name-only "$BASE" HEAD > "$RUNNER_TEMP/changed"
           why=""
           if [ "$LABELED" = "true" ]; then why="the macos label"; fi
-          always='^(packages/(turno|core)/src/|scripts/|bench/|package\.json$|packages/[^/]+/package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|(packages/[^/]+/)?tsconfig[^/]*\.json$|(packages/[^/]+/)?vitest\.config\.[mc]?[jt]s$|packages/browser/src/action-wait\.ts$|\.github/workflows/ci\.yml$)'
-          platform='process\.platform|os\.platform\(|NodeJS\.Platform|"(darwin|linux|win32)"|darwin|launchctl|keychain|lstart|osascript|scutil|sysctl|networksetup|\.plist|/Applications|Library/|getuid'
-          while IFS= read -r -d '' f; do
-            [ -n "$why" ] && break
-            if printf '%s\n' "$f" | grep -qE "$always"; then why="$f is always checked on macOS"; break; fi
-            case "$f" in
-              packages/*/src/*.ts|packages/*/src/*.mjs|packages/*/src/*.js|packages/*/test/*.ts|packages/*/test/*.mjs|packages/*/test/*.js)
-                # The file as the pull request leaves it, or as it was when the pull request deletes it.
-                if { git show "HEAD:$f" 2>/dev/null || git show "$BASE:$f" 2>/dev/null; } | grep -qE "$platform"; then
-                  why="$f is platform-specific"
-                fi ;;
-            esac
-          done < "$RUNNER_TEMP/changed"
+          # Fails closed as well: a list the script cannot read stops the job.
+          if [ -z "$why" ]; then why=$(node scripts/macos-scope.mjs "$RUNNER_TEMP/changed"); fi
           if [ -n "$why" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "macOS check runs: $why."

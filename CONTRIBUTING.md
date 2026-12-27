@@ -71,6 +71,14 @@ pnpm cli-site:tapes               # re-render the text recordings (needs vhs, tt
 - **Commands**: new commands go in `cli/registry.ts`; renamed commands keep the old name as an
   alias. Read commands take `--json`, write commands take `--dry-run`, and every write to a
   user file goes through `core/journal.ts` so `turno undo` can revert it.
+- **macOS**: a pull request runs the macOS check only when it changes a path listed, with its
+  reason, in `scripts/macos-scope.mjs`, or carries the `macos` label. Code that does something
+  only a real Mac exercises (a macOS tool or flag, a macOS location, how macOS folds file names)
+  goes in that list; code that only picks a string by platform, tested per platform on Linux, goes
+  in its left-out list with a reason. A test scans each package's sources for darwin or a macOS
+  tool, command or location, and its tests for a branch on the host being darwin, and fails on a
+  file in neither list. Everything, dependency bumps included, is checked on macOS on every push
+  to main.
 - **Changesets**: a change a user would notice adds one (`pnpm changeset`). CI asks for it when
   a pull request touches `packages/*/src`. See [docs/RELEASING.md](docs/RELEASING.md).
 - **Commits**: [Conventional Commits](https://www.conventionalcommits.org/) in English
