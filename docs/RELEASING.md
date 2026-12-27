@@ -65,17 +65,27 @@ and run them again.
 
 ## The self-hosted Linux runner
 
-ci.yml's first job, `choose linux runner`, sends the Linux jobs of this repository's own push to
-main, merge group or pull request (not a fork's, nor Dependabot's) to the self-hosted Linux runner,
-labeled `turno-linux-self-hosted`, while its heartbeat is fresh, and to `ubuntu-latest` otherwise.
-The heartbeat is the repository variable `LINUX_RUNNER_HEARTBEAT`, `{"ts", "state", "free",
-"slots"}`, which the host rewrites every minute. Fresh: `ts` as `YYYY-MM-DDTHH:MM:SSZ`, at most 180
-seconds old and 60 ahead, `state` `ready` or `busy`, `free` above 0. Check names do not change.
-Windows, macOS and `ci passed` stay on GitHub's runners. A fork's run uses its own workflow files,
-so the host's job-started guard refuses it, and the host's firewall blocks egress there. The
-first turno-input on the runner installs the pinned Rust toolchain, 20 to 40 seconds.
+The Linux jobs of ci.yml (macos scope, browser, check, turno-input, pull request rules) run where
+the repository variable `LINUX_RUNNER_ROUTE` sends them: to the self-hosted Linux runner, labeled
+`turno-linux-self-hosted`, when it is `self-hosted` and the run is this repository's push to main or
+its own pull request (not a fork's, nor Dependabot's), and to `ubuntu-latest` otherwise. A merge
+group, a run by hand and the nightly always run on GitHub's runners. GitHub compares the value
+without case, so `Self-Hosted` routes as `self-hosted` does; any other value, or none, is hosted. A
+run uses the route as it was when the run was created: a change moves no job already queued. Check
+names do not change. Windows, macOS and `ci passed` stay on GitHub's runners. A fork's run uses its
+own workflow files, so the host's job-started guard refuses it, and the host's firewall blocks
+egress there. The first turno-input on the runner installs the pinned Rust toolchain, 20 to 40
+seconds.
 
-When the runner stops taking jobs, ci-retry's sweep, every ten minutes, cancels a ci run with a job
+Two writers on the host keep the route, and each writes only when the value changes. The box sets
+`self-hosted` only while it is ready with at least one free slot. A watcher sets `hosted` when the
+heartbeat is over 180 seconds old, or the box is stopped, loaded (no free slot), stuck or draining.
+The heartbeat is the repository variable `LINUX_RUNNER_HEARTBEAT`, `{"ts", "state", "free",
+"slots"}`, which the host rewrites every minute, with `ts` as `YYYY-MM-DDTHH:MM:SSZ`. To stop
+sending jobs to the runner, set `LINUX_RUNNER_ROUTE` to `hosted` or delete it.
+
+A run created while the route said `self-hosted` keeps its jobs on the label even if the box stops
+before it picks them up. For those, ci-retry's sweep, every ten minutes, cancels a ci run with a job
 queued 15 minutes or more on the label (after a heartbeat over 780 seconds old, or a state of
 `stuck`, `draining` or `stopping`). On a later tick it runs a cancelled pull request run again,
 once, while it is the newest of its branch, or a main push run while it is main's tip or a release
@@ -84,8 +94,8 @@ state is none of the five while it is 780 seconds old or less, or one over 60 se
 nothing and fails the sweep's run with the value. A `release --wait` on a commit whose run the sweep
 cancels fails at once: rerun that ci run (`gh run rerun <id>`), then the release's failed jobs. If
 the runner comes back before the sweep's next tick, nothing is run again: rerun the cancelled runs
-by hand. To turn the runner off for good, stop the host and delete `LINUX_RUNNER_HEARTBEAT`, which
-also stops the sweep.
+by hand. To turn the runner off for good, set the route to `hosted` or delete it, stop the host and
+delete `LINUX_RUNNER_HEARTBEAT`, which also stops the sweep.
 
 ## Every change
 
@@ -369,14 +379,13 @@ Releases after that need nothing by hand. The same steps apply to any other new 
     `standalone.yml`. When one fails with a blocked connection, see
     "Egress allow lists" below.
   - Audit mode: the build job and the macOS and Windows smoke jobs of `standalone.yml` (GitHub's
-    macOS and Windows runners support only audit mode), the Linux jobs of `ci.yml` except its
-    `check` gates and `choose linux runner` (on GitHub's runners; on the self-hosted Linux runner
-    the host's firewall blocks egress), and the Linux jobs of `install.yml`, `bench.yml`, `short-bench.yml`,
-    `docs.yml`, `scorecard.yml` and `zizmor.yml`.
+    macOS and Windows runners support only audit mode), the Linux jobs of `ci.yml` other than its
+    `check` gates while they run on GitHub's runners (on the self-hosted Linux runner the host's
+    firewall blocks egress instead), and the Linux jobs of `install.yml`, `bench.yml`,
+    `short-bench.yml`, `docs.yml`, `scorecard.yml` and `zizmor.yml`.
   - None: the macOS jobs of `ci.yml`, `install.yml` and `bench.yml`, the Windows job of
-    `ci.yml`, the three `check (ubuntu-latest, node N)` gates and the `macos passed` gate of
-    `ci.yml`, which only test the browser or macos job's result and reach no host, and its
-    `choose linux runner` job, which only reads the heartbeat variable and reaches no host.
+    `ci.yml`, and the three `check (ubuntu-latest, node N)` gates and the `macos passed` gate of
+    `ci.yml`, which only test the browser or macos job's result and reach no host.
 - Dependencies: pnpm waits three days before installing a newly published version
   (`minimumReleaseAge`), refuses a version that lost its provenance (`trustPolicy:
   no-downgrade`) and refuses an unsupported Node (`engineStrict`). Dependabot opens one grouped

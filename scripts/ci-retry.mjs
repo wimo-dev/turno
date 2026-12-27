@@ -45,7 +45,7 @@ export function decide({ repo, run, attempt, api }) {
   return { rerun };
 }
 
-/** The self-hosted Linux runner's label, and how old its heartbeat may be (ci.yml's choose job). */
+/** The self-hosted Linux runner's label, and how old its heartbeat may be while it takes jobs. */
 export const LINUX_LABEL = "turno-linux-self-hosted";
 export const HEARTBEAT_MAX_AGE = 180;
 export const STUCK_MINUTES = 15;
@@ -58,7 +58,7 @@ const STATES = ["ready", "busy", "stuck", "draining", "stopping"];
 const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 
 /**
- * The heartbeat as ci.yml's choose job reads it: `up` when the box takes jobs (one JSON object, with
+ * The heartbeat as the sweep reads it: `up` when the box takes jobs (one JSON object, with
  * nothing before its `{` and no number that is not finite, a strict UTC ts at most
  * HEARTBEAT_MAX_AGE seconds old and at most 60 ahead, a state of ready or busy), and `age` in
  * seconds, or null when it cannot be read: no real UTC timestamp, or a state outside the box's five
@@ -78,7 +78,7 @@ export function readHeartbeat(heartbeat, now) {
     return { up: false, age: null };
   }
   const ms = ISO_UTC.test(beat?.ts ?? "") ? Date.parse(beat.ts) : Number.NaN;
-  // Date.parse rolls an impossible day (the 31st of November, T24) over to the next; date -d refuses it.
+  // Date.parse rolls an impossible day (the 31st of November, T24) over to the next; the box never writes one.
   if (Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 19) !== beat.ts.slice(0, 19))
     return { up: false, age: null };
   const age = (now - ms) / 1000;
@@ -105,8 +105,9 @@ const BOT = "github-actions[bot]";
  * A pull request run only while it is the newest ci run of its branch (`newest(run)`): a rerun of
  * an older one would cancel the newer one in its concurrency group. A main push run, whose group is
  * its commit's, also while it still matters (`matters(run)`: main's tip, or a release waits on it).
- * The rerun keeps its commit and its choose job picks GitHub's runner, so the required checks, or
- * the push's run the release reads, come back. A merge group's or a fork's run is only cancelled.
+ * The rerun keeps its commit and its Linux jobs go where ci.yml's route sends them (GitHub's
+ * runners once the box's watcher sets it to hosted), so the required checks, or the push's run the
+ * release reads, come back. A merge group's or a fork's run is only cancelled.
  * `skipped` says why for the rest.
  */
 export function sweepPlan({ repo, now, active, cancelled, notes, newest, matters }) {

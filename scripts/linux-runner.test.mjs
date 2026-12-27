@@ -1,137 +1,154 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { HEARTBEATS, hb, NOW } from "./linux-runner-heartbeats.mjs";
 
 const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
-const block = (id) => yml.slice(yml.indexOf(`\n  ${id}:\n`) + 1).split(/\n {2}[A-Za-z0-9_-]+:\s*\n/)[0];
+const jobs = yml.slice(yml.indexOf("\njobs:\n") + 7);
+const ids = [...jobs.matchAll(/^ {2}([A-Za-z0-9_-]+):\n/gm)].map((m) => m[1]);
+const block = (id) => jobs.slice(jobs.indexOf(`\n  ${id}:\n`) + 1).split(/\n {2}[A-Za-z0-9_-]+:\s*\n/)[0];
+const runsOn = (id) => /\n {4}runs-on: (.*)\n/.exec(block(id))[1];
 const LABEL = "turno-linux-self-hosted";
 const HOSTED = "ubuntu-latest";
 const OWN = "wimo-dev/turno";
-const REAL_DATE = spawnSync("bash", ["-c", "command -v date"], { encoding: "utf8" }).stdout.trim();
-// The two date calls GNU date and the uutils one both read; anything else fails the step's read.
-const DATE = `#!/bin/bash
-case "$#:$1:$3" in
-  1:+%s:) ;;
-  3:-d:+%s) [[ "$2" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || exit 1 ;;
-  *) exit 1 ;;
-esac
-exec ${REAL_DATE} "$@"
-`;
 
-/** The choose job's script, as GitHub runs it (bash -eo pipefail), with the given environment. */
-function choose(env) {
-  const script = /\n {8}run: \|\n((?: {10}.*\n)+)/.exec(block("choose"))[1].replace(/^ {10}/gm, "");
-  const dir = mkdtempSync(join(tmpdir(), "choose-"));
-  try {
-    const out = join(dir, "output");
-    writeFileSync(join(dir, "date"), DATE);
-    chmodSync(join(dir, "date"), 0o755);
-    const run = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script], {
-      encoding: "utf8",
-      // An env value of undefined leaves the variable out (NOW: the step then reads its own clock).
-      env: Object.fromEntries(
-        Object.entries({
-          PATH: `${dir}:${process.env.PATH}`,
-          REPO: OWN,
-          NOW: String(NOW),
-          GITHUB_OUTPUT: out,
-          ...env,
-        }).filter(([, value]) => value !== undefined),
-      ),
-    });
-    assert.equal(run.status, 0, run.stderr);
-    assert.equal(readFileSync(out, "utf8"), run.stdout);
-    const [, runner, reason] = /^runner=(.*)\nreason=(.*)\n$/.exec(run.stdout);
-    return { runner, reason };
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+/** Where a Linux job runs: the variable, then this repository's push to main or own pull request. */
+const ROUTE =
+  "vars.LINUX_RUNNER_ROUTE == 'self-hosted' && github.repository == 'wimo-dev/turno' && " +
+  "((github.event_name == 'push' && github.ref == 'refs/heads/main') || " +
+  "(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'wimo-dev/turno' && " +
+  "github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-linux-self-hosted' || 'ubuntu-latest'";
+const ROUTED = ["macos-scope", "browser", "check", "turno-input", "pull-request"];
+const want = (id) =>
+  id === "browser" ? `\${{ matrix.os == 'ubuntu-latest' && (${ROUTE}) || matrix.os }}` : `\${{ ${ROUTE} }}`;
+
+/**
+ * GitHub's expression syntax, the part runs-on uses here: 'strings', null, context paths, ==, !=,
+ * &&, || and parentheses. As on GitHub, && and || return an operand, == on two strings ignores
+ * case, and null equals only null.
+ */
+function evaluate(source, context) {
+  const tokens = source.match(/'(?:[^']|'')*'|==|!=|&&|\|\||[()]|[A-Za-z_][\w.-]*|\S/g);
+  let at = 0;
+  const next = () => tokens[at++];
+  const primary = () => {
+    const token = next();
+    if (token === "(") {
+      const value = or();
+      assert.equal(next(), ")");
+      return value;
+    }
+    if (token.startsWith("'")) return token.slice(1, -1).replaceAll("''", "'");
+    if (token === "null") return null;
+    assert.match(token, /^[A-Za-z_][\w.-]*$/, `unexpected ${token}`);
+    return token.split(".").reduce((value, key) => value?.[key] ?? null, context);
+  };
+  const equal = (a, b) =>
+    typeof a === "string" && typeof b === "string" ? a.toLowerCase() === b.toLowerCase() : a === b;
+  const comparison = () => {
+    const left = primary();
+    if (tokens[at] !== "==" && tokens[at] !== "!=") return left;
+    const op = next();
+    return equal(left, primary()) === (op === "==");
+  };
+  const truthy = (value) => value !== null && value !== "" && value !== false;
+  const and = () => {
+    let value = comparison();
+    while (tokens[at] === "&&") {
+      next();
+      const right = comparison();
+      value = truthy(value) ? right : value;
+    }
+    return value;
+  };
+  function or() {
+    let value = and();
+    while (tokens[at] === "||") {
+      next();
+      const right = and();
+      value = truthy(value) ? value : right;
+    }
+    return value;
   }
+  const value = or();
+  assert.equal(at, tokens.length, `left over: ${tokens.slice(at).join(" ")}`);
+  return value;
 }
 
-// The reference's event and repository cases: [case, event, head repository, runner].
-const CASES = [
-  ["our pull request", "pull_request", OWN, LABEL],
-  ["merge_group", "merge_group", OWN, LABEL],
-  ["fork pull request", "pull_request", "someone/turno", HOSTED],
-  ["pull_request_target", "pull_request_target", OWN, HOSTED],
-  ["pull request whose head repository was deleted (empty head)", "pull_request", "", HOSTED],
-  ["push with the raw (empty) head repository", "push", "", LABEL],
-  ["push whose head is somehow another repository", "push", "someone/turno", HOSTED],
-  ["an event the box does not take", "schedule", "", HOSTED],
-];
-
-test("choose: the heartbeat, the event and the head repository decide the runner", {
-  skip: process.platform !== "linux" && "the step reads timestamps with date -d, as on Linux",
-}, () => {
-  for (const [what, HEARTBEAT, label] of HEARTBEATS)
-    assert.equal(choose({ HEARTBEAT, EVENT: "push", HEAD_REPO: OWN }).runner, label ? LABEL : HOSTED, what);
-  for (const [what, EVENT, HEAD_REPO, runner] of CASES)
-    assert.equal(choose({ HEARTBEAT: hb(10), EVENT, HEAD_REPO }).runner, runner, what);
-  assert.deepEqual(choose({ HEARTBEAT: hb(5), EVENT: "push", HEAD_REPO: OWN }), {
-    runner: LABEL,
-    reason: "box is ready, 6 free slot(s), heartbeat 5 s old",
-  });
-  // Another repository (a fork's own run) never takes the label, nor a Dependabot pull request.
-  assert.equal(choose({ HEARTBEAT: hb(5), EVENT: "push", REPO: "someone/turno" }).runner, HOSTED);
-  const theirs = { HEARTBEAT: hb(5), EVENT: "pull_request", REPO: "someone/turno", HEAD_REPO: OWN };
-  assert.equal(choose(theirs).runner, HOSTED);
-  for (const PR_USER of ["dependabot[bot]", "Dependabot[bot]"])
-    assert.deepEqual(choose({ HEARTBEAT: hb(5), EVENT: "pull_request", HEAD_REPO: OWN, PR_USER }), {
-      runner: HOSTED,
-      reason: "a Dependabot pull request",
-    });
-  assert.equal(choose({ HEARTBEAT: hb(5), EVENT: "pull_request", HEAD_REPO: OWN, PR_USER: "someone" }).runner, LABEL);
-  // Without NOW the step runs date +%s, through the same date.
-  const now = new Date(Math.floor(Date.now() / 1000) * 1000 - 5000).toISOString().replace(".000", "");
-  const live = JSON.stringify({ ts: now, state: "ready", free: 6, slots: 6 });
-  assert.equal(choose({ HEARTBEAT: live, EVENT: "push", HEAD_REPO: OWN, NOW: undefined }).runner, LABEL);
+/** A run's contexts: the route (null: unset), the event, and for a pull request its head repository and author. */
+const run = ({
+  route = "self-hosted",
+  event = "push",
+  ref = "refs/heads/main",
+  repo = OWN,
+  head = OWN,
+  user = "someone",
+  os = HOSTED,
+}) => ({
+  vars: route === null ? {} : { LINUX_RUNNER_ROUTE: route },
+  matrix: { os },
+  github: {
+    repository: repo,
+    event_name: event,
+    ref,
+    event:
+      event === "pull_request"
+        ? { pull_request: { head: { repo: head && { full_name: head } }, user: { login: user } } }
+        : {},
+  },
 });
 
-test("choose: no token, no checkout, its inputs through env only", () => {
-  const job = block("choose");
-  assert.match(job, /\n {4}runs-on: ubuntu-latest\n {4}timeout-minutes: 5\n {4}permissions: \{\}\n/);
-  assert.doesNotMatch(job, /uses:|secrets\.|github\.token/);
-  const env = [...job.matchAll(/^ {10}([A-Z_]+): (.*)$/gm)].map((m) => `${m[1]}: ${m[2]}`);
-  assert.deepEqual(env, [
-    "HEARTBEAT: ${{ vars.LINUX_RUNNER_HEARTBEAT }}",
-    "REPO: ${{ github.repository }}",
-    "HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}",
-    "EVENT: ${{ github.event_name }}",
-    "PR_USER: ${{ github.event.pull_request.user.login }}",
-  ]);
-  // Every event that runs a Linux job, the merge queue's included, and no other.
-  assert.match(
-    job,
-    /\n {4}if: github\.event_name == 'push' \|\| github\.event_name == 'pull_request' \|\| github\.event_name == 'merge_group'\n/,
-  );
-  assert.doesNotMatch(job.slice(job.indexOf("run: |")), /\$\{\{/, "nothing is expanded inside run:");
-});
-
-test("choose: the Linux jobs follow it, and keep ubuntu-latest in their matrix", () => {
-  for (const id of ["macos-scope", "browser", "check", "turno-input", "pull-request"]) {
-    assert.match(block(id), /\n {4}needs: (choose|\[choose, [^\]]+\])\n/, id);
-    const runsOn = /\n {4}runs-on: (.*)\n/.exec(block(id))[1];
-    const want =
-      id === "browser"
-        ? "matrix.os == 'ubuntu-latest' && needs.choose.outputs.runner || matrix.os"
-        : "needs.choose.outputs.runner";
-    assert.equal(runsOn, `\${{ ${want} }}`, id);
-  }
+test("route: every Linux job carries the same expression, and no choose job is left", () => {
+  for (const id of ROUTED) assert.equal(runsOn(id), want(id), id);
+  assert.ok(!ids.includes("choose"));
+  assert.doesNotMatch(yml, /needs\.choose|needs: choose|needs: \[[^\]]*\bchoose\b/);
+  // matrix.os stays ubuntu-latest, so the browser job's name does not change with the runner.
   for (const list of block("browser").matchAll(/'(\[\s*\{[^']*\])'/g))
     for (const entry of JSON.parse(list[1])) assert.equal(entry.os, HOSTED);
-  // The nightly and a plain run by hand have no choose job, and ci passed runs even in a cancelled run.
-  for (const id of ["macos-commit", "macos-passed", "ci-passed"])
-    assert.match(block(id), /\n {4}runs-on: ubuntu-latest\n/, id);
 });
 
-test("choose: the required checks, and its own, keep their names", () => {
+test("route: ci passed, the macOS jobs and Windows stay on GitHub's runners", () => {
+  for (const id of ["ci-passed", "macos-commit", "macos-passed"]) assert.equal(runsOn(id), HOSTED, id);
+  assert.equal(runsOn("windows"), "windows-latest");
+  for (const id of ["check-macos", "macos"]) {
+    assert.match(runsOn(id), /'macos-latest' \}\}$/, id);
+    assert.doesNotMatch(runsOn(id), new RegExp(LABEL), id);
+  }
+  // Every job is one or the other: a new job has to be placed here.
+  const placed = [...ROUTED, "ci-passed", "macos-commit", "macos-passed", "windows", "check-macos", "macos"];
+  assert.deepEqual([...ids].sort(), placed.sort());
+  assert.equal(yml.split(LABEL).length - 1, ROUTED.length + 1, "the label only in the routed jobs and the comment");
+});
+
+test("route: the expression sends only this repository's push to main and own pull request", () => {
+  const cases = [
+    ["own push to main", {}, LABEL],
+    ["push to another branch", { ref: "refs/heads/other" }, HOSTED],
+    ["a fork's own push to its main", { repo: "someone/turno" }, HOSTED],
+    ["same-repo pull request", { event: "pull_request", ref: "refs/pull/1/merge" }, LABEL],
+    ["fork pull request", { event: "pull_request", head: "someone/turno" }, HOSTED],
+    ["pull request whose head repository is gone", { event: "pull_request", head: null }, HOSTED],
+    ["dependabot pull request", { event: "pull_request", user: "dependabot[bot]" }, HOSTED],
+    ["Dependabot pull request", { event: "pull_request", user: "Dependabot[bot]" }, HOSTED],
+    ["merge_group", { event: "merge_group", ref: "refs/heads/gh-readonly-queue/main/pr-1" }, HOSTED],
+    ["workflow_dispatch", { event: "workflow_dispatch" }, HOSTED],
+    ["schedule", { event: "schedule" }, HOSTED],
+    ["route unset", { route: null }, HOSTED],
+    ["route empty", { route: "" }, HOSTED],
+    ["route hosted", { route: "hosted" }, HOSTED],
+    // GitHub's == ignores case: a mixed-case value routes as self-hosted does (docs/RELEASING.md).
+    ["route Self-Hosted", { route: "Self-Hosted" }, LABEL],
+    ["route self-hosted with a space", { route: "self-hosted " }, HOSTED],
+  ];
+  for (const [what, fields, runner] of cases) {
+    for (const id of ["check", "browser"])
+      assert.equal(evaluate(want(id).slice(4, -3), run(fields)), runner, `${id}: ${what}`);
+  }
+  assert.equal(evaluate(want("browser").slice(4, -3), run({ os: "macos-latest" })), "macos-latest");
+});
+
+test("route: the required checks keep their names", () => {
   const names = [...yml.matchAll(/^ {4}name: (.*)$/gm)].map((m) => m[1]);
   for (const name of ["check (ubuntu-latest, node ${{ matrix.node }})", "turno-input (linux)", "pull request rules"])
     assert.ok(names.includes(name), name);
   assert.match(block("check"), /\n {8}node: \[22, 24, 26\]\n/);
-  assert.match(block("choose"), /\n {4}name: choose linux runner\n/);
 });

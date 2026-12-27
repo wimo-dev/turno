@@ -164,15 +164,16 @@ test("sweep: tick one cancels a run stuck on the label, tick two runs a pull req
   assert.deepEqual(byJob([skippedJob, { ...done, id: 2 }]), [7]);
 });
 
-test("sweep: reads the heartbeat as the chooser does, with a strict UTC timestamp", () => {
+test("sweep: reads the heartbeat with a strict UTC timestamp", () => {
   // The fixture has the exact shape the box writes: to the second, with a Z.
   assert.match(beat(5), /^\{"ts":"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z","state":"ready","free":6,"slots":6\}$/);
   assert.deepEqual(readHeartbeat(beat(HEARTBEAT_MAX_AGE), NOW), { up: true, age: HEARTBEAT_MAX_AGE });
-  for (const [what, heartbeat, , up] of HEARTBEATS) assert.equal(readHeartbeat(heartbeat, NOW).up, up, what);
-  // An impossible day reads as no timestamp at all, as date -d refuses it; so does a state outside
-  // the five while the ts is fresh. Stale past CANCEL_AFTER, it keeps its age.
+  for (const [what, heartbeat, up] of HEARTBEATS) assert.equal(readHeartbeat(heartbeat, NOW).up, up, what);
+  // An impossible day reads as no timestamp at all; so does a state outside the five while the ts
+  // is fresh. Stale past CANCEL_AFTER, it keeps its age.
   for (const ts of IMPOSSIBLE_DAYS)
     assert.equal(readHeartbeat(JSON.stringify({ ts, state: "ready", free: 6 }), NOW).age, null, ts);
+  assert.equal(CANCEL_AFTER, 780);
   for (const state of UNKNOWN_STATES) {
     assert.equal(readHeartbeat(stated(CANCEL_AFTER, state), NOW).age, null, String(state));
     assert.equal(readHeartbeat(stated(CANCEL_AFTER + 1, state), NOW).age, CANCEL_AFTER + 1, String(state));
@@ -273,7 +274,7 @@ test("sweep: no API call while the box is up or long off; otherwise the cheap li
   assert.match(held.error, /cannot be read/);
 });
 
-test("sweep: ci-retry.yml runs it on a schedule, with the heartbeat, the label and limits of ci.yml", () => {
+test("sweep: ci-retry.yml runs it on a schedule, with the heartbeat, and ci.yml routes to its label", () => {
   const retry = readFileSync(new URL("../.github/workflows/ci-retry.yml", import.meta.url), "utf8");
   const ci = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
   const sweep = retry.slice(retry.indexOf("\n  sweep:\n"));
@@ -292,8 +293,8 @@ test("sweep: ci-retry.yml runs it on a schedule, with the heartbeat, the label a
   const own = grants(sweep);
   assert.deepEqual(own, ["actions: write", "checks: read", "contents: read"]);
   for (const grant of own) assert.ok(grants(retry.slice(0, retry.indexOf("\n  sweep:\n"))).includes(grant), grant);
-  assert.match(
-    ci,
-    new RegExp(`OWN_REPO=wimo-dev/turno LABEL=${LINUX_LABEL} FALLBACK=ubuntu-latest MAX_AGE=${HEARTBEAT_MAX_AGE}\\n`),
+  assert.ok(
+    ci.includes(` && '${LINUX_LABEL}' || 'ubuntu-latest' }}`),
+    "ci.yml's route sends jobs to the sweep's label",
   );
 });
