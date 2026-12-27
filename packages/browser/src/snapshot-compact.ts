@@ -175,6 +175,18 @@ function splitLine(content: string): { key: string; quote?: "'" | '"'; colon: bo
   return undefined;
 }
 
+/**
+ * The role, name (as written, with its quotes) and attributes of one snapshot line's key, quoted
+ * or not; what follows the key's colon is never returned. Undefined for a line that is not an
+ * element (a comment, a text that does not parse).
+ */
+export function keyOfLine(line: string): { role: string; name?: string; attrs: string[] } | undefined {
+  const m = /^\s*- (.*)$/.exec(line);
+  if (!m) return undefined;
+  const split = splitLine(m[1]!);
+  return split ? parseKey(split.key) : undefined;
+}
+
 function parseLine(content: string): SnapNode {
   const split = splitLine(content);
   const key = split ? parseKey(split.key) : undefined;

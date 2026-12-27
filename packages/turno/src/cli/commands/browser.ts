@@ -118,6 +118,16 @@ function flagValue(args: string[], flag: string): string | undefined {
   return undefined;
 }
 
+/** The value of the last `--flag v` or `--flag=v` in `args`: the one turno-browser-mcp keeps. */
+function lastFlagValue(args: readonly string[], flag: string): string | undefined {
+  let value: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === flag) value = args[i + 1];
+    else if (args[i]!.startsWith(`${flag}=`)) value = args[i]!.slice(flag.length + 1);
+  }
+  return value;
+}
+
 /**
  * The mcp.toml servers that run turno-browser-mcp for an identity, for the doctor's check of
  * `exclusive` against the identity's `sharing`. An unreadable mcp.toml gives none (`turno doctor`
@@ -138,7 +148,7 @@ export function servedIdentities(env: NodeJS.ProcessEnv): ServedIdentity[] {
     if (!runs || !identity) continue;
     const sharing = flagValue(server.args, "--sharing");
     // The flag wins over the server's environment, as turno-browser-mcp reads them.
-    const nearest = flagValue(server.args, "--nearest") ?? server.env.TURNO_BROWSER_NEAREST;
+    const nearest = lastFlagValue(server.args, "--nearest") ?? server.env.TURNO_BROWSER_NEAREST;
     out.push({
       name,
       identity: identity.replace(/^browser:/, ""),

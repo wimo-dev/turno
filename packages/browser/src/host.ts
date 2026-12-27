@@ -132,7 +132,7 @@ import { NavigationGuard } from "./policy-guard.js";
 import { PaceGate } from "./pace-gate.js";
 import { PaceRoute, paceLines, tagSource, untag } from "./pace-route.js";
 import { FlowRecorder, type PendingStep } from "./recorder.js";
-import { DEFAULT_ACTION_TIMEOUT_MS, type Deadline, TargetReads } from "./target-read.js";
+import { DEFAULT_ACTION_TIMEOUT_MS, type Deadline, TargetReads, within } from "./target-read.js";
 import { writesSettled } from "./write-queue.js";
 import { DIALOG_NOTE, Recording, changesNothing, engineMoves, tracesTmpDir } from "./recordings.js";
 import { capOutputFolders } from "./output-cap.js";
@@ -2448,7 +2448,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       if (result.isError) this.deltas.forget(session ?? DIRECT_SESSION);
       else result = this.withChanges(session, name, args, result);
     }
-    if (this.host.nearest && !result.isError) this.seenRefs.saw(session ?? DIRECT_SESSION, textOf(result));
+    // Every ref the session is shown, a failed batch's snapshot and a list of nearest elements too.
+    if (this.host.nearest) this.seenRefs.saw(session ?? DIRECT_SESSION, textOf(result));
     if (this.touchesBrowser(name)) {
       // A person step is the person's time, not the agent's run.
       if (name === HUMAN_STEP_TOOL) this.runs.reset();
@@ -4678,8 +4679,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const key = session ?? DIRECT_SESSION;
     const wanted = wantedOf(target, (ref) => this.seenRefs.get(key, ref));
     if (!wanted) return result;
-    const page = await this.currentPageOf(key).catch(() => undefined);
-    if (!page) return result;
+    // The page too comes within the time: a browser still starting, or a tab another session
+    // holds, gives no list.
+    const page = await within(this.currentPageOf(key), until).catch(() => undefined);
+    if (!page || page === "late") return result;
     const block = nearestBlock(await nearestOnPage(page, wanted, target, until));
     if (!block) return result;
     return withTrailer(result, NEAREST_HEADING, block, "nearest", json);

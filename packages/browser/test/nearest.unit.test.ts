@@ -49,6 +49,16 @@ describe("SeenRefs", () => {
     expect(seen.get("a", "e99")).toBeUndefined();
   });
 
+  it("reads quoted keys and snapshots in JSON, and never a line without a ref", () => {
+    const seen = new SeenRefs();
+    seen.saw("a", `- 'button "Save: cart" [ref=e1]'\n- "link \\"Help\\" [ref=e2]": value\n- button "No ref"`);
+    expect(seen.get("a", "e1")).toEqual({ role: "button", name: "Save: cart" });
+    expect(seen.get("a", "e2")).toEqual({ role: "link", name: "Help" });
+    seen.saw("a", JSON.stringify({ snapshot: [{ role: "button", name: "Pay", ref: "e3", children: [{ role: "link", ref: "f1e4" }] }] }));
+    expect(seen.get("a", "e3")).toEqual({ role: "button", name: "Pay" });
+    expect(seen.get("a", "f1e4")).toEqual({ role: "link" });
+  });
+
   it("never keeps what a field holds", () => {
     const seen = new SeenRefs();
     seen.saw("a", BEFORE);
@@ -68,6 +78,8 @@ describe("wantedOfSelector", () => {
     ['[aria-label="Close dialog"]', { name: "Close dialog" }],
     ['input[placeholder="Search"]', { name: "Search" }],
     ["#sign-in-button", { name: "sign in button" }],
+    ["text=Buy (USD)", { name: "Buy (USD)" }],
+    ['text="Buy [now]"', { name: "Buy [now]" }],
     ["button#loginButton", { role: "button", name: "login Button" }],
   ])("%s", (selector, wanted) => {
     expect(wantedOfSelector(selector)).toEqual(wanted);
@@ -175,6 +187,16 @@ describe("nearestOnPage", () => {
     }
   });
 
+  it("keeps to its time on a huge page, and lists nothing once the time is gone", async () => {
+    const huge = Array.from({ length: 15_000 }, (_, i) => `- button "Save cart" [ref=e${i + 1}]`).join("\n");
+    const wanted = { role: "button", name: "Save cart ".repeat(200) };
+    const started = Date.now();
+    const near = await nearestOnPage(fakePage(huge, 0), wanted, "e0");
+    expect(Date.now() - started).toBeLessThan(NEAREST_MS + 100);
+    expect(near.candidates.length).toBeLessThanOrEqual(3);
+    expect(nearestIn(huge, wanted, "e0", Date.now() - 1).candidates).toEqual([]);
+  });
+
   it("takes no snapshot when there is nothing to look for or no time left", async () => {
     const page = fakePage(AFTER, 0);
     expect((await nearestOnPage(page, { role: "button" }, undefined)).candidates).toEqual([]);
@@ -194,8 +216,12 @@ describe("missingTarget", () => {
     expect(missingTarget(error)).toBe(target);
   });
 
-  it("names nothing for another error", () => {
+  it("names nothing for another error, nor for a not-found line that is not the error", () => {
     expect(missingTarget("ELEMENT_COVERED: the button is under a banner")).toBeUndefined();
+    expect(missingTarget('Error: "abc" and "text=Buy" does not match any elements.')).toBeUndefined();
+    expect(
+      missingTarget("### Error\nTimeout 5000ms exceeded.\n### Page\nRef e9 not found in the current page snapshot."),
+    ).toBeUndefined();
   });
 
   it("goes with what the session was shown of a ref, and with the selector's words otherwise", () => {

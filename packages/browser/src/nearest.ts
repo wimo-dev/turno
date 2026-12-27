@@ -1,5 +1,5 @@
 import type { Page } from "patchright-core";
-import { type SnapNode, parseSnapshot, refOf } from "./snapshot-compact.js";
+import { keyOfLine } from "./snapshot-compact.js";
 import { within } from "./target-read.js";
 
 /**
@@ -84,24 +84,47 @@ function unquote(name: string | undefined): string | undefined {
   }
 }
 
-function* walk(nodes: readonly SnapNode[]): Generator<SnapNode> {
-  for (const node of nodes) {
-    yield node;
-    yield* walk(node.children);
-  }
-}
-
 /** Most refs `SeenRefs` keeps per session; the oldest go first. */
 const SEEN_MAX = 20_000;
 
-/** A line of a snapshot or of its changes that names an element with a ref. */
-const REF_LINE = /^\s*- ([a-z][a-zA-Z-]*)(?: ("(?:[^"\\\n]|\\.)*"))?((?: \[[^\]\n]*\])*)/gm;
-const REF_IN_ATTRS = /\[ref=((?:f\d+)?e\d+)\]/;
+const REF_ATTR = /^\[ref=((?:f\d+)?e\d+)\]$/;
+
+/** An element a snapshot line names: its ref, role and plain name. Never what follows the key's colon. */
+export interface RefLine {
+  ref: string;
+  role: string;
+  name?: string;
+}
+
+/** The element of one snapshot line, quoted key or not, when it has a ref. */
+export function refLine(line: string): RefLine | undefined {
+  const key = keyOfLine(line);
+  if (!key) return undefined;
+  let ref: string | undefined;
+  for (const a of key.attrs) ref ??= REF_ATTR.exec(a)?.[1];
+  if (!ref) return undefined;
+  const name = unquote(key.name);
+  return { ref, role: key.role, ...(name ? { name } : {}) };
+}
+
+/** The elements of a snapshot in JSON (`ariaSnapshotJSON`): the nodes with a string role and ref. */
+function* jsonRefs(node: unknown, depth = 0): Generator<RefLine> {
+  if (depth > 200 || !node || typeof node !== "object") return;
+  if (Array.isArray(node)) {
+    for (const n of node) yield* jsonRefs(n, depth + 1);
+    return;
+  }
+  const n = node as Record<string, unknown>;
+  if (typeof n.ref === "string" && REF.test(n.ref) && typeof n.role === "string")
+    yield { ref: n.ref, role: n.role, ...(typeof n.name === "string" && n.name ? { name: n.name } : {}) };
+  for (const v of Object.values(n)) if (v && typeof v === "object") yield* jsonRefs(v, depth + 1);
+}
 
 /**
- * The role and name of every ref each session was shown, in a snapshot or in the changes after
- * an action, so a ref of an element that has since gone can still be told. Only the key of a
- * line is read (role, quoted name, ref): never what follows its colon.
+ * The role and name of every ref each session was shown, in a snapshot (YAML or JSON), in the
+ * changes after an action, or in a list of nearest elements, so a ref of an element that has since
+ * gone can still be told. Only the key of a line is read (role, quoted name, ref): never what
+ * follows its colon.
  */
 export class SeenRefs {
   private readonly seen = new Map<string, Map<string, Wanted>>();
@@ -109,14 +132,24 @@ export class SeenRefs {
   /** A result the session got: remembers the refs its text names. */
   saw(session: string, text: string): void {
     let refs = this.seen.get(session);
-    for (const m of text.matchAll(REF_LINE)) {
-      const ref = REF_IN_ATTRS.exec(m[3] ?? "")?.[1];
-      if (!ref) continue;
+    const keep = (line: RefLine) => {
       refs ??= new Map();
-      const name = unquote(m[2]);
-      refs.delete(ref);
-      refs.set(ref, { role: m[1]!, ...(name ? { name } : {}) });
+      refs.delete(line.ref);
+      refs.set(line.ref, { role: line.role, ...(line.name ? { name: line.name } : {}) });
       if (refs.size > SEEN_MAX) refs.delete(refs.keys().next().value!);
+    };
+    const trimmed = text.trimStart();
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      try {
+        for (const line of jsonRefs(JSON.parse(trimmed))) keep(line);
+      } catch {
+        /* not JSON after all: read its lines */
+      }
+    }
+    for (const raw of text.split("\n")) {
+      if (!raw.includes("[ref=")) continue;
+      const line = refLine(raw);
+      if (line) keep(line);
     }
     if (refs?.size) this.seen.set(session, refs);
   }
@@ -178,21 +211,24 @@ export function wantedOfSelector(selector: string): Wanted | undefined {
     const tag = /^([a-z][a-z0-9]*)\b/i.exec(s)?.[1]?.toLowerCase();
     if (tag && Object.hasOwn(TAG_ROLES, tag)) role = TAG_ROLES[tag];
   }
+  // A `text=` selector is its text whole: quoted (`text="Buy (USD)"`), or the rest of the selector.
+  const text = /^(?:internal:)?text=(.*)$/is.exec(s)?.[1]?.trim();
+  if (text) {
+    const quoted = /^(["'])((?:\\.|(?!\1).)*)\1[is]?$/.exec(text);
+    name = (quoted ? quoted[2]!.replace(/\\(.)/g, "$1") : text).trim() || undefined;
+  }
   const patterns: RegExp[] = [
     new RegExp(String.raw`\[name=${ARG}[is]?\]`, "i"),
-    new RegExp(String.raw`^(?:internal:)?text=${ARG}`, "i"),
     new RegExp(String.raw`:(?:has-text|text|text-is)\(${ARG}\)`, "i"),
     new RegExp(String.raw`\[(?:aria-label|title|placeholder|alt)=${ARG}\]`, "i"),
   ];
-  for (const re of patterns) {
+  for (const re of text ? [] : patterns) {
     const m = re.exec(s);
     if (m) {
       name = argOf(m, 1);
       if (name) break;
     }
   }
-  // A role selector's name is the first pattern; a bare `text=` takes the rest of the selector.
-  if (!name && /^(?:internal:)?text=/i.test(s)) name = s.replace(/^(?:internal:)?text=/i, "").trim() || undefined;
   if (!name) {
     const id = /#([A-Za-z][\w-]*)/.exec(s)?.[1];
     if (id) name = wordsOfId(id) || undefined;
@@ -201,7 +237,10 @@ export function wantedOfSelector(selector: string): Wanted | undefined {
   return { ...(role ? { role } : {}), name };
 }
 
-const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+/** The longest part of a name compared: a longer name is cut there, so one comparison stays short. */
+const NAME_CHARS = 120;
+
+const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim().slice(0, NAME_CHARS);
 
 function bigrams(s: string): Map<string, number> {
   const out = new Map<string, number>();
@@ -212,20 +251,34 @@ function bigrams(s: string): Map<string, number> {
   return out;
 }
 
-/** How alike two names are, from 0 to 1: the Dice coefficient of their bigrams, case and spacing aside. */
-export function similarity(a: string, b: string): number {
-  const x = norm(a);
-  const y = norm(b);
-  if (x === y) return 1;
-  if (x.length < 2 || y.length < 2) return 0;
-  const bx = bigrams(x);
-  const by = bigrams(y);
+/** A name ready to compare: normalized and cut (`NAME_CHARS`), with its bigrams. */
+interface Prepared {
+  text: string;
+  pairs: Map<string, number>;
+}
+
+function prepare(name: string): Prepared {
+  const text = norm(name);
+  return { text, pairs: bigrams(text) };
+}
+
+function alike(x: Prepared, y: Prepared): number {
+  if (x.text === y.text) return 1;
+  if (x.text.length < 2 || y.text.length < 2) return 0;
+  const [few, many] = x.pairs.size <= y.pairs.size ? [x.pairs, y.pairs] : [y.pairs, x.pairs];
   let common = 0;
-  for (const [pair, n] of bx) common += Math.min(n, by.get(pair) ?? 0);
-  const dice = (2 * common) / (x.length - 1 + (y.length - 1));
-  const shorter = x.length <= y.length ? x : y;
-  const longer = shorter === x ? y : x;
+  for (const [pair, n] of few) common += Math.min(n, many.get(pair) ?? 0);
+  const dice = (2 * common) / (x.text.length - 1 + (y.text.length - 1));
+  const [shorter, longer] = x.text.length <= y.text.length ? [x.text, y.text] : [y.text, x.text];
   return shorter.length >= CONTAINED_MIN && longer.includes(shorter) ? Math.max(dice, CONTAINED) : dice;
+}
+
+/**
+ * How alike two names are, from 0 to 1: the Dice coefficient of their bigrams, case and spacing
+ * aside, over their first `NAME_CHARS` characters.
+ */
+export function similarity(a: string, b: string): number {
+  return alike(prepare(a), prepare(b));
 }
 
 function why(wanted: Wanted, role: string, sim: number): string {
@@ -237,26 +290,32 @@ function why(wanted: Wanted, role: string, sim: number): string {
   return sameName ? `same name, ${other}` : `${other}, ${alike}`;
 }
 
+/** How many lines `nearestIn` reads between two looks at the clock. */
+const CLOCK_EVERY = 256;
+
 /**
  * The elements of `yaml` (an aria snapshot of the page now) nearest to `wanted`, best first, at
  * most `MAX_CANDIDATES`. Only elements with a ref and a name count; `exclude` (the ref that was
- * not found) never does.
+ * not found) never does. Past `until` it stops and finds nothing: a late list is no list.
  */
-export function nearestIn(yaml: string, wanted: Wanted, exclude?: string): Nearest {
-  const target = wanted.name;
-  if (!target) return { candidates: [], more: 0 };
+export function nearestIn(yaml: string, wanted: Wanted, exclude?: string, until = Infinity): Nearest {
+  const none: Nearest = { candidates: [], more: 0 };
+  if (!wanted.name) return none;
+  const target = prepare(wanted.name);
   const found: Candidate[] = [];
-  for (const node of walk(parseSnapshot(yaml))) {
-    if (!node.parsed) continue;
-    const ref = refOf(node);
-    if (!ref || ref === exclude) continue;
-    const name = unquote(node.name);
-    if (!name) continue;
-    const sim = similarity(target, name);
+  const lines = yaml.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    if (i % CLOCK_EVERY === 0 && Date.now() > until) return none;
+    const raw = lines[i]!;
+    if (!raw.includes("[ref=")) continue;
+    const line = refLine(raw);
+    if (!line?.name || line.ref === exclude) continue;
+    const sim = alike(target, prepare(line.name));
     if (sim < FLOOR) continue;
-    const score = sim + (wanted.role && wanted.role === node.role ? ROLE_WEIGHT : 0);
-    found.push({ ref, role: node.role, name, reason: why(wanted, node.role, sim), score });
+    const score = sim + (wanted.role && wanted.role === line.role ? ROLE_WEIGHT : 0);
+    found.push({ ref: line.ref, role: line.role, name: line.name, reason: why(wanted, line.role, sim), score });
   }
+  if (Date.now() > until) return none;
   // Best first; the page's order among equals (Array.prototype.sort is stable).
   found.sort((a, b) => b.score - a.score);
   const candidates = found.slice(0, MAX_CANDIDATES);
@@ -276,23 +335,26 @@ export function nearestBlock(nearest: Nearest): string | undefined {
   return lines.join("\n");
 }
 
-/** The errors that say a target is not on the page, with the target in them. */
+/** The errors that say a target is not on the page, with the target in them: one line each. */
 const MISSING: readonly RegExp[] = [
-  /Ref ((?:f\d+)?e\d+) not found in the current page snapshot/,
-  /No element on the page has the ref ((?:f\d+)?e\d+) now/,
-  /"(.+)" does not match any elements/,
-  /No element matches (.+) on the page now/,
+  /^Ref ((?:f\d+)?e\d+) not found in the current page snapshot\./,
+  /^No element on the page has the ref ((?:f\d+)?e\d+) now\./,
+  /^"(.+)" does not match any elements\.?$/,
+  /^No element matches (.+) on the page now \(/,
   // `diagnose.ts`: the element went while the action waited for it.
-  /Could not (?:click|hover over|type into|select an option in|drag|act on) (.+?): the element is no longer on the page/,
+  /^(?:ELEMENT_GONE: )?Could not (?:click|hover over|type into|select an option in|drag|act on) (.+?): the element is no longer on the page\.$/,
 ];
 
 /**
  * The target an error says is not on the page: a ref, or the selector as the agent wrote it.
- * Undefined for any other error.
+ * Only the error itself is read: the first line of its `### Error` section, or the first line of
+ * a result without one. Undefined for any other error.
  */
-export function missingTarget(error: string): string | undefined {
+export function missingTarget(result: string): string | undefined {
+  const at = result.indexOf("### Error\n");
+  const first = (at >= 0 ? result.slice(at + "### Error\n".length) : result).split("\n")[0]!.trim();
   for (const re of MISSING) {
-    const m = re.exec(error);
+    const m = re.exec(first);
     if (m) return m[1];
   }
   return undefined;
@@ -327,7 +389,7 @@ export async function nearestOnPage(
     // A late snapshot that fails later is nobody's error.
     taken.catch(() => {});
     const yaml = await within(taken, until);
-    return yaml === "late" ? none : nearestIn(yaml, wanted, exclude);
+    return yaml === "late" ? none : nearestIn(yaml, wanted, exclude, until);
   } catch {
     return none;
   }
