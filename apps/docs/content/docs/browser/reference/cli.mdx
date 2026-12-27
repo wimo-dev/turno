@@ -521,7 +521,8 @@ for the identity when it needs the browser.
 ```text
 Usage:
   turno-browser vault add <identity> <site> --url <sign-in page> [--url
-      <url>]... [--username-stdin] [--totp] [--field <name>]... [--dry-run]
+      <url>]... [--username-stdin] [--totp] [--field <name>]... [--replace
+      [--yes]] [--dry-run]
     store a site's username, password, optional TOTP secret and extra fields
     (asked, or on stdin)
   turno-browser vault list <identity> [--json]
@@ -551,6 +552,12 @@ password it fills, and fills none when two match: the agent then names it by ref
 select gets the option whose value or label is the stored value.
 --username <name> still works, with a warning: any user of the machine can read a command's
 arguments in the process list.
+Adding a site the vault holds already changes only what the command sets: its passkeys, TOTP
+secret and other fields stay. --replace writes the username, password, TOTP secret and fields
+anew, and the passkeys still stay (vault passkey rm removes them). When it drops a TOTP secret
+or a field it names it and needs a yes on the terminal, or --yes. An item that cannot be read is
+never taken for an empty one: vault add stores nothing, and --replace writes it anew after the
+same yes, dropping everything it holds.
 
 Examples:
   $ turno-browser vault add work github --url https://github.com/login --totp
@@ -568,7 +575,8 @@ Examples:
 ```text
 Usage:
   turno-browser vault add <identity> <site> --url <sign-in page> [--url
-      <url>]... [--username-stdin] [--totp] [--field <name>]... [--dry-run]
+      <url>]... [--username-stdin] [--totp] [--field <name>]... [--replace
+      [--yes]] [--dry-run]
     store a site's username, password, optional TOTP secret and extra fields
     (asked, or on stdin)
 
