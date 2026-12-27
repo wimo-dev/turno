@@ -145,6 +145,31 @@ export const TASKS = [
     },
   },
   {
+    id: "redraw",
+    start: "/redraw",
+    goal: "Apply the coupon SAVE10 to the cart, then save the cart.",
+    title: "Act on a ref the page has since drawn again: read the not-found error, find the new button, retry",
+    async run({ agent, site }) {
+      await agent.must("browser_navigate", { url: `${site.url}/redraw` });
+      const snap = await agent.must("browser_snapshot");
+      await agent.must("browser_type", { target: refOf(snap, "textbox", "Coupon"), text: "SAVE10" });
+      await agent.must("browser_click", { target: refOf(snap, "button", "Apply coupon") });
+      await agent.must("browser_wait_for", { text: "Coupon applied" });
+      // The save button of the first snapshot is gone: the page drew its actions again.
+      const first = await agent.call("browser_click", { target: refOf(snap, "button", "Save cart") });
+      if (first.error) {
+        // With --nearest on the error names the button that took its place; without, a new snapshot does.
+        const near = /^### Nearest on the page\n- button "Save changes" \[ref=([a-z0-9]+)\]/m.exec(first.text)?.[1];
+        const target = near ?? refOf(await agent.must("browser_snapshot"), "button", "Save changes");
+        await agent.must("browser_click", { target });
+      }
+      await agent.must("browser_wait_for", { text: "Cart saved" });
+    },
+    async check({ site }) {
+      return expectBody(await received(site, "redraw"), { saved: true, coupon: "SAVE10" });
+    },
+  },
+  {
     id: "slow",
     start: "/slow",
     goal: "Wait for the order total, then confirm the order.",

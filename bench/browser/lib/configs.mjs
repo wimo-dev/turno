@@ -40,6 +40,11 @@ export const BUILTIN = [
     description: "TURNO_BROWSER_SNAPSHOT=compact: compact snapshots, no changes on an action's result",
     env: { TURNO_BROWSER_SNAPSHOT: "compact" },
   },
+  {
+    name: "nearest-on",
+    description: "TURNO_BROWSER_NEAREST=on: a not-found error lists the elements nearest to its target",
+    env: { TURNO_BROWSER_NEAREST: "on" },
+  },
   { name: "settle-100", description: 'identity.json "settle": "100ms"', identity: { settle: "100ms" } },
   {
     name: "settle-0",

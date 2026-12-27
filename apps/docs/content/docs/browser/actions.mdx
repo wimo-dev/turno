@@ -363,6 +363,28 @@ would drop the text without a sign. A field in a frame or in a shadow root, open
 as a text field. A chord with such a character (`Shift+é`) still fails, and read mode presses the
 character as before.
 
+### A target that is not on the page
+
+An action on a ref from an older snapshot, or on a selector that matches nothing, fails with
+`ELEMENT_GONE`: the page drew the element again, renamed it, or removed it. With `--nearest on` in
+the server's args (or `TURNO_BROWSER_NEAREST=on` in its environment), that error also lists up to 3
+elements of the page now whose role and accessible name come nearest to what the target named,
+each with its ref and the reason it is listed:
+
+```
+### Nearest on the page
+- button "Save changes" [ref=e31]: same role, name 53% alike
+- button "Sign in" [ref=e33]: same name, a button, not a link
+```
+
+What the target named comes from the results the session got: the role and name a ref had the
+last time a snapshot or the changes after an action showed it, or the text a selector names
+(`text=`, `role=...[name=...]`, `:has-text()`, `aria-label`, `title`, `placeholder`, an id). The
+page's elements come from one page snapshot, taken only on that error and limited to 500 ms; when
+the page does not answer in time, the error comes back without the list. Names are compared by
+their pairs of letters, and only role, name and ref are shown, never the value of a field. It is
+off by default; `turno browser doctor` and `turno browser show <id>` say when a server has it on.
+
 ### Dialogs and calls that do not finish
 
 A page that shows a dialog (`alert`, `confirm`, `prompt`) runs no script until it is answered.

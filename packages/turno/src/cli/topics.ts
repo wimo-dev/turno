@@ -78,6 +78,10 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         "full: turno-browser returns page snapshots as Playwright writes them; compact: no changes on an action's result (default: compact, a table of contents for a long page, and an action that stays on the page answers with what changed)",
       ],
       [
+        "TURNO_BROWSER_NEAREST",
+        "on: an error for a target that is not on the page also lists up to 3 elements of the page now with a similar role and name, each with its ref, from one page snapshot of at most 500 ms; never a field's value (default: off; turno-browser-mcp --nearest wins)",
+      ],
+      [
         "TURNO_BROWSER_PAGE_SCRIPTS",
         "on: turno-browser also lists browser_evaluate_page, which runs a function in the page's own context, where its globals and functions are (default: off; an identity with consent lists it too)",
       ],

@@ -183,6 +183,35 @@ test("a task's identity keys sit under the configuration's, and the slow task tu
   assert.equal(taskConfig(plain, form), plain);
 });
 
+test("the redraw task retries on the ref the not-found error lists, else on a new snapshot", async () => {
+  const redraw = TASKS.find((t) => t.id === "redraw");
+  const snap = `- textbox "Coupon" [ref=e5]\n- button "Apply coupon" [ref=e6]\n- button "Save cart" [ref=e7]`;
+  const runWith = async (error) => {
+    const calls = [];
+    const agent = {
+      async must(tool, args = {}) {
+        calls.push([tool, args.target ?? args.text ?? args.url ?? ""]);
+        return tool === "browser_snapshot" ? (calls.length > 2 ? '- button "Save changes" [ref=e40]' : snap) : "";
+      },
+      async call(tool, args = {}) {
+        calls.push([tool, args.target]);
+        return { error: true, text: error };
+      },
+    };
+    await redraw.run({ agent, site: { url: "http://127.0.0.1:1" } });
+    return calls.slice(5).map(([tool, target]) => `${tool} ${target}`);
+  };
+  const gone = "### Error\nRef e7 not found in the current page snapshot. Try capturing new snapshot.";
+  const listed = `${gone}\n### Nearest on the page\n- button "Save changes" [ref=e31]: same role, name 53% alike`;
+  assert.deepEqual(await runWith(listed), ["browser_click e7", "browser_click e31", "browser_wait_for Cart saved"]);
+  assert.deepEqual(await runWith(gone), [
+    "browser_click e7",
+    "browser_snapshot ",
+    "browser_click e40",
+    "browser_wait_for Cart saved",
+  ]);
+});
+
 test("an optional identity key a build does not know is dropped; any other unknown key is not", () => {
   const identity = { lastClick: false, settle: "0" };
   assert.deepEqual(withoutOptional(identity, ["lastClick"], 'identity.json: unknown key "lastClick"'), { settle: "0" });

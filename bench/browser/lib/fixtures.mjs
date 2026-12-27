@@ -214,6 +214,36 @@ document.getElementById('download').onclick = async () => {
 };`,
     ),
 
+  // A cart that draws its actions again once a coupon applies, a moment after the click: the
+  // refs an agent took before (the "Save cart" button) name elements that are gone, and the
+  // button that saves now is "Save changes".
+  "/redraw": () =>
+    page(
+      "Cart",
+      `<h1>Your cart</h1>
+<ul><li>Notebook, $12</li><li>Pen set, $8</li><li>Desk lamp, $30</li></ul>
+<p id="total">Total: $50</p>
+<label>Coupon <input id="coupon" autocomplete="off"></label>
+<button id="apply">Apply coupon</button>
+<div id="actions"><button id="save">Save cart</button> <button id="clear">Clear cart</button></div>
+<p id="out" role="status"></p>`,
+      `let coupon = '';
+document.getElementById('save').onclick = () => { document.getElementById('out').textContent = 'Apply the coupon first'; };
+document.getElementById('apply').onclick = () => {
+  coupon = document.getElementById('coupon').value.trim();
+  document.getElementById('out').textContent = 'Applying the coupon...';
+  setTimeout(() => {
+    document.getElementById('total').textContent = 'Total: $45';
+    document.getElementById('actions').innerHTML = '<button id="save2">Save changes</button> <button id="clear2">Clear cart</button>';
+    document.getElementById('out').textContent = 'Coupon applied';
+    document.getElementById('save2').onclick = async () => {
+      await ${submit("redraw", "{ saved: true, coupon }")};
+      document.getElementById('out').textContent = 'Cart saved';
+    };
+  }, 1500);
+};`,
+    ),
+
   "/slow": () =>
     page(
       "Checkout",
