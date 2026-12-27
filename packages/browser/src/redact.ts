@@ -329,9 +329,10 @@ const MAX_LIVE_VALUES = 512;
  */
 const ONE_PASS_FROM = 16_384;
 /**
- * Most UTF-16 code units of whole-value forms the one-pass search indexes (about 60 MB at most
- * while it builds). Past it (a few very long masked values), the text is searched value by value,
- * as with the setting off: the same result, without a search that could take the memory.
+ * Most UTF-16 code units of whole-value forms the one-pass search indexes: at most about 70 MB
+ * kept, and about 150 MB while it builds. Past it (a few very long masked values), the text is
+ * searched value by value, as with the setting off: the same result, without a search that could
+ * take the memory.
  */
 const ONE_PASS_BUDGET = 2_000_000;
 
