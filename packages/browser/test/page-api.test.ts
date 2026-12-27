@@ -452,22 +452,95 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
   });
 
   it("leaves out a change an action started for good once the next action is done with it", async () => {
-    const page = await browser.newPage();
     // `#start` makes the page's text change in every frame for good; `#other` does nothing.
-    await busySite(page, {
+    const site = {
       "/": `<p id="t">0</p><button id="start" onclick="let n = 0; const t = document.getElementById('t'); (function f() { t.textContent = ++n; requestAnimationFrame(f); })()">Start</button><button id="other">Other</button>`,
-    });
-    await page.goto("https://app.test/");
-    await page.evaluate(() => 0);
-    await settleAfter(page, () => page.click("#start"), { settle: 2_000 });
-    // The next action still counts the text as the action before it changed it.
-    await settleAfter(page, () => page.click("#other"), { settle: 2_000 });
-    // The one after leaves it out, as the page's own.
-    const reports: SettleReport[] = [];
-    await settleAfter(page, () => page.click("#other"), { settle: 2_000, onReport: (r) => reports.push(r) });
-    expect(reports[0]).toMatchObject({ outcome: "settled" });
-    expect(reports[0]!.ms).toBeLessThan(1_000);
-    await page.close();
+    };
+    /**
+     * What the utility world holds after a wait (`__turnoSample`, action-wait.ts): whether the
+     * action's sample saw the page for two frames before the action's input, the text changing in
+     * two of them (what its checks need to leave the text out), and whether the wait's checks
+     * kept the text as an action's own, which the next action then waits for. A check that ran
+     * without its sample (one that started too late) counts every change and keeps every part it
+     * saw change, the text included.
+     */
+    const marks = (page: Page) =>
+      page.evaluate(
+        () => {
+          const sample = (
+            globalThis as unknown as {
+              __turnoSample?: {
+                input?: boolean;
+                frames?: number;
+                parts?: WeakMap<Node, Map<string, { n: number }>>;
+                ownWrite?: WeakMap<Node, Set<string>>;
+              };
+            }
+          ).__turnoSample;
+          const t = document.getElementById("t");
+          return {
+            sampled:
+              sample?.input === true &&
+              (sample.frames ?? 0) >= 2 &&
+              t !== null &&
+              (sample.parts?.get(t)?.get("c")?.n ?? 0) >= 2,
+            kept: t !== null && sample?.ownWrite?.get(t)?.has("c") === true,
+          };
+        },
+        undefined,
+        { isolatedContext: true },
+      );
+    // A wait whose checks count every change keeps the text as its action's own, and the action
+    // after it waits for the text once more, by design. A starved runner gets there on either
+    // `#other` (its sample answers after `SAMPLE_WAIT_MS`), and the third wait then runs to its
+    // ceiling. The wall clock cannot tell such a round from one that proves the point; the marks
+    // can. So can a frame the renderer skipped: a sample that saw the text change in one frame
+    // only, or a second wait that saw no change for two ticks and settled. Such a round runs again
+    // on a fresh page. A sample that comes late only now and then hides behind those reruns here;
+    // the test of a click on a page that changes every frame ("ends a click on a page that
+    // changes every frame ...") reads its sample with no rerun and fails on it.
+    let last = "";
+    for (let round = 1; round <= 3; round++) {
+      const page = await browser.newPage();
+      await busySite(page, site);
+      await page.goto("https://app.test/");
+      await page.evaluate(() => 0);
+      // The first two waits use the default ceiling, which keeps three rounds well inside the
+      // test's time.
+      await settleAfter(page, () => page.click("#start"));
+      // Either way the first wait keeps the text as its action's own: it was still before. Only a
+      // renderer that showed no change at all until that ceiling misses it.
+      const first = await marks(page);
+      // The next action still counts the text as the action before it changed it, so its wait
+      // runs to its ceiling, and is done with it: its checks keep nothing of it.
+      const seconds: SettleReport[] = [];
+      await settleAfter(page, () => page.click("#other"), { onReport: (r) => seconds.push(r) });
+      const second = await marks(page);
+      // The one after leaves it out, as the page's own.
+      const thirds: SettleReport[] = [];
+      await settleAfter(page, () => page.click("#other"), { settle: 2_000, onReport: (r) => thirds.push(r) });
+      const third = await marks(page);
+      await page.close();
+      if (
+        !first.kept ||
+        !second.sampled ||
+        second.kept ||
+        seconds[0]?.outcome !== "unsettled" ||
+        !third.sampled ||
+        third.kept
+      ) {
+        last = `first ${JSON.stringify(first)}, second ${JSON.stringify(second)} and its wait ${seconds[0]?.outcome} in ${seconds[0]?.ms} ms, third ${JSON.stringify(third)} and its wait ${thirds[0]?.outcome} in ${thirds[0]?.ms} ms`;
+        continue;
+      }
+      // The third's checks had a sample and kept nothing: had they counted the text, they would
+      // have run to the 2 s ceiling. It settles in about 100 ms (`GRACE_MS`).
+      expect(thirds[0]).toMatchObject({ outcome: "settled" });
+      expect(thirds[0]!.ms).toBeLessThan(1_500);
+      return;
+    }
+    throw new Error(
+      `in 3 rounds no round had the last two waits on their samples with the text left out. The causes: a sample came late or saw the text change in one frame only; the second wait settled, after a skipped frame or because a check on its sample no longer counts what the first wait kept; a wait on its sample kept the text, which sample mode must not do for a part it saw change before the input; or the first wait kept nothing, or a mark these reads expect (\`__turnoSample\`, \`parts\`, \`ownWrite\`) is gone or renamed (last: ${last})`,
+    );
   });
 
   it("still waits for a part the action changes again after the one before it had changed it", async () => {
