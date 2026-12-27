@@ -14,20 +14,26 @@ on:
     types: [completed]
     branches: [main]
   schedule:
-    - cron: "*/10 * * * *" # the sweep: ci runs stuck on a stopped self-hosted Linux runner
+    - cron: "*/10 * * * *" # the sweep's second path, after the watcher's dispatch below
+  # The sweep by hand, or from the watcher on a separate machine: GitHub may delay or drop a
+  # scheduled run. No inputs, and only a dispatch on main runs the sweep. The retry job's condition
+  # starts with github.event_name == 'workflow_run', so it never runs on a dispatch.
+  workflow_dispatch:
 
 permissions: {}
 
-# One sweep at a time, the newest: a sweep only reads the state of the moment.
+# One sweep at a time, the newest, whether the schedule or a dispatch on main started it: a sweep
+# only reads the state of the moment. A schedule's ref is main, so the two share a group; a
+# dispatch on another branch gets its own, and a retry has its ci run's id.
 concurrency:
-  group: ci-retry-${{ github.event.workflow_run.id || 'sweep' }}
-  cancel-in-progress: ${{ github.event_name == 'schedule' }}
+  group: ci-retry-${{ github.event.workflow_run.id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
 
 jobs:
   retry:
     name: retry jobs that got no runner
     # 3 is MAX_ATTEMPTS of scripts/ci-green.mjs (scripts/ci-retry.test.mjs checks they match).
-    if: (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch') && github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    if: github.event_name == 'workflow_run' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch') && github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -53,13 +59,14 @@ jobs:
 
   sweep:
     name: move runs off a stale self-hosted Linux runner
-    if: github.event_name == 'schedule' && vars.LINUX_RUNNER_HEARTBEAT != ''
+    # Nothing here reads who started the run: its steps use this workflow's own token either way.
+    if: (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && vars.LINUX_RUNNER_HEARTBEAT != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: write # read ci's runs and jobs, cancel a stuck run and run a cancelled one again
       checks: read # read the note that says this sweep cancelled a run
-      contents: read # check out the script, from the default branch
+      contents: read # check out the script, from main: a schedule's ref, or a dispatch on main
     steps:
       - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
         with:

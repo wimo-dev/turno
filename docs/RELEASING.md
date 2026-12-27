@@ -102,20 +102,36 @@ would then read an organization variable of the same name, if there is one. A ho
 already created; see below for those.
 
 A run created while the route said `self-hosted` keeps its jobs on the label even if the box stops
-before it picks them up. For those, ci-retry's sweep, every ten minutes, cancels a ci run with a job
-queued 15 minutes or more on the label (after a heartbeat over 780 seconds old, or a state of
-`stuck`, `draining` or `stopping`). On a later tick it runs a cancelled pull request run again,
-once, while it is the newest of its branch, or a main push run while it is main's tip or a release
-waits on it; the rerun goes to GitHub's runners (to confirm: nobody has measured whether a rerun
-reads the route again or keeps its run's). A heartbeat it cannot read, including one whose state is
-none of the five while it is 780 seconds old or less, or one over 60 seconds ahead, cancels nothing
-and fails the sweep's run with the value. A `release --wait` on a commit whose run the sweep cancels
-fails at once: rerun that ci run (`gh run rerun <id>`), then the release's failed jobs; while the
-box is down, hold the route first if it still says `self-hosted` (that the rerun then goes to
-GitHub's runners is to confirm, as above). If the runner comes back before the sweep's next tick,
-nothing is run again: rerun the cancelled runs by hand. To turn the runner off for good, hold the
-route, stop the host and the watcher, and delete `LINUX_RUNNER_HEARTBEAT`, which also stops the
-sweep.
+before it picks them up. For those, ci-retry's sweep cancels a ci run with a job queued 15 minutes
+or more on the label (after a heartbeat over 780 seconds old, or a state of `stuck`, `draining` or
+`stopping`). On a later sweep it runs a cancelled pull request run again, once, while it is the
+newest of its branch, or a main push run while it is main's tip or a release waits on it; the rerun
+goes to GitHub's runners (to confirm: nobody has measured whether a rerun reads the route again or
+keeps its run's). A heartbeat it cannot read, including one whose state is none of the five while it
+is 780 seconds old or less, or one over 60 seconds ahead, cancels nothing and fails the sweep's run
+with the value. A `release --wait` on a commit whose run the sweep cancels fails at once: rerun that
+ci run (`gh run rerun <id>`), then the release's failed jobs; while the box is down, hold the route
+first if it still says `self-hosted` (that the rerun then goes to GitHub's runners is to confirm, as
+above). If the runner comes back before the next sweep, nothing is run again: rerun the cancelled
+runs by hand. To turn the runner off for good, hold the route, stop the host and the watcher, and
+delete `LINUX_RUNNER_HEARTBEAT`, which also stops the sweep.
+
+The watcher on the separate machine starts the sweep when a job has waited on the label for more
+than 15 minutes, the sweep's own threshold, so its first dispatch can cancel (a sweep cancels
+nothing while the heartbeat is 780 seconds old or less and its state is not `stuck`, `draining` or
+`stopping`). That dispatch opens a 60-minute follow-up window, counted from the dispatch. Inside it
+the watcher starts the sweep every 10 minutes, even when nothing waits, so a later sweep can rerun
+what an earlier one cancelled; that matches the sweep's own one-hour limit on reruns. A new dispatch
+caused by a waiting job restarts the window. Outside a window, with nothing waiting, the watcher
+starts nothing: the box stops when idle, so starting a sweep whenever it is not up would start about
+150 empty sweeps a day. GitHub's `*/10` cron is the second path, which GitHub may delay or drop
+under load. By hand, on main (a dispatch on another branch does not sweep):
+
+```sh
+gh workflow run ci-retry.yml --repo wimo-dev/turno
+```
+
+A sweep on main cancels the one before it, whether the schedule or a dispatch started each.
 
 ## Every change
 

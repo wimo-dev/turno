@@ -274,16 +274,37 @@ test("sweep: no API call while the box is up or long off; otherwise the cheap li
   assert.match(held.error, /cannot be read/);
 });
 
-test("sweep: ci-retry.yml runs it on a schedule, with the heartbeat, and ci.yml routes to its label", () => {
+test("sweep: ci-retry.yml runs it on a schedule and on a dispatch, with the heartbeat, and ci.yml routes to its label", () => {
   const retry = readFileSync(new URL("../.github/workflows/ci-retry.yml", import.meta.url), "utf8");
   const ci = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
   const sweep = retry.slice(retry.indexOf("\n  sweep:\n"));
-  assert.match(retry, /\n {2}schedule:\n {4}- cron: "\*\/10 \* \* \* \*" # the sweep: /);
+  assert.match(retry, /\n {2}schedule:\n {4}- cron: "\*\/10 \* \* \* \*" # the sweep's /);
   // Cheap: the newest sweep cancels the one before it, and each has five minutes.
-  assert.match(retry, /\n {2}cancel-in-progress: \$\{\{ github\.event_name == 'schedule' \}\}\n/);
+  assert.match(retry, /\n {2}workflow_dispatch:\n\n/, "a dispatch takes no inputs");
+  assert.match(
+    retry,
+    /\n {2}cancel-in-progress: \$\{\{ github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch' \}\}\n/,
+  );
+  // A schedule's ref is main, so it shares a group with a dispatch on main; a retry has its run's id.
+  assert.match(retry, /\n {2}group: ci-retry-\$\{\{ github\.event\.workflow_run\.id \|\| github\.ref \}\}\n/);
   assert.match(sweep, /\n {4}timeout-minutes: 5\n/);
-  // No runner at all while the variable is unset.
-  assert.match(sweep, /\n {4}if: github\.event_name == 'schedule' && vars\.LINUX_RUNNER_HEARTBEAT != ''\n/);
+  // A schedule, or a dispatch on main (a branch's dispatch would run the branch's script), and no
+  // runner at all while the variable is unset.
+  assert.match(
+    sweep,
+    /\n {4}if: \(github\.event_name == 'schedule' \|\| \(github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main'\)\) && vars\.LINUX_RUNNER_HEARTBEAT != ''\n/,
+  );
+  // Nothing in the sweep's steps depends on who started it or from where.
+  assert.doesNotMatch(
+    sweep.slice(sweep.indexOf("\n    steps:\n")),
+    /actor|github\.event\.|github\.ref|inputs|secrets\./,
+  );
+  // The retry job runs only on workflow_run: its condition says so first, then reads that run.
+  const retryIf = /\n {4}if: (.*)\n/.exec(retry.slice(retry.indexOf("\n  retry:\n"), retry.indexOf("\n  sweep:\n")))[1];
+  const only = "github.event_name == 'workflow_run' && (";
+  assert.ok(retryIf.startsWith(only), retryIf);
+  for (const field of retryIf.slice(only.length).match(/github\.[\w.]+/g))
+    assert.match(field, /^github\.event\.workflow_run\./, field);
   assert.match(
     sweep,
     /\n {6}- run: node scripts\/ci-retry\.mjs sweep\n {8}env:\n {10}GH_TOKEN: \$\{\{ github\.token \}\}\n {10}HEARTBEAT: \$\{\{ vars\.LINUX_RUNNER_HEARTBEAT \}\}\n/,
