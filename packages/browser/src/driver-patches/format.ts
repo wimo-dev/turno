@@ -33,8 +33,8 @@ export interface DriverPatch {
   edits: readonly DriverEdit[];
 }
 
-/** Why a patch did not apply. */
-type Unavailable = "version" | "format" | "anchor" | "overlap" | "license";
+/** Why a patch did not apply; late and error come from the load hook, not from the file. */
+type Unavailable = "version" | "format" | "anchor" | "overlap" | "license" | "late" | "error";
 
 export type PatchOutcome = { id: string; applied: true } | { id: string; applied: false; why: Unavailable };
 

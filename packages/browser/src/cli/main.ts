@@ -296,6 +296,12 @@ function isEntry(): boolean {
 if (isEntry()) {
   // Before the first command module loads, so it and everything it imports come from the cache.
   enableCompileCache();
+  // A driver patch is on only through its TURNO_BROWSER_* variable here; the hook loads only then,
+  // so a command that never starts a browser does not pay for it.
+  if (Object.entries(process.env).some(([name, value]) => name.startsWith("TURNO_BROWSER_") && value === "on")) {
+    const { enabledDriverPatches, installDriverHook } = await import("../driver-patches/hook.js");
+    installDriverHook(enabledDriverPatches([], process.env));
+  }
   main(process.argv.slice(2)).then(
     (code) => {
       process.exitCode = code;
