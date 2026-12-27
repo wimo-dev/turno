@@ -73,9 +73,6 @@ export function nearestSetting(flag: string | undefined, env: NodeJS.ProcessEnv 
   return value === "on" || value === "true" || value === "1";
 }
 
-/** The values `--nearest` takes. */
-export const NEAREST_VALUES = ["on", "off"] as const;
-
 /** A snapshot key's name as plain text: `"Sign in"` is `Sign in`. */
 function unquote(name: string | undefined): string | undefined {
   if (name === undefined) return undefined;
