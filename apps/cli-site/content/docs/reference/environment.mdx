@@ -95,7 +95,7 @@ This page lists every environment variable turno reads. `turno help environment`
 | `NO_UPDATE_NOTIFIER` | 1: no update check |
 | `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` | base folders, when the TURNO_* ones are not set |
 | `VISUAL`, `EDITOR` | the editor of turno config edit |
-| `NODE_COMPILE_CACHE`, `NODE_DISABLE_COMPILE_CACHE` | Node's compile cache (turno keeps it in $XDG_CACHE_HOME/turno) |
+| `NODE_COMPILE_CACHE`, `NODE_DISABLE_COMPILE_CACHE` | Node's compile cache (turno and turno-browser keep it in $XDG_CACHE_HOME/turno) |
 
 ## What turno help environment prints
 
@@ -279,7 +279,7 @@ Standard variables turno honors:
                       base folders, when the TURNO_* ones are not set
   VISUAL, EDITOR      the editor of turno config edit
   NODE_COMPILE_CACHE, NODE_DISABLE_COMPILE_CACHE
-                      Node's compile cache (turno keeps it in
+                      Node's compile cache (turno and turno-browser keep it in
                       $XDG_CACHE_HOME/turno)
 
 Colors: the first that applies wins: --color, TURNO_COLOR, NO_COLOR, FORCE_COLOR,
