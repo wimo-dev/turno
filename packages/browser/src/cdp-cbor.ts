@@ -125,7 +125,13 @@ function jsonValue(value: unknown, key: string): unknown {
 
 let writing = new Set<unknown>();
 
-function writeValue(value: unknown): void {
+/** `depth`: the message itself is 0, as the browser counts (see STACK_LIMIT). */
+function writeValue(value: unknown, depth: number): void {
+  // The browser refuses a message with a value deeper than its limit; it is never cut short here.
+  if (depth > STACK_LIMIT)
+    throw new CdpCborError(
+      `A protocol message nested more than ${STACK_LIMIT} deep (a value at depth ${depth}) cannot be sent over the CBOR pipe`,
+    );
   if (typeof value === "string") {
     writeString(value);
   } else if (typeof value === "number") {
@@ -163,7 +169,7 @@ function writeValue(value: unknown): void {
       const length = value.length;
       for (let i = 0; i < length; i++) {
         const item = jsonValue(value[i], String(i));
-        writeValue(item === SKIP ? null : item);
+        writeValue(item === SKIP ? null : item, depth + 1);
       }
     } else {
       scratch[position++] = 0xbf;
@@ -172,7 +178,7 @@ function writeValue(value: unknown): void {
         const item = jsonValue(record[key], key);
         if (item === SKIP) continue;
         writeString(key);
-        writeValue(item);
+        writeValue(item, depth + 1);
       }
     }
     reserve(1);
@@ -209,7 +215,7 @@ export function encodeCdpCbor(message: object): Buffer {
     const value = jsonValue(message, "");
     // JSON.stringify gives no text for these; a message needs one.
     if (value === SKIP) throw new TypeError("The message has no JSON form");
-    writeValue(value);
+    writeValue(value, 0);
     return Buffer.from(scratch.subarray(0, position));
   } finally {
     encoding = false;

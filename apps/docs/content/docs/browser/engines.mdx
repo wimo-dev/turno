@@ -115,7 +115,9 @@ way can miss the element. That is why it stays off until you turn it on.
 from the first major it was checked with, which it reads from the browser before launch. Another
 browser, an older Chrome, or [attach mode](#attach-to-your-chrome) keeps JSON, and the server
 prints one line saying why. If the browser does not answer in CBOR, the launch stops with a line
-naming the setting to turn off; it does not try again over JSON.
+naming the setting to turn off; it does not try again over JSON. A message with a value nested
+more than 300 levels deep, the most Chrome reads, fails with an error naming its depth; it is not
+cut short.
 
 ## Read mode (Lightpanda)
 
