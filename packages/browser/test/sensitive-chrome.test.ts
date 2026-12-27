@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { OPENING_UNCOUNTED_MS, callTimeoutMs } from "../src/call-watchdog.js";
 import { addIdentity } from "../src/identities.js";
 import { flowPath } from "../src/flows.js";
 import { liveLink } from "../src/live-client.js";
@@ -36,13 +37,32 @@ const ACCESS_TOKEN = "accesstoken-0123456789";
 const REFRESH_TOKEN = "refreshtoken-0123456789";
 const OAUTH_CODE = "oauthcode-0123456789";
 const CLIENT_SECRET = "clientsecret-0123456789";
+const SECRETS = [
+  PERSON_PASSWORD,
+  PERSON_CODE,
+  DIGITS,
+  BEARER,
+  API_KEY,
+  QUERY_TOKEN,
+  BODY_PASSWORD,
+  ACCESS_TOKEN,
+  REFRESH_TOKEN,
+  OAUTH_CODE,
+  CLIENT_SECRET,
+];
+/** A text with every secret value of this file taken out, so a printed text never shows one. */
+const masked = (text: string) => SECRETS.reduce((t, v) => t.replaceAll(v, "<secret>"), text);
 
 let sb: Sandbox;
 const running: StdioClientTransport[] = [];
 beforeEach(() => {
   sb = sandbox();
+  started.length = 0;
 });
-afterEach(async () => {
+afterEach(async ({ task }) => {
+  // Before anything closes: closing a transport settles its waiting calls ("Connection closed"),
+  // and vitest's own "Test timed out", which names no call, has already set the state.
+  if (task.result?.state === "fail") console.error(stillWaiting());
   for (const t of running.splice(0)) await t.close().catch(() => {});
   await stopSandboxProcesses(sb.home);
   sb.cleanup();
@@ -146,6 +166,25 @@ async function web(): Promise<Web> {
   return { url: `http://127.0.0.1:${port}`, posted, close: () => new Promise((r) => server.close(() => r())) };
 }
 
+/** A server the running test started: its identity, its calls still waiting, its last stderr. */
+interface Started {
+  id: string;
+  waiting: Set<{ name: string; began: number }>;
+  said: () => string;
+}
+const started: Started[] = [];
+const serverOf = new WeakMap<Client, Started>();
+
+/** One block for a failed test: each server's calls still waiting and what it last wrote. */
+function stillWaiting(): string {
+  const now = Date.now();
+  const servers = started.map((s) => {
+    const calls = [...s.waiting].map((c) => `${c.name} (${now - c.began} ms)`).join(", ") || "none";
+    return `"${s.id}": calls still waiting: ${calls}\nits stderr:\n${s.said()}`;
+  });
+  return `sensitive-chrome, the failed test's servers:\n${servers.join("\n\n") || "none started"}`;
+}
+
 async function start(id: string, typeCodes = false, blocked = false, consent = false): Promise<Client> {
   addIdentity(id, sb.env);
   if (consent) writeIdentitySettings(id, { consent: "full" }, sb.env);
@@ -159,13 +198,37 @@ async function start(id: string, typeCodes = false, blocked = false, consent = f
     stderr: "pipe",
   });
   running.push(transport);
+  // The server's last words, for a call that gets no answer. Reading them also drains the pipe,
+  // which nothing read before: a full pipe could hold the server's writes to it. Masked before
+  // the cut, so no part of a value is left at the window's edge.
+  let said = "";
+  transport.stderr?.on("data", (chunk: Buffer) => {
+    said = masked(said + chunk.toString()).slice(-4_000);
+  });
   const client = new Client({ name: "sensitive-chrome", version: "0.0.0" });
+  const server: Started = { id, waiting: new Set(), said: () => said };
+  started.push(server);
+  serverOf.set(client, server);
   await client.connect(transport);
   return client;
 }
 
 async function call(client: Client, name: string, args: Record<string, unknown> = {}) {
-  const res = await client.callTool({ name, arguments: args });
+  // Past the server's own answer: the sandbox's call limit, plus what a first call's opening may
+  // leave uncounted. The SDK's 60 s would give up first and say only "Request timed out". A pace
+  // hold could push it to 115 s, but start() writes no pace, and without one nothing is paced.
+  const answerBy = callTimeoutMs(sb.env) + OPENING_UNCOUNTED_MS + 2_000;
+  const server = serverOf.get(client);
+  const pending = { name, began: Date.now() };
+  server?.waiting.add(pending);
+  const res = await client
+    .callTool({ name, arguments: args }, undefined, { timeout: answerBy })
+    .catch((error: Error) => {
+      throw new Error(
+        `${name} got no answer after ${Date.now() - pending.began} ms: ${error.message}\n${server?.said()}`,
+      );
+    })
+    .finally(() => server?.waiting.delete(pending));
   const text = ((res as { content: { text?: string }[] }).content ?? []).map((c) => c.text ?? "").join("\n");
   return { text, error: Boolean(res.isError) };
 }
