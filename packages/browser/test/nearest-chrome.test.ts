@@ -12,12 +12,15 @@ const bin = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "bin", "
 const reason = chromeUnavailable();
 
 // A cart whose button the page draws again with a new name, and a sign-in that turns from a
-// link into a button. The field holds a value that must never show in the block.
+// link into a button, both when "Change the page" is clicked (the page's own script, which
+// browser_evaluate's isolated world cannot call). The fields hold values that must never show in
+// the block.
 const PAGE = `<main><h1>Your cart</h1>
 <div id="slot"><button>Add to cart</button></div>
 <a href="#signin">Sign in</a>
 <label>Email <input value="alice@example.com"></label>
-<label>Password <input type="password" value="hunter2-secret"></label></main>
+<label>Password <input type="password" value="hunter2-secret"></label>
+<button onclick="redraw()">Change the page</button></main>
 <script>
 function redraw() {
   slot.innerHTML = "<button>Added to cart</button>";
@@ -63,7 +66,7 @@ describe.skipIf(reason !== undefined)(reason ? `nearest (skipped: ${reason})` : 
     const before = await call("browser_snapshot", {});
     const cart = refIn(before, "button", "Add to cart");
     const signIn = refIn(before, "link", "Sign in");
-    await call("browser_evaluate", { function: "() => redraw()" });
+    await call("browser_click", { target: refIn(before, "button", "Change the page") });
 
     const stale = await call("browser_click", { target: cart });
     expect(stale).toMatch(/not found|no longer on the page/);
@@ -88,8 +91,9 @@ describe.skipIf(reason !== undefined)(reason ? `nearest (skipped: ${reason})` : 
   it("adds nothing with --nearest off", async () => {
     const { call, url } = await server("off");
     await call("browser_navigate", { url });
-    const cart = refIn(await call("browser_snapshot", {}), "button", "Add to cart");
-    await call("browser_evaluate", { function: "() => redraw()" });
+    const before = await call("browser_snapshot", {});
+    const cart = refIn(before, "button", "Add to cart");
+    await call("browser_click", { target: refIn(before, "button", "Change the page") });
     const stale = await call("browser_click", { target: cart });
     expect(stale).toMatch(/not found|no longer on the page/);
     expect(stale).not.toContain("Nearest on the page");

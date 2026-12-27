@@ -324,7 +324,7 @@ export function nearestIn(yaml: string, wanted: Wanted, exclude?: string, until 
   return { candidates, more };
 }
 
-/** The heading of the block under an error (`notes.ts`). */
+/** The heading of the block under an error, `### Nearest on the page` (`notes.ts`). */
 export const NEAREST_HEADING = "Nearest on the page";
 
 /** The candidates as the lines of the block under an error. Role, name and ref only. */
