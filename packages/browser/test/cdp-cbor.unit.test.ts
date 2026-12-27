@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type CdpValue, cdpCborSize, decodeCdpCbor, encodeCdpCbor } from "../src/cdp-cbor.js";
+import { type CdpValue, CdpCborError, cdpCborSize, decodeCdpCbor, encodeCdpCbor } from "../src/cdp-cbor.js";
 
 // The oracle: what the codec decodes is what JSON.parse() gives for the same message in JSON mode.
 const viaJson = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
@@ -211,5 +211,78 @@ describe("CDP CBOR codec", () => {
     const body = Buffer.concat([Buffer.from([0xbf, 0x61, 0x76, 0x78, raw.length]), raw, Buffer.from([0xff])]);
     const head = Buffer.from([0xd8, 0x18, 0x5a, 0, 0, 0, body.length]);
     expect(decodeCdpCbor(Buffer.concat([head, body]))).toEqual({ v: `a${"b".repeat(30)}` });
+  });
+
+  it("uses JSON's own rules where a value could change them: toJSON's own call, boxed values by slot", () => {
+    const sneaky = Object.assign(() => 1, { call: () => 2 });
+    const boxed = Object.assign(new Boolean(false), { valueOf: () => true });
+    const message = { a: { toJSON: sneaky }, b: boxed, c: Object.create(Number.prototype) };
+    expect(roundTrip({ a: message.a, b: message.b })).toEqual(viaJson({ a: message.a, b: message.b }));
+    expect(() => encodeCdpCbor({ toJSON: () => undefined })).toThrow(TypeError);
+    const cycle: Record<string, unknown> = {};
+    cycle.self = cycle;
+    expect(() => encodeCdpCbor(cycle)).toThrow(/circular/);
+    expect(() => JSON.stringify(cycle)).toThrow(/circular/);
+  });
+});
+
+const hex = (text: string): Buffer => Buffer.from(text.replace(/\s/g, ""), "hex");
+function framed(body: Buffer): Buffer {
+  const head = Buffer.from([0xd8, 0x18, 0x5a, 0, 0, 0, 0]);
+  head.writeUInt32BE(body.length, 3);
+  return Buffer.concat([head, body]);
+}
+
+describe("CDP CBOR codec on malformed input", () => {
+  const malformed: Array<[string, Buffer]> = [
+    ["an empty buffer", Buffer.alloc(0)],
+    ["an array that never closes", hex("d8185a00000001 9f")],
+    ["a map that never closes", hex("d8185a00000003 bf 6161")],
+    ["a frame shorter than its size", hex("d8185a00000001 bfff")],
+    ["a frame with bytes after it", hex("d8185a00000002 bfff 01")],
+    ["an envelope with bytes after its map", framed(hex("bfff01"))],
+    ["a string past the end", framed(hex("bf 6161 6201 ff"))],
+    ["UTF-16 of an odd length", framed(hex("bf 6161 4361 0062 ff"))],
+    ["a key that is not a string", framed(hex("bf 01 01 ff"))],
+    ["a tag the protocol does not use", framed(hex(`bf 6161 ${"c0".repeat(5000)}01 ff`))],
+    ["an envelope holding a number", framed(hex("bf 6161 d8185a00000001 01 ff"))],
+    ["a number past 2^53", framed(hex("bf 6161 1b0020000000000001 ff"))],
+    ["an unsupported simple value", framed(hex("bf 6161 f8 ff"))],
+    ["a fixed-length array", framed(hex("bf 6161 8101 ff"))],
+  ];
+  for (const [what, bytes] of malformed) {
+    it(`refuses ${what}`, () => {
+      expect(() => decodeCdpCbor(bytes)).toThrow(CdpCborError);
+    });
+  }
+
+  it("bounds the reader's own recursion, for an event nested past the protocol's limit too", () => {
+    let deep: unknown = 1;
+    for (let i = 0; i < 5000; i++) deep = [deep];
+    const event = encodeCdpCbor({ method: "E", params: deep });
+    expect(() => decodeCdpCbor(event)).toThrow(CdpCborError);
+    const response = decodeCdpCbor(encodeCdpCbor({ id: 3, result: deep })) as { error: { code: number } };
+    expect(response.error.code).toBe(-32000);
+  });
+
+  it("only returns or throws CdpCborError on 20,000 mutated frames, each within a short time", () => {
+    const r = rng(77);
+    const seeds = Array.from({ length: 50 }, (_, i) =>
+      encodeCdpCbor({ id: i, params: randomValue(rng(i + 1), 0) as object }),
+    );
+    const started = Date.now();
+    for (let i = 0; i < 20_000; i++) {
+      const base = Buffer.from(seeds[i % seeds.length]!);
+      const flips = 1 + Math.floor(r() * 4);
+      for (let k = 0; k < flips; k++) base[Math.floor(r() * base.length)] = Math.floor(r() * 256);
+      const cut = r() < 0.2 ? base.subarray(0, Math.floor(r() * base.length)) : base;
+      try {
+        decodeCdpCbor(cut);
+      } catch (error) {
+        if (!(error instanceof CdpCborError))
+          throw new Error(`case ${i}: ${(error as Error).name}: ${(error as Error).message}`);
+      }
+    }
+    expect(Date.now() - started).toBeLessThan(20_000);
   });
 });

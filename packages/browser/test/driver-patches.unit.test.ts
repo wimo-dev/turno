@@ -144,4 +144,28 @@ describe("applying driver patches", () => {
       { id: "cbor-pipe", applied: false, why: "license" },
     ]);
   });
+
+  it("refuses an edit inside a license comment even when it leaves the word in place", () => {
+    const source = `/* Copyright ${"a".repeat(24)} */\nconst x = 1; // ${"b".repeat(24)}\n`;
+    const p = patch("cut-notice", [["a".repeat(24), `${marker("cut-notice")}`]]);
+    expect(applyDriverPatches(source, [p], sha256(source)).outcomes).toEqual([
+      { id: "cut-notice", applied: false, why: "license" },
+    ]);
+    const outside = patch("outside", [["b".repeat(24), `${marker("outside")}`]]);
+    expect(applyDriverPatches(source, [outside], sha256(source)).outcomes).toEqual([{ id: "outside", applied: true }]);
+  });
+
+  it("refuses a second patch with the id or the setting of an earlier one", () => {
+    const source = `${"a".repeat(24)}\n${"b".repeat(24)}\n${"c".repeat(24)}`;
+    const first = patch("same-id", [["a".repeat(24), `${marker("same-id")} 1`]]);
+    const again = patch("same-id", [["b".repeat(24), `${marker("same-id")} 2`]]);
+    const sameSetting = { ...patch("other-id", [["c".repeat(24), `${marker("other-id")} 3`]]), setting: "--same-id" };
+    const out = applyDriverPatches(source, [first, again, sameSetting], sha256(source));
+    expect(out.outcomes).toEqual([
+      { id: "same-id", applied: true },
+      { id: "same-id", applied: false, why: "format" },
+      { id: "other-id", applied: false, why: "format" },
+    ]);
+    expect(out.source).toBe(`${marker("same-id")} 1\n${"b".repeat(24)}\n${"c".repeat(24)}`);
+  });
 });

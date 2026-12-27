@@ -42,7 +42,8 @@ const ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const SETTING = /^--[a-z][a-z0-9-]*$/;
 /** Shorter anchors match by chance too easily, in this file or in the next version of it. */
 const MIN_ANCHOR = 24;
-const LICENSE_TEXT = /copyright|license/gi;
+const COMMENT = /\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
+const LICENSE_TEXT = /copyright|license/i;
 
 /** The comment every replacement carries, so an edited line names the patch that made it. */
 export function marker(id: string): string {
@@ -76,14 +77,23 @@ function occurrences(source: string, text: string): number[] {
   return at;
 }
 
-function licenseCount(text: string): number {
-  return text.match(LICENSE_TEXT)?.length ?? 0;
+/**
+ * Where the file's license and copyright notices are: every comment that names one, whole. A
+ * comment-like run inside a string counts too, which only keeps more of the file out of reach.
+ */
+function licenseRanges(source: string): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  for (const m of source.matchAll(COMMENT)) {
+    if (LICENSE_TEXT.test(m[0])) out.push([m.index, m.index + m[0].length]);
+  }
+  return out;
 }
 
 /**
  * Applies the patches that are on to the source of the pinned file. The source must hash to the
  * pinned value; each anchor must occur exactly once in the unedited source, apart from every other
- * anchor; and no edit may remove a license or copyright notice. A patch that fails any of these
+ * anchor; no edit may touch a comment that holds a license or copyright notice; and ids and
+ * settings are unique. A patch that fails any of these
  * applies none of its edits, and the others still apply.
  */
 export function applyDriverPatches(
@@ -97,20 +107,33 @@ export function applyDriverPatches(
   type Placed = { start: number; end: number; replacement: string; id: string };
   const placedBy = new Map<string, Placed[]>();
   const outcomes: PatchOutcome[] = [];
+  let ranges: Array<[number, number]> | undefined;
+  const notices = (): Array<[number, number]> => {
+    ranges ??= licenseRanges(source);
+    return ranges;
+  };
+  const ids = new Set<string>();
+  const settings = new Set<string>();
   for (const patch of patches) {
     const placed: Placed[] = [];
-    let why: Unavailable | undefined = patchProblems(patch).length > 0 ? "format" : undefined;
+    // A second patch with the same id or setting is refused, whatever it would edit.
+    let why: Unavailable | undefined =
+      patchProblems(patch).length > 0 || ids.has(patch.id) || settings.has(patch.setting) ? "format" : undefined;
+    ids.add(patch.id);
+    settings.add(patch.setting);
     for (const edit of why ? [] : patch.edits) {
       const at = occurrences(source, edit.anchor);
       if (at.length !== 1) {
         why = "anchor";
         break;
       }
-      if (licenseCount(edit.replacement) < licenseCount(edit.anchor)) {
+      const start = at[0]!;
+      const end = start + edit.anchor.length;
+      if (notices().some(([a, b]) => start < b && a < end)) {
         why = "license";
         break;
       }
-      placed.push({ start: at[0]!, end: at[0]! + edit.anchor.length, replacement: edit.replacement, id: patch.id });
+      placed.push({ start, end, replacement: edit.replacement, id: patch.id });
     }
     if (!why) {
       const others = [...placedBy.values()].flat();

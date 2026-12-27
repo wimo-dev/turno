@@ -89,21 +89,41 @@ function writeString(value: string): void {
  */
 const SKIP = Symbol("skip");
 
+// The intrinsics, read once, so a value cannot change how it is unwrapped.
+const numberValueOf = Number.prototype.valueOf;
+const stringValueOf = String.prototype.valueOf;
+const booleanValueOf = Boolean.prototype.valueOf;
+const bigintValueOf = BigInt.prototype.valueOf;
+
+/** Whether the value has the internal slot that the intrinsic reads (it throws when not). */
+function hasSlot(intrinsic: () => unknown, value: object): boolean {
+  try {
+    Reflect.apply(intrinsic, value, []);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function jsonValue(value: unknown, key: string): unknown {
   if ((typeof value === "object" && value !== null) || typeof value === "function" || typeof value === "bigint") {
     const toJSON = (value as { toJSON?: unknown }).toJSON;
-    if (typeof toJSON === "function") value = toJSON.call(value, key);
+    if (typeof toJSON === "function") value = Reflect.apply(toJSON, value, [key]);
   }
   if (typeof value === "object" && value !== null) {
-    if (value instanceof Number) value = Number(value);
-    else if (value instanceof String) value = String(value);
-    else if (value instanceof Boolean) value = value.valueOf();
-    else if (value instanceof BigInt) value = value.valueOf();
+    // By internal slot, as the spec reads boxed primitives: ToNumber and ToString for the first
+    // two (they call the object's own methods, as JSON.stringify does), the slot for the others.
+    if (hasSlot(numberValueOf, value)) value = Number(value);
+    else if (hasSlot(stringValueOf, value)) value = String(value);
+    else if (hasSlot(booleanValueOf, value)) value = Reflect.apply(booleanValueOf, value, []);
+    else if (hasSlot(bigintValueOf, value)) value = Reflect.apply(bigintValueOf, value, []);
   }
   if (value === undefined || typeof value === "function" || typeof value === "symbol") return SKIP;
   if (typeof value === "bigint") throw new TypeError("Do not know how to serialize a BigInt");
   return value;
 }
+
+let writing = new Set<unknown>();
 
 function writeValue(value: unknown): void {
   if (typeof value === "string") {
@@ -127,6 +147,9 @@ function writeValue(value: unknown): void {
     reserve(1);
     scratch[position++] = 0xf6;
   } else {
+    // A cycle is refused, as JSON.stringify refuses it.
+    if (writing.has(value)) throw new TypeError("Converting circular structure to JSON");
+    writing.add(value);
     reserve(ENVELOPE_HEADER_SIZE + 1);
     scratch[position++] = 0xd8;
     scratch[position++] = TAG_ENVELOPE;
@@ -155,6 +178,7 @@ function writeValue(value: unknown): void {
     reserve(1);
     scratch[position++] = 0xff;
     scratch.writeUInt32BE(position - start, lengthAt);
+    writing.delete(value);
   }
 }
 
@@ -166,6 +190,7 @@ export function encodeCdpCbor(message: object): Buffer {
   if (encoding) {
     const savedScratch = scratch;
     const savedPosition = position;
+    const savedWriting = writing;
     scratch = Buffer.allocUnsafe(1024);
     try {
       encoding = false;
@@ -174,13 +199,17 @@ export function encodeCdpCbor(message: object): Buffer {
       encoding = true;
       scratch = savedScratch;
       position = savedPosition;
+      writing = savedWriting;
     }
   }
   encoding = true;
   try {
     position = 0;
+    writing = new Set();
     const value = jsonValue(message, "");
-    writeValue(value === SKIP ? null : value);
+    // JSON.stringify gives no text for these; a message needs one.
+    if (value === SKIP) throw new TypeError("The message has no JSON form");
+    writeValue(value);
     return Buffer.from(scratch.subarray(0, position));
   } finally {
     encoding = false;
@@ -191,45 +220,77 @@ export function encodeCdpCbor(message: object): Buffer {
 export function cdpCborSize(buffer: Buffer): number | undefined {
   if (buffer.length < ENVELOPE_HEADER_SIZE) return undefined;
   if (buffer[0] !== 0xd8 || buffer[1] !== TAG_ENVELOPE || buffer[2] !== ((MAJOR_BYTE_STRING << 5) | 26)) {
-    throw new Error("Unexpected CBOR message header");
+    throw new CdpCborError("Unexpected CBOR message header");
   }
   return ENVELOPE_HEADER_SIZE + buffer.readUInt32BE(3);
 }
 
+/** A message that is not well-formed protocol CBOR; the pipe cannot read it. */
+export class CdpCborError extends Error {}
+
 let offset = 0;
+/** The end of what may be read: the frame, or the envelope being read. */
+let limit = 0;
+/** How deep the reader itself has recursed, whatever depth the protocol counts. */
+let nesting = 0;
 
 /**
  * Over JSON, the renderer converts each message from CBOR, which fails for values in containers
  * more than 300 deep (crdtp's kStackLimit, see ParseCBOR); a response then becomes an error.
  */
 const STACK_LIMIT = 300;
+/** The reader's own limit, so no message can exhaust the stack, an event included. */
+const NESTING_LIMIT = 1000;
 
 class StackLimitExceeded {
   constructor(readonly position: number) {}
 }
 
+function fail(what: string): never {
+  throw new CdpCborError(`Malformed CBOR message: ${what} at byte ${offset}`);
+}
+
+function need(count: number): void {
+  if (offset + count > limit) fail("truncated");
+}
+
+function readByte(bytes: Buffer): number {
+  need(1);
+  return bytes[offset++]!;
+}
+
+function peekByte(bytes: Buffer): number {
+  need(1);
+  return bytes[offset]!;
+}
+
 function readLength(bytes: Buffer, info: number): number {
   if (info < 24) return info;
-  if (info === 24) return bytes[offset++]!;
+  if (info === 24) return readByte(bytes);
   if (info === 25) {
+    need(2);
     const value = bytes.readUInt16BE(offset);
     offset += 2;
     return value;
   }
   if (info === 26) {
+    need(4);
     const value = bytes.readUInt32BE(offset);
     offset += 4;
     return value;
   }
   if (info === 27) {
-    const value = Number(bytes.readBigUInt64BE(offset));
+    need(8);
+    const value = bytes.readBigUInt64BE(offset);
     offset += 8;
-    return value;
+    if (value > BigInt(Number.MAX_SAFE_INTEGER)) fail("a number past 2^53");
+    return Number(value);
   }
-  throw new Error("Unsupported CBOR length");
+  return fail("an unsupported length");
 }
 
 function readString(bytes: Buffer, length: number): string {
+  need(length);
   const end = offset + length;
   let result: string | undefined;
   if (length < 32) {
@@ -252,6 +313,15 @@ function readString(bytes: Buffer, length: number): string {
         : readInvalidUtf8(slice);
   }
   offset = end;
+  return result;
+}
+
+/** Without a tag, a byte string is a string outside ASCII, in UTF-16. */
+function readUtf16(bytes: Buffer, length: number): string {
+  need(length);
+  if (length % 2 !== 0) fail("UTF-16 of an odd length");
+  const result = bytes.toString("utf16le", offset, offset + length);
+  offset += length;
   return result;
 }
 
@@ -301,83 +371,118 @@ function readInvalidUtf8(bytes: Buffer): string {
   return result;
 }
 
+function readKey(bytes: Buffer): string {
+  const initial = readByte(bytes);
+  const major = initial >> 5;
+  if (major === MAJOR_STRING) return readString(bytes, readLength(bytes, initial & 31));
+  if (major === MAJOR_BYTE_STRING) return readUtf16(bytes, readLength(bytes, initial & 31));
+  return fail("a key that is not a string");
+}
+
+/** An envelope: a byte string whose content is exactly one map or array. */
+function readEnvelope(bytes: Buffer, depth: number): CdpValue {
+  const header = readByte(bytes);
+  if (header >> 5 !== MAJOR_BYTE_STRING) fail("an envelope that is not a byte string");
+  const length = readLength(bytes, header & 31);
+  need(length);
+  const end = offset + length;
+  const outer = limit;
+  limit = end;
+  const first = peekByte(bytes);
+  if (first !== 0x9f && first !== 0xbf) fail("an envelope that holds no map or array");
+  const value = readValue(bytes, depth);
+  if (offset !== end) fail("an envelope of the wrong size");
+  limit = outer;
+  return value;
+}
+
 function readValue(bytes: Buffer, depth: number): CdpValue {
   if (depth > STACK_LIMIT) throw new StackLimitExceeded(offset);
-  const initial = bytes[offset++]!;
-  const major = initial >> 5;
-  const info = initial & 31;
-  switch (major) {
-    case MAJOR_UNSIGNED:
-      return readLength(bytes, info);
-    case MAJOR_NEGATIVE:
-      return -1 - readLength(bytes, info);
-    case MAJOR_BYTE_STRING: {
-      // Without a tag, a byte string is a string outside ASCII, in UTF-16.
-      const length = readLength(bytes, info);
-      const result = bytes.toString("utf16le", offset, offset + length);
-      offset += length;
-      return result;
-    }
-    case MAJOR_STRING:
-      return readString(bytes, readLength(bytes, info));
-    case 4: {
-      const result: CdpValue[] = [];
-      while (bytes[offset] !== 0xff) result.push(readValue(bytes, depth + 1));
-      offset++;
-      return result;
-    }
-    case 5: {
-      const result: { [key: string]: CdpValue } = {};
-      while (bytes[offset] !== 0xff) {
-        // Keys are strings, read without the depth check, as crdtp does.
-        const key = String(readValue(bytes, 0));
-        const value = readValue(bytes, depth + 1);
-        // As JSON.parse() does, `__proto__` is a property like any other.
-        if (key === "__proto__") {
-          Object.defineProperty(result, key, { value, enumerable: true, configurable: true, writable: true });
-        } else {
-          result[key] = value;
-        }
-      }
-      offset++;
-      return result;
-    }
-    case 6: {
-      const tag = readLength(bytes, info);
-      if (tag === TAG_ENVELOPE) {
-        readLength(bytes, bytes[offset++]! & 31);
-        return readValue(bytes, depth);
-      }
-      if (tag === TAG_BASE64) {
-        const length = readLength(bytes, bytes[offset++]! & 31);
-        const result = bytes.toString("base64", offset, offset + length);
-        offset += length;
+  if (++nesting > NESTING_LIMIT) fail("values nested too deep");
+  try {
+    const initial = readByte(bytes);
+    const major = initial >> 5;
+    const info = initial & 31;
+    switch (major) {
+      case MAJOR_UNSIGNED:
+        return readLength(bytes, info);
+      case MAJOR_NEGATIVE:
+        return -1 - readLength(bytes, info);
+      case MAJOR_BYTE_STRING:
+        return readUtf16(bytes, readLength(bytes, info));
+      case MAJOR_STRING:
+        return readString(bytes, readLength(bytes, info));
+      case 4: {
+        if (info !== 31) fail("an array of fixed length");
+        const result: CdpValue[] = [];
+        while (peekByte(bytes) !== 0xff) result.push(readValue(bytes, depth + 1));
+        offset++;
         return result;
       }
-      return readValue(bytes, depth);
-    }
-    default: {
-      if (info === 20) return false;
-      if (info === 21) return true;
-      if (info === 22 || info === 23) return null;
-      if (info === 27) {
-        const value = bytes.readDoubleBE(offset);
-        offset += 8;
-        return Number.isFinite(value) ? (value === 0 ? 0 : value) : null;
+      case 5: {
+        if (info !== 31) fail("a map of fixed length");
+        const result: { [key: string]: CdpValue } = {};
+        while (peekByte(bytes) !== 0xff) {
+          // Keys are strings, read without the depth check, as crdtp does.
+          const key = readKey(bytes);
+          const value = readValue(bytes, depth + 1);
+          // As JSON.parse() does, `__proto__` is a property like any other.
+          if (key === "__proto__") {
+            Object.defineProperty(result, key, { value, enumerable: true, configurable: true, writable: true });
+          } else {
+            result[key] = value;
+          }
+        }
+        offset++;
+        return result;
       }
-      if (info === 26) {
-        const value = bytes.readFloatBE(offset);
-        offset += 4;
-        return Number.isFinite(value) ? (value === 0 ? 0 : value) : null;
+      case 6: {
+        const tag = readLength(bytes, info);
+        if (tag === TAG_ENVELOPE) return readEnvelope(bytes, depth);
+        if (tag === TAG_BASE64) {
+          const header = readByte(bytes);
+          if (header >> 5 !== MAJOR_BYTE_STRING) fail("binary data that is not a byte string");
+          const length = readLength(bytes, header & 31);
+          need(length);
+          const result = bytes.toString("base64", offset, offset + length);
+          offset += length;
+          return result;
+        }
+        return fail("a tag the protocol does not use");
       }
-      throw new Error("Unsupported CBOR value");
+      default: {
+        if (info === 20) return false;
+        if (info === 21) return true;
+        if (info === 22 || info === 23) return null;
+        if (info === 27) {
+          need(8);
+          const value = bytes.readDoubleBE(offset);
+          offset += 8;
+          return Number.isFinite(value) ? (value === 0 ? 0 : value) : null;
+        }
+        if (info === 26) {
+          need(4);
+          const value = bytes.readFloatBE(offset);
+          offset += 4;
+          return Number.isFinite(value) ? (value === 0 ? 0 : value) : null;
+        }
+        return fail("an unsupported value");
+      }
     }
+  } finally {
+    nesting--;
   }
 }
 
-/** One protocol message from CBOR, as JSON.parse() would give it from the browser's JSON. */
+/**
+ * One protocol message from CBOR, as JSON.parse() would give it from the browser's JSON. The
+ * buffer is exactly one frame; anything else throws CdpCborError.
+ */
 export function decodeCdpCbor(buffer: Buffer): CdpValue {
   offset = 0;
+  limit = buffer.length;
+  nesting = 0;
+  if (cdpCborSize(buffer) !== buffer.length) fail("a frame of the wrong size");
   try {
     return readValue(buffer, 0);
   } catch (error) {
@@ -388,21 +493,23 @@ export function decodeCdpCbor(buffer: Buffer): CdpValue {
 
 /**
  * The error response the renderer sends instead of a response it cannot convert to JSON. An event
- * it cannot convert crashes the renderer; one that arrives here is given as it is.
+ * it cannot convert crashes the renderer; one that arrives here is given as it is, within the
+ * reader's own limit.
  */
 function stackLimitExceededMessage(bytes: Buffer, at: number): CdpValue {
   const message: { id?: CdpValue; sessionId?: CdpValue } = {};
-  offset = 0;
-  readLength(bytes, bytes[offset++]! & 31);
-  readLength(bytes, bytes[offset++]! & 31);
-  offset++;
-  while (bytes[offset] !== 0xff) {
-    const key = readValue(bytes, 0);
+  offset = ENVELOPE_HEADER_SIZE;
+  limit = bytes.length;
+  nesting = 0;
+  if (readByte(bytes) !== 0xbf) fail("a message that is not a map");
+  while (peekByte(bytes) !== 0xff) {
+    const key = readKey(bytes);
     if (key === "id" || key === "sessionId") message[key] = readValue(bytes, 0);
     else skipValue(bytes);
   }
   if (message.id === undefined) {
     offset = 0;
+    nesting = 0;
     return readValue(bytes, Number.NEGATIVE_INFINITY);
   }
   const error = {
@@ -414,28 +521,35 @@ function stackLimitExceededMessage(bytes: Buffer, at: number): CdpValue {
     : { id: message.id, error, sessionId: message.sessionId };
 }
 
-/** Skips a value; a map or an array is skipped by the length of its envelope. */
+/** Skips a value, within the same bounds as reading it; an envelope is skipped by its length. */
 function skipValue(bytes: Buffer): void {
-  const initial = bytes[offset++]!;
-  const major = initial >> 5;
-  const info = initial & 31;
-  if (major === MAJOR_UNSIGNED || major === MAJOR_NEGATIVE) {
-    readLength(bytes, info);
-  } else if (major === MAJOR_BYTE_STRING || major === MAJOR_STRING) {
-    // Not `offset += readLength(...)`: that adds to the offset from before the length was read.
-    const length = readLength(bytes, info);
-    offset += length;
-  } else if (major === 6) {
-    readLength(bytes, info);
-    skipValue(bytes);
-  } else if (major === 4 || major === 5) {
-    while (bytes[offset] !== 0xff) skipValue(bytes);
-    offset++;
-  } else if (info === 25) {
-    offset += 2;
-  } else if (info === 26) {
-    offset += 4;
-  } else if (info === 27) {
-    offset += 8;
+  if (++nesting > NESTING_LIMIT) fail("values nested too deep");
+  try {
+    const initial = readByte(bytes);
+    const major = initial >> 5;
+    const info = initial & 31;
+    if (major === MAJOR_UNSIGNED || major === MAJOR_NEGATIVE) {
+      readLength(bytes, info);
+    } else if (major === MAJOR_BYTE_STRING || major === MAJOR_STRING) {
+      const length = readLength(bytes, info);
+      need(length);
+      offset += length;
+    } else if (major === 6) {
+      const tag = readLength(bytes, info);
+      if (tag !== TAG_ENVELOPE && tag !== TAG_BASE64) fail("a tag the protocol does not use");
+      skipValue(bytes);
+    } else if (major === 4 || major === 5) {
+      if (info !== 31) fail("a container of fixed length");
+      while (peekByte(bytes) !== 0xff) skipValue(bytes);
+      offset++;
+    } else if (info === 25 || info === 26 || info === 27) {
+      const size = info === 25 ? 2 : info === 26 ? 4 : 8;
+      need(size);
+      offset += size;
+    } else if (info < 20 || info > 23) {
+      fail("an unsupported value");
+    }
+  } finally {
+    nesting--;
   }
 }
