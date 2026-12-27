@@ -9,10 +9,11 @@
  * retried: a release may take its macOS from it. Any other failure is left as it is. main-watch
  * still reports the cut attempt.
  *
- * `node scripts/ci-retry.mjs sweep`, every ten minutes: while the self-hosted Linux runner does not
- * take jobs (HEARTBEAT, the repository variable LINUX_RUNNER_HEARTBEAT), a ci run with a job queued
- * for its label for STUCK_MINUTES or more is cancelled, and a later tick runs a pull request's or a
- * main push's cancelled run again (sweepPlan).
+ * `node scripts/ci-retry.mjs sweep`, on each sweep (the watcher's dispatch, or the schedule): while
+ * the self-hosted Linux runner does not take jobs (HEARTBEAT, the repository variable
+ * LINUX_RUNNER_HEARTBEAT), a ci run with a job queued for its label for STUCK_MINUTES or more is
+ * cancelled, and a later sweep runs a pull request's or a main push's cancelled run again
+ * (sweepPlan).
  */
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
@@ -49,7 +50,7 @@ export function decide({ repo, run, attempt, api }) {
 export const LINUX_LABEL = "turno-linux-self-hosted";
 export const HEARTBEAT_MAX_AGE = 180;
 export const STUCK_MINUTES = 15;
-/** One more tick: a heartbeat stale by less is a short gap, and cancels nothing. */
+/** Ten minutes more, the time between sweeps: a heartbeat stale by less is a short gap, and cancels nothing. */
 export const CANCEL_AFTER = HEARTBEAT_MAX_AGE + 600;
 /** GitHub drops a job queued 24 hours, and a cancelled run is a candidate for an hour: past 25 hours off, nothing waits. */
 export const OFF_HOURS = 25;
@@ -96,7 +97,7 @@ const SWEPT = /^The run was canceled by @github-actions\[bot\]\.$/;
 const BOT = "github-actions[bot]";
 
 /**
- * One tick of the sweep while the box is not up, from ci's queued or running runs (`active`) and
+ * One sweep while the box is not up, from ci's queued or running runs (`active`) and
  * its recently cancelled ones (`cancelled`), each `{ run, jobs }` with its latest attempt's jobs.
  * `cancel`: every run with a job queued on the label for STUCK_MINUTES or more. `rerun`: every
  * pull request run of this repository, and every run of a push to main, whose latest attempt this
@@ -106,8 +107,9 @@ const BOT = "github-actions[bot]";
  * an older one would cancel the newer one in its concurrency group. A main push run, whose group is
  * its commit's, also while it still matters (`matters(run)`: main's tip, or a release waits on it).
  * The rerun keeps its commit and its Linux jobs go where ci.yml's route sends them (GitHub's
- * runners once the box's watcher sets it to hosted), so the required checks, or the push's run the
- * release reads, come back. A merge group's or a fork's run is only cancelled.
+ * runners once the route says hosted, if a rerun reads the route again: to confirm,
+ * docs/RELEASING.md), so the required checks, or the push's run the release reads, can come back.
+ * A merge group's or a fork's run is only cancelled.
  * `skipped` says why for the rest.
  */
 export function sweepPlan({ repo, now, active, cancelled, notes, newest, matters }) {
@@ -197,11 +199,13 @@ export function sweep({ env = process.env, now = Date.now(), api = ghApi, gh, lo
     }
     for (const id of plan.rerun) {
       gh("run", "rerun", String(id), "--repo", repo);
-      log(`ci run ${id}: cancelled by this sweep; run again, on GitHub's runners`);
+      log(
+        `ci run ${id}: cancelled by this sweep; run again (on GitHub's runners only if the route no longer says self-hosted)`,
+      );
     }
     for (const { id, why } of plan.skipped) log(`ci run ${id}: not run again, ${why}`);
   }
-  // This run goes red every tick until the host writes a heartbeat the sweep can read.
+  // This run goes red on every sweep until the host writes a heartbeat the sweep can read.
   if (unreadable)
     throw new Error(`LINUX_RUNNER_HEARTBEAT cannot be read, or is over 60 s ahead: ${JSON.stringify(heartbeat)}`);
 }

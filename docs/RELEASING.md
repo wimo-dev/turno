@@ -76,11 +76,11 @@ the repository variable `LINUX_RUNNER_ROUTE` sends them: to the self-hosted Linu
 its own pull request (not a fork's, nor Dependabot's), and to `ubuntu-latest` otherwise. A merge
 group, a run by hand and the nightly always run on GitHub's runners. GitHub compares the value
 without case, so `Self-Hosted` routes as `self-hosted` does; any other value, or none, is hosted. A
-run uses the route as it was when the run was created: a change moves no job already queued. Check
-names do not change. Windows, macOS and `ci passed` stay on GitHub's runners. A fork's run uses its
-own workflow files, so the host's job-started guard refuses it, and the host's firewall blocks
-egress there. The first turno-input on the runner installs the pinned Rust toolchain, 20 to 40
-seconds.
+run uses the route as it was when the run was created: a change moves no job already queued
+(whether a rerun reads the route again is to confirm, below). Check names do not change. Windows,
+macOS and `ci passed` stay on GitHub's runners. A fork's run uses its own workflow files, so the
+host's job-started guard refuses it, and the host's firewall blocks egress there. The first
+turno-input on the runner installs the pinned Rust toolchain, 20 to 40 seconds.
 
 Two writers keep the route. Each compares with the variable's live value and writes only when it
 differs. The box sets `self-hosted` only when it can take a job now: `ready`, or `busy` with a free
@@ -97,40 +97,51 @@ To keep the jobs on GitHub's runners, hold the route:
 gh variable set LINUX_RUNNER_ROUTE --repo wimo-dev/turno --body hosted-hold
 ```
 
-Neither writer overwrites the hold. They compare it without case and ignore surrounding spaces, but
-write it in lowercase as above. Only the hold stops self-hosted routing: the box replaces any other
-value, and recreates a deleted variable, as `self-hosted` as soon as it can take a job (the writers
-read the variable at most once a minute), so a `hosted` set by hand does not stick. The route sends
-any value other than `self-hosted` to `ubuntu-latest`. To release the hold, set `hosted`: the box
-claims `self-hosted` as soon as it can take a job. Do not delete the variable to hold it, as `vars`
-would then read an organization variable of the same name, if there is one. A hold moves no run
-already created; see below for those.
+Neither writer overwrites the hold. They compare it without case and ignore surrounding spaces;
+set it in lowercase, as above. Only the hold keeps the box from claiming `self-hosted`: the box
+replaces any other value, and recreates a deleted variable, as `self-hosted` as soon as it can take
+a job (the writers read the variable at most once a minute), so a `hosted` set by hand does not
+stick. The route sends any value other than `self-hosted` to `ubuntu-latest`. To release the hold,
+set `hosted`: the box claims `self-hosted` as soon as it can take a job. Do not delete the variable
+to hold it: the box recreates it, and until then `vars` would read an organization variable of the
+same name, if there is one. A hold moves no run already created; see below for those.
 
 A run created while the route said `self-hosted` keeps its jobs on the label even if the box stops
 before it picks them up. For those, ci-retry's sweep cancels a ci run with a job queued 15 minutes
 or more on the label (after a heartbeat over 780 seconds old, or a state of `stuck`, `draining` or
 `stopping`). On a later sweep it runs a cancelled pull request run again, once, while it is the
-newest of its branch, or a main push run while it is main's tip or a release waits on it; the rerun
-goes to GitHub's runners (to confirm: nobody has measured whether a rerun reads the route again or
-keeps its run's). A heartbeat it cannot read, including one whose state is none of the five while it
-is 780 seconds old or less, or one over 60 seconds ahead, cancels nothing and fails the sweep's run
-with the value. A `release --wait` on a commit whose run the sweep cancels fails at once: rerun that
-ci run (`gh run rerun <id>`), then the release's failed jobs; while the box is down, hold the route
-first if it still says `self-hosted` (that the rerun then goes to GitHub's runners is to confirm, as
-above). If the runner comes back before the next sweep, nothing is run again: rerun the cancelled
-runs by hand. To turn the runner off for good, hold the route, stop the host and the watcher, and
-delete `LINUX_RUNNER_HEARTBEAT`, which also stops the sweep.
+newest of its branch, or a main push run while it is main's tip or a release waits on it. The rerun
+reaches GitHub's runners only if the route no longer says `self-hosted`, which takes the watcher (or
+a hold), and only if a rerun reads the route again (to confirm: nobody has measured whether a rerun
+reads it again or keeps its run's). A heartbeat it cannot read, including one whose state is none of
+the five while it is 780 seconds old or less, or one over 60 seconds ahead, cancels nothing and
+fails the sweep's run with the value. A `release --wait` on a commit whose run the sweep cancels
+fails at once. While the box is down, first hold the route if it still says `self-hosted`; then
+rerun that ci run (`gh run rerun <id>`), then the release's failed jobs (that the rerun goes to
+GitHub's runners is to confirm, as above). Check where the rerun's jobs landed:
+
+```sh
+gh api repos/wimo-dev/turno/actions/runs/<id>/jobs --jq '.jobs[]|[.name,(.labels|join(","))]'
+```
+
+If they show `turno-linux-self-hosted`, the rerun kept its run's route: wait for the box. Release
+the hold (set `hosted`) once the box is back. If the runner comes back before the next sweep,
+nothing is run again: rerun the cancelled runs by hand. To turn the runner off for good, hold the
+route, stop the host and the watcher, and delete `LINUX_RUNNER_HEARTBEAT`, which also stops the
+sweep.
 
 The watcher on the separate machine starts the sweep when a job has waited on the label for more
-than 15 minutes, the sweep's own threshold, so its first dispatch can cancel (a sweep cancels
-nothing while the heartbeat is 780 seconds old or less and its state is not `stuck`, `draining` or
-`stopping`). That dispatch opens a 60-minute follow-up window, counted from the dispatch. Inside it
-the watcher starts the sweep every 10 minutes, even when nothing waits, so a later sweep can rerun
-what an earlier one cancelled; that matches the sweep's own one-hour limit on reruns. A new dispatch
-caused by a waiting job restarts the window. Outside a window, with nothing waiting, the watcher
-starts nothing: the box stops when idle, so starting a sweep whenever it is not up would start about
-150 empty sweeps a day. GitHub's `*/10` cron is the second path, which GitHub may delay or drop
-under load. By hand, on main (a dispatch on another branch does not sweep):
+than 15 minutes, the sweep's own threshold, so its first dispatch can cancel, or the window's next
+one, 10 minutes later (a sweep cancels nothing while the heartbeat is 780 seconds old or less and
+its state is not `stuck`, `draining` or `stopping`). That dispatch opens a 60-minute follow-up
+window, counted from the dispatch. Inside it the watcher starts the sweep every 10 minutes, even
+when nothing waits, so a later sweep can rerun what an earlier one cancelled; that matches the
+sweep's own one-hour limit on reruns. Any dispatch made while a job of any age waits on the label
+restarts the window. The watcher starts at most one sweep every 10 minutes in all, for a waiting job
+and for the window together. Outside a window, with nothing waiting, the watcher starts nothing: the
+box stops when idle, so starting a sweep whenever it is not up would start about 150 empty sweeps a
+day. GitHub's `*/10` cron is the second path, which GitHub may delay or drop under load. By hand, on
+main (a dispatch on another branch does not sweep):
 
 ```sh
 gh workflow run ci-retry.yml --repo wimo-dev/turno

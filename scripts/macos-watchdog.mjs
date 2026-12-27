@@ -7,8 +7,8 @@
  * release's run (`ci macos for <sha>`), which tests the version commit: either shows the schedule
  * or a person ran macOS. So does a macOS job that never got a runner. The watchdog's own finished
  * run (dispatched by the bot, so its actor is the bot) does not count, or it would act every other
- * day; one still running does, so a rerun of the workflow the same day does not dispatch twice. A
- * rerun after a failed comment finds that dispatch and stays silent; the first attempt stays red.
+ * day; one not yet completed does, so a rerun of the workflow the same day does not dispatch twice.
+ * A rerun after a failed comment finds that dispatch and stays silent; the first attempt stays red.
  */
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";

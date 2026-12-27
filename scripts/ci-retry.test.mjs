@@ -287,33 +287,62 @@ test("sweep: ci-retry.yml runs it on a schedule and on a dispatch, with the hear
   );
   // A schedule's ref is main, so it shares a group with a dispatch on main; a retry has its run's id.
   assert.match(retry, /\n {2}group: ci-retry-\$\{\{ github\.event\.workflow_run\.id \|\| github\.ref \}\}\n/);
-  assert.match(sweep, /\n {4}timeout-minutes: 5\n/);
-  // A schedule, or a dispatch on main (a branch's dispatch would run the branch's script), and no
-  // runner at all while the variable is unset.
-  assert.match(
+  // Nothing at the workflow's top level reaches the jobs (no env, no defaults).
+  assert.deepEqual(
+    [...retry.matchAll(/^(\w[\w-]*):/gm)].map((m) => m[1]),
+    ["name", "on", "permissions", "concurrency", "jobs"],
+  );
+  // The whole sweep job, to the end of the file. It runs on a schedule, or a dispatch on main (a
+  // branch's dispatch would run the branch's script), and not at all while the variable is unset;
+  // on GitHub's runners, never the label it clears; red when it fails; with no permission the retry
+  // job lacks; and nothing in it depends on who started it or from where. The two actions are
+  // pinned as the retry job pins them.
+  const retryJob = retry.slice(retry.indexOf("\n  retry:\n"), retry.indexOf("\n  sweep:\n"));
+  const pin = (action) => {
+    const found = new RegExp(`uses: (${action}@[0-9a-f]{40} # \\S+)\\n`).exec(retryJob);
+    assert.ok(found, `the retry job pins ${action} to a commit, with its version in a comment`);
+    return found[1];
+  };
+  assert.equal(
     sweep,
-    /\n {4}if: \(github\.event_name == 'schedule' \|\| \(github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main'\)\) && vars\.LINUX_RUNNER_HEARTBEAT != ''\n/,
+    [
+      "",
+      "  sweep:",
+      "    name: move runs off a stale self-hosted Linux runner",
+      "    # Nothing here reads who started the run: its steps use this workflow's own token either way.",
+      "    if: (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && vars.LINUX_RUNNER_HEARTBEAT != ''",
+      "    runs-on: ubuntu-latest",
+      "    timeout-minutes: 5",
+      "    permissions:",
+      "      actions: write # read ci's runs and jobs, cancel a stuck run and run a cancelled one again",
+      "      checks: read # read the note that says this sweep cancelled a run",
+      "      contents: read # check out the script, from main: a schedule's ref, or a dispatch on main",
+      "    steps:",
+      `      - uses: ${pin("step-security/harden-runner")}`,
+      "        with:",
+      "          egress-policy: block",
+      "          allowed-endpoints: >",
+      "            api.github.com:443",
+      "            github.com:443",
+      `      - uses: ${pin("actions/checkout")}`,
+      "        with:",
+      "          persist-credentials: false",
+      "      - run: node scripts/ci-retry.mjs sweep",
+      "        env:",
+      "          GH_TOKEN: ${{ github.token }}",
+      "          HEARTBEAT: ${{ vars.LINUX_RUNNER_HEARTBEAT }}",
+      "",
+    ].join("\n"),
   );
-  // Nothing in the sweep's steps depends on who started it or from where.
-  assert.doesNotMatch(
-    sweep.slice(sweep.indexOf("\n    steps:\n")),
-    /actor|github\.event\.|github\.ref|inputs|secrets\./,
-  );
-  // The retry job runs only on workflow_run: its condition says so first, then reads that run.
-  const retryIf = /\n {4}if: (.*)\n/.exec(retry.slice(retry.indexOf("\n  retry:\n"), retry.indexOf("\n  sweep:\n")))[1];
-  const only = "github.event_name == 'workflow_run' && (";
-  assert.ok(retryIf.startsWith(only), retryIf);
-  for (const field of retryIf.slice(only.length).match(/github\.[\w.]+/g))
-    assert.match(field, /^github\.event\.workflow_run\./, field);
-  assert.match(
-    sweep,
-    /\n {6}- run: node scripts\/ci-retry\.mjs sweep\n {8}env:\n {10}GH_TOKEN: \$\{\{ github\.token \}\}\n {10}HEARTBEAT: \$\{\{ vars\.LINUX_RUNNER_HEARTBEAT \}\}\n/,
-  );
-  // No permission the retry job does not have already.
   const grants = (job) => [...job.matchAll(/^ {6}(\w[\w-]*): (read|write)/gm)].map((m) => `${m[1]}: ${m[2]}`);
-  const own = grants(sweep);
-  assert.deepEqual(own, ["actions: write", "checks: read", "contents: read"]);
-  for (const grant of own) assert.ok(grants(retry.slice(0, retry.indexOf("\n  sweep:\n"))).includes(grant), grant);
+  for (const grant of grants(sweep)) assert.ok(grants(retryJob).includes(grant), grant);
+  // The retry job runs only on workflow_run: its condition says so first, then reads only that run.
+  assert.equal(
+    /\n {4}if: (.*)\n/.exec(retryJob)[1],
+    "github.event_name == 'workflow_run' && (github.event.workflow_run.event == 'push' || " +
+      "github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch') && " +
+      `github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < ${MAX_ATTEMPTS}`,
+  );
   assert.ok(
     ci.includes(` && '${LINUX_LABEL}' || 'ubuntu-latest' }}`),
     "ci.yml's route sends jobs to the sweep's label",

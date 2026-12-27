@@ -111,9 +111,11 @@ test("macos watchdog: its own finished run does not count, and the open issue ge
   });
   assert.deepEqual(day2.said, { issue: 31 });
   assert.deepEqual(day2.calls, [DISPATCH, commented(31)]);
-  // Still running, it counts: a rerun the same day does not dispatch twice.
-  const rerun = check({ dispatch: [own(7, "in_progress")], jobs: { 7: [macos(null)] } });
-  assert.deepEqual(rerun.calls, []);
+  // Not yet completed, it counts: a rerun the same day does not dispatch twice.
+  for (const status of ["queued", "in_progress", "waiting", "pending", "requested"]) {
+    const rerun = check({ dispatch: [own(7, status)], jobs: { 7: [macos(null)] } });
+    assert.deepEqual(rerun.calls, [], status);
+  }
   // A release's run by the bot counts: it carries the version commit in its name.
   const release = run(7, "workflow_dispatch", {
     actor: BOT,
@@ -124,7 +126,7 @@ test("macos watchdog: its own finished run does not count, and the open issue ge
   // The bot's rerun of a person's dispatch keeps the person as actor: it counts.
   const retried = run(7, "workflow_dispatch", { triggering_actor: BOT });
   assert.deepEqual(check({ dispatch: [retried], jobs: { 7: [macos("success")] } }).calls, []);
-  // The bot's rerun of a nightly: a schedule run, so not the watchdog's own even with ci's plain name.
+  // A schedule run is never the watchdog's own, even with the bot as actor and ci's plain name.
   const nightly = run(7, "schedule", { actor: BOT, triggering_actor: BOT });
   assert.deepEqual(check({ schedule: [nightly], jobs: { 7: [macos("success")] } }).calls, []);
 });
