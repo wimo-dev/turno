@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       # This run's macOS runner, in place of the repository variable MACOS_RUNNER (see
-      # check-macos). Read only on a run by hand, and only by the macOS jobs' runs-on.
+      # docs/RELEASING.md). Read only on a run by hand, and only by the macOS jobs' runs-on.
       macos_runner:
         description: "macOS runner for this run: github (macos-latest) or air (turno-macos-air)"
         type: choice
@@ -61,6 +61,8 @@ jobs:
           persist-credentials: false
       - name: Does the change need macOS
         id: scope
+        # bash -eo pipefail whatever the defaults say, so a failing command stops the job.
+        shell: bash
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           QUEUED_ON: ${{ github.event.merge_group.base_ref }}
@@ -220,13 +222,9 @@ jobs:
 
   # The pull request's macOS check, on the steps above with the whole browser suite, when
   # macos-scope asks for it, but not on the version pull request, which runs the macos job
-  # instead. Its name is not one of the matrix's, so every job of a run has a name of its own; it
-  # keeps saying macos-latest on the self-hosted runner too, so the name stays the same whichever
-  # runner it gets, should the ruleset come to require it (today it does not).
-  # The runner: macos-latest, or with MACOS_RUNNER=air (or the macos_runner input of a run by hand)
-  # the self-hosted Mac (turno-macos-air) for this repository's own trusted events only. The
-  # expression routes; it does not keep a fork off the Mac. What does, and when the runner may be
-  # registered and the variable set: docs/RELEASING.md (MACOS_RUNNER).
+  # instead. Its name is not one of the matrix's, so every job of a run has a name of its own, and
+  # says macos-latest on either runner. The runner, what keeps a fork off the Mac, and when the
+  # runner may be registered: docs/RELEASING.md, "The self-hosted Mac (MACOS_RUNNER)".
   check-macos:
     name: check (macos-latest, node 24, scoped)
     needs: macos-scope

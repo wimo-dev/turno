@@ -30,34 +30,38 @@ can check is in [SECURITY.md](../SECURITY.md#releases-and-how-to-verify-them).
   by the nightly after it merges. The release's gate is what enforces macOS (see build below). A
   Node line leaves the matrix, and `engines`, in the first minor release after its end of life.
 
-  ci.yml's macOS jobs run on GitHub's `macos-latest` unless the repository variable `MACOS_RUNNER`
-  is `air` (in any case, as GitHub compares strings). Then the runner expression on those two jobs
-  routes only this repository's own trusted events that run macOS to the self-hosted Mac with the
-  label `turno-macos-air`: a merge group, the nightly, a run by hand, and a pull request from a
-  branch of this repository that Dependabot did not open. Every other event, a fork's pull request
-  and a Dependabot pull request included, gets `macos-latest` from that expression. Unset, or any
-  other value, means GitHub's. A run by hand (`gh workflow run ci.yml --ref main -f
-  macos_runner=air`) takes its `macos_runner` input, `github` by default, instead of the variable,
-  for that run only; no other event reads the input. The other workflows' macOS jobs (install,
-  bench, standalone) keep GitHub's runners. The scoped check keeps its name, `check (macos-latest,
-  node 24, scoped)`, on either runner.
+## The self-hosted Mac (MACOS_RUNNER)
 
-  The expression is not what keeps a fork off the Mac. A fork's pull request runs its own copy of
-  the workflow files, so it can name the label itself, and so can a reusable workflow (`uses:`)
-  that runs on this repository's runners; a merge group, which has no pull request author, also
-  carries a fork's or Dependabot's change (no merge queue is on). Two things gate the Mac: the
-  repository's approval rule for runs from forks (approval for all external contributors), and the
-  self-hosted runner's job-started hook, which refuses any job whose repository or head repository
-  is not `wimo-dev/turno`, reusable workflows included. The hook ships with the runner's setup,
-  not with this repository. A fork can name the label whether or not `MACOS_RUNNER` is set, so the
-  exposure starts when a runner with that label serves this repository: do not register a
-  self-hosted runner labeled `turno-macos-air` for this repository until its job-started hook is
-  live, and keep `MACOS_RUNNER` unset until then too.
+ci.yml's macOS jobs (`check-macos` and `macos`) run on GitHub's `macos-latest` unless the
+repository variable `MACOS_RUNNER` is `air` (in any case, as GitHub compares strings). Then their
+runner expression sends to the self-hosted Mac, labeled `turno-macos-air`, only this repository's
+own events that run macOS: a merge group, the nightly, a run by hand, and a pull request from a
+branch of this repository that Dependabot did not open. Every other event, a fork's or
+Dependabot's pull request included, gets `macos-latest` from it. Unset, or any other value, means
+GitHub's. A run by hand (`gh workflow run ci.yml --ref main -f macos_runner=air`) takes its
+`macos_runner` input, `github` by default, instead of the variable, for that run only; no other
+event reads the input. The other workflows' macOS jobs (install, bench, standalone) keep GitHub's
+runners. The scoped check keeps its name, `check (macos-latest, node 24, scoped)`, on either
+runner.
 
-  One runner takes a run's three macOS jobs one after another. While the Mac is offline its jobs
-  wait in the queue, up to 24 hours before GitHub cancels them (a release waits for them only as
-  long as build waits, below); unsetting the variable does not move jobs already queued: cancel
-  them and run them again.
+The nightly runs main, which only a merge changes. A run by hand runs a branch of this repository,
+which only someone with write access can push: the same trust as a pull request from a branch of
+this repository. A merge group reaches the Mac only when a maintainer queues the change, and no
+merge queue is on. A fork's pull request is another matter. The expression does not keep a fork's
+pull request off the Mac: that run uses its own copy of the workflow files, so it can name the
+label itself, and so can a reusable workflow (`uses:`) that runs on this repository's runners. Two
+things gate it: the repository's approval rule for runs from forks (approval for all external
+contributors), and the self-hosted runner's job-started hook, which refuses any job whose
+repository or head repository is not `wimo-dev/turno`, reusable workflows included. The hook ships
+with the runner's setup, not with this repository. A fork can name the label whether or not
+`MACOS_RUNNER` is set, so the exposure starts when a runner with that label serves this
+repository: do not register a self-hosted runner labeled `turno-macos-air` for this repository
+until its job-started hook is live, and keep `MACOS_RUNNER` unset until then too.
+
+One runner takes a run's three macOS jobs one after another. While the Mac is offline its jobs
+wait in the queue, up to 24 hours before GitHub cancels them (a release waits for them only as
+long as build waits, below); unsetting the variable does not move jobs already queued: cancel them
+and run them again.
 
 ## Every change
 

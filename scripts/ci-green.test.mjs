@@ -273,6 +273,21 @@ test("any other failure beside a missing runner fails the run at once", () => {
 const PULL_REQUEST_ONLY = ["macos-scope", "check", "check-macos", "pull-request"];
 const MACOS_ONLY = ["macos", "macos-passed"];
 
+/**
+ * Whether a job whose `if` is `when` runs on `event`, every context but the event name read as
+ * empty and every needed job as passed: enough to tell the events a job runs on. No `if` runs.
+ */
+function runsOn(when, event) {
+  const js = (when || "success()")
+    .replace(/^\$\{\{\s*|\s*\}\}$/g, "")
+    .replace(/'([^']*)'/g, (_, text) => JSON.stringify(text))
+    .replace(/\b(always|success|cancelled|failure)\(\)/g, (_, f) => String(f === "always" || f === "success"))
+    .replace(/\b(github|needs|inputs|vars)\.[\w.-]+/g, (path) =>
+      JSON.stringify(path === "github.event_name" ? event : ""),
+    );
+  return Function(`return (${js});`)();
+}
+
 test("ci.yml: the ci passed job needs every job a push runs", () => {
   const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
   const ids = [...yml.slice(yml.indexOf("\njobs:\n")).matchAll(/^ {2}([A-Za-z0-9_-]+):\s*$/gm)].map((m) => m[1]);
@@ -303,10 +318,10 @@ test("ci.yml: the ci passed job needs every job a push runs", () => {
   }
   assert.match(block("macos-passed"), new RegExp(`name: ${MACOS_JOB}\\n {4}needs: macos\\n`));
   // The nightly and a run by hand run only macOS: no other job, and no ci passed, runs then.
-  for (const id of ids.filter((id) => !MACOS_ONLY.includes(id))) {
+  for (const id of ids) {
     const when = /^ {4}if: (.*)$/m.exec(block(id))?.[1] ?? "";
-    assert.ok(when, `${id} says when it runs`);
-    assert.doesNotMatch(when, /schedule|workflow_dispatch/, `${id} does not run on the nightly or by hand`);
+    for (const event of ["schedule", "workflow_dispatch"])
+      assert.equal(runsOn(when, event), MACOS_ONLY.includes(id), `${id} on ${event}`);
   }
   // The version pull request runs the macos job, not the scoped check.
   assert.match(
@@ -350,7 +365,12 @@ test("ci.yml: every split of the browser suite runs each part exactly once", () 
   const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
   // The matrices' JSON literals, the push one and the pull request one of each job.
   const lists = [...yml.matchAll(/'(\[\s*\{[^']*\])'/g)].map((m) => JSON.parse(m[1]));
-  assert.ok(lists.length >= 4, "the browser and windows jobs each list a push and a pull request matrix");
+  assert.ok(lists.length >= 5, "browser and windows list a push and a pull request matrix, macos one");
+  // Each job that splits the suite tells each part which one it is.
+  for (const id of ["browser", "macos", "windows"]) {
+    const job = yml.slice(yml.indexOf(`\n  ${id}:\n`) + 1).split(/\n {2}[A-Za-z0-9_-]+:\s*\n/)[0];
+    assert.match(job, /\n {6}TURNO_BROWSER_SHARD: \$\{\{ matrix\.part \}\}\n/, id);
+  }
   for (const list of lists) {
     const groups = new Map();
     // On each Node line exactly one part also runs the rest of the check (`fast`, or `first` on
@@ -612,8 +632,7 @@ function publishRecheck() {
 /**
  * A fake `gh`, in a directory of its own: `gh workflow ...` is recorded in `calls`; `gh api <path>`
  * answers from `answers.json`, or from `after.json` once a workflow ran, as `--slurp` pages, or
- * through the parts of jq the publish step uses (a path, a string of `\\(path)` pieces, and
- * `.jobs[] | select(.name == "x") | .field`). Anything else fails.
+ * through jq for `--jq`, as gh does. A path without an answer fails.
  */
 const FAKE_GH = `#!/usr/bin/env node
 const { appendFileSync, existsSync, readFileSync } = require("node:fs");
@@ -627,16 +646,7 @@ const path = args[1];
 if (!(path in answers)) { console.error("fake gh: no answer for " + path); process.exit(1); }
 const data = answers[path];
 if (!args.includes("--jq")) { console.log(JSON.stringify(args.includes("--slurp") ? [data] : data)); process.exit(0); }
-const jq = args[args.indexOf("--jq") + 1];
-const at = (obj, p) => p.split(".").filter(Boolean).reduce((o, k) => (o == null ? undefined : o[k]), obj);
-const show = (v) => (v === undefined || v === null ? "null" : String(v));
-let out;
-const select = /^\\.jobs\\[\\] \\| select\\(\\.name == "([^"]+)"\\) \\| \\.(\\w+)$/.exec(jq);
-if (select) out = data.jobs.filter((j) => j.name === select[1]).map((j) => show(j[select[2]])).join("\\n");
-else if (/^"(\\\\\\([.\\w]+\\) ?)+"$/.test(jq)) out = jq.slice(1, -1).replace(/\\\\\\(([.\\w]+)\\)/g, (_, p) => show(at(data, p)));
-else if (/^(\\.\\w+)+$/.test(jq)) out = show(at(data, jq));
-else { console.error("fake gh: unknown jq " + jq); process.exit(1); }
-console.log(out);
+process.stdout.write(require("node:child_process").execFileSync("jq", ["-r", args[args.indexOf("--jq") + 1]], { input: JSON.stringify(data) }));
 `;
 
 /**
@@ -716,6 +726,8 @@ test("release.yml: the publish job's recheck takes the macOS run only from ci-gr
   const diverged = { [`${api}/compare/${sha}...${tip}`]: { status: "diverged" } };
   assert.match(recheck(nightlyRun, diverged).out, /does not contain a{40} \(diverged\)/);
   assert.equal(recheck({ ...nightlyRun, head_branch: "feature" }).code, 1);
+  // A pull request on V's tree counts only from the version pull request's branch.
+  assert.equal(recheck({ head_branch: "feature" }).code, 1);
   const red = { [`${api}/actions/runs/100/attempts/1/jobs?per_page=100`]: { jobs: macPassed("failure") } };
   assert.match(recheck({}, red).out, /macos passed is 'failure', not success/);
   assert.match(recheck({ run_attempt: 2 }).out, /should be: \.github\/workflows\/ci\.yml owner\/repo 1 completed/);

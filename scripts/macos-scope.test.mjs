@@ -19,11 +19,13 @@ test("macos scope: every listed path exists, once, with a reason, and runs macOS
   }
 });
 
-// Source code that names darwin (any case) or a macOS tool, command or location, outside comment
-// lines; and a test that branches on the host being darwin.
+// What goes in MACOS_LEFT_OUT and why: its comment in macos-scope.mjs. The signs, outside comment
+// lines: in source, darwin (any case) or a macOS tool, command or location; in a test, the host's
+// platform and darwin on one line.
 const SOURCE_SIGN =
   /\bdarwin\b|\b(launchctl|osascript|pbcopy|pbpaste|scutil|sysctl|lsof|plutil|codesign|xattr|networksetup|lstart)\b|Library\/|\/Applications|\.plist\b|(find|add|delete)-generic-password/i;
-const TEST_SIGN = /(process\.platform|platform\(\)).*darwin|darwin.*(process\.platform|platform\(\))/;
+const TEST_SIGN =
+  /(process\.platform|platform\(\)|os\.type\(\)).*darwin|darwin.*(process\.platform|platform\(\)|os\.type\(\))/i;
 // Listed files neither scan can find: they reach macOS through a helper, a modifier name or a
 // timing, or stand in for a macOS command, or decide what the check runs.
 const BEYOND_SCAN = [
@@ -80,21 +82,46 @@ test("macos scope: every file that names macOS is listed or left out with a reas
   assert.deepEqual(listed.filter((path) => !found.includes(path)).sort(), BEYOND_SCAN);
 });
 
+test("macos scope: each term of the scans matches on its own", () => {
+  for (const line of [
+    'if (platform === "Darwin") {',
+    'run("launchctl", ["bootout"]);',
+    'execFile("osascript", ["-e", script]);',
+    'execFile("pbcopy");',
+    'execFile("pbpaste");',
+    'execFile("scutil", ["--proxy"]);',
+    'execFile("sysctl", ["-n", key]);',
+    'execFile("lsof", ["-p", pid]);',
+    'execFile("plutil", ["-lint", file]);',
+    'execFile("codesign", ["-dv", app]);',
+    'execFile("xattr", ["-d", attr, file]);',
+    'execFile("networksetup", ["-listallnetworkservices"]);',
+    'ps(["-o", "lstart="]);',
+    'join(home, "Library/LaunchAgents");',
+    'const apps = "/Applications";',
+    "const plist = `${label}.plist`;",
+    'run(keychainTool, ["find-generic-password", "-s", name]);',
+  ])
+    assert.match(line, SOURCE_SIGN, line);
+  for (const line of ['open(url, "_blank");', "const darwinLevel = level;"])
+    assert.doesNotMatch(line, SOURCE_SIGN, line);
+  for (const line of [
+    'it.skipIf(process.platform !== "darwin")("x", () => {});',
+    'if (os.type() === "Darwin") return;',
+    'const mac = platform() === "darwin";',
+  ])
+    assert.match(line, TEST_SIGN, line);
+  assert.doesNotMatch('expect(stopCommand(123, "darwin")).toBe("kill 123");', TEST_SIGN);
+});
+
 test("macos scope: a listed path runs macOS, anything else does not", () => {
+  // A prefix, a suffix, the same name elsewhere, the lockfile, a left-out file.
   const elsewhere = [
-    "packages/browser/src/act.ts",
-    "packages/turno/src/cli/commands/doctor.ts",
     "packages/turno/src/mcpd/launchd",
+    "packages/turno/src/mcpd/launchd.ts.orig",
     "src/mcpd/launchd.ts",
     "pnpm-lock.yaml",
-    "package.json",
-    "scripts/release-plan.mjs",
-    "scripts/ci-green.mjs",
-    "scripts/ci-retry.mjs",
-    ".github/workflows/release.yml",
-    "native/turno-input/src/x11.rs",
-    "packages/turno/src/mcpd/launchd.ts.orig",
-    "apps/docs/content/index.mdx",
+    "packages/turno/src/cli/commands/doctor.ts",
   ];
   assert.equal(macosReason(elsewhere), undefined);
   assert.equal(macosReason([]), undefined);
@@ -136,6 +163,8 @@ const SCOPE_HEADER = `  macos-scope:
 `;
 const SCOPE_STEP = `      - name: Does the change need macOS
         id: scope
+        # bash -eo pipefail whatever the defaults say, so a failing command stops the job.
+        shell: bash
         env:
           BASE: \${{ github.event.pull_request.base.sha }}
           QUEUED_ON: \${{ github.event.merge_group.base_ref }}
@@ -166,9 +195,9 @@ const CHECK_IF =
 test("macos scope: ci.yml's scope job, its step and check-macos's condition are as pinned", () => {
   const yml = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
   for (const part of [SCOPE_HEADER, SCOPE_STEP, CHECK_IF]) assert.equal(yml.split(part).length, 2, part);
-  // The job ends at its first blank line.
+  // The job ends where the next one starts: the next line indented two spaces, not a comment.
   const start = yml.indexOf(SCOPE_HEADER);
-  const job = yml.slice(start, yml.indexOf("\n\n", start) + 2);
+  const job = yml.slice(start, start + 2 + yml.slice(start + 1).search(/\n {2}[^\s#]/));
   assert.ok(job.includes(SCOPE_STEP));
   assert.doesNotMatch(job, /continue-on-error/);
 });

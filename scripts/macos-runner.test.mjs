@@ -7,14 +7,14 @@ const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url)
 /**
  * The runner expression of ci.yml's macOS jobs, evaluated as JavaScript. GitHub compares strings
  * without case (==, !=, contains), so every string, in the context and in the expression, is
- * lower-cased first and then compared exactly; &&, || and fromJSON of a literal mean the same.
+ * lower-cased first; ==, !=, &&, || and fromJSON of a literal then mean the same. That makes the
+ * case of the expression's own strings invisible here: GitHub ignores it too.
  */
 function runner(expr, { event, variable, input, headRepo = "wimo-dev/turno", author = "someone" }) {
   const js = expr
     .replace(/'[^']*'/g, (literal) => literal.toLowerCase())
     .replace(/fromJSON\('([^']*)'\)/g, "$1")
-    .replace(/contains\(/g, "has(")
-    .replace(/([!=])=/g, "$1==");
+    .replace(/contains\(/g, "has(");
   const low = (value) => value?.toLowerCase();
   const pr = { head: { repo: { full_name: low(headRepo) } }, user: { login: low(author) } };
   const github = { event_name: event, event: { pull_request: pr } };
@@ -24,7 +24,7 @@ function runner(expr, { event, variable, input, headRepo = "wimo-dev/turno", aut
 }
 
 // This routes trusted events of an unchanged ci.yml. It cannot keep a fork off the Mac: a fork's
-// pull request runs its own copy of the workflows (docs/RELEASING.md, MACOS_RUNNER).
+// pull request runs its own copy of the workflows (docs/RELEASING.md, "The self-hosted Mac").
 test("ci.yml: the macOS runner by variable, by the run-by-hand input, never the Mac for a fork's or Dependabot's pull request", () => {
   // Both macOS jobs (check-macos, macos) share one expression.
   const macosLines = [...yml.matchAll(/^ {4}runs-on: \$\{\{ (.*) \}\}$/gm)]

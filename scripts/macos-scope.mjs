@@ -123,9 +123,9 @@ export const MACOS_LEFT_OUT = [
 ];
 
 /** Why the changed paths need macOS, or undefined when none does. */
-export function macosReason(changed, paths = MACOS_PATHS) {
+export function macosReason(changed) {
   for (const file of changed) {
-    const hit = paths.find(({ path }) => path === file);
+    const hit = MACOS_PATHS.find(({ path }) => path === file);
     if (hit) return `${file}: ${hit.why}`;
   }
   return undefined;
