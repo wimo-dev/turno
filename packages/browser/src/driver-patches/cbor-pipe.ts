@@ -1,5 +1,6 @@
-import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { constants } from "node:buffer";
+import { type ChildProcess, spawn } from "node:child_process";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { versionFromFolders, versionFromPlist } from "../browsers.js";
 import { cdpCborSize, decodeCdpCbor, encodeCdpCbor } from "../cdp-cbor.js";
@@ -35,12 +36,70 @@ export interface BrowserBuild {
 
 const NAMES = ["Google Chrome for Testing", "Google Chrome", "Chromium"] as const;
 
+/** How long the browser gets to print its version before the launch goes on over JSON. */
+const VERSION_DEADLINE_MS = 5000;
+
+/**
+ * The largest message the pipe reads. Over JSON the driver makes each message a string, so it
+ * cannot read one longer than the longest string either; CBOR is smaller than the same JSON.
+ */
+const MAX_FRAME = constants.MAX_STRING_LENGTH;
+
+/**
+ * What `path --version` prints, or undefined when it fails or has not exited and printed within
+ * `ms`. The deadline does not depend on the child: at it the child is killed with SIGKILL and
+ * its output is closed, whatever it does with signals or with that output.
+ */
+export function versionOutput(path: string, ms: number = VERSION_DEADLINE_MS): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    let child: ChildProcess | undefined;
+    let out = "";
+    let done = false;
+    let grace: NodeJS.Timeout | undefined;
+    const finish = (value: string | undefined) => {
+      if (done) return;
+      done = true;
+      clearTimeout(deadline);
+      clearTimeout(grace);
+      child?.stdout?.destroy();
+      if (child && child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      resolve(value);
+    };
+    const deadline = setTimeout(() => finish(undefined), ms);
+    try {
+      child = spawn(path, ["--version"], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+    } catch {
+      finish(undefined);
+      return;
+    }
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => {
+      out += chunk;
+      if (out.length > 4096) finish(undefined);
+    });
+    child.stdout?.on("end", () => {
+      if (child?.exitCode === 0) finish(out);
+    });
+    child.on("error", () => finish(undefined));
+    child.on("exit", (code) => {
+      if (code !== 0) return finish(undefined);
+      if (child?.stdout?.readableEnded) return finish(out);
+      // Something it started may hold its output open; what it printed has arrived by then.
+      grace = setTimeout(() => finish(out), 250);
+    });
+  });
+}
+
 /**
  * The product name and version of the browser at `path`: the app's Info.plist on macOS, the
  * version folder next to the executable on Windows (named by the executable's folders), and
  * `--version` elsewhere.
  */
-export function browserBuild(path: string, platform: NodeJS.Platform = process.platform): BrowserBuild | undefined {
+export async function browserBuild(
+  path: string,
+  platform: NodeJS.Platform = process.platform,
+  ms: number = VERSION_DEADLINE_MS,
+): Promise<BrowserBuild | undefined> {
   let name: string | undefined;
   let version: string | undefined;
   if (platform === "win32") {
@@ -54,16 +113,12 @@ export function browserBuild(path: string, platform: NodeJS.Platform = process.p
           ? "Google Chrome"
           : undefined;
     version = versionFromFolders(readdirSync(dirname(path)));
-  } else if (platform === "darwin" && existsSync(join(dirname(dirname(path)), "Info.plist"))) {
+  } else if (platform === "darwin" && isPlist(join(dirname(dirname(path)), "Info.plist"))) {
     const plist = readFileSync(join(dirname(dirname(path)), "Info.plist"), "utf8");
     name = /<key>CFBundleName<\/key>\s*<string>([^<]+)<\/string>/.exec(plist)?.[1]?.trim();
     version = versionFromPlist(plist);
   } else {
-    const out = execFileSync(path, ["--version"], {
-      encoding: "utf8",
-      timeout: 5000,
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
+    const out = (await versionOutput(path, ms))?.trim() ?? "";
     const match = /^(.*?)\s+(\d+\.\d+\.\d+\.\d+)/.exec(out);
     name = match?.[1];
     version = match?.[2];
@@ -73,16 +128,26 @@ export function browserBuild(path: string, platform: NodeJS.Platform = process.p
   return { name, major };
 }
 
+/** An app's Info.plist: a regular file of a size a plist has. */
+function isPlist(path: string): boolean {
+  try {
+    const stat = statSync(path);
+    return stat.isFile() && stat.size <= 1024 * 1024;
+  } catch {
+    return false;
+  }
+}
+
 /** The pipe argument for a launch, and why it stays JSON when it does. */
-export function cborPipeChoice(
+export async function cborPipeChoice(
   executable: string | undefined,
-  build: (path: string) => BrowserBuild | undefined = browserBuild,
-): { argument: string; why?: string } {
+  build: (path: string) => BrowserBuild | undefined | Promise<BrowserBuild | undefined> = browserBuild,
+): Promise<{ argument: string; why?: string }> {
   const json = (why: string) => ({ argument: "--remote-debugging-pipe", why });
   if (!executable) return json("the browser's executable is not known before launch");
   let found: BrowserBuild | undefined;
   try {
-    found = build(executable);
+    found = await build(executable);
   } catch {
     found = undefined;
   }
@@ -97,24 +162,26 @@ export function cborPipeChoice(
 
 /** What the patched driver calls; set when the patch is on, before the driver loads. */
 interface CborPipeRuntime {
-  argument(executable: string | undefined): string;
+  argument(executable: string | undefined): Promise<string>;
   encode(message: object): Buffer;
   /** The size of the message that starts the buffer (7 bytes or more); throws for another header. */
   size(buffer: Buffer): number | undefined;
+  /** The largest message size read; a larger one ends the pipe. */
+  maxSize: number;
   decode(buffer: Buffer): unknown;
   /** The browser answered in something else than CBOR, or a message did not decode. */
   rejected(what: string): void;
 }
 
 function runtime(write: (line: string) => void): CborPipeRuntime {
-  const builds = new Map<string, BrowserBuild | undefined>();
+  const builds = new Map<string, Promise<BrowserBuild | undefined>>();
   const cached = (path: string) => {
     if (!builds.has(path)) builds.set(path, browserBuild(path));
     return builds.get(path);
   };
   return {
-    argument(executable) {
-      const choice = cborPipeChoice(executable, cached);
+    async argument(executable) {
+      const choice = await cborPipeChoice(executable, cached);
       if (choice.why)
         write(
           `turno-browser: the CBOR pipe is on (${SETTING} on), but ${choice.why}, so this browser runs over JSON\n`,
@@ -123,6 +190,7 @@ function runtime(write: (line: string) => void): CborPipeRuntime {
     },
     encode: encodeCdpCbor,
     size: cdpCborSize,
+    maxSize: MAX_FRAME,
     decode: decodeCdpCbor,
     rejected(what) {
       write(
@@ -175,7 +243,7 @@ export const CBOR_PIPE: DriverPatch = {
           turnoExecutable = void 0;
         }
         const turnoRuntime = ${runtimeExpression};
-        chromeArguments.push(turnoRuntime ? turnoRuntime.argument(turnoExecutable) : "--remote-debugging-pipe");`,
+        chromeArguments.push(turnoRuntime ? await turnoRuntime.argument(turnoExecutable) : "--remote-debugging-pipe");`,
     },
     {
       anchor: TRANSPORT,
@@ -221,11 +289,14 @@ export const CBOR_PIPE: DriverPatch = {
           } catch (e) {
             return this._turnoReject("answered in something else than CBOR");
           }
+          if (size > this._turnoCbor.maxSize)
+            return this._turnoReject("sent a message larger than turno-browser reads");
           if (this._turnoLength < size)
             return;
-          const all = this._pendingBuffers.length === 1 ? head : Buffer.concat(this._pendingBuffers, this._turnoLength);
+          let all;
           let message;
           try {
+            all = this._pendingBuffers.length === 1 ? head : Buffer.concat(this._pendingBuffers, this._turnoLength);
             message = this._turnoCbor.decode(all.subarray(0, size));
           } catch (e) {
             return this._turnoReject("sent a message that does not decode");

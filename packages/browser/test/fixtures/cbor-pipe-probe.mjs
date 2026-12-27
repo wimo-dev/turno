@@ -25,7 +25,6 @@ const started = performance.now();
 let browser;
 try {
   browser = await chromium.launch(executable ? { executablePath: executable, headless: true } : { channel: "chrome", headless: true });
-  out.argument = argument;
   out.launchMs = Math.round(performance.now() - started);
   const page = await browser.newPage();
   await page.setContent(`<!doctype html><title>t</title><h1>Ünïcødé ☃ 𝄞 \u0000x</h1><p id="p">${"word ".repeat(2000)}</p>
@@ -48,6 +47,7 @@ try {
   out.error = String(error.message).split("\n")[0];
   out.failMs = Math.round(performance.now() - started);
 } finally {
+  out.argument = await argument;
   await browser?.close().catch(() => {});
 }
 process.stdout.write(JSON.stringify(out));

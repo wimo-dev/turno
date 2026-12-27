@@ -20,13 +20,27 @@ const reason = chromeUnavailable() ?? (process.platform === "win32" ? "the wrapp
 type ProbeOutput = { patch: unknown[]; argument?: string; results: unknown[]; error?: string; failMs?: number };
 
 function run(patched: boolean, executable?: string): { out: ProbeOutput; stderr: string } {
-  const r = spawnSync(process.execPath, [probe, join(pkg, "dist"), ...(executable ? [executable] : [])], {
-    env: { ...process.env, PROBE_PATCHED: patched ? "1" : "0" },
-    encoding: "utf8",
-    timeout: 240_000,
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  return { out: JSON.parse(r.stdout) as ProbeOutput, stderr: r.stderr };
+  // A HOME and XDG folders of its own, for what Chrome writes there (profile, font cache, NSS).
+  const home = mkdtempSync(join(tmpdir(), "turno-cbor-pipe-home-"));
+  try {
+    const r = spawnSync(process.execPath, [probe, join(pkg, "dist"), ...(executable ? [executable] : [])], {
+      env: {
+        ...process.env,
+        HOME: home,
+        XDG_CONFIG_HOME: join(home, ".config"),
+        XDG_CACHE_HOME: join(home, ".cache"),
+        XDG_DATA_HOME: join(home, ".local", "share"),
+        XDG_STATE_HOME: join(home, ".local", "state"),
+        PROBE_PATCHED: patched ? "1" : "0",
+      },
+      encoding: "utf8",
+      timeout: 240_000,
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    return { out: JSON.parse(r.stdout) as ProbeOutput, stderr: r.stderr };
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 }
 
 /** A shell script in front of Chrome: one --version answer, and arguments passed through a filter. */
