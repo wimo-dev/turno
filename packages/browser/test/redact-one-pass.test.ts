@@ -141,13 +141,13 @@ function text(r: Rng, values: string[], size: number): string {
 }
 
 /** Two redactors, the current search and the one-pass one, with the same marks. */
-function pair(liveValues?: number) {
+function pair(liveValues?: number, budget?: number) {
   let a = 0;
   let b = 0;
   const reference = new Redactor({ markId: () => `m${++a}`, ...(liveValues === undefined ? {} : { liveValues }) });
   const onePass = new Redactor({
     markId: () => `m${++b}`,
-    onePass: 0,
+    onePass: { from: 0, ...(budget === undefined ? {} : { budget }) },
     ...(liveValues === undefined ? {} : { liveValues }),
   });
   const both = (op: (r: Redactor) => void) => {
@@ -181,6 +181,10 @@ describe("MultiMatch", () => {
       for (const n of needles)
         expect(found.has(n), `${JSON.stringify(n)} in ${JSON.stringify(hay)}`).toBe(hay.includes(n));
     }
+  });
+
+  it("never reports an empty needle", () => {
+    expect([...new MultiMatch(["", "ab"]).find("xab")]).toEqual(["ab"]);
   });
 
   it("finds needles that end inside other needles, and repeated ones", () => {
@@ -246,6 +250,31 @@ describe("the one-pass redactor in lockstep with the current one", () => {
     // neither is in the text as given.
     const run = "xZq8Lw3Vn5Rt2Zq8L";
     expect(same(run)).toBe("x[[masked][masked]");
+  });
+
+  it("writes the same text when the masked values are over the search's budget", () => {
+    for (let seed = 200; seed < 230; seed++) {
+      const r = rng(seed);
+      const { both, same } = pair(undefined, 40 + r.int(200));
+      const values: string[] = [];
+      for (let i = 0; i < 20; i++) values.push(value(r, values));
+      both((x) => x.maskStream(values, "[masked]"));
+      for (let t = 0; t < 3; t++) expect(() => same(text(r, values, 2_000)), `seed ${seed}`).not.toThrow();
+    }
+  });
+
+  it("indexes only the masked values, under a budget of code units", () => {
+    // A white-box look at the search, the only place a long sensitive field could cost memory.
+    const searchOf = (x: Redactor) => (x as unknown as { search?: { match?: unknown; values: Set<string> } }).search;
+    const { both, same, onePass } = pair(undefined, 10_000);
+    both((x) => x.addField("f".repeat(200_000), "[masked]"));
+    both((x) => x.maskStream(["Zq8Lw3Vn5Rt2Yp7K", "Ab3Cd4Ef5Gh6Ij7K"], "[masked]"));
+    same("a Zq8Lw3Vn5Rt2Yp7K b");
+    expect(searchOf(onePass)?.match).toBeDefined();
+    expect([...(searchOf(onePass)?.values ?? [])].sort()).toEqual(["Ab3Cd4Ef5Gh6Ij7K", "Zq8Lw3Vn5Rt2Yp7K"]);
+    both((x) => x.maskStream(["x".repeat(20_000)], "[masked]"));
+    same(`a Zq8Lw3Vn5Rt2Yp7K b ${"x".repeat(20_000)}`);
+    expect(searchOf(onePass)?.match).toBeUndefined();
   });
 
   it("leaves a base64 form of a vault value as the current redactor does", () => {

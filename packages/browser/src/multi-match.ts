@@ -2,6 +2,7 @@
  * Which of many strings occur in a text, in one walk of the text (Aho-Corasick over UTF-16 code
  * units, so a match is exactly what `text.includes(needle)` finds). The redactor uses it to skip
  * the masked values a text does not hold, instead of searching the whole text once per value.
+ * Needles are non-empty: an empty one is never reported (the redactor's are 4 units or more).
  */
 export class MultiMatch {
   /** The root's edges by code unit (0: back to the root), the one node most steps start from. */
@@ -17,23 +18,21 @@ export class MultiMatch {
   private readonly fail: Int32Array;
   /** The nearest node on the failure chain (itself included) where a needle ends; -1: none. */
   private readonly outLink: Int32Array;
-  /** The needles that end at each node (indices into `needles`), as one list per node. */
-  private readonly ends: number[][];
-  private readonly index = new Map<string, number>();
+  /** The needle that ends at each node (an index into `needles`), -1 for none: one at most. */
+  private readonly endOf: Int32Array;
 
   constructor(readonly needles: readonly string[]) {
     const first: number[] = [-1];
     const code: number[] = [];
     const target: number[] = [];
     const next: number[] = [];
-    const ends: number[][] = [[]];
+    const ends: number[] = [-1];
     const child = (node: number, c: number) => {
       for (let e = first[node] ?? -1; e !== -1; e = next[e] ?? -1) if (code[e] === c) return target[e] ?? -1;
       return -1;
     };
     needles.forEach((needle, i) => {
-      if (!needle || this.index.has(needle)) return;
-      this.index.set(needle, i);
+      if (!needle) return;
       let node = 0;
       for (let k = 0; k < needle.length; k++) {
         const c = needle.charCodeAt(k);
@@ -41,7 +40,7 @@ export class MultiMatch {
         if (to === -1) {
           to = first.length;
           first.push(-1);
-          ends.push([]);
+          ends.push(-1);
           code.push(c);
           target.push(to);
           next.push(first[node] ?? -1);
@@ -49,7 +48,8 @@ export class MultiMatch {
         }
         node = to;
       }
-      ends[node]?.push(i);
+      // The same needle twice ends at the same node: the first stays.
+      if (ends[node] === -1) ends[node] = i;
     });
     const nodes = first.length;
     // While building, each node's edges form a list: its first edge (-1: none), then `edgeNext`.
@@ -57,7 +57,7 @@ export class MultiMatch {
     const edgeCode = Uint16Array.from(code);
     const edgeTarget = Int32Array.from(target);
     const edgeNext = Int32Array.from(next);
-    this.ends = ends;
+    this.endOf = Int32Array.from(ends);
     this.rootNext = new Int32Array(65536);
     for (let e = firstEdge[0] ?? -1; e !== -1; e = edgeNext[e] ?? -1)
       this.rootNext[edgeCode[e] ?? 0] = edgeTarget[e] ?? 0;
@@ -84,7 +84,7 @@ export class MultiMatch {
     for (let q = 0; q < queue.length; q++) {
       const node = queue[q] ?? 0;
       const failed = this.fail[node] ?? 0;
-      this.outLink[node] = (ends[node]?.length ?? 0) > 0 ? node : (this.outLink[failed] ?? -1);
+      this.outLink[node] = (ends[node] ?? -1) !== -1 ? node : (this.outLink[failed] ?? -1);
       for (let e = firstEdge[node] ?? -1; e !== -1; e = edgeNext[e] ?? -1) {
         const to = edgeTarget[e] ?? 0;
         this.fail[to] = node === 0 ? 0 : this.step(failed, edgeCode[e] ?? 0);
@@ -133,8 +133,7 @@ export class MultiMatch {
         out = this.outLink[this.fail[out] ?? 0] ?? -1
       ) {
         seen[out] = 1;
-        for (const i of this.ends[out] ?? []) found.add(this.needles[i] ?? "");
-        if (out === 0) break;
+        found.add(this.needles[this.endOf[out] ?? 0] ?? "");
       }
     }
     return found;

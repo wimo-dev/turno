@@ -328,6 +328,12 @@ const MAX_LIVE_VALUES = 512;
  * changed since its last text: below it, building the search costs more than the searches it saves.
  */
 const ONE_PASS_FROM = 16_384;
+/**
+ * Most UTF-16 code units of whole-value forms the one-pass search indexes (about 60 MB at most
+ * while it builds). Past it (a few very long masked values), the text is searched value by value,
+ * as with the setting off: the same result, without a search that could take the memory.
+ */
+const ONE_PASS_BUDGET = 2_000_000;
 
 /** The setting that turns the one-pass search of masked values on (off by default). */
 export function onePassByEnv(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -370,22 +376,36 @@ export class Redactor {
   /** How many strings of the latest read `maskLive` keeps: `MAX_LIVE_VALUES`. */
   private readonly maxLive: number;
 
-  /** Shortest text the one-pass search reads on fresh values; undefined: the search is off. */
-  private readonly onePassFrom: number | undefined;
-  /** The one-pass search over every entry's whole-value forms, and the `entries` version it is of. */
-  private search: { version: number; match: MultiMatch } | undefined;
+  /** Shortest text the one-pass search reads on fresh values, and its budget; undefined: off. */
+  private readonly onePass: { from: number; budget: number } | undefined;
+  /**
+   * The one-pass search over the masked values' whole-value forms, the values it holds, and the
+   * `entries` version it is of; no `match` when the forms were over the budget.
+   */
+  private search: { version: number; match?: MultiMatch; values: Set<string> } | undefined;
 
   /**
    * @param options.markId a new URL mark's id (`url-mask.ts`); random unless a test sets it.
    * @param options.liveValues in place of `MAX_LIVE_VALUES`, for a test.
    * @param options.onePass search the masked values in one pass of a text (`onePassByEnv`): the
-   *   same result, found without reading the text once per value; a number is the shortest text
-   *   it reads when the values changed (`ONE_PASS_FROM`), for a test.
+   *   same result, found without reading the text once per value; `from` and `budget` in place of
+   *   `ONE_PASS_FROM` and `ONE_PASS_BUDGET`, for a test.
    */
-  constructor(options: { markId?: () => string; liveValues?: number; onePass?: boolean | number } = {}) {
+  constructor(
+    options: {
+      markId?: () => string;
+      liveValues?: number;
+      onePass?: boolean | { from?: number; budget?: number };
+    } = {},
+  ) {
     this.maxLive = options.liveValues ?? MAX_LIVE_VALUES;
     const { onePass } = options;
-    this.onePassFrom = typeof onePass === "number" ? onePass : onePass ? ONE_PASS_FROM : undefined;
+    this.onePass = onePass
+      ? {
+          from: (onePass === true ? undefined : onePass.from) ?? ONE_PASS_FROM,
+          budget: (onePass === true ? undefined : onePass.budget) ?? ONE_PASS_BUDGET,
+        }
+      : undefined;
     // A value the URL mask learns may hold a vault value's stand-in (`alice.<token>` read as
     // `<stand-in>.<token>`): each piece around the stand-ins that reads as a token is learned, so
     // it is hidden in the page's text too, where the stand-in never shows.
@@ -632,26 +652,53 @@ export class Redactor {
    * a few characters (`[` and `]`), and any run of marks in the text starts with one and ends
    * with one, so a value that crosses a mark holds one of those characters or lies inside a single
    * mark. Every other entry (only whole-value forms, none of them in `text`) cannot match, and its
-   * search is skipped: the result is the same, without a walk of `text` per value.
+   * search is skipped: the result is the same, without a walk of `text` per value. An entry the
+   * search does not hold (it came after the search was built) is always kept.
    */
   private couldMatch(text: string, later: [string, Entry][]): [string, Entry][] {
-    const from = this.onePassFrom;
-    if (from === undefined) return later;
+    const options = this.onePass;
+    if (!options) return later;
     let search = this.search;
     if (search?.version !== this.entries.version) {
-      if (text.length < from) return later;
-      const needles = new Set<string>();
-      for (const e of this.entries.values()) for (const v of e.variants) needles.add(v);
-      search = { version: this.entries.version, match: new MultiMatch([...needles]) };
+      if (text.length < options.from) return later;
+      search = this.buildSearch(options.budget);
       this.search = search;
     }
-    const found = search.match.find(text);
+    const { match, values } = search;
+    if (!match) return later;
+    const found = match.find(text);
     const marks = [...new Set(later.map(([, e]) => markOf(e)))];
     const edges = [...new Set(marks.flatMap((m) => [m.charAt(0), m.charAt(m.length - 1)]))];
     // Marks joined: one that crosses from a mark into the next holds the next one's first character.
-    const inMarks = search.match.find(marks.join(""));
+    const inMarks = match.find(marks.join(""));
     const crosses = (v: string) => edges.some((c) => v.includes(c)) || inMarks.has(v);
-    return later.filter(([, e]) => e.pattern || e.words || e.variants.some((v) => found.has(v) || crosses(v)));
+    return later.filter(
+      ([value, e]) => e.pattern || e.words || !values.has(value) || e.variants.some((v) => found.has(v) || crosses(v)),
+    );
+  }
+
+  /**
+   * The one-pass search over the whole-value forms of the masked values (those `text` may skip),
+   * without a matcher when they hold more than `budget` code units.
+   */
+  private buildSearch(budget: number): { version: number; match?: MultiMatch; values: Set<string> } {
+    const version = this.entries.version;
+    const values = new Set<string>();
+    const needles = new Set<string>();
+    let units = 0;
+    for (const set of [this.stale, this.live])
+      for (const value of set) {
+        const e = this.entries.get(value);
+        if (!e || e.word || values.has(value)) continue;
+        values.add(value);
+        for (const v of e.variants) {
+          if (needles.has(v)) continue;
+          needles.add(v);
+          units += v.length;
+          if (units > budget) return { version, values };
+        }
+      }
+    return { version, match: new MultiMatch([...needles]), values };
   }
 
   /** A tool result with every text part (and any string in structured content) redacted. */
