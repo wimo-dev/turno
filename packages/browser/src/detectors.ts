@@ -354,11 +354,6 @@ function hasField(shown: string): boolean {
  * link, and a script's tag without its code.
  */
 function shownOf(html: string, width: number): string {
-  return shownIn(readableMarkup(html), width);
-}
-
-/** A page's body as the text read sees it at any width: scripts without their code, no comments. */
-function readableMarkup(html: string): string {
   // A link's text names where it goes. A vendor's script is known by its src.
   const page = bodyOf(html) ?? html;
   const head = throughLast(page, /<\/script\s*>/gi);
@@ -368,13 +363,9 @@ function readableMarkup(html: string): string {
     code += `${head.slice(from, m.index)}<script${m[1]}>`;
     from = m.index + m[0].length;
   }
-  return stripInvisible(code + page.slice(from));
-}
-
-/** `whole` (from `readableMarkup`) without its links and the elements hidden at `width`. */
-function shownIn(whole: string, width: number): string {
+  const whole = stripInvisible(code + page.slice(from));
   let shown = "";
-  let from = 0;
+  from = 0;
   for (const e of elementsWhere(whole, (tag, attrs) => tag === "a" || isHidden(attrs, width))) {
     shown += `${whole.slice(from, e.from)} `;
     from = e.to;
@@ -400,13 +391,11 @@ function endOf(html: string, closed: string, tag: string, start: number): number
   return html.length;
 }
 
-const OPEN_TAG = /<([a-z][\w-]*)\b([^>]*)>/gi;
-
 /** Each element `pick` chooses, whole (nested ones are inside their parent's). */
 function elementsWhere(html: string, pick: (tag: string, attrs: string) => boolean): { from: number; to: number }[] {
   const out: { from: number; to: number }[] = [];
   // A tag name may hold `_` (`<my_el>`); it stays a word, so `endOf` can put it in a pattern as is.
-  const open = new RegExp(OPEN_TAG);
+  const open = /<([a-z][\w-]*)\b([^>]*)>/gi;
   const closed = throughLastTag(html);
   for (let m = open.exec(closed); m; m = open.exec(closed)) {
     const tag = m[1]!.toLowerCase();
@@ -565,10 +554,8 @@ function hidingClass(value: string, at: number): boolean {
  */
 const ANY_WIDTH = [320, 480, 576, 640, 768, 992, 1024, 1200, 1280, 1400, 1536, 1920];
 
-// Bound the visibility comparisons and the number of full page reads. Past the class budget the
-// decision stays at the read width; past the width budget only the common widths are read.
-const MAX_CLASS_LISTS = 512;
-const MAX_WIDTHS = 32;
+/** A class attribute's value, quoted or not. */
+const CLASS_ATTR = /\sclass\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
 
 /**
  * Whether the page has more than `limit` characters of visible text at some window width. `here`
@@ -578,75 +565,14 @@ const MAX_WIDTHS = 32;
  */
 function longAtSomeWidth(html: string, width: number, here: number, limit: number): boolean {
   if (here > limit) return true;
-  const lists = new Set<string>();
-  const seen = new Set<string>();
-  let widths = new Set(ANY_WIDTH);
-  let edges = true;
-  // The same markup the text read uses, so a tag counts here exactly when its text counts there.
-  const page = readableMarkup(html);
-  for (const opening of throughLastTag(page).matchAll(OPEN_TAG)) {
-    const attrs = opening[2]!;
-    if (!/\bclass\s*=/i.test(attrs)) continue;
-    const value = attributesOf(attrs).get("class");
-    if (!value || seen.has(value)) continue;
-    seen.add(value);
-    const key = visibilityKey(value);
-    if (!key || lists.has(key)) continue;
-    lists.add(key);
-    if (lists.size > MAX_CLASS_LISTS) return false;
-    if (!edges) continue;
-    // A narrow range can fall between two samples. A max variant stops applying at
-    // the same edge where the corresponding min variant starts.
-    for (const part of key.split(/[\s:]+/)) {
-      if (!part.startsWith("@") && !/^(min|max)-\[/.test(part)) continue;
-      const edge = variantWidth(part.replace(/^max-/, "min-"), 0);
-      if (edge === undefined || !Number.isFinite(edge) || edge < 1) continue;
-      widths.add(Math.ceil(edge));
-      if (edge > 1) widths.add(Math.ceil(edge) - 1);
-      if (widths.size > MAX_WIDTHS) {
-        widths = new Set(ANY_WIDTH);
-        edges = false;
-        break;
-      }
-    }
-  }
-  if (!lists.size) return false;
-  const classes = [...lists];
+  const classes = [...new Set(Array.from(html.matchAll(CLASS_ATTR), (m) => m[1] ?? m[2] ?? m[3] ?? ""))];
   const hidesAt = (w: number) => classes.map((c) => (hidingClass(c, w) ? "1" : "0")).join("");
   const read = new Set([hidesAt(width)]);
-  for (const w of widths) {
+  for (const w of ANY_WIDTH) {
     const hides = hidesAt(w);
     if (read.has(hides)) continue;
     read.add(hides);
-    if (plain(textOf(shownIn(page, w))).length > limit) return true;
-  }
-  return false;
-}
-
-/**
- * The classes of a list that can hide or show its element, sorted and once each, when one of them
- * depends on the width; otherwise undefined. Lists with the same key hide the same elements at
- * every width, so `px-4 md:flex` and `px-8 md:flex` count once toward the class budget.
- */
-function visibilityKey(value: string): string | undefined {
-  const names = new Set<string>();
-  for (const name of value.split(/[\t\n\f\r ]+/))
-    if (name && (classRule(name, Number.POSITIVE_INFINITY) || dependsOnWidth(name))) names.add(name);
-  const key = [...names].sort().join(" ");
-  return key && dependsOnWidth(key) ? key : undefined;
-}
-
-/**
- * Whether a class list holds a class whose effect can change with the window's width: a width
- * variant (`md:`, `min-[701px]:`, `max-lg:`, `@md:`) or a sized Bootstrap display class. `hover:`,
- * `focus:` or `dark:` never do, so a page full of them does not use up the class budget.
- */
-function dependsOnWidth(value: string): boolean {
-  for (const name of value.split(/\s+/)) {
-    const variants = name.split(":").slice(0, -1);
-    if (variants.some((v) => variantWidth(v, 0) !== undefined)) return true;
-    const last = name.slice(name.lastIndexOf(":") + 1).replace(/^!/, "");
-    if (BOOTSTRAP_DISPLAY.exec(last)?.[1] || /^(?:visible|hidden)-(?:xs|sm|md|lg)\b/.test(last)) return true;
+    if (plain(textOf(shownOf(html, w))).length > limit) return true;
   }
   return false;
 }
