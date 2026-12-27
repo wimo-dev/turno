@@ -63,6 +63,29 @@ wait in the queue, up to 24 hours before GitHub cancels them (a release waits fo
 long as build waits, below); unsetting the variable does not move jobs already queued: cancel them
 and run them again.
 
+## The self-hosted Linux runner
+
+ci.yml's first job, `choose linux runner`, sends the Linux jobs of this repository's own push to
+main, merge group or pull request (not a fork's, nor Dependabot's) to the self-hosted Linux runner,
+labeled `turno-linux-self-hosted`, while its heartbeat is fresh, and to `ubuntu-latest` otherwise.
+The heartbeat is the repository variable `LINUX_RUNNER_HEARTBEAT`, `{"ts", "state", "free",
+"slots"}`, which the host rewrites every minute. Fresh: `ts` as `YYYY-MM-DDTHH:MM:SSZ`, at most 180
+seconds old and 60 ahead, `state` `ready` or `busy`, `free` above 0. Check names do not change.
+Windows, macOS and `ci passed` stay on GitHub's runners. A fork's run uses its own workflow files,
+so the host's job-started guard refuses it, and the host's firewall blocks egress there. The
+first turno-input on the runner installs the pinned Rust toolchain, 20 to 40 seconds.
+
+When the runner stops taking jobs, ci-retry's sweep, every ten minutes, cancels a ci run with a
+job queued 15 minutes or more on the label (after a heartbeat over 780 seconds old, or a state
+other than `ready` or `busy`). On a later tick it runs a cancelled pull request run again, once,
+while it is the newest of its branch, or a main push run while it is main's tip or a release
+waits on it; the rerun goes to GitHub's runners. A heartbeat it cannot read, or one over 60
+seconds ahead, cancels nothing and fails the sweep's run with the value. A `release --wait` on a
+commit whose run the sweep cancels fails at once: rerun that ci run (`gh run rerun <id>`), then the
+release's failed jobs. If the runner comes back before the sweep's next tick, nothing is run again:
+rerun the cancelled runs by hand. To turn the runner off for good, stop the host and delete
+`LINUX_RUNNER_HEARTBEAT`, which also stops the sweep.
+
 ## Every change
 
 A change a user would notice gets a changeset in the same pull request:

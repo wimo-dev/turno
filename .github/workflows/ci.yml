@@ -41,6 +41,78 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Where the Linux jobs run: the self-hosted Linux runner (label turno-linux-self-hosted) while
+  # its heartbeat, the repository variable LINUX_RUNNER_HEARTBEAT, is fresh and has a free slot, and
+  # ubuntu-latest otherwise, a fork's pull request always (docs/RELEASING.md, "The self-hosted
+  # Linux runner"). scripts/linux-runner.test.mjs runs this step on every case.
+  # harden-runner's egress policy is not enforced on a self-hosted runner: there the host's
+  # firewall blocks egress.
+  choose:
+    name: choose linux runner
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      runner: ${{ steps.choose.outputs.runner }}
+    steps:
+      - name: Choose the Linux runner
+        id: choose
+        shell: bash
+        env:
+          HEARTBEAT: ${{ vars.LINUX_RUNNER_HEARTBEAT }}
+          REPO: ${{ github.repository }}
+          # As is: empty on a pull request means its head repository is gone, and that is hosted.
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          EVENT: ${{ github.event_name }}
+          # Dependabot's pull requests come from a branch of this repository; like the Mac, the box
+          # does not take them.
+          PR_USER: ${{ github.event.pull_request.user.login }}
+        run: |
+          OWN_REPO=wimo-dev/turno LABEL=turno-linux-self-hosted FALLBACK=ubuntu-latest MAX_AGE=180
+          NOW="${NOW:-$(date +%s)}"
+          decide() {
+            local fields ts state free age head frac
+            if [ "${EVENT:-}" = pull_request ]; then
+              head="${HEAD_REPO:-}"
+              [ -n "$head" ] || { echo "fallback the pull request's head repository is unknown (a deleted fork?)"; return; }
+            else
+              head="${HEAD_REPO:-${REPO:-}}"
+            fi
+            [ "${REPO:-}" = "$OWN_REPO" ] && [ "$head" = "$OWN_REPO" ] || { echo "fallback not this repository's own run (head ${head:-none})"; return; }
+            [ "${PR_USER,,}" != "dependabot[bot]" ] || { echo "fallback a Dependabot pull request"; return; }
+            case "${EVENT:-}" in
+              push | merge_group | pull_request) ;;
+              *) echo "fallback event ${EVENT:-none} is not one the box takes"; return ;;
+            esac
+            [ -n "${HEARTBEAT:-}" ] || { echo "fallback no heartbeat"; return; }
+            # One JSON object, nothing before it and every number finite, as the sweep's JSON.parse
+            # reads it (jq alone takes a leading BOM, the first of two objects, NaN or Infinity).
+            [ "${HEARTBEAT:0:1}" = "{" ] || { echo "fallback heartbeat does not start with {"; return; }
+            fields=$(jq -ers 'if length != 1 or ([.. | numbers | select(isinfinite or isnan)] | length > 0) then error else .[0] end | [.ts, .state, (.free | tostring)] | @tsv' <<<"$HEARTBEAT" 2>/dev/null) || { echo "fallback heartbeat is not one JSON object of finite values with ts, state and free"; return; }
+            IFS=$'\t' read -r ts state free <<<"$fields"
+            # date may be GNU's or the uutils one, here and on the box: the step only runs date +%s and
+            # date -d on a strict YYYY-MM-DDTHH:MM:SSZ, so the regex rejects every other form ("now",
+            # "1 hour ago", " ") before date sees it. The fraction is kept apart.
+            [[ "$ts" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(\.[0-9]+)?Z$ ]] || { echo "fallback heartbeat timestamp is not ISO 8601 UTC"; return; }
+            frac="${BASH_REMATCH[2]}"
+            ts=$(date -d "${BASH_REMATCH[1]}Z" +%s 2>/dev/null) || { echo "fallback heartbeat timestamp does not parse"; return; }
+            [[ "$free" =~ ^[0-9]+$ ]] || { echo "fallback heartbeat free is not a number"; return; }
+            age=$((NOW - ts))
+            # Whole seconds: past 180 by a fraction is 181 here. Ahead, 60 and a fraction is over 60.
+            [ "$age" -le "$MAX_AGE" ] || { echo "fallback heartbeat is stale (${age} s old, max ${MAX_AGE})"; return; }
+            [ "$age" -gt -60 ] || { [ "$age" -eq -60 ] && ! [[ "$frac" =~ [1-9] ]]; } || { echo "fallback heartbeat is from the future (${age} s)"; return; }
+            case "$state" in
+              ready | busy) ;;
+              *) echo "fallback box is ${state}"; return ;;
+            esac
+            [ "$free" -gt 0 ] || { echo "fallback box is ${state} with no free slot"; return; }
+            echo "label box is ${state}, ${free} free slot(s), heartbeat ${age} s old"
+          }
+          out=$(decide)
+          if [ "${out%% *}" = label ]; then runner="$LABEL"; else runner="$FALLBACK"; fi
+          printf 'runner=%s\nreason=%s\n' "$runner" "${out#* }" | tee -a "${GITHUB_OUTPUT:-/dev/null}"
+
   # macOS runners are few, so a pull request runs the macOS check only when it changes a path that
   # behaves differently there (the list, with a reason for each, is scripts/macos-scope.mjs), or
   # when it carries the `macos` label (read at the next push: adding a label does not start a
@@ -55,8 +127,9 @@ jobs:
   # A merge group has no labels, so the `macos` label is not read there.
   macos-scope:
     name: macos scope
+    needs: choose
     if: (github.event_name == 'pull_request' || github.event_name == 'merge_group')
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.choose.outputs.runner }}
     permissions:
       contents: read # check out the code and diff it against the base
     outputs:
@@ -104,6 +177,7 @@ jobs:
   # check but the browser suite still runs on every Node line.
   browser:
     name: browser (${{ matrix.os }}, node ${{ matrix.node }}, ${{ matrix.part }})
+    needs: choose
     if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group'
     strategy:
       fail-fast: false
@@ -116,7 +190,8 @@ jobs:
           {"os":"ubuntu-latest","node":22,"part":"1/6","fast":true},{"os":"ubuntu-latest","node":22,"part":"2/6","fast":false},
           {"os":"ubuntu-latest","node":24,"part":"3/6","fast":true},{"os":"ubuntu-latest","node":24,"part":"4/6","fast":false},
           {"os":"ubuntu-latest","node":26,"part":"5/6","fast":true},{"os":"ubuntu-latest","node":26,"part":"6/6","fast":false}]') }}
-    runs-on: ${{ matrix.os }}
+    # matrix.os stays ubuntu-latest, so the job's name does not change with the runner.
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && needs.choose.outputs.runner || matrix.os }}
     # A part takes about 7 minutes on a pull request and 20 to 25 on main. A run that hangs gives
     # its runner back at the limit.
     timeout-minutes: ${{ github.event_name == 'push' && 45 || 30 }}
@@ -211,14 +286,14 @@ jobs:
   # the release reads ci passed.
   check:
     name: check (ubuntu-latest, node ${{ matrix.node }})
-    needs: browser
+    needs: [choose, browser]
     if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && !cancelled() }}
     strategy:
       # Each required name reports on its own, never cancelled by another's failure.
       fail-fast: false
       matrix:
         node: [22, 24, 26]
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.choose.outputs.runner }}
     timeout-minutes: 5
     permissions: {}
     steps:
@@ -261,6 +336,7 @@ jobs:
   macos-commit:
     name: macos commit
     if: github.event_name == 'workflow_dispatch' && inputs.sha != ''
+    # GitHub's runner: the nightly and a plain run by hand have no choose job.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -338,6 +414,7 @@ jobs:
     name: macos passed
     needs: macos
     if: ${{ !cancelled() && needs.macos.result != 'skipped' }}
+    # GitHub's runner: the nightly and a plain run by hand have no choose job.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -448,8 +525,10 @@ jobs:
   # counts as passing. Pushes to main always run it. It has no macOS backend.
   turno-input:
     name: turno-input (linux)
+    needs: choose
     if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group'
-    runs-on: ubuntu-latest
+    # The self-hosted Linux runner has xvfb-run, so the Xvfb step's sudo apt-get runs only on GitHub's.
+    runs-on: ${{ needs.choose.outputs.runner }}
     timeout-minutes: 20
     permissions:
       contents: read # check out the code and diff it against the base
@@ -521,8 +600,9 @@ jobs:
   # request but the release one.
   pull-request:
     name: pull request rules
+    needs: choose
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.choose.outputs.runner }}
     permissions:
       contents: read # check out the code and diff it against the base
       pull-requests: read # dependency review reads the pull request
@@ -560,8 +640,9 @@ jobs:
   # nightly and a run by hand run only the macos job, which macos passed answers for.
   ci-passed:
     name: ci passed
-    needs: [browser, windows, turno-input]
+    needs: [choose, browser, windows, turno-input]
     if: ${{ always() && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
+    # GitHub's runner: with always() it would wait on a stopped self-hosted runner after a cancel.
     runs-on: ubuntu-latest
     permissions:
       contents: read # check out the script

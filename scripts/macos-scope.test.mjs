@@ -153,8 +153,9 @@ test("macos scope: the command reads NUL-separated paths and prints the reason, 
 // not succeed, so the scope job must not be allowed to fail as a success).
 const SCOPE_HEADER = `  macos-scope:
     name: macos scope
+    needs: choose
     if: (github.event_name == 'pull_request' || github.event_name == 'merge_group')
-    runs-on: ubuntu-latest
+    runs-on: \${{ needs.choose.outputs.runner }}
     permissions:
       contents: read # check out the code and diff it against the base
     outputs:
