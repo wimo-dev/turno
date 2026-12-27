@@ -257,8 +257,10 @@ describe("CDP CBOR codec on malformed input", () => {
   }
 
   it("bounds the reader's own recursion, for an event nested past the protocol's limit too", () => {
+    // Past the reader's limit of 1000, and shallow enough for the encoder's own recursion on a
+    // process's main thread, whose stack is the smallest a test runs on.
     let deep: unknown = 1;
-    for (let i = 0; i < 5000; i++) deep = [deep];
+    for (let i = 0; i < 1100; i++) deep = [deep];
     const event = encodeCdpCbor({ method: "E", params: deep });
     expect(() => decodeCdpCbor(event)).toThrow(CdpCborError);
     const response = decodeCdpCbor(encodeCdpCbor({ id: 3, result: deep })) as { error: { code: number } };
