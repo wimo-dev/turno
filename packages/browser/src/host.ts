@@ -150,7 +150,7 @@ import { DEFAULT_ACTION_TIMEOUT_MS, type Deadline, TargetReads, within } from ".
 import { writesSettled } from "./write-queue.js";
 import { DIALOG_NOTE, Recording, changesNothing, engineMoves, tracesTmpDir } from "./recordings.js";
 import { capOutputFolders } from "./output-cap.js";
-import { Redactor, redactStream, SCRIPT_TOOLS, VaultGuard } from "./redact.js";
+import { onePassByEnv, Redactor, redactStream, SCRIPT_TOOLS, VaultGuard } from "./redact.js";
 import { relayRejections } from "./rejection-relay.js";
 import { AgentCode, type ScriptCall, codeUrlRefusal, ownBody, scriptOriginsFile } from "./agent-code.js";
 import { UrlMask } from "./url-mask.js";
@@ -5945,7 +5945,7 @@ export function createHost(options: HostOptions): Host {
     sessionsByName.set(clientInfo.clientName, count);
     return count > 1 ? `${clientInfo.clientName} (${count})` : clientInfo.clientName;
   };
-  const redactor = new Redactor();
+  const redactor = new Redactor({ onePass: onePassByEnv() });
   // Read as the server starts, so the first call seldom waits for the secret store.
   const vaultRedaction = options.identity
     ? new VaultRedaction(options.identity, redactor, options.vaultStore)
