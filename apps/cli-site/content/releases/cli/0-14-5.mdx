@@ -1,0 +1,30 @@
+---
+title: turno 0.14.5
+description: "The token age check of turno doctor no longer shows a negative age for an mcpd token whose file time is ahead of the clock."
+product: cli
+version: 0.14.5
+date: 2026-12-28
+with: ["turno-browser@0.28.0","turno-core@0.8.0"]
+---
+
+The token age check of [`turno doctor`](/docs/reference/cli/doctor) no longer shows a negative age for an mcpd token whose file time is ahead of the clock. It goes with [turno-browser 0.28.0](https://turno.wimo.dev/releases/browser/0-28-0), whose page lists the changes the two share, among them presence and nearest elements on a not-found error, both off by default.
+
+## Upgrade
+
+<Upgrade>
+
+**Update `turno-cli` and `turno-browser` together**, as with every release.
+
+</Upgrade>
+
+## Fixes
+
+- **[The mcpd token's age](/docs/reference/cli/doctor)**: `turno doctor` no longer shows a negative age for an mcpd token whose file time is ahead of the clock.
+- **Node's compile cache**: with `NODE_COMPILE_CACHE` set, turno leaves the cache to Node, which no longer falls back to the shared temp dir when that folder cannot be used.
+- **`turno browser` and launch options**: `turno browser login`, session export and import, and `clear-site` also follow the launch options of the identity's server block in `mcp.toml`.
+- **`turno browser` and nearest elements**: when a turno-browser server has `--nearest on`, which is off by default, `turno browser doctor` and `turno browser show <id>` say so.
+
+## Links
+
+- Full changelog: [turno-cli](https://github.com/wimo-dev/turno/blob/turno-cli%400.14.5/packages/turno/CHANGELOG.md).
+- [turno-browser 0.28.0](https://turno.wimo.dev/releases/browser/0-28-0)
