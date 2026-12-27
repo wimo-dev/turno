@@ -41,5 +41,24 @@ test("main-watch: reports a failed push, nightly or by-hand run on main, and nam
     headline({ ...run, event: "schedule" }),
     "[CI run](https://example.test/run) (schedule, macOS) failed on main at `abcdef1`.",
   );
-  assert.match(headline({ ...run, event: "workflow_dispatch" }), /\(workflow_dispatch, macOS\)/);
+  assert.match(
+    headline({ ...run, event: "workflow_dispatch" }),
+    /\(workflow_dispatch, macOS\) failed on main at `abcdef1`/,
+  );
+  // A run by hand for a commit names that commit, not main's head.
+  const forV = { ...run, event: "workflow_dispatch", display_title: `ci macos for ${"1".repeat(40)}` };
+  assert.equal(
+    headline(forV),
+    "[CI run](https://example.test/run) (workflow_dispatch, macOS) failed for `1111111`, run by hand on main.",
+  );
+  // Only a run by hand, and only a full commit id, names a commit; otherwise main's head.
+  for (const title of ["ci macos for 1111111", `ci macos for ${"1".repeat(41)}`, `x ${forV.display_title}`])
+    assert.match(headline({ ...forV, display_title: title }), /failed on main at `abcdef1`\.$/, title);
+  assert.match(headline({ ...forV, event: "push" }), /failed on main at `abcdef1`\.$/);
+  // A sha the macos commit job refused ran no macOS.
+  assert.equal(
+    headline(forV, [{ name: "macos commit", conclusion: "failure" }]),
+    "[CI run](https://example.test/run) (workflow_dispatch) ran no macOS: its sha input was refused, not a full commit id on main.",
+  );
+  assert.match(headline(forV, [{ name: "macos commit", conclusion: "success" }]), /failed for `1111111`/);
 });

@@ -79,7 +79,8 @@ pnpm cli-site:tapes               # re-render the text recordings (needs vhs, tt
   tool, command or location, and its tests for a branch on the host being darwin, and fails on a
   file in neither list. The check is optional (not required to merge). Everything, dependency
   bumps included, is checked on macOS every night and on the version pull request (in a run a
-  maintainer starts: the bot's runs there run no job), and the release needs a macOS run green.
+  maintainer starts: the bot's runs there run no job), and the release needs macOS green on the
+  version commit itself.
 - **Changesets**: a change a user would notice adds one (`pnpm changeset`). CI asks for it when
   a pull request touches `packages/*/src`. See [docs/RELEASING.md](docs/RELEASING.md).
 - **Commits**: [Conventional Commits](https://www.conventionalcommits.org/) in English

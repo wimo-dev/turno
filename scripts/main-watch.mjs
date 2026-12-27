@@ -56,18 +56,30 @@ function trackingIssue() {
   return open[0].number;
 }
 
-/** The comment's first line. The nightly and a run by hand are the macOS runs: it says so. */
-export function headline(run) {
+/**
+ * The comment's first line. The nightly and a run by hand are the macOS runs: it says so. A run
+ * by hand for a commit (named `ci macos for <sha>`) tested that commit, not main's head: it names
+ * it. One whose sha input the macos commit job (only on a run by hand) refused ran no macOS: it
+ * says that instead.
+ */
+export function headline(run, jobs = []) {
+  const refused = jobs.some((job) => job.name === "macos commit" && job.conclusion === "failure");
+  if (refused)
+    return `[CI run](${run.html_url}) (workflow_dispatch) ran no macOS: its sha input was refused, not a full commit id on main.`;
   const kind = run.event === "push" ? "" : ` (${run.event}, macOS)`;
+  const tested = /^ci macos for ([0-9a-f]{40})$/.exec(run.display_title ?? "")?.[1];
+  if (run.event === "workflow_dispatch" && tested)
+    return `[CI run](${run.html_url})${kind} failed for \`${tested.slice(0, 7)}\`, run by hand on main.`;
   return `[CI run](${run.html_url})${kind} failed on main at \`${run.head_sha.slice(0, 7)}\`.`;
 }
 
 function report(run) {
   const issue = trackingIssue();
   const pages = JSON.parse(api(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`, ["--paginate", "--slurp"]));
-  const lines = [headline(run)];
+  const jobs = pages.flatMap((page) => page.jobs);
+  const lines = [headline(run, jobs)];
   let unread = 0;
-  for (const { id, name, conclusion, steps } of pages.flatMap((page) => page.jobs)) {
+  for (const { id, name, conclusion, steps } of jobs) {
     if (conclusion === "cancelled") {
       lines.push("", `- ${name}: cancelled${steps?.length ? "" : " (no logs)"}`);
     } else if (conclusion === "failure") {

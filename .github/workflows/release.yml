@@ -9,8 +9,12 @@ name: release
 #            (prepack writes its npm-shrinkwrap.json; pack:check verifies it and that nothing
 #            in the published tree has an install script), writes an SBOM per package,
 #            uploads them as an artifact. No id-token, no secrets.
-#   version, build, publish and tag run on Linux with Harden-Runner in block mode, each with
-#   its own allow list.
+#   macos for V  before build: when no ci run has tested the version commit on macOS, runs ci on
+#            main by hand for it (scripts/ci-green.mjs macos-dispatch), so build's wait finds that
+#            run. `contents: read` and `actions: write`; installs nothing. When it fails, build
+#            does not run.
+#   version, macos for V, build, publish and tag run on Linux with Harden-Runner in block mode,
+#   each with its own allow list.
 #   publish  downloads the tarballs, attests them and publishes with npm trusted publishing.
 #            No checkout, no install, no cache, runs in the protected "npm" environment,
 #            with Harden-Runner blocking every host outside its allow list (as in tag).
@@ -74,9 +78,60 @@ jobs:
           create-github-releases: false
           push-git-tags: false
 
+  # The version commit's macOS run, started here when no ci run has tested it (see
+  # scripts/ci-green.mjs, macos-dispatch): a run by hand of ci on main with the version commit as
+  # its sha input, which its macos job checks out. The version commit is the one build releases:
+  # release-commit.mjs on this push's full history, as build runs it. No install and no package
+  # code: release-commit.mjs and ci-green.mjs import only Node's own modules.
+  macos-for-v:
+    name: macos for V
+    needs: version
+    if: needs.version.outputs.has-changesets == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read # check out the history release-commit.mjs reads; read the commit's tree
+      actions: write # read ci's runs and run ci on main by hand
+    steps:
+      # Block mode: checkout (github.com), release-commit's `npm view` (registry.npmjs.org), the
+      # ci runs and the dispatch (api.github.com), and setup-node's downloads as in build.
+      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+            registry.npmjs.org:443
+            objects.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+            raw.githubusercontent.com:443
+            nodejs.org:443
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # As in build: release-commit.mjs refuses a shallow history.
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      # The same commit build releases (empty when every version is on npm). Build writes the
+      # release's summary; this step writes none, and needs no token.
+      - id: commit
+        run: node scripts/release-commit.mjs --no-summary
+      - name: Run ci on main for the version commit when no run has tested it on macOS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_SHA: ${{ steps.commit.outputs.sha }}
+          # The runner the repository chose; a run by hand would otherwise take its input's default.
+          MACOS_RUNNER: ${{ vars.MACOS_RUNNER }}
+        run: node scripts/ci-green.mjs macos-dispatch
+
   build:
     name: check and pack
-    needs: version
+    # After macos for V. When that job fails (an API call, the dispatch, or a run that did not
+    # show), build does not run, and so neither do publish and tag: re-run the failed jobs (the
+    # job's error and summary say so) instead of a 240-minute wait that publish would not follow.
+    needs: [version, macos-for-v]
     if: needs.version.outputs.has-changesets == 'false'
     runs-on: ubuntu-latest
     permissions:
@@ -156,9 +211,9 @@ jobs:
       # Every job of ci on the push of the commit packed above passed, in its current attempt
       # (every squash merge is a push of its own; a commit that reached main in one push with
       # later commits has no such run, and fails at once): Linux and Windows. And macOS passed,
-      # which a push no longer runs: on a commit with the same tree (normally the version pull
-      # request's head), or in a nightly or by-hand run on main created within 24 hours of this
-      # attempt's start, on a commit that contains it. It waits for ci to finish, for up to 240
+      # which a push no longer runs, on that commit itself: the version pull request's run or the
+      # nightly on a commit with its tree, or a run by hand for it (the one macos for V started,
+      # when none had tested it). It waits for ci to finish, for up to 240
       # minutes, up to three attempts when ci-retry.yml runs again the jobs GitHub gave no runner.
       # Waiting longer costs nothing, since a ci that failed for any other reason, or no macOS run
       # at all, fails this step at once. It comes before the upload, so a run whose ci failed leaves no artifact, and
@@ -240,9 +295,10 @@ jobs:
             exit 1
           fi
       # The macOS run the build job named is still the attempt that passed, its macos passed job
-      # succeeded, and it counts for the version commit: a commit with the same tree, or a
-      # nightly or by-hand run on main on a commit that contains it. Its age is the build job's to
-      # check: the approval may come more than 24 hours after the run.
+      # succeeded, and it tested the version commit, by scripts/ci-green.mjs's rule: the version
+      # pull request's run or the nightly on a commit with its tree, or a run by hand on main named
+      # for it (never by its head, which is main's); the nightly's and a run by hand's head must be
+      # on main. No checkout here, so no script.
       - name: macOS still passed
         env:
           GH_TOKEN: ${{ github.token }}
@@ -258,8 +314,8 @@ jobs:
             exit 1
           fi
           api="repos/$GITHUB_REPOSITORY"
-          fields='"\(.path) \(.head_repository.full_name) \(.run_attempt) \(.status) \(.event) \(.head_branch) \(.head_sha) \(.head_commit.tree_id)"'
-          read -r path repo attempt status event branch head tree <<<"$(gh api "$api/actions/runs/$RUN" --jq "$fields")"
+          fields='"\(.path) \(.head_repository.full_name) \(.run_attempt) \(.status) \(.event) \(.head_branch) \(.head_sha) \(.head_commit.tree_id) \(.display_title)"'
+          read -r path repo attempt status event branch head tree name <<<"$(gh api "$api/actions/runs/$RUN" --jq "$fields")"
           now="$path $repo $attempt $status"
           want=".github/workflows/ci.yml $GITHUB_REPOSITORY $ATTEMPT completed"
           if [ "$now" != "$want" ]; then
@@ -273,29 +329,32 @@ jobs:
             echo "macOS run $RUN: macos passed is '$gate', not success" >&2
             exit 1
           fi
+          # head_branch alone does not say the workflow came from main (a tag can be named main):
+          # the run's head must be main's head or an ancestor of it.
+          on_main() {
+            [[ "$head" =~ ^[0-9a-f]{40}$ ]] || return 1
+            local tip relation
+            tip=$(gh api "$api/branches/main" --jq .commit.sha)
+            [ "$head" = "$tip" ] && return 0
+            relation=$(gh api "$api/compare/$head...$tip" --jq .status)
+            [ "$relation" = ahead ] || [ "$relation" = identical ]
+          }
+          if [ "$event" = workflow_dispatch ] && [ "$branch" = main ] && [ "$name" = "ci macos for $SHA" ] && on_main; then
+            echo "macOS run $RUN, by hand on main, tested $SHA"
+            exit 0
+          fi
           want_tree=$(gh api "$api/git/commits/$SHA" --jq .tree.sha)
           if ! [[ "$want_tree" =~ ^[0-9a-f]{40}$ ]]; then
             echo "no tree for $SHA: '$want_tree'" >&2
             exit 1
           fi
-          # The same two sources as scripts/ci-green.mjs: the version pull request's run, or a run
-          # by hand, on V's tree; a nightly or a run by hand on main on a commit that contains V.
-          if [ "$tree" = "$want_tree" ] && { [ "$event" = workflow_dispatch ] ||
-            { [ "$event" = pull_request ] && [ "$branch" = changeset-release/main ]; }; }; then
-            echo "macOS run $RUN tested the tree of $SHA"
+          if [ "$tree" = "$want_tree" ] && { { [ "$event" = pull_request ] && [ "$branch" = changeset-release/main ]; } ||
+            { [ "$event" = schedule ] && [ "$branch" = main ] && on_main; }; }; then
+            echo "macOS run $RUN ($event) tested the tree of $SHA"
             exit 0
           fi
-          if ! [[ "$head" =~ ^[0-9a-f]{40}$ ]] || [ "$branch" != main ] ||
-            { [ "$event" != schedule ] && [ "$event" != workflow_dispatch ]; }; then
-            echo "macOS run $RUN ($event on $branch) has another tree than $SHA and is no nightly on main" >&2
-            exit 1
-          fi
-          relation=$(gh api "$api/compare/$SHA...$head" --jq .status)
-          if [ "$relation" != ahead ] && [ "$relation" != identical ]; then
-            echo "macOS run $RUN is on $head, which does not contain $SHA ($relation)" >&2
-            exit 1
-          fi
-          echo "macOS run $RUN, a nightly on main, contains $SHA"
+          echo "macOS run $RUN ($event on $branch, named '$name') did not test $SHA" >&2
+          exit 1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24

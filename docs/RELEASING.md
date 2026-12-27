@@ -120,39 +120,43 @@ to `main`, in four jobs:
    checks that these are the packages release-commit.mjs found. Before the tarballs go up as a
    workflow artifact, `scripts/ci-green.mjs` waits, for up to 240 minutes, until the `ci` run of
    the push of the version commit has passed in its current attempt, with its `ci passed` job,
-   which needs every job a push runs (Linux and Windows). It also needs macOS green, the
-   `macos passed` job of a `ci` run that is either on a commit with the same git tree as the
-   version commit (normally the version pull request's head, whose `macos` job checks out that
-   head) or a nightly or by-hand run on main on a commit that contains the version commit,
-   created at most 24 hours before this attempt of the release run started, or after it. The
-   window is fixed at the attempt's start, so it does not run out while the job waits. On the
-   first attempt that start is when the release run was created, even if it then waited behind
-   another release run in its concurrency group; "Re-run failed jobs" is a new attempt and
-   measures from its own start. ("Created", not "started", for the macOS run: a re-run moves a
-   run's start but keeps the jobs of its first attempt.) Each source is judged by its newest run
-   that ran macOS; a run cancelled after one of its macOS jobs started counts as a failure, while
-   one cancelled before any started did not run macOS and is passed over. The version
-   pull request's run only counts when its head's tree is the version commit's: the ruleset does
-   not require a pull request to be up to date with main, so a version pull request merged while
-   behind main lands with another tree, and the nightly, or a run by hand, has to cover it. With
-   no such run passed or running, the job fails at once. What always works then is a run by hand
-   on a branch at the version commit, which counts by its tree:
-   `git push origin <sha>:refs/heads/macos-<sha>` and `gh workflow run ci.yml --ref
-   macos-<sha>` (the error names both), then, once its macOS jobs pass, re-run the release's
-   failed jobs. A run by hand on main also counts while main's head still passes on macOS, but a
-   later commit that broke macOS on main would fail it. Every squash merge is a push of its own, so the version
-   commit has its own `ci` run; a commit that reached main in one push with later commits (as a
-   merge queue group would push them) has none, and the job fails at once. A ci that failed fails
-   this job at once: rerun ci's failed jobs, and once that passes, use "Re-run failed jobs" on the
-   release run (a ci run older than 30 days can no longer be rerun: then the way out is a new
-   version pull request). The one exception is a run whose only failures are jobs GitHub gave no
-   runner (it cancels a job it could not place after 15 minutes to an hour when runners run
-   short): `ci-retry.yml` runs those jobs again, for a push's run and for a nightly or by-hand run
-   on main, up to three attempts in all, and this job keeps waiting, as long as each new attempt
-   starts within 45 minutes of the one before. A cut on the version pull request's run is not
-   run again by itself. This job has no `id-token` and no secrets. It writes the version
-   commit, the packages and links to that commit's `ci` run and to the macOS run to the run's
-   summary page.
+   which needs every job a push runs (Linux and Windows). It also needs macOS green on the version
+   commit itself: the `macos passed` job of the newest `ci` run that tested it, which is the
+   version pull request's run or the nightly on a commit with the version commit's git tree (the
+   version pull request's `macos` job checks out its head), or a run by hand on main for it (`gh
+   workflow run ci.yml --ref refs/heads/main -f sha=<sha>`: its `macos` job checks out that commit once the
+   `macos commit` job has checked it is a full commit id on main, and the run is named `ci macos
+   for <sha>`, which is how it is found; never by its head, which is main's). The nightly's and a
+   run by hand's head must be main's head or an ancestor of it: a run's branch name alone does not
+   say its workflow came from main, since a tag can be named main too. The newest of those runs
+   that ended decides, so a green run on the version commit after a red one counts and a red one
+   after a green one fails; a newer run still in progress holds back a red one but never hides a
+   green one; a nightly on a later commit does not count. A run cancelled after one of its macOS
+   jobs started counts as a failure, while one cancelled before any started did not run macOS and
+   is passed over. The version pull request's run only counts when its head's tree is the version
+   commit's: the ruleset does not require a pull request to be up to date with main, so a version
+   pull request merged while behind main lands with another tree. Then the `macos for V` job, which
+   runs before build, runs ci on main by hand for the version commit, and build waits for that run:
+   it does so only when no run has tested the version commit on macOS, and names a run that passed,
+   is running or failed instead. When the job itself fails (an API call, the dispatch, or a run
+   that did not show within 2 minutes), build does not run, and neither do publish and tag: the
+   job's error and summary say to re-run the release's failed jobs, or first run ci by hand for the
+   version commit. A failed run stands: build fails at once and says to re-run its failed jobs, or
+   to run ci by hand for the version commit (the command above, with its sha); once its macOS jobs
+   pass, re-run the release's failed jobs. Build's summary says which commit macOS tested: the
+   version commit, or the version pull request's head that has its tree. Every squash merge is a
+   push of its own, so the version commit has its own `ci` run; a commit that reached main in one
+   push with later commits (as a merge queue group would push them) has none, and the job fails at
+   once. A ci that failed fails this job at once: rerun ci's failed jobs, and once that passes, use
+   "Re-run failed jobs" on the release run (a ci run older than 30 days can no longer be rerun:
+   then the way out is a new version pull request). The one exception is a run whose only failures
+   are jobs GitHub gave no runner (it cancels a job it could not place after 15 minutes to an hour
+   when runners run short): `ci-retry.yml` runs those jobs again, for a push's run and for a
+   nightly or by-hand run on main, up to three attempts in all, and this job keeps waiting, as long
+   as each new attempt starts within 45 minutes of the one before. A cut on the version pull
+   request's run is not run again by itself. This job has no `id-token` and no secrets. It writes
+   the version commit, the packages and links to that commit's `ci` run and to the macOS run to the
+   run's summary page.
 
    When the version commit's own release run never builds (a newer push replaces it while it is
    pending, and every push after it carries changesets, so their runs skip this job), nothing is
@@ -177,8 +181,8 @@ to `main`, in four jobs:
    runs where the publish token lives. The provenance and the build attestation are signed with
    this run's token, so they name the push that started this run, not the version commit when a
    later push released it. Before anything else it checks again that the `ci` run and the macOS
-   run the build job named are still the attempts that passed, and that the macOS run counts for
-   the version commit (the same tree, or a nightly on main that contains it).
+   run the build job named are still the attempts that passed, and that the macOS run tested the
+   version commit (by its tree, or by its name for a run by hand).
 4. **tag**: creates the `name@version` git tags, on the version commit, and GitHub releases,
    with the SBOM attached.
    Each release's notes are its package's `CHANGELOG.md` section for that version, under a

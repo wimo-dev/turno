@@ -2,14 +2,15 @@
 // The commit release.yml releases: the one that set the version of every public package whose
 // version is not on npm yet. The release packs that commit's tree, whatever was merged after it,
 // so a pull request merged after the version pull request never ships under its version.
-//   node scripts/release-commit.mjs
+//   node scripts/release-commit.mjs [--no-summary]
 // Run from a checkout with the full history. Writes to GITHUB_OUTPUT:
 //   sha=<commit>, empty when every version is on npm (nothing to release)
 //   packages=[{"name","version"}] of the packages to release, sorted by name
 // and, when there is a commit to release, that commit, the packages and a link to the commit's
 // ci run to GITHUB_STEP_SUMMARY, for the person who approves the npm deployment (GH_TOKEN reads
-// the run). Stops when the packages to release had their versions set by different commits: no
-// single tree then holds the versions to publish.
+// the run); with --no-summary it writes none and reads no run (release.yml's macos for V job,
+// which only needs the commit). Stops when the packages to release had their versions set by
+// different commits: no single tree then holds the versions to publish.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
@@ -155,7 +156,7 @@ if (isMain) {
     const packages = unpublished.map(({ name, version }) => ({ name, version }));
     const { GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary } = process.env;
     if (output) appendFileSync(output, `sha=${sha}\npackages=${JSON.stringify(packages)}\n`);
-    if (sha && summary) {
+    if (sha && summary && !process.argv.includes("--no-summary")) {
       const { GITHUB_SERVER_URL: server, GITHUB_REPOSITORY: repo, GITHUB_SHA: head } = process.env;
       const run = ciRun(repo, sha);
       appendFileSync(summary, releaseSummary({ server, repo, head, sha, packages, run }));

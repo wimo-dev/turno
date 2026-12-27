@@ -4,7 +4,16 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { attemptStart, look, MACOS_JOB, NotGreen, needsProblems, PASSED_JOB, waitForGreen } from "./ci-green.mjs";
+import {
+  dispatchMacos,
+  look,
+  MACOS_JOB,
+  macosRunName,
+  NotGreen,
+  needsProblems,
+  PASSED_JOB,
+  waitForGreen,
+} from "./ci-green.mjs";
 import { releaseOptions } from "./ci-green.mjs";
 
 const repo = "owner/repo";
@@ -43,28 +52,36 @@ const macRun = (fields) => ({
   html_url: "https://example.test/macos",
   ...fields,
 });
-/** A nightly run on main at `tip`, a commit that contains the version commit. */
-const nightly = (fields) =>
+/** A nightly run on main on the version commit. */
+const nightly = (fields) => macRun({ id: 101, event: "schedule", head_sha: sha, head_branch: "main", ...fields });
+/** A run by hand on main named for the version commit; its head is main's, `tip`, another tree. */
+const byHand = (fields) =>
   macRun({
-    id: 101,
-    event: "schedule",
+    id: 102,
+    event: "workflow_dispatch",
     head_sha: tip,
     head_branch: "main",
     head_commit: { tree_id: "e".repeat(40) },
+    display_title: macosRunName(sha),
     ...fields,
   });
 const macPassed = (conclusion = "success") => [{ id: 50, name: MACOS_JOB, conclusion, steps: [{ name: "check" }] }];
 
 /**
  * Wraps an API with the macOS side: `runs` are the ci runs that are not pushes, `jobs` the jobs
- * of each one's attempt, `contains` the commits that contain the version commit, `notes` the
- * annotations of their jobs.
+ * of each one's attempt, `notes` the annotations of their jobs, `onMain` the commits on main, whose
+ * head is `tip`, and `past` commits that main is behind (on a ref past main's head).
  */
-function withMacos(base, { runs = () => [macRun()], jobs = () => macPassed(), contains = [tip], notes = {} } = {}) {
+function withMacos(
+  base,
+  { runs = () => [macRun()], jobs = () => macPassed(), notes = {}, onMain = [sha, tip], past = [] } = {},
+) {
   return (path) => {
     if (path.includes("/git/commits/")) return { tree: { sha: tree } };
-    const compare = /compare\/[0-9a-f]{40}\.\.\.([0-9a-f]{40})$/.exec(path);
-    if (compare) return { status: contains.includes(compare[1]) ? "ahead" : "diverged" };
+    if (path.endsWith("/branches/main")) return { commit: { sha: tip } };
+    const compare = /compare\/([0-9a-f]{40})\.\.\.([0-9a-f]{40})$/.exec(path);
+    if (compare && past.includes(compare[1])) return { status: "behind" };
+    if (compare) return { status: compare[2] === tip && onMain.includes(compare[1]) ? "ahead" : "diverged" };
     const event = /[?&]event=(pull_request|schedule|workflow_dispatch)\b/.exec(path);
     const branch = /[?&]branch=([^&]+)/.exec(path)?.[1];
     const on = (run) => branch === undefined || run.head_branch === decodeURIComponent(branch);
@@ -271,19 +288,19 @@ test("any other failure beside a missing runner fails the run at once", () => {
 // Every other job of ci.yml must be one the ci passed job needs, or the release would not wait
 // for it.
 const PULL_REQUEST_ONLY = ["macos-scope", "check", "check-macos", "pull-request"];
-const MACOS_ONLY = ["macos", "macos-passed"];
+const MACOS_ONLY = ["macos-commit", "macos", "macos-passed"];
 
 /**
- * Whether a job whose `if` is `when` runs on `event`, every context but the event name read as
+ * Whether a job whose `if` is `when` runs on `event`, with `inputs`, every other context read as
  * empty and every needed job as passed: enough to tell the events a job runs on. No `if` runs.
  */
-function runsOn(when, event) {
+function runsOn(when, event, inputs = {}) {
   const js = (when || "success()")
     .replace(/^\$\{\{\s*|\s*\}\}$/g, "")
     .replace(/'([^']*)'/g, (_, text) => JSON.stringify(text))
     .replace(/\b(always|success|cancelled|failure)\(\)/g, (_, f) => String(f === "always" || f === "success"))
     .replace(/\b(github|needs|inputs|vars)\.[\w.-]+/g, (path) =>
-      JSON.stringify(path === "github.event_name" ? event : ""),
+      JSON.stringify(path === "github.event_name" ? event : (inputs[path.slice(7)] ?? "")),
     );
   return Function(`return (${js});`)();
 }
@@ -320,8 +337,10 @@ test("ci.yml: the ci passed job needs every job a push runs", () => {
   // The nightly and a run by hand run only macOS: no other job, and no ci passed, runs then.
   for (const id of ids) {
     const when = /^ {4}if: (.*)$/m.exec(block(id))?.[1] ?? "";
-    for (const event of ["schedule", "workflow_dispatch"])
-      assert.equal(runsOn(when, event), MACOS_ONLY.includes(id), `${id} on ${event}`);
+    const macos = MACOS_ONLY.includes(id);
+    assert.equal(runsOn(when, "schedule"), macos && id !== "macos-commit", `${id} on the nightly`);
+    assert.equal(runsOn(when, "workflow_dispatch"), macos && id !== "macos-commit", `${id} by hand`);
+    assert.equal(runsOn(when, "workflow_dispatch", { sha }), macos, `${id} by hand for a commit`);
   }
   // The version pull request runs the macos job, not the scoped check.
   assert.match(
@@ -344,7 +363,12 @@ test("ci.yml: the macos job, its gate and the runs' concurrency, as the release 
   assert.match(block("macos-passed"), /if: \$\{\{ !cancelled\(\) && needs\.macos\.result != 'skipped' \}\}\n/);
   // On the version pull request the macos job tests the head commit's tree, the one the release
   // compares, not the merge with main.
-  assert.match(block("macos"), /\n {6}CHECKOUT_REF: \$\{\{ github\.event\.pull_request\.head\.sha \}\}\n/);
+  // A run by hand with the sha input tests that commit, once macos commit checked it.
+  assert.match(
+    block("macos"),
+    /\n {6}CHECKOUT_REF: \$\{\{ needs\.macos-commit\.outputs\.sha \|\| github\.event\.pull_request\.head\.sha \}\}\n/,
+  );
+  assert.match(block("macos"), /\n {4}needs: macos-commit\n/);
   assert.match(
     yml,
     /- uses: actions\/checkout@[0-9a-f]{40} # v\S+\n {8}with:\n(?: {10}.*\n)*? {10}ref: \$\{\{ env\.CHECKOUT_REF \}\}\n/,
@@ -352,7 +376,7 @@ test("ci.yml: the macos job, its gate and the runs' concurrency, as the release 
   // Only this repository's version pull request, never a fork's branch of the same name.
   assert.equal(
     /^ {4}if: (.*)$/m.exec(block("macos"))?.[1],
-    "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.head_ref == 'changeset-release/main' && github.event.pull_request.head.repo.full_name == github.repository)",
+    "${{ !cancelled() && !failure() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.head_ref == 'changeset-release/main' && github.event.pull_request.head.repo.full_name == github.repository)) }}",
   );
   // A nightly and every run by hand get a group of their own: a later one never cancels them.
   assert.match(
@@ -437,119 +461,104 @@ test("an API call that fails is asked again; a clear failure is not", async () =
 /** One look at the version commit, whose push's run is green, with the given macOS side. */
 const lookWith = (macos) => look({ repo, sha, api: fakeApi(() => [run()], undefined, macos), now: () => NOW });
 
-test("macOS: a green run on a commit with the version commit's tree passes", () => {
+test("macOS: the version pull request's run on the version commit's tree passes", () => {
   const seen = lookWith({});
   assert.equal(seen.pass.id, 1);
   assert.deepEqual(seen.macos, {
     id: 100,
     attempt: 1,
     url: "https://example.test/macos",
-    what: `on the tree of ${sha}`,
+    event: "pull_request",
+    head: prHead,
   });
-  // A run by hand on such a commit counts too; a fork's pull request on the same tree does not.
-  const byHand = lookWith({ runs: () => [macRun({ id: 102, event: "workflow_dispatch", head_branch: "x" })] });
-  assert.equal(byHand.macos.id, 102);
+  // A fork's pull request on the same tree does not count, nor another branch's, even when the
+  // API's own branch filter lets it through.
   const fork = { runs: () => [macRun({ head_repository: { full_name: "fork/repo" } })] };
-  assert.throws(() => lookWith(fork), /no ci run on the tree of a{40} ran macOS/);
-  // Pull request runs are those of the version pull request's branch, even when the API's own
-  // branch filter lets another one through.
+  assert.throws(() => lookWith(fork), /no ci run that tested it ran macOS/);
   const api = fakeApi(() => [run()], undefined, { runs: () => [macRun({ head_branch: "feature" })] });
   const unfiltered = (path, paginate) => api(path.replace(/&branch=changeset[^&]*/, ""), paginate);
-  assert.throws(() => look({ repo, sha, api: unfiltered, now: () => NOW }), /no ci run on the tree of a{40} ran/);
+  assert.throws(() => look({ repo, sha, api: unfiltered, now: () => NOW }), /no ci run that tested it ran/);
+  // Nor the version pull request's run on another tree (merged behind main).
+  assert.throws(() => lookWith({ runs: () => [macRun({ head_commit: { tree_id: tip } })] }), NotGreen);
 });
 
-test("macOS: a green nightly within 24 hours on a commit that contains the version commit passes", () => {
-  const seen = lookWith({ runs: () => [nightly({ run_started_at: hoursAgo(23) })] });
-  assert.deepEqual(seen.macos, { id: 101, attempt: 1, url: "https://example.test/macos", what: "nightly" });
-  // A run by hand on main is a nightly too.
-  assert.equal(lookWith({ runs: () => [nightly({ id: 103, event: "workflow_dispatch" })] }).macos.id, 103);
-  // When the run on the same tree failed, a green nightly is enough.
-  const both = { runs: () => [macRun(), nightly()], jobs: (id) => macPassed(id === 100 ? "failure" : "success") };
-  assert.equal(lookWith(both).macos.what, "nightly");
+test("macOS: the nightly counts on the version commit's tree, not on a later commit", () => {
+  assert.equal(lookWith({ runs: () => [nightly()] }).macos.id, 101);
+  assert.throws(() => lookWith({ runs: () => [nightly({ head_sha: tip, head_commit: { tree_id: tip } })] }), NotGreen);
 });
 
-test("macOS: a nightly created more than 24 hours ago does not count, even run again since", () => {
-  const old = { runs: () => [nightly({ run_started_at: hoursAgo(25), created_at: hoursAgo(25) })] };
-  assert.throws(
-    () => lookWith(old),
-    /no nightly run created within 24 hours of this release attempt.s start contains it/,
-  );
-  // A re-run moves run_started_at to its own start, but keeps the parts of the first attempt.
-  const rerun = { runs: () => [nightly({ run_attempt: 2, created_at: hoursAgo(30), run_started_at: hoursAgo(1) })] };
-  assert.throws(
-    () => lookWith(rerun),
-    /no nightly run created within 24 hours of this release attempt.s start contains it/,
-  );
-  // Created 23 hours ago and run again an hour ago: it counts.
-  const recent = { runs: () => [nightly({ run_attempt: 2, created_at: hoursAgo(23), run_started_at: hoursAgo(1) })] };
-  assert.equal(lookWith(recent).macos.attempt, 2);
+test("macOS: a run by hand counts only on main and named for the version commit, never by its head", () => {
+  assert.deepEqual(lookWith({ runs: () => [byHand()] }).macos, {
+    id: 102,
+    attempt: 1,
+    url: "https://example.test/macos",
+    event: "workflow_dispatch",
+    head: tip,
+  });
+  const other = macosRunName("b".repeat(40));
+  // Named for another commit: it tested that one, even when its head is the version commit.
+  assert.throws(() => lookWith({ runs: () => [byHand({ display_title: other })] }), NotGreen);
+  const headIsV = byHand({ display_title: other, head_sha: sha, head_commit: { tree_id: tree } });
+  assert.throws(() => lookWith({ runs: () => [headIsV] }), NotGreen);
+  // Without the sha input (GitHub's own name), or on another branch, or from a fork.
+  assert.throws(() => lookWith({ runs: () => [byHand({ display_title: "ci", head_sha: sha })] }), NotGreen);
+  assert.throws(() => lookWith({ runs: () => [byHand({ head_branch: "macos-x" })] }), NotGreen);
+  assert.throws(() => lookWith({ runs: () => [byHand({ head_repository: { full_name: "fork/repo" } })] }), NotGreen);
 });
 
-test("macOS: the 24 hours end at the start of the release's attempt, not at each look", () => {
-  const since = NOW;
-  const at = (minutes, created) =>
-    look({
-      repo,
-      sha,
-      api: fakeApi(() => [run()], undefined, { runs: () => [nightly({ created_at: created })] }),
-      now: () => NOW + minutes * 60_000,
-      since,
-    });
-  // Created 23.9 hours before the start: it still counts 45 minutes and 4 hours into the wait.
-  assert.equal(at(45, hoursAgo(23.9)).macos.id, 101);
-  assert.equal(at(240, hoursAgo(23.9)).macos.id, 101);
-  assert.throws(() => at(0, hoursAgo(24.1)), /no nightly run created within 24 hours/);
-  // A run created after the start (the one the release started, a nightly since) counts.
-  assert.equal(at(45, new Date(NOW + 10 * 60_000).toISOString()).macos.id, 101);
-});
-
-test("release: the attempt's start, from GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT", () => {
-  const api = (path) => {
-    assert.equal(path, `repos/${repo}/actions/runs/42/attempts/2`);
-    return { run_started_at: new Date(NOW).toISOString() };
+test("macOS: a run on main counts only when its head is on main, whatever its head_branch says", () => {
+  // A run by hand on a tag named main reports head_branch main: its head is not on main.
+  const elsewhere = "9".repeat(40);
+  assert.throws(() => lookWith({ runs: () => [byHand({ head_sha: elsewhere })] }), NotGreen);
+  assert.throws(() => lookWith({ runs: () => [nightly({ head_sha: elsewhere })] }), NotGreen);
+  assert.throws(() => lookWith({ runs: () => [byHand({ head_sha: elsewhere })], past: [elsewhere] }), NotGreen);
+  assert.equal(lookWith({ runs: () => [byHand({ head_sha: sha })] }).macos.id, 102);
+  assert.equal(lookWith({ runs: () => [nightly()], onMain: [sha] }).macos.id, 101);
+  assert.throws(() => lookWith({ runs: () => [nightly()], onMain: [] }), NotGreen);
+  // A head that is main's head needs no compare, though the fake would answer it.
+  const compared = [];
+  const api = fakeApi(() => [run()], undefined, { runs: () => [byHand()] });
+  const counted = (path, paginate) => {
+    if (path.includes("/compare/")) compared.push(path);
+    return api(path, paginate);
   };
-  assert.equal(attemptStart({ repo, env: { GITHUB_RUN_ID: "42", GITHUB_RUN_ATTEMPT: "2" }, api }), NOW);
-  assert.throws(() => attemptStart({ repo, env: { GITHUB_RUN_ID: "42" }, api }), /GITHUB_RUN_ATTEMPT must be set/);
+  assert.equal(look({ repo, sha, api: counted, now: () => NOW }).macos.id, 102);
+  assert.deepEqual(compared, []);
+});
+
+test("macOS: the newest run that tested the version commit decides", () => {
+  const red = (redId) => (id) => macPassed(id === redId ? "failure" : "success");
+  // A red version pull request run, then a green nightly or run by hand on it: green.
+  const nightlyAfter = { runs: () => [macRun(), nightly({ created_at: hoursAgo(1) })], jobs: red(100) };
+  assert.equal(lookWith(nightlyAfter).macos.id, 101);
+  const byHandAfter = { runs: () => [macRun(), byHand({ created_at: hoursAgo(1) })], jobs: red(100) };
+  assert.equal(lookWith(byHandAfter).macos.id, 102);
+  // A green one, then a red one: red, with what to do.
+  const redAfter = { runs: () => [macRun(), byHand({ created_at: hoursAgo(1) })], jobs: red(102) };
   assert.throws(
-    () => attemptStart({ repo, env: { GITHUB_RUN_ID: "42", GITHUB_RUN_ATTEMPT: "1" }, api: () => ({}) }),
-    /no start time/,
+    () => lookWith(redAfter),
+    /attempt 1\): macos passed failure\. When that run failed on a flaky test, re-run its failed jobs; otherwise run ci on it by hand \(gh workflow run ci\.yml --ref refs\/heads\/main -f sha=a{40}\)/,
   );
+  // A newer run still running never hides a green one; it holds back a red one.
+  const running = nightly({ created_at: hoursAgo(1), status: "in_progress" });
+  assert.equal(lookWith({ runs: () => [macRun(), running] }).macos.id, 100);
+  assert.match(lookWith({ runs: () => [macRun(), running], jobs: red(100) }).wait, /is in_progress$/);
 });
 
-test("macOS: a nightly on a commit that does not contain the version commit does not count", () => {
-  assert.throws(() => lookWith({ runs: () => [nightly()], contains: [] }), /no nightly run created within 24 hours/);
-  // Nor one on another branch.
-  const elsewhere = { runs: () => [nightly({ event: "workflow_dispatch", head_branch: "feature" })] };
-  assert.throws(() => lookWith(elsewhere), NotGreen);
-});
-
-test("macOS: a failed macos job fails at once, and a newer failure hides an older success", () => {
-  assert.throws(() => lookWith({ jobs: () => macPassed("failure") }), /macos passed failure/);
-  const runs = () => [macRun(), macRun({ id: 104, created_at: hoursAgo(1) })];
-  const newerFailed = { runs, jobs: (id) => macPassed(id === 104 ? "failure" : "success") };
-  assert.throws(() => lookWith(newerFailed), /example\.test\/macos \(attempt 1\): macos passed failure/);
-  const nightlyFailed = { runs: () => [nightly()], jobs: () => macPassed("cancelled") };
-  assert.throws(() => lookWith(nightlyFailed), /macOS nightly.*macos passed cancelled/);
-});
-
-test("macOS: no run that ran macOS fails at once, with what to do", () => {
-  // The way out that always works: a run by hand on a branch at the version commit, by its tree.
+test("macOS: no run that tested it fails at once, with the command that runs one", () => {
   assert.throws(
     () => lookWith({ runs: () => [] }),
-    /macOS has not passed for a{40}: .*git push origin a{40}:refs\/heads\/macos-a{12}, then gh workflow run ci\.yml --ref macos-a{12}/,
+    /macOS has not passed on a{40}: no ci run that tested it ran macOS\..*gh workflow run ci\.yml --ref refs\/heads\/main -f sha=a{40}/,
   );
-  const byHandOnBranch = macRun({ id: 108, event: "workflow_dispatch", head_branch: "macos-aaaaaaaaaaaa" });
-  assert.equal(lookWith({ runs: () => [byHandOnBranch] }).macos.id, 108);
-  // A run on the same tree in which the macos job was skipped is not one.
-  const skipped = { jobs: () => macPassed("skipped") };
-  assert.throws(() => lookWith(skipped), /no ci run on the tree of a{40} ran macOS/);
+  // A run in which the macos job was skipped is not one.
+  assert.throws(() => lookWith({ jobs: () => macPassed("skipped") }), /no ci run that tested it ran macOS/);
   assert.throws(() => lookWith({ jobs: () => [] }), NotGreen);
 });
 
 test("macOS: a run still in progress, or a nightly whose jobs got no runner, is waited for", () => {
   assert.match(
     lookWith({ runs: () => [macRun({ status: "in_progress" })] }).wait,
-    /macOS on the tree .* is in_progress/,
+    /macOS on a{40}, ci run .* is in_progress/,
   );
   const cut = { id: 51, name: "browser (macos-latest, node 22, 1/3)", conclusion: "cancelled", steps: [] };
   const cutNightly = {
@@ -560,7 +569,7 @@ test("macOS: a run still in progress, or a nightly whose jobs got no runner, is 
   assert.match(lookWith(cutNightly).wait, /got no runner for browser \(macos-latest, node 22, 1\/3\)/);
   // Once 45 minutes pass with no new attempt, ci-retry is not coming: a failure.
   const stale = { ...cutNightly, runs: () => [nightly({ conclusion: "failure", updated_at: hoursAgo(1) })] };
-  assert.throws(() => lookWith(stale), /macOS nightly.*macos passed failure/);
+  assert.throws(() => lookWith(stale), /macOS on a{40}.*macos passed failure/);
   // The version pull request's run is not run again by ci-retry: there it is a failure.
   const cutPr = { ...cutNightly, runs: () => [macRun({ conclusion: "failure", updated_at: hoursAgo(0.1) })] };
   assert.throws(() => lookWith(cutPr), /macos passed failure/);
@@ -604,7 +613,7 @@ test("macOS: a newer run cancelled after its macOS jobs started fails, and does 
   );
   const nightlies = () => [nightly(), nightly({ id: 109, created_at: hoursAgo(1), conclusion: "cancelled" })];
   const cancelledNightly = (id) => (id === 109 ? [part("cancelled")] : macPassed());
-  assert.throws(() => lookWith({ runs: nightlies, jobs: cancelledNightly }), /macOS nightly.*ended cancelled/);
+  assert.throws(() => lookWith({ runs: nightlies, jobs: cancelledNightly }), /macOS on a{40}.*ended cancelled/);
   // A run cancelled while queued (no part started) did not run macOS: the older green run counts.
   const queued = (id) =>
     id === 104 ? [part("cancelled", []), { ...macPassed()[0], conclusion: "skipped" }] : macPassed();
@@ -615,11 +624,11 @@ test("macOS: a newer run cancelled after its macOS jobs started fails, and does 
   assert.equal(lookWith({ runs, jobs: skipped }).macos.id, 100);
 });
 
-/** The publish job's "macOS still passed" step of release.yml, as bash runs it. */
-function publishRecheck() {
-  const yml = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
-  const start = yml.indexOf("      - name: macOS still passed\n");
-  assert.notEqual(start, -1);
+/** The `run: |` script of the step named `name` in workflow `file`. */
+function stepScript(file, name) {
+  const yml = readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8");
+  const start = yml.indexOf(`      - name: ${name}\n`);
+  assert.notEqual(start, -1, name);
   const body = yml.slice(yml.indexOf("        run: |\n", start) + "        run: |\n".length);
   const lines = [];
   for (const line of body.split("\n")) {
@@ -685,7 +694,7 @@ function withFakeGh(command, args, { answers = {}, after = {}, env = {}, files =
   }
 }
 
-test("release.yml: the publish job's recheck takes the macOS run only from ci-green's two sources", () => {
+test("release.yml: the publish job's recheck takes the macOS run only by ci-green's rule", () => {
   const api = `repos/${repo}`;
   const recheck = (runFields = {}, more = {}, attempt = 1) => {
     const answers = {
@@ -698,43 +707,56 @@ test("release.yml: the publish job's recheck takes the macOS run only from ci-gr
         head_branch: "changeset-release/main",
         head_sha: prHead,
         head_commit: { tree_id: tree },
+        display_title: "Version packages",
         ...runFields,
       },
       [`${api}/actions/runs/100/attempts/${attempt}/jobs?per_page=100`]: { jobs: macPassed() },
       [`${api}/git/commits/${sha}`]: { tree: { sha: tree } },
+      [`${api}/branches/main`]: { commit: { sha: tip } },
       [`${api}/compare/${sha}...${tip}`]: { status: "ahead" },
+      [`${api}/compare/${tip}...${tip}`]: { status: "identical" },
       ...more,
     };
     const env = { GH_TOKEN: "x", SHA: sha, RUN: "100", ATTEMPT: String(attempt) };
-    const files = { "step.sh": publishRecheck() };
+    const files = { "step.sh": stepScript("release.yml", "macOS still passed") };
     return withFakeGh("bash", ["--noprofile", "--norc", "-eo", "pipefail", "$DIR/step.sh"], { answers, env, files });
   };
-  assert.equal(recheck().out, `macOS run 100 tested the tree of ${sha}\n`);
-  assert.equal(recheck({ event: "workflow_dispatch", head_branch: "macos-x" }).code, 0);
-  const nightlyRun = {
-    event: "schedule",
-    head_branch: "main",
-    head_sha: tip,
-    head_commit: { tree_id: "e".repeat(40) },
-  };
-  assert.match(recheck(nightlyRun).out, /a nightly on main, contains a{40}/);
-  assert.equal(recheck({ ...nightlyRun, event: "workflow_dispatch" }).code, 0);
-  // V's tree from a push is not one of the sources; nor is a run from a fork.
+  assert.equal(recheck().out, `macOS run 100 (pull_request) tested the tree of ${sha}\n`);
+  const nightlyOnV = { event: "schedule", head_branch: "main", head_sha: sha };
+  assert.equal(recheck(nightlyOnV).code, 0);
+  const named = { event: "workflow_dispatch", head_branch: "main", head_sha: tip, head_commit: { tree_id: tip } };
+  assert.equal(
+    recheck({ ...named, display_title: macosRunName(sha) }).out,
+    `macOS run 100, by hand on main, tested ${sha}\n`,
+  );
+  // By hand: named for another commit (even on V's tree), or on another branch: refused.
+  assert.equal(recheck({ ...named, display_title: macosRunName(tip) }).code, 1);
+  assert.equal(recheck({ ...named, display_title: macosRunName(tip), head_commit: { tree_id: tree } }).code, 1);
+  assert.equal(recheck({ ...named, display_title: macosRunName(sha), head_branch: "macos-x" }).code, 1);
+  // On "main" but with a head that is not on main (a tag named main): refused, by hand or nightly.
+  const offMain = { head_sha: "9".repeat(40) };
+  const diverged = { [`${api}/compare/${"9".repeat(40)}...${tip}`]: { status: "diverged" } };
+  assert.equal(recheck({ ...named, display_title: macosRunName(sha), ...offMain }, diverged).code, 1);
+  assert.equal(recheck({ ...nightlyOnV, ...offMain }, diverged).code, 1);
+  // A head past main (main is behind it), and a name that only starts with V's: refused.
+  const past = { [`${api}/compare/${"9".repeat(40)}...${tip}`]: { status: "behind" } };
+  assert.equal(recheck({ ...named, display_title: macosRunName(sha), ...offMain }, past).code, 1);
+  assert.equal(recheck({ ...named, display_title: `${macosRunName(sha)}x` }).code, 1);
+  // A head that is main's head needs no compare: a wrong answer there is never read.
+  const neverAsked = { [`${api}/compare/${tip}...${tip}`]: { status: "diverged" } };
+  assert.equal(recheck({ ...named, display_title: macosRunName(sha) }, neverAsked).code, 0);
+  // V's tree from a push, another pull request's branch, the nightly on another tree, a fork.
   assert.equal(recheck({ event: "push", head_branch: "main" }).code, 1);
-  assert.match(recheck({ head_repository: { full_name: "fork/repo" } }).out, /should be: .*owner\/repo 1 completed/);
-  // Not containing V, not main, a failed gate, a newer attempt, another workflow: all refused.
-  const diverged = { [`${api}/compare/${sha}...${tip}`]: { status: "diverged" } };
-  assert.match(recheck(nightlyRun, diverged).out, /does not contain a{40} \(diverged\)/);
-  assert.equal(recheck({ ...nightlyRun, head_branch: "feature" }).code, 1);
-  // A pull request on V's tree counts only from the version pull request's branch.
   assert.equal(recheck({ head_branch: "feature" }).code, 1);
+  assert.match(
+    recheck({ event: "schedule", head_branch: "main", head_commit: { tree_id: tip } }).out,
+    /did not test a{40}/,
+  );
+  assert.match(recheck({ head_repository: { full_name: "fork/repo" } }).out, /should be: .*owner\/repo 1 completed/);
   const red = { [`${api}/actions/runs/100/attempts/1/jobs?per_page=100`]: { jobs: macPassed("failure") } };
   assert.match(recheck({}, red).out, /macos passed is 'failure', not success/);
   assert.match(recheck({ run_attempt: 2 }).out, /should be: \.github\/workflows\/ci\.yml owner\/repo 1 completed/);
   assert.equal(recheck({ path: ".github/workflows/other.yml" }).code, 1);
-  // The tree is compared: the version pull request's run on another tree (merged behind main) is refused.
-  const otherTree = { head_commit: { tree_id: "b".repeat(40) } };
-  assert.match(recheck(otherTree).out, /has another tree than a{40} and is no nightly on main/);
   // Only a completed run, and the attempt the build job named, read from that attempt's jobs.
   assert.match(
     recheck({ status: "in_progress" }).out,
@@ -746,23 +768,20 @@ test("release.yml: the publish job's recheck takes the macOS run only from ci-gr
 /** The ci runs of `query` in the answers of a command-line test (ci.yml has id 7 there). */
 const cliRuns = (query) => `repos/${repo}/actions/workflows/7/runs?${query}`;
 
-/**
- * Runs `ci-green.mjs <args>` with FAKE_GH, as release.yml's attempt 1 of run 42, started 2 hours
- * ago by the real clock: V's push run `run()` green, no other run, plus `answers`.
- */
+/** Runs `ci-green.mjs <args>` with FAKE_GH: V's push run `run()` green, no other run, plus `answers`. */
 function runCli(args, { answers = {}, after = {}, env = {} } = {}) {
   const empty = { workflow_runs: [] };
   const base = {
     [`repos/${repo}/actions/workflows/ci.yml`]: { id: 7, path: ".github/workflows/ci.yml" },
-    [`repos/${repo}/actions/runs/42/attempts/1`]: {
-      run_started_at: new Date(Date.now() - 2 * 3_600_000).toISOString(),
-    },
     [`repos/${repo}/git/commits/${sha}`]: { tree: { sha: tree } },
+    [`repos/${repo}/branches/main`]: { commit: { sha: tip } },
+    [`repos/${repo}/compare/${sha}...${tip}`]: { status: "ahead" },
+    [`repos/${repo}/compare/${tip}...${tip}`]: { status: "identical" },
     [cliRuns(`head_sha=${sha}&event=push&branch=main&per_page=100`)]: { workflow_runs: [run()] },
     [`repos/${repo}/actions/runs/1/attempts/1/jobs?per_page=100`]: {
       jobs: [{ name: PASSED_JOB, conclusion: "success" }],
     },
-    [cliRuns("event=workflow_dispatch&per_page=100")]: empty,
+    [cliRuns("event=workflow_dispatch&branch=main&per_page=100")]: empty,
     [cliRuns("event=pull_request&branch=changeset-release%2Fmain&per_page=100")]: empty,
     [cliRuns("event=schedule&branch=main&per_page=100")]: empty,
   };
@@ -770,26 +789,184 @@ function runCli(args, { answers = {}, after = {}, env = {} } = {}) {
   return withFakeGh(process.execPath, [script, ...args], {
     answers: { ...base, ...answers },
     after,
-    env: { GITHUB_SHA: sha, GITHUB_RUN_ID: "42", GITHUB_RUN_ATTEMPT: "1", ...env },
+    env: { GITHUB_SHA: sha, ...env },
   });
 }
 
-/**
- * A nightly created 25 hours ago by the real clock: 23 hours before the attempt runCli answers
- * started, so it counts only when the window is measured from that start, not from each look.
- */
-const lateNightly = () => {
-  const late = nightly({ created_at: new Date(Date.now() - 25 * 3_600_000).toISOString() });
-  return {
-    [cliRuns("event=schedule&branch=main&per_page=100")]: { workflow_runs: [late] },
-    [`repos/${repo}/actions/runs/101/attempts/1/jobs?per_page=100`]: { jobs: macPassed() },
-    [`repos/${repo}/compare/${sha}...${tip}`]: { status: "ahead" },
-  };
-};
+/** The answers for one macOS run of `query`, green. */
+const cliMacos = (query, macosRun) => ({
+  [cliRuns(query)]: { workflow_runs: [macosRun] },
+  [`repos/${repo}/actions/runs/${macosRun.id}/attempts/1/jobs?per_page=100`]: { jobs: macPassed() },
+});
 
-test("release: the command measures the 24 hours from its attempt's start, and writes the runs it checked", () => {
-  const r = runCli(["release", "--wait", "0"], { answers: lateNightly() });
+test("release: the command writes the runs it checked, and the commit macOS tested", () => {
+  const r = runCli(["release", "--wait", "0"], {
+    answers: cliMacos("event=schedule&branch=main&per_page=100", nightly()),
+  });
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /macOS is green nightly: https:\/\/example\.test\/macos \(attempt 1\)/);
   assert.equal(r.output, "ci-run=1\nci-attempt=1\nmacos-run=101\nmacos-attempt=1\n");
+  assert.equal(r.summary, `macOS passed on ${sha} (the nightly): [ci run 101](https://example.test/macos).\n`);
+  const pr = cliMacos("event=pull_request&branch=changeset-release%2Fmain&per_page=100", macRun());
+  assert.match(
+    runCli(["release", "--wait", "0"], { answers: pr }).summary,
+    /on c{40}, which has its tree \(the version pull request\)/,
+  );
+  const hand = cliMacos("event=workflow_dispatch&branch=main&per_page=100", byHand());
+  assert.match(runCli(["release", "--wait", "0"], { answers: hand }).summary, /on a{40} \(a run by hand\)/);
+});
+
+test("ci.yml: a run by hand for a commit is named for it, and the commit is checked before checkout", () => {
+  const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+  assert.match(yml, /\nrun-name: \$\{\{ inputs\.sha && format\('ci macos for \{0\}', inputs\.sha\) \|\| '' \}\}\n/);
+  assert.equal(macosRunName(sha), `ci macos for ${sha}`);
+  assert.match(yml, /\n {6}sha:\n(?: {8}.*\n)*? {8}type: string\n {8}default: ""\n/);
+  const job = yml.slice(yml.indexOf("\n  macos-commit:\n"), yml.indexOf("\n  macos:\n"));
+  const order = ["- name: A full commit id", "- uses: actions/checkout@", "- name: On main"].map((s) => job.indexOf(s));
+  assert.ok(
+    order.every((at, n) => at > (order[n - 1] ?? 0)),
+    `checked, then main fetched, then checked on main: ${order}`,
+  );
+  assert.match(job, /\n {10}ref: refs\/heads\/main\n {10}fetch-depth: 0\n/);
+  assert.match(job, /\n {6}sha: \$\{\{ steps\.on-main\.outputs\.sha \}\}\n/);
+});
+
+test("ci.yml: macos commit refuses a short, non-hex or off-main sha, and passes one on main", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "macos-commit-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const git = (...args) => spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" }).stdout.trim();
+  git("init", "-q");
+  const commit = (message) => {
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", message);
+    return git("rev-parse", "HEAD");
+  };
+  const onMain = commit("one");
+  git("update-ref", "refs/remotes/origin/main", commit("two"));
+  git("checkout", "-q", "-b", "side", onMain);
+  const offMain = commit("side");
+  const script = `${stepScript("ci.yml", "A full commit id")}\n${stepScript("ci.yml", "On main")}`;
+  const check = (value) => {
+    const output = join(dir, "output");
+    rmSync(output, { force: true });
+    const r = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script], {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...process.env, SHA: value, GITHUB_OUTPUT: output },
+    });
+    return { code: r.status, err: r.stderr, output: existsSync(output) ? readFileSync(output, "utf8") : "" };
+  };
+  assert.deepEqual(check(onMain), { code: 0, err: "", output: `sha=${onMain}\n` });
+  for (const bad of [
+    onMain.slice(0, 12),
+    onMain.toUpperCase(),
+    `${onMain.slice(0, 39)}g`,
+    `${onMain}0`,
+    `${onMain}~1`,
+    "",
+  ])
+    assert.match(check(bad).err, /not a full commit id/, bad);
+  assert.match(check(offMain).err, /is not a commit on main/);
+  // A tag named origin/main would win over the bare name: the check names the remote branch.
+  git("tag", "origin/main", offMain);
+  assert.match(check(offMain).err, /is not a commit on main/);
+  assert.equal(check("b".repeat(40)).code, 1);
+});
+
+/** An API for dispatchMacos: `runs` are ci's runs (as withMacos), `later` those after the dispatch. */
+function dispatchApi({ runs = () => [], later = runs, jobs } = {}) {
+  let dispatched = false;
+  const api = withMacos(() => ({ id: 7, path: ".github/workflows/ci.yml" }), {
+    runs: () => (dispatched ? later() : runs()),
+    jobs,
+  });
+  const calls = [];
+  const gh = (args) => {
+    calls.push(args);
+    dispatched = true;
+  };
+  return { api, gh, calls };
+}
+const noPause = async () => {};
+
+test("macos for V: runs ci on main by hand for the version commit only when no run tested it", async () => {
+  const none = dispatchApi({ later: () => [byHand({ html_url: "https://example.test/new" })] });
+  const said = await dispatchMacos({ repo, sha, api: none.api, gh: none.gh, macosRunner: "AIR", pause: noPause });
+  assert.deepEqual(none.calls, [
+    ["workflow", "run", "ci.yml", "--ref", "refs/heads/main", "-f", `sha=${sha}`, "-f", "macos_runner=air"],
+  ]);
+  assert.match(said, /ran ci on main by hand for it, https:\/\/example\.test\/new/);
+  // Passed, running or failed: named, never run again.
+  const cases = [
+    [{ runs: () => [macRun()] }, /^macOS passed on a{40}/],
+    [{ runs: () => [macRun({ status: "queued" })] }, /is queued: build waits for it$/],
+    [{ runs: () => [macRun()], jobs: () => macPassed("failure") }, /not run again, so build fails on it$/],
+  ];
+  for (const [answers, line] of cases) {
+    const { api, gh, calls } = dispatchApi(answers);
+    assert.match(await dispatchMacos({ repo, sha, api, gh, pause: noPause }), line);
+    assert.deepEqual(calls, []);
+  }
+});
+
+test("macos for V: waits for its own run to show, not an older one of the same name", async () => {
+  // An older run for V, cancelled before macOS started, does not count and is not the new one.
+  const queued = byHand({ id: 103, conclusion: "cancelled" });
+  const skippedParts = () => [{ ...macPassed()[0], conclusion: "skipped" }];
+  let looks = 0;
+  const slow = dispatchApi({
+    runs: () => [queued],
+    later: () => (++looks < 3 ? [queued] : [queued, byHand({ id: 104, html_url: "https://example.test/104" })]),
+    jobs: skippedParts,
+  });
+  const said = await dispatchMacos({ repo, sha, api: slow.api, gh: slow.gh, pause: noPause });
+  assert.match(said, /example\.test\/104/);
+  assert.equal(slow.calls[0].at(-1), "macos_runner=github");
+  // A new run by hand for another commit is not its own.
+  const other = byHand({ id: 105, display_title: macosRunName(tip) });
+  let tries = 0;
+  const crowded = dispatchApi({
+    later: () => (++tries < 2 ? [other] : [other, byHand({ id: 106, html_url: "https://example.test/106" })]),
+  });
+  assert.match(
+    await dispatchMacos({ repo, sha, api: crowded.api, gh: crowded.gh, pause: noPause }),
+    /example\.test\/106/,
+  );
+  const never = dispatchApi({ runs: () => [queued], jobs: skippedParts });
+  await assert.rejects(
+    dispatchMacos({ repo, sha, api: never.api, gh: never.gh, pause: noPause }),
+    /no run named "ci macos for a{40}" showed in 2 minutes/,
+  );
+});
+
+test("macos for V: the command, with nothing to release, a bad commit, and a dispatch", () => {
+  assert.match(runCli(["macos-dispatch"], { env: { VERSION_SHA: "" } }).out, /nothing to release/);
+  assert.equal(runCli(["macos-dispatch"], { env: { VERSION_SHA: "main" } }).code, 1);
+  const after = cliMacos("event=workflow_dispatch&branch=main&per_page=100", byHand());
+  const r = runCli(["macos-dispatch"], { after, env: { VERSION_SHA: sha, MACOS_RUNNER: "air" } });
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(r.calls, [
+    ["workflow", "run", "ci.yml", "--ref", "refs/heads/main", "-f", `sha=${sha}`, "-f", "macos_runner=air"],
+  ]);
+  assert.match(r.summary, /^macos for V: no ci run had tested a{40} on macOS: ran ci on main by hand for it/);
+  // When it fails, it says build does not run, and what to do.
+  const moved = { [`repos/${repo}/actions/workflows/ci.yml`]: { id: 7, path: ".github/workflows/old.yml" } };
+  const failed = runCli(["macos-dispatch"], { answers: moved, env: { VERSION_SHA: sha } });
+  assert.equal(failed.code, 1);
+  assert.match(
+    failed.summary,
+    /^macos for V failed: the ci workflow is at .*\. Build does not run\. Re-run this release's failed jobs, .*gh workflow run ci\.yml --ref refs\/heads\/main -f sha=a{40}\)\n$/,
+  );
+});
+
+test("release.yml: macos for V runs before build, in block mode, and build does not run when it fails", () => {
+  const yml = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
+  const job = (id) => yml.slice(yml.indexOf(`\n  ${id}:\n`) + 1).split(/\n {2}[A-Za-z0-9_-]+:\s*\n/)[0];
+  assert.match(job("macos-for-v"), /\n {4}permissions:\n {6}contents: read #.*\n {6}actions: write #.*\n {4}steps:/);
+  assert.match(job("macos-for-v"), /run: node scripts\/release-commit\.mjs --no-summary\n/);
+  assert.match(job("macos-for-v"), /VERSION_SHA: \$\{\{ steps\.commit\.outputs\.sha \}\}\n/);
+  assert.match(job("macos-for-v"), /harden-runner@[0-9a-f]{40} # v\S+\n {8}with:\n {10}egress-policy: block\n/);
+  assert.match(
+    job("build"),
+    /\n {4}needs: \[version, macos-for-v\]\n {4}if: needs\.version\.outputs\.has-changesets == 'false'\n/,
+  );
+  assert.doesNotMatch(job("build"), /macos-for-v\.(result|outputs)/);
 });
