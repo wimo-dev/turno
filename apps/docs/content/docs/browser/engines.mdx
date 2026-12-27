@@ -87,6 +87,7 @@ driver, in memory, as turno-browser's own programs load it: `turno-browser-mcp` 
 | Patch | Turn it on | What it changes |
 |---|---|---|
 | `role-prefilter` | `--role-prefilter on`, or `TURNO_BROWSER_ROLE_PREFILTER=on` | role queries with a name (`getByRole`, `role=` selectors) skip the elements whose names cannot match before computing those names |
+| `cbor-pipe` | `--cbor-pipe on`, or `TURNO_BROWSER_CBOR_PIPE=on` | the protocol on Chrome's launch pipe goes in Chrome's own CBOR form instead of JSON, which Chrome converts every message to and from |
 
 ```sh
 # one server
@@ -109,6 +110,12 @@ get the full lookup, since a closed shadow tree's style sheets cannot be read. A
 extension can add such text with a style sheet of its own, which the page does not list (a
 `<style>` element it puts in the page is listed): a query whose name includes text added that
 way can miss the element. That is why it stays off until you turn it on.
+
+`cbor-pipe` applies to Google Chrome, Chrome for Testing and Chromium launched by turno-browser,
+from the first major it was checked with, which it reads from the browser before launch. Another
+browser, an older Chrome, or [attach mode](#attach-to-your-chrome) keeps JSON, and the server
+prints one line saying why. If the browser does not answer in CBOR, the launch stops with a line
+naming the setting to turn off; it does not try again over JSON.
 
 ## Read mode (Lightpanda)
 

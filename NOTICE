@@ -26,7 +26,10 @@ lib/coreBundle.js of patchright-core (Copyright (c) Microsoft Corporation and th
 authors, under the Apache License 2.0): packages/browser/src/driver-patches/role-prefilter.ts
 adds checks to the role queries of its injected script, following roleSelectorEngine.ts,
 roleUtils.ts and pseudoContent.ts of Flashwright (commit
-af826c536d4b4cb6447242da65164506e9d1acfd). The file's license notices are not changed.
+af826c536d4b4cb6447242da65164506e9d1acfd). With --cbor-pipe on, it modifies the same file's
+launch arguments and pipe transport: packages/browser/src/driver-patches/cbor-pipe.ts follows
+packages/playwright-core/src/server/pipeTransport.ts and chromium.ts of Flashwright at the same
+commit. The file's license notices are not changed.
 
 Third-party npm dependencies are installed from the registry with their own
 licenses; THIRD_PARTY_NOTICES.md lists them.

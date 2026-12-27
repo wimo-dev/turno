@@ -165,6 +165,7 @@ export function installDriverHook(
       write("turno-browser: the driver had loaded before its patches could apply; it runs as shipped\n");
       return state;
     }
+    for (const patch of patches) patch.prepare?.();
     const edit: Edit = (source) => editOrKeep(source, patches, write, options.pinned ?? DRIVER_FILE.sha256);
     const names = new Set(candidates.map((c) => basename(c).toLowerCase()));
     // Only a file named like the bundle is looked at closely, so the other modules load at their usual cost.

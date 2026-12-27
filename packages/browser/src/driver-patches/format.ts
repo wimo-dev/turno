@@ -31,6 +31,8 @@ export interface DriverPatch {
   /** Why the driver needs the change, in one sentence. */
   reason: string;
   edits: readonly DriverEdit[];
+  /** What the edited driver needs from turno-browser, made ready before the driver loads. */
+  prepare?: () => void;
 }
 
 /** Why a patch did not apply; late and error come from the load hook, not from the file. */

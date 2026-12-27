@@ -148,6 +148,10 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         "off: turno-browser's screenshots show password, one-time code, card, secret and vault fields as the page shows them, instead of covering them; TURNO_BROWSER_STRICT_CAPTURES still applies (default: on; turno-browser-mcp --capture-cover wins)",
       ],
       [
+        "TURNO_BROWSER_CBOR_PIPE",
+        "on: turno-browser speaks to Chrome over its launch pipe in Chrome's own CBOR form instead of JSON; Google Chrome, Chrome for Testing and Chromium only, from the first major it was checked with (default: off; turno-browser-mcp --cbor-pipe wins)",
+      ],
+      [
         "TURNO_BROWSER_PAGE_SCRIPTS",
         "on: turno-browser also lists browser_evaluate_page, which runs a function in the page's own context, where its globals and functions are (default: off; an identity with consent lists it too)",
       ],
