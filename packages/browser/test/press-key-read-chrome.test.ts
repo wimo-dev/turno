@@ -162,6 +162,59 @@ async function call(
   return { text, isError: Boolean(res.isError), ms: Date.now() - began };
 }
 
+/**
+ * `work`, or an error naming `step` once `ms` pass. Every wait of the frame tests has such a bound,
+ * so a test that runs out of time says where: each read of a frame being replaced can wait for good.
+ */
+function bounded<T>(work: Promise<T>, ms: number, step: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer within ${ms} ms ${step}`)), ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Puts the focus down the NEST page's frame chain to the inner field. Chrome does not always move
+ * the focus into a nested frame from another origin, whether the page just loaded or the outer frame
+ * was replaced, and the field's own focus call does not reach a frame that is not focused.
+ */
+async function focusChain(page: Page): Promise<void> {
+  const chain: [RegExp | undefined, string][] = [
+    [undefined, "outer"],
+    [/\/outer(\?|$)/, "inner"],
+    [/\/inner$/, "pw"],
+  ];
+  for (const [path, id] of chain) {
+    const f = path ? page.frames().find((x) => path.test(x.url()) && !x.isDetached()) : page.mainFrame();
+    if (!f) return;
+    await bounded(
+      f.evaluate((el) => {
+        (document.getElementById(el) as HTMLElement | null)?.focus();
+      }, id),
+      1_000,
+      "",
+    ).catch(() => {});
+  }
+}
+
+/** A frame's own `evaluate`, kept before a test spies on it. */
+type FrameRead = (this: Frame, fn: () => string) => Promise<string>;
+
+/** Each frame's URL, focus and focused element, so a wait that ran out says what it found. */
+async function focusSnapshot(page: Page, read: FrameRead): Promise<string> {
+  const states = await Promise.all(
+    page.frames().map(async (f) => {
+      const state = read
+        .call(f, () => `${document.hasFocus()} ${document.activeElement?.tagName}#${document.activeElement?.id}`)
+        .catch((e: Error) => `unread (${e.message.split("\n")[0]})`);
+      const shown = await bounded(state, 1_000, "").catch(() => "no answer");
+      return `${URL.parse(f.url())?.pathname ?? (f.url() || "(no url)")}${f.isDetached() ? " (detached)" : ""}: ${shown}`;
+    }),
+  );
+  return states.join("; ");
+}
+
 async function ok(client: Client, name: string, args: Record<string, unknown> = {}): Promise<string> {
   const r = await call(client, name, args);
   expect(r.isError, r.text).toBe(false);
@@ -334,27 +387,29 @@ describe.skipIf(reason !== undefined)(
       const pages = hostPages();
       await ok(client, "browser_navigate", { url: `${web.url}/nest` });
       const page = pages[0]!;
-      // Every wait of the test has a bound that names its step, so a test that runs out of time
-      // says where: each read of a frame being replaced can wait for good.
-      const bounded = <T>(work: Promise<T>, ms: number, step: string): Promise<T> => {
-        let timer: NodeJS.Timeout | undefined;
-        const late = new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error(`no answer within ${ms} ms ${step}`)), ms);
-        });
-        return Promise.race([work, late]).finally(() => clearTimeout(timer));
-      };
-      /** The inner frame once its password field has the focus, within `ms`. */
-      const inner = async (step: string, ms = 10_000) => {
+      const frameRead = (Object.getPrototypeOf(page.mainFrame()) as Frame).evaluate as FrameRead;
+      /**
+       * The inner frame once its password field has the focus, within `ms`. With `refocus`, the
+       * focus is put down the chain on each try first.
+       */
+      const inner = async (step: string, ms = 10_000, refocus = false) => {
         const until = Date.now() + ms;
         for (;;) {
+          if (refocus) await focusChain(page);
           const frame = page.frames().find((f) => /\/inner2?$/.test(f.url()));
           const read = frame?.evaluate(() => document.activeElement?.id === "pw").catch(() => false);
           if (frame && (await bounded(read!, 1_000, "").catch(() => false))) return frame;
-          if (Date.now() >= until) throw new Error(`the inner frame's field had no focus within ${ms} ms ${step}`);
+          if (Date.now() >= until)
+            throw new Error(
+              `the inner frame's field had no focus within ${ms} ms ${step} [${await focusSnapshot(page, frameRead)}]`,
+            );
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
       };
-      await inner("after the first navigation");
+      // Chrome may leave the focus on the top page's body once the nested page loads: the inner
+      // field's own focus call then reaches no focused frame, and no wait brings it there. Once
+      // the chain has the focus, the inner frame's next page takes it by its own call.
+      await inner("after the first navigation", 10_000, true);
       // The first read of the focus in the inner frame runs into a navigation of that frame, to
       // another page whose password field takes the focus once it loads.
       const proto = Object.getPrototypeOf(page.mainFrame()) as Frame;
@@ -445,55 +500,8 @@ describe.skipIf(reason !== undefined)(
       const pages = hostPages();
       await ok(client, "browser_navigate", { url: `${web.url}/nest` });
       const page = pages[0]!;
-      // Every wait has a bound that names its step: a read of a frame being replaced can wait for good.
-      const bounded = <T>(work: Promise<T>, ms: number, step: string): Promise<T> => {
-        let timer: NodeJS.Timeout | undefined;
-        const late = new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error(`no answer within ${ms} ms ${step}`)), ms);
-        });
-        return Promise.race([work, late]).finally(() => clearTimeout(timer));
-      };
       // Kept before the spies below, so a snapshot's read is not taken for the key press's own.
-      const frameEvaluate = (Object.getPrototypeOf(page.mainFrame()) as Frame).evaluate as (
-        this: Frame,
-        fn: () => string,
-      ) => Promise<string>;
-      /** Each frame's URL, focus and focused element, so a wait that ran out says what it found. */
-      const focusSnapshot = async () => {
-        const states = await Promise.all(
-          page.frames().map(async (f) => {
-            const read = frameEvaluate
-              .call(f, () => `${document.hasFocus()} ${document.activeElement?.tagName}#${document.activeElement?.id}`)
-              .catch((e: Error) => `unread (${e.message.split("\n")[0]})`);
-            const state = await bounded(read, 1_000, "").catch(() => "no answer");
-            return `${URL.parse(f.url())?.pathname ?? (f.url() || "(no url)")}${f.isDetached() ? " (detached)" : ""}: ${state}`;
-          }),
-        );
-        return states.join("; ");
-      };
-      /**
-       * Puts the focus down the frame chain to the inner field: after the outer frame is replaced,
-       * Chrome does not always move the focus into the new frames, and the field's own focus call
-       * does not reach a frame that is not focused.
-       */
-      const focusChain = async () => {
-        const chain: [RegExp | undefined, string][] = [
-          [undefined, "outer"],
-          [/\/outer(\?|$)/, "inner"],
-          [/\/inner$/, "pw"],
-        ];
-        for (const [path, id] of chain) {
-          const f = path ? page.frames().find((x) => path.test(x.url()) && !x.isDetached()) : page.mainFrame();
-          if (!f) return;
-          await bounded(
-            f.evaluate((el) => {
-              (document.getElementById(el) as HTMLElement | null)?.focus();
-            }, id),
-            1_000,
-            "",
-          ).catch(() => {});
-        }
-      };
+      const frameRead = (Object.getPrototypeOf(page.mainFrame()) as Frame).evaluate as FrameRead;
       /**
        * The inner frame once its field has the focus. With `refocus`, the focus is put down the chain
        * on each try first. A frame's `document.hasFocus()` is not waited for: the key press does not
@@ -502,12 +510,14 @@ describe.skipIf(reason !== undefined)(
       const inner = async (step: string, ms = 4_000, refocus = false) => {
         const until = Date.now() + ms;
         for (;;) {
-          if (refocus) await focusChain();
+          if (refocus) await focusChain(page);
           const frame = page.frames().find((f) => /\/inner$/.test(f.url()));
           const read = frame?.evaluate(() => document.activeElement?.id === "pw").catch(() => false);
           if (frame && (await bounded(read!, 1_000, "").catch(() => false))) return frame;
           if (Date.now() >= until)
-            throw new Error(`the inner frame's field had no focus within ${ms} ms ${step} [${await focusSnapshot()}]`);
+            throw new Error(
+              `the inner frame's field had no focus within ${ms} ms ${step} [${await focusSnapshot(page, frameRead)}]`,
+            );
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
       };

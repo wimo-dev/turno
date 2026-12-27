@@ -1,7 +1,6 @@
 import { execFile, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import {
   existsSync,
   mkdirSync,
@@ -311,12 +310,36 @@ describe.skipIf(reason !== undefined)(
       await tb("background", "start", ID, "--headless");
       await tb("do", ID, "open", "about:blank"); // Chrome is up: the first try below is refused at once
       const server = createServer((_req, res) => res.end("<title>late</title>"));
-      await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-      const { port } = server.address() as AddressInfo;
-      await new Promise((r) => server.close(r));
+      // The port stays free for 1.5 s. Taken from the ephemeral range (listen(0)), another socket
+      // could answer on it meanwhile with no HTTP (net::ERR_INVALID_HTTP_RESPONSE, which is not
+      // retried): another process's listen(0) handed the freed port, or one of Chrome's own tries
+      // given it as its source port, which connects to itself and reads back its own request. A port
+      // below the default ephemeral ranges (Linux 32768, macOS and Windows 49152) is handed out
+      // neither way.
+      const bindable = (at: number, host?: string) =>
+        new Promise<boolean>((r) => {
+          server.once("error", () => r(false));
+          server.listen(at, host, () => server.close(() => r(true)));
+        }).finally(() => server.removeAllListeners("error"));
+      let port = 0;
+      for (let tries = 0; !port; tries++) {
+        if (tries === 50) throw new Error("no free port from 20000 to 29999 in 50 tries");
+        const at = 20_000 + Math.floor(Math.random() * 10_000);
+        // The wildcard address too: on macOS a loopback bind succeeds beside another process's
+        // wildcard listener on the same port, which would then answer Chrome.
+        if ((await bindable(at)) && (await bindable(at, "127.0.0.1"))) port = at;
+      }
       const started = Date.now();
-      setTimeout(() => server.listen(port, "127.0.0.1"), 1500);
-      const open = await tb("do", ID, "open", `http://127.0.0.1:${port}/`, "--wait-server", "20s");
+      const late = new Promise<void>((resolve, reject) =>
+        setTimeout(() => {
+          server.once("error", (e) => reject(new Error(`the late server could not listen on ${port}: ${e.message}`)));
+          server.listen(port, "127.0.0.1", resolve);
+        }, 1500),
+      );
+      const [, open] = await Promise.all([
+        late,
+        tb("do", ID, "open", `http://127.0.0.1:${port}/`, "--wait-server", "20s"),
+      ]);
       server.close();
       expect(open.stdout).toContain("title: late");
       expect(Date.now() - started).toBeGreaterThanOrEqual(1500);
