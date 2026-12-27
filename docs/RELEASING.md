@@ -77,12 +77,24 @@ own workflow files, so the host's job-started guard refuses it, and the host's f
 egress there. The first turno-input on the runner installs the pinned Rust toolchain, 20 to 40
 seconds.
 
-Two writers on the host keep the route, and each writes only when the value changes. The box sets
-`self-hosted` only while it is ready with at least one free slot. A watcher sets `hosted` when the
-heartbeat is over 180 seconds old, or the box is stopped, loaded (no free slot), stuck or draining.
-The heartbeat is the repository variable `LINUX_RUNNER_HEARTBEAT`, `{"ts", "state", "free",
-"slots"}`, which the host rewrites every minute, with `ts` as `YYYY-MM-DDTHH:MM:SSZ`. To stop
-sending jobs to the runner, set `LINUX_RUNNER_ROUTE` to `hosted` or delete it.
+Two writers keep the route. Each compares with the variable's live value and writes only when it
+differs. The box sets `self-hosted` only when it can take a job now: `ready`, or `busy` with a free
+slot. A watcher, a user service on a separate machine, sets `hosted` when the heartbeat is over 180
+seconds old, or the box is `stopping`, loaded (no free slot), `stuck` or `draining`. As it runs
+apart from the box, new runs go hosted even when the box is gone entirely. The heartbeat is the
+repository variable `LINUX_RUNNER_HEARTBEAT`, `{"ts", "state", "free", "slots"}`, which the box
+rewrites every minute, with `ts` as `YYYY-MM-DDTHH:MM:SSZ`.
+
+To keep the jobs on GitHub's runners, hold the route:
+
+```sh
+gh variable set LINUX_RUNNER_ROUTE --repo wimo-dev/turno --body hosted-hold
+```
+
+Neither writer ever overwrites `hosted-hold`, and the route
+sends any value other than `self-hosted` to `ubuntu-latest`. To release the hold, set `hosted`: the
+box claims `self-hosted` at its next `ready`. Do not delete the variable, as `vars` would then read
+an organization variable of the same name, if there is one.
 
 A run created while the route said `self-hosted` keeps its jobs on the label even if the box stops
 before it picks them up. For those, ci-retry's sweep, every ten minutes, cancels a ci run with a job
@@ -94,8 +106,8 @@ state is none of the five while it is 780 seconds old or less, or one over 60 se
 nothing and fails the sweep's run with the value. A `release --wait` on a commit whose run the sweep
 cancels fails at once: rerun that ci run (`gh run rerun <id>`), then the release's failed jobs. If
 the runner comes back before the sweep's next tick, nothing is run again: rerun the cancelled runs
-by hand. To turn the runner off for good, set the route to `hosted` or delete it, stop the host and
-delete `LINUX_RUNNER_HEARTBEAT`, which also stops the sweep.
+by hand. To turn the runner off for good, hold the route, stop the host and delete
+`LINUX_RUNNER_HEARTBEAT`, which also stops the sweep.
 
 ## Every change
 

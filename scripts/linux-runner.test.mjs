@@ -23,8 +23,9 @@ const want = (id) =>
 
 /**
  * GitHub's expression syntax, the part runs-on uses here: 'strings', null, context paths, ==, !=,
- * &&, || and parentheses. As on GitHub, && and || return an operand, == on two strings ignores
- * case, and null equals only null.
+ * &&, || and parentheses. As on GitHub, && and || return an operand and == on two strings ignores
+ * case. Missing values compare as null; every literal here is non-empty, where GitHub gives the
+ * same.
  */
 function evaluate(source, context) {
   const tokens = source.match(/'(?:[^']|'')*'|==|!=|&&|\|\||[()]|[A-Za-z_][\w.-]*|\S/g);
@@ -99,6 +100,8 @@ const run = ({
 
 test("route: every Linux job carries the same expression, and no choose job is left", () => {
   for (const id of ROUTED) assert.equal(runsOn(id), want(id), id);
+  // The gate reads the browser job's result, so it waits for it.
+  assert.match(block("check"), /\n {4}needs: browser\n/);
   assert.ok(!ids.includes("choose"));
   assert.doesNotMatch(yml, /needs\.choose|needs: choose|needs: \[[^\]]*\bchoose\b/);
   // matrix.os stays ubuntu-latest, so the browser job's name does not change with the runner.
