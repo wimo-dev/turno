@@ -32,7 +32,16 @@ function choose(env) {
     chmodSync(join(dir, "date"), 0o755);
     const run = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script], {
       encoding: "utf8",
-      env: { PATH: `${dir}:${process.env.PATH}`, REPO: OWN, NOW: String(NOW), GITHUB_OUTPUT: out, ...env },
+      // An env value of undefined leaves the variable out (NOW: the step then reads its own clock).
+      env: Object.fromEntries(
+        Object.entries({
+          PATH: `${dir}:${process.env.PATH}`,
+          REPO: OWN,
+          NOW: String(NOW),
+          GITHUB_OUTPUT: out,
+          ...env,
+        }).filter(([, value]) => value !== undefined),
+      ),
     });
     assert.equal(run.status, 0, run.stderr);
     assert.equal(readFileSync(out, "utf8"), run.stdout);
@@ -76,6 +85,10 @@ test("choose: the heartbeat, the event and the head repository decide the runner
       reason: "a Dependabot pull request",
     });
   assert.equal(choose({ HEARTBEAT: hb(5), EVENT: "pull_request", HEAD_REPO: OWN, PR_USER: "someone" }).runner, LABEL);
+  // Without NOW the step runs date +%s, through the same date.
+  const now = new Date(Math.floor(Date.now() / 1000) * 1000 - 5000).toISOString().replace(".000", "");
+  const live = JSON.stringify({ ts: now, state: "ready", free: 6, slots: 6 });
+  assert.equal(choose({ HEARTBEAT: live, EVENT: "push", HEAD_REPO: OWN, NOW: undefined }).runner, LABEL);
 });
 
 test("choose: no token, no checkout, its inputs through env only", () => {

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { MAX_ATTEMPTS } from "./ci-green.mjs";
 import { CANCEL_AFTER, decide, HEARTBEAT_MAX_AGE, LINUX_LABEL, readHeartbeat, sweep, sweepPlan } from "./ci-retry.mjs";
-import { hb as beat, HEARTBEATS } from "./linux-runner-heartbeats.mjs";
+import { hb as beat, HEARTBEATS, IMPOSSIBLE_DAYS, UNKNOWN_STATES } from "./linux-runner-heartbeats.mjs";
 
 const repo = "owner/repo";
 const cut = { id: 5, name: "browser (macos-latest, node 22, 1/3)", conclusion: "cancelled", steps: [] };
@@ -101,8 +101,9 @@ test("retry: leaves the run alone at its last attempt, on any other failure and 
 
 const NOW = 1_800_000_000_000;
 const ago = (s) => new Date(NOW - s * 1000).toISOString();
-/** A timestamp as the box writes it, to the second, and a heartbeat of the box's exact shape. */
 const SWEPT = { message: "The run was canceled by @github-actions[bot]." };
+/** A heartbeat `s` seconds old whose state is `state`, or has none when it is undefined. */
+const stated = (s, state) => JSON.stringify({ ...JSON.parse(beat(s)), state });
 const queued = (fields) => ({ id: 1, status: "queued", labels: [LINUX_LABEL], created_at: ago(16 * 60), ...fields });
 const done = queued({ status: "completed", conclusion: "cancelled" });
 const pr = { id: 7, event: "pull_request", head_branch: "fix", run_attempt: 1, head_repository: { full_name: repo } };
@@ -168,6 +169,14 @@ test("sweep: reads the heartbeat as the chooser does, with a strict UTC timestam
   assert.match(beat(5), /^\{"ts":"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z","state":"ready","free":6,"slots":6\}$/);
   assert.deepEqual(readHeartbeat(beat(HEARTBEAT_MAX_AGE), NOW), { up: true, age: HEARTBEAT_MAX_AGE });
   for (const [what, heartbeat, , up] of HEARTBEATS) assert.equal(readHeartbeat(heartbeat, NOW).up, up, what);
+  // An impossible day reads as no timestamp at all, as date -d refuses it; so does a state outside
+  // the five while the ts is fresh. Stale past CANCEL_AFTER, it keeps its age.
+  for (const ts of IMPOSSIBLE_DAYS)
+    assert.equal(readHeartbeat(JSON.stringify({ ts, state: "ready", free: 6 }), NOW).age, null, ts);
+  for (const state of UNKNOWN_STATES) {
+    assert.equal(readHeartbeat(stated(CANCEL_AFTER, state), NOW).age, null, String(state));
+    assert.equal(readHeartbeat(stated(CANCEL_AFTER + 1, state), NOW).age, CANCEL_AFTER + 1, String(state));
+  }
 });
 
 test("sweep: no API call while the box is up or long off; otherwise the cheap listing first, then the plan", () => {
@@ -213,14 +222,19 @@ test("sweep: no API call while the box is up or long off; otherwise the cheap li
     `repos/${repo}/actions/workflows/ci.yml/runs?status=cancelled&created=>=${at(86_400)}&event=pull_request&per_page=100`,
     `repos/${repo}/actions/workflows/ci.yml/runs?status=cancelled&created=>=${at(86_400)}&event=push&branch=main&per_page=100`,
   ];
-  for (const heartbeat of [beat(CANCEL_AFTER + 1), beat(25 * 3600), beat(10, "draining", 3), beat(10, "stuck", 3)])
+  const stopped = [beat(10, "draining", 3), beat(10, "stuck", 3), beat(10, "stopping", 3)];
+  for (const heartbeat of [beat(CANCEL_AFTER + 1), beat(25 * 3600), stated(7200, "idle"), ...stopped])
     assert.deepEqual(run(heartbeat), { paths: listing, calls: [] }, heartbeat);
+  // An unknown state long off is off: no API call, as with any other state.
+  for (const heartbeat of [stated(30 * 86_400, "idle"), stated(25 * 3600 + 1, undefined)])
+    assert.deepEqual(run(heartbeat, { active: [pr] }), { paths: [], calls: [] }, heartbeat);
   for (const heartbeat of [beat(HEARTBEAT_MAX_AGE + 1), beat(780)])
     assert.deepEqual(run(heartbeat, { active: [pr] }), { paths: listing.slice(2), calls: [] }, heartbeat);
   // Tick one cancels, tick two reruns; a run cancelled over an hour ago is not looked at.
   const cancel = [["api", "--method", "POST", `repos/${repo}/actions/runs/7/cancel`]];
   assert.deepEqual(run(beat(CANCEL_AFTER + 1), { active: [pr] }).calls, cancel);
-  assert.deepEqual(run(beat(10, "stuck", 3), { active: [pr] }).calls, cancel);
+  for (const heartbeat of [...stopped, stated(7200, "idle"), stated(7200, undefined)])
+    assert.deepEqual(run(heartbeat, { active: [pr] }).calls, cancel, heartbeat);
   const tick2 = run(beat(1200), { cancelled: [{ ...main, updated_at: ago(600) }], jobs: [done] });
   assert.deepEqual(tick2.calls, [["run", "rerun", "7", "--repo", repo]]);
   assert.ok(tick2.paths.includes(`repos/${repo}/actions/workflows/ci.yml/runs?event=push&branch=main&per_page=1`));
@@ -237,12 +251,14 @@ test("sweep: no API call while the box is up or long off; otherwise the cheap li
     ["run", "rerun", "7", "--repo", repo],
   ]);
   assert.deepEqual(run(beat(1200), { cancelled: [version], jobs: [done], newest: 8, tip: "def" }).calls, []);
-  // Set but unreadable, or over 60 s ahead: no cancel, the reruns still, and the sweep fails with it.
+  // Set but unreadable (a state outside the five included), or over 60 s ahead: no cancel, the
+  // reruns still, and the sweep fails with it.
   for (const heartbeat of [
     "now",
     beat(-61),
     beat(5).replace("Z", "z"),
     beat(5).replace('"slots":6', '"slots":1e999'),
+    ...UNKNOWN_STATES.map((state) => stated(5, state)),
   ]) {
     const seen = run(heartbeat, { active: [pr] });
     assert.deepEqual(seen.paths, listing.slice(2), heartbeat);

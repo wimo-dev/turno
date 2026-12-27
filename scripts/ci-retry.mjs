@@ -53,14 +53,18 @@ export const STUCK_MINUTES = 15;
 export const CANCEL_AFTER = HEARTBEAT_MAX_AGE + 600;
 /** GitHub drops a job queued 24 hours, and a cancelled run is a candidate for an hour: past 25 hours off, nothing waits. */
 export const OFF_HOURS = 25;
+/** The states the box writes: it takes jobs in the first two, and says it takes none in the rest. */
+const STATES = ["ready", "busy", "stuck", "draining", "stopping"];
 const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 
 /**
  * The heartbeat as ci.yml's choose job reads it: `up` when the box takes jobs (one JSON object, with
  * nothing before its `{` and no number that is not finite, a strict UTC ts at most
  * HEARTBEAT_MAX_AGE seconds old and at most 60 ahead, a state of ready or busy), and `age` in
- * seconds, or null when there is no timestamp to read. `free` does not count here: a busy box with
- * no free slot still takes the jobs queued for it as slots free up.
+ * seconds, or null when it cannot be read: no real UTC timestamp, or a state outside the box's five
+ * while the ts is CANCEL_AFTER seconds old or less (older, the box stopped writing whatever it wrote).
+ * `free` does not count here: a busy box with no free slot still takes the jobs queued for it as
+ * slots free up.
  */
 export function readHeartbeat(heartbeat, now) {
   let beat;
@@ -74,8 +78,11 @@ export function readHeartbeat(heartbeat, now) {
     return { up: false, age: null };
   }
   const ms = ISO_UTC.test(beat?.ts ?? "") ? Date.parse(beat.ts) : Number.NaN;
-  if (Number.isNaN(ms)) return { up: false, age: null };
+  // Date.parse rolls an impossible day (the 31st of November, T24) over to the next; date -d refuses it.
+  if (Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 19) !== beat.ts.slice(0, 19))
+    return { up: false, age: null };
   const age = (now - ms) / 1000;
+  if (!STATES.includes(beat.state)) return { up: false, age: age > CANCEL_AFTER ? age : null };
   return { up: age <= HEARTBEAT_MAX_AGE && age >= -60 && ["ready", "busy"].includes(beat.state), age };
 }
 
@@ -150,7 +157,8 @@ export function sweep({ env = process.env, now = Date.now(), api = ghApi, gh, lo
   if (!heartbeat || beat.age > OFF_HOURS * 3600) return log(`the self-hosted Linux runner is off: nothing waits`);
   // No cancel while the heartbeat cannot be read or is over 60 s ahead (a writer's bug, on a box that
   // may be fine), nor while it is stale by less than CANCEL_AFTER (a few missed writes on a busy
-  // box). A box that says it takes no jobs is not waited for. Reruns go on either way.
+  // box). A box that says it takes no jobs (stuck, draining, stopping) is not waited for. Reruns go
+  // on either way.
   const unreadable = beat.age === null || beat.age < -60;
   const gap = beat.age > HEARTBEAT_MAX_AGE && beat.age <= CANCEL_AFTER;
   if (gap) log(`the heartbeat is ${beat.age} s old: no cancel before it is ${CANCEL_AFTER} s old`);

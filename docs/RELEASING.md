@@ -75,16 +75,17 @@ Windows, macOS and `ci passed` stay on GitHub's runners. A fork's run uses its o
 so the host's job-started guard refuses it, and the host's firewall blocks egress there. The
 first turno-input on the runner installs the pinned Rust toolchain, 20 to 40 seconds.
 
-When the runner stops taking jobs, ci-retry's sweep, every ten minutes, cancels a ci run with a
-job queued 15 minutes or more on the label (after a heartbeat over 780 seconds old, or a state
-other than `ready` or `busy`). On a later tick it runs a cancelled pull request run again, once,
-while it is the newest of its branch, or a main push run while it is main's tip or a release
-waits on it; the rerun goes to GitHub's runners. A heartbeat it cannot read, or one over 60
-seconds ahead, cancels nothing and fails the sweep's run with the value. A `release --wait` on a
-commit whose run the sweep cancels fails at once: rerun that ci run (`gh run rerun <id>`), then the
-release's failed jobs. If the runner comes back before the sweep's next tick, nothing is run again:
-rerun the cancelled runs by hand. To turn the runner off for good, stop the host and delete
-`LINUX_RUNNER_HEARTBEAT`, which also stops the sweep.
+When the runner stops taking jobs, ci-retry's sweep, every ten minutes, cancels a ci run with a job
+queued 15 minutes or more on the label (after a heartbeat over 780 seconds old, or a state of
+`stuck`, `draining` or `stopping`). On a later tick it runs a cancelled pull request run again,
+once, while it is the newest of its branch, or a main push run while it is main's tip or a release
+waits on it; the rerun goes to GitHub's runners. A heartbeat it cannot read, including one whose
+state is none of the five while it is 780 seconds old or less, or one over 60 seconds ahead, cancels
+nothing and fails the sweep's run with the value. A `release --wait` on a commit whose run the sweep
+cancels fails at once: rerun that ci run (`gh run rerun <id>`), then the release's failed jobs. If
+the runner comes back before the sweep's next tick, nothing is run again: rerun the cancelled runs
+by hand. To turn the runner off for good, stop the host and delete `LINUX_RUNNER_HEARTBEAT`, which
+also stops the sweep.
 
 ## Every change
 
@@ -369,11 +370,13 @@ Releases after that need nothing by hand. The same steps apply to any other new 
     "Egress allow lists" below.
   - Audit mode: the build job and the macOS and Windows smoke jobs of `standalone.yml` (GitHub's
     macOS and Windows runners support only audit mode), the Linux jobs of `ci.yml` except its
-    `check` gates, and the Linux jobs of `install.yml`, `bench.yml`, `short-bench.yml`,
+    `check` gates and `choose linux runner` (on GitHub's runners; on the self-hosted Linux runner
+    the host's firewall blocks egress), and the Linux jobs of `install.yml`, `bench.yml`, `short-bench.yml`,
     `docs.yml`, `scorecard.yml` and `zizmor.yml`.
   - None: the macOS jobs of `ci.yml`, `install.yml` and `bench.yml`, the Windows job of
-    `ci.yml`, and the three `check (ubuntu-latest, node N)` gates and the `macos passed` gate of
-    `ci.yml`, which only test the browser or macos job's result and reach no host.
+    `ci.yml`, the three `check (ubuntu-latest, node N)` gates and the `macos passed` gate of
+    `ci.yml`, which only test the browser or macos job's result and reach no host, and its
+    `choose linux runner` job, which only reads the heartbeat variable and reaches no host.
 - Dependencies: pnpm waits three days before installing a newly published version
   (`minimumReleaseAge`), refuses a version that lost its provenance (`trustPolicy:
   no-downgrade`) and refuses an unsupported Node (`engineStrict`). Dependabot opens one grouped
