@@ -34,9 +34,12 @@ Blocking alone keeps Chrome's own HTTP cache: Chrome blocks through its DevTools
 which pauses only the requests a rule may block (only the blocked types, when there are no
 trackers or patterns), and requests in a cross-site iframe or a dedicated or shared worker are
 blocked too, by the same rules, as is a request Chrome reports without a frame. The disk
-cache, and any other route in the context (`--allowed-origins`, a policy's navigation guard,
-an identity's pace, `browser_route`), intercepts every request, and Chrome's cache is off while one is set: the disk
-cache stands in for it. Camoufox blocks through a route too.
+cache, and any other route in the context (`--allowed-origins`, an identity's pace,
+`browser_route`), intercepts every request, and Chrome's cache is off while one is set: the disk
+cache stands in for it. On warm loads in the same context, the disk cache is slower than leaving
+the cache setting off (55.5 ms against 15.4 ms, 40 loads, 60 assets, Chrome 159). A policy's
+`allowedDomains` keeps Chrome's cache: it pauses only page loads. Camoufox blocks through a route
+too.
 
 ## Matching requests
 

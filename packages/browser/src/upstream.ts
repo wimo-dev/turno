@@ -35,6 +35,8 @@ export interface McpConfig {
   /** `snapshot.mode` is read on every call that includes a snapshot (`"full"` or `"none"`). */
   snapshot?: { mode?: string; [key: string]: unknown };
   server: { port?: number; host?: string; allowedHosts?: string[] };
+  /** Upstream routes requests on these (`--allowed-origins`, `--blocked-origins`). */
+  network?: { allowedOrigins?: string[]; blockedOrigins?: string[]; [key: string]: unknown };
   configFile?: string;
 }
 

@@ -20,8 +20,8 @@ import type { BrowserContext, Request, Route } from "patchright-core";
  * session, pauses only the requests the policy may block (just the blocked types when there is no
  * host or pattern rule) and fails or continues them. Chrome keeps its HTTP cache, and requests in
  * a cross-site iframe or a worker are seen as well. Another route in the context (upstream's
- * `--allowed-origins`, a policy's navigation guard, `browser_route`, the disk cache) still turns
- * the HTTP cache off, as it does without blocking.
+ * `--allowed-origins`, a pace, `browser_route`, the disk cache) still turns the HTTP cache off, as
+ * it does without blocking.
  */
 
 /** Ad and tracker hosts the `trackers` switch blocks, with their subdomains. Kept short on purpose. */

@@ -131,7 +131,7 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     expect(await page.title()).toBe("site");
   });
 
-  it("keeps its route only while something is paced or cools down, or with the guard", async () => {
+  it("keeps its route only while something is paced or cools down", async () => {
     // Chrome's reports 2.5 s late: with nothing paced, no request waits for one.
     const { gate, route } = await paced({}, undefined, () => 2_500);
     // Nothing paced and no cool-down: no route (the HTTP cache stays on), so the check is not asked.
@@ -159,10 +159,8 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     await route.sync();
     gate.cooling = () => undefined;
     expect([route.on, (await route.sync()).on]).toEqual([true, false]);
-    // With the policy's guard, which turns the cache off anyway, it stays on.
-    await route.install(true);
-    await route.sync();
-    expect([route.on, await cool()]).toEqual([true, "stopped"]);
+    // Registered again (as after browser_route) with nothing paced: still none.
+    expect([(await route.install()).on, await cool()]).toEqual([false, "went"]);
   });
 
   it("registers its route once however syncs race, and ends with a closed context", async () => {

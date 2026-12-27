@@ -1519,23 +1519,30 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             (request) => resources?.served.has(request) ?? false,
           );
         }
-        // Last of the routes set at launch (upstream's and the resource route above), so it runs
-        // before those: Playwright runs the route registered last first. A route the agent adds
-        // later (browser_route) would run before it, which is why the policy turns the network
-        // tools off with allowedDomains.
+        // In Chrome the guard stops before any route (`policy-guard.ts`). Elsewhere it is the last of
+        // the routes set at launch (upstream's and the resource route above), so it runs before
+        // those: Playwright runs the route registered last first. A route the agent adds later
+        // (browser_route) would run before it, which is why the policy turns the network tools off
+        // with allowedDomains.
         const patterns = hostPatterns(this.host.policy);
-        // Before the guard, which then runs first: a host it stops takes no slot (`pace-route.ts`).
-        // Registered only while something is paced or cools down, or with the guard: a route turns
-        // the browser's HTTP cache off (`PaceRoute.sync`).
+        // Registered only while something is paced or cools down: a route turns the browser's HTTP
+        // cache off (`PaceRoute.sync`). A host the guard stops takes no slot (`stopped`).
         const gate = this.host.pace;
         if (gate) {
           const exempt = (page: Page, url: string) => guard?.reverting(page, url) ?? false;
           // With sessions sharing the browser, a tab's request is the acting call's of the session holding it.
           const caller = (page: Page, owner = sharing ? sharing.owner(page) : this.callers.at(-1)) =>
             owner !== undefined && this.callers.includes(owner) ? owner : undefined;
-          pace = await new PaceRoute(launched.context, gate, caller, () => idle?.begin(), exempt).install(!!patterns);
+          pace = await new PaceRoute(launched.context, gate, caller, () => idle?.begin(), exempt).install();
         }
-        if (patterns) guard = await NavigationGuard.install(launched.context, patterns);
+        if (patterns) {
+          // With upstream's origin routes (which turn the cache off), a route of its own runs before them.
+          const network = sessionConfig.network;
+          const routed = !!(network?.allowedOrigins?.length || network?.blockedOrigins?.length);
+          const installed = await NavigationGuard.install(launched.context, patterns, routed);
+          if (pace) pace.stopped = (url) => installed.refuses(url);
+          guard = installed;
+        }
         // Never in read or attach mode: the engine refuses traces and screenshots there first.
         const idleLimit = idleMs(sessionConfig);
         if (identity && profile)

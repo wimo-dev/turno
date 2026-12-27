@@ -1,4 +1,4 @@
-import type { BrowserContext, Page, Request, Route } from "patchright-core";
+import type { BrowserContext, CDPSession, Page, Request, Route } from "patchright-core";
 import { type HostPattern, navigationVerdict } from "./policy.js";
 
 /**
@@ -7,11 +7,15 @@ import { type HostPattern, navigationVerdict } from "./policy.js";
  * an allowed host. Two layers, because Playwright routes the first request of a navigation but
  * not the hops of a redirect (patchright continues those itself, before any route or event):
  *
- * 1. A route on the whole context, registered after every other route set at launch (upstream's
- *    --allowed-origins and --blocked-origins, the resource route) so it runs first, aborts
- *    the main-frame document request of a host the policy does not allow, before it leaves the
- *    browser. Chrome then shows its error page, and the tab is taken back as in 2. New tabs and
- *    popups belong to the context, so they are covered from their first request. (An empty 204
+ * 1. A stop of the main-frame document request of a host the policy does not allow, before it
+ *    leaves the browser. Chrome then shows its error page, and the tab is taken back as in 2. In
+ *    Chrome, a browser-wide `Fetch` interception pauses document requests only and fails or
+ *    continues the first request of a tab's navigation, as a route sees it (a redirect's later
+ *    hops go on): it covers every tab and popup from its first request, and leaves the HTTP cache
+ *    on, which a route turns off. Elsewhere (Firefox), and in Chrome once that interception's
+ *    session is gone, a route on the whole context, registered after every other route set at
+ *    launch (upstream's --allowed-origins and --blocked-origins, the resource route) so it runs
+ *    first. (An empty 204
  *    would keep the tab on its page, but Playwright then waits for a navigation that never ends,
  *    and a click hangs until its timeout.)
  * 2. A check on every main-frame commit takes the tab back when it shows a page the route did
@@ -32,6 +36,20 @@ export interface PolicyViolation {
   /** The host (or scheme) that was refused. */
   target: string;
 }
+
+/** `Fetch.requestPaused`, the fields read here. */
+interface Paused {
+  requestId: string;
+  request: { url: string };
+  frameId?: string;
+  /** Set on a redirect's later hops. */
+  redirectedRequestId?: string;
+}
+
+/** The browser-wide DevTools session, the commands sent here. */
+type Cdp = Pick<CDPSession, "on" | "detach"> & {
+  send(method: string, params?: Record<string, unknown>): Promise<unknown>;
+};
 
 /** Longest a tool result waits for a tab being taken back, and each step of taking it back. */
 const REVERT_WAIT_MS = 5_000;
@@ -62,10 +80,17 @@ export class NavigationGuard {
 
   private constructor(private readonly patterns: readonly HostPattern[]) {}
 
-  /** Installs the guard on a context; call it after every other route of the context. */
-  static async install(context: BrowserContext, patterns: readonly HostPattern[]): Promise<NavigationGuard> {
+  /**
+   * Installs the guard on a context; call it after every other route of the context. `route`: stop
+   * through a route even in Chrome, to run before the routes already there (they turn the cache off).
+   */
+  static async install(
+    context: BrowserContext,
+    patterns: readonly HostPattern[],
+    route = false,
+  ): Promise<NavigationGuard> {
     const guard = new NavigationGuard(patterns);
-    await context.route("**", (route) => guard.route(route));
+    if (route || !(await guard.intercept(context))) await context.route("**", (r) => guard.route(r));
     for (const page of context.pages()) guard.watch(page);
     context.on("page", (page) => guard.watch(page));
     return guard;
@@ -94,23 +119,83 @@ export class NavigationGuard {
     this.violations.push({ at: performance.now(), target });
   }
 
+  /** True for a main frame's URL the policy does not allow. */
+  refuses(url: string): boolean {
+    return navigationVerdict(this.patterns, url).allowed === false;
+  }
+
+  /** Whether a request is stopped: a main frame's document of a host the policy does not allow. */
+  stops(url: string, mainFrame: boolean): boolean {
+    const verdict = mainFrame ? navigationVerdict(this.patterns, url) : undefined;
+    if (verdict?.allowed !== false) return false;
+    this.note(verdict.target);
+    this.lastAbort = performance.now();
+    return true;
+  }
+
   private async route(route: Route): Promise<void> {
     const request = route.request();
-    if (isMainFrameNavigation(request)) {
-      const verdict = navigationVerdict(this.patterns, request.url());
-      if (verdict.allowed === false) {
-        this.note(verdict.target);
-        this.lastAbort = performance.now();
-        try {
-          this.aborted.add(request.frame().page());
-        } catch {
-          /* a popup's first request: its error page is matched by time */
-        }
-        await route.abort("blockedbyclient").catch(() => {});
-        return;
+    if (this.stops(request.url(), isMainFrameNavigation(request))) {
+      try {
+        this.aborted.add(request.frame().page());
+      } catch {
+        /* a popup's first request: its error page is matched by time */
       }
+      await route.abort("blockedbyclient").catch(() => {});
+      return;
     }
     await route.fallback().catch(() => {});
+  }
+
+  /**
+   * Stops in Chrome without a route; false when the browser has no DevTools session or the
+   * context no tab to name it by. A tab's main frame has its target's id.
+   */
+  private async intercept(context: BrowserContext): Promise<boolean> {
+    const browser = context.browser();
+    const page = context.pages()[0];
+    if (!page || browser?.browserType().name() !== "chromium") return false;
+    let cdp: Cdp | undefined;
+    try {
+      const own = await context.newCDPSession(page);
+      const info = await own.send("Target.getTargetInfo").finally(() => own.detach().catch(() => {}));
+      const { browserContextId } = info.targetInfo;
+      const session = (await browser.newBrowserCDPSession()) as unknown as Cdp;
+      cdp = session;
+      // This context's tabs. Chrome announces a tab before its first request; a frame in a page's
+      // own process has no target, and is a frame.
+      const tabs = new Set<string>();
+      session.on("Target.targetCreated", ({ targetInfo: t }) => {
+        if (t.type === "page" && t.browserContextId === browserContextId) tabs.add(t.targetId);
+      });
+      session.on("Target.targetDestroyed", ({ targetId }) => tabs.delete(targetId));
+      session.on("Fetch.requestPaused", (event: Paused) => {
+        const { requestId } = event;
+        // A redirect's later hop goes on, as with a route: the commit check takes the tab back.
+        const top = !event.redirectedRequestId && tabs.has(event.frameId ?? "");
+        const sent = this.stops(event.request.url, top)
+          ? session.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" })
+          : session.send("Fetch.continueRequest", { requestId });
+        sent.catch(() => {});
+      });
+      await session.send("Target.setDiscoverTargets", { discover: true });
+      await session.send("Fetch.enable", {
+        patterns: [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }],
+      });
+      let closing = false;
+      context.once("close", () => {
+        closing = true;
+        void session.detach().catch(() => {});
+      });
+      // Without its session, the guard stops through a route.
+      session.on("close", () => {
+        if (!closing) void context.route("**", (r) => this.route(r)).catch(() => {});
+      });
+      return true;
+    } catch {
+      await cdp?.detach().catch(() => {});
+      return false;
+    }
   }
 
   private watch(page: Page): void {

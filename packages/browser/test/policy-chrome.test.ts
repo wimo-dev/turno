@@ -48,6 +48,12 @@ async function site(): Promise<number> {
       res.end();
       return;
     }
+    if (req.url === "/bounce" || req.url === "/middle") {
+      const host = req.url === "/bounce" ? "127.0.0.1" : "localhost";
+      res.writeHead(302, { location: `http://${host}:${port}${req.url === "/bounce" ? "/middle" : "/back"}` });
+      res.end();
+      return;
+    }
     if (req.url === "/landed") {
       // Never finishes loading: the tab is taken back before this page's DOMContentLoaded, so
       // the call that navigated must not wait for one.
@@ -105,9 +111,9 @@ navigator.serviceWorker.register("/sw.js");
   return (server.address() as AddressInfo).port;
 }
 
-/** A server for identity "shop" with allowedDomains `localhost:*`. */
-async function shop(args: string[] = []): Promise<Client> {
-  writeIdentitySettings("shop", { policy: { allowedDomains: ["localhost:*"] } }, sb.env);
+/** A server for identity "shop" with allowedDomains `localhost:*`, and other `settings`. */
+async function shop(args: string[] = [], settings: Record<string, unknown> = {}): Promise<Client> {
+  writeIdentitySettings("shop", { policy: { allowedDomains: ["localhost:*"] }, ...settings }, sb.env);
   transport = new StdioClientTransport({
     command: process.execPath,
     args: [bin, "--identity", "shop", "--headless", ...args],
@@ -208,7 +214,7 @@ describe.skipIf(reason)(`policy domain check in Chrome${reason ? ` (skipped: ${r
     const reached = ["fetch", "ws", "worker", "sw", "frame"].map((p) => `127.0.0.1 /c/${p}`);
     await expect.poll(() => reached.filter((r) => !seen.includes(r)), { timeout: 15_000 }).toEqual([]);
     expect(seen).not.toContain("127.0.0.1 /c/popup");
-    // The tab's own page, typed and through a redirect (whose hop is taken back).
+    // The tab's own page, typed and through a redirect (whose hop reaches the host and is taken back).
     for (const url of [`http://127.0.0.1:${port}/direct`, `http://localhost:${port}/redirect`]) {
       const res = await call(client, "browser_navigate", { url });
       expect([res.error, res.text.includes("blocked by the policy")], res.text).toEqual([true, true]);
@@ -217,4 +223,51 @@ describe.skipIf(reason)(`policy domain check in Chrome${reason ? ` (skipped: ${r
     const tabs = await call(client, "browser_tabs", { action: "list" });
     expect(tabs.text).not.toContain(`127.0.0.1:${port}`);
   }, 90_000);
+
+  it("judges a redirect by its first request, as the route does, and takes back a tab it ends on", async () => {
+    const port = await site();
+    const runs: Record<string, unknown[]> = {};
+    for (const [name, args] of [
+      ["route", ["--allowed-origins", `http://localhost:${port};http://127.0.0.1:${port}`]],
+      ["fetch", []],
+    ] as const) {
+      const client = await shop([...args]);
+      seen.length = 0;
+      // Allowed, refused, allowed: it ends on an allowed page, with no violation.
+      const back = await call(client, "browser_navigate", { url: `http://localhost:${port}/bounce` });
+      // Ends on a refused host: the hop reaches it, and the tab is taken back.
+      const landed = await call(client, "browser_navigate", { url: `http://localhost:${port}/redirect` });
+      const tabs = await call(client, "browser_tabs", { action: "list" });
+      runs[name] = [
+        back.error,
+        back.text.includes("blocked by the policy"),
+        back.text.includes(`localhost:${port}/back`),
+        landed.error,
+        landed.text.includes("blocked by the policy"),
+        tabs.text.includes(`127.0.0.1:${port}`),
+        seen.filter((s) => s.startsWith("127.0.0.1 /") && !/pixel.svg|favicon/.test(s)),
+      ];
+      await transport?.close().catch(() => {});
+      await stopSandboxProcesses(sb.home);
+    }
+    expect(runs.fetch).toEqual(runs.route);
+    expect(runs.route).toEqual([false, false, true, true, true, false, ["127.0.0.1 /middle", "127.0.0.1 /landed"]]);
+  }, 120_000);
+
+  it("takes no slot of a pace for a page it refuses", async () => {
+    const port = await site();
+    const pace = { budgets: [{ match: "127.0.0.1:*", limit: 1, window: "1h" }] };
+    const client = await shop([], { pace });
+    const open = await call(client, "browser_navigate", { url: `http://localhost:${port}/` });
+    expect(open.error, open.text).toBe(false);
+    // With a slot taken by the first, the second would wait for the pace instead.
+    for (const path of ["/direct", "/again"]) {
+      const res = await call(client, "browser_navigate", { url: `http://127.0.0.1:${port}${path}` });
+      expect([res.error, res.text.includes("blocked by the policy"), res.text.includes("PACE_")], res.text).toEqual([
+        true,
+        true,
+        false,
+      ]);
+    }
+  }, 60_000);
 });
