@@ -181,6 +181,15 @@ describe("turno doctor --security", () => {
     );
   });
 
+  it("shows 0 days for an mcpd token whose file time is ahead of the clock", async () => {
+    const file = sb.write(".local/state/turno/mcpd.token", `${"a".repeat(64)}\n`, 0o600);
+    const ahead = new Date(Date.now() + 60 * 60 * 1000);
+    utimesSync(file, ahead, ahead);
+    const text = (await security()).lines.join("\n");
+    expect(text).toMatch(/ok +the mcpd token is 0 days old/);
+    expect(text).not.toContain("-1 day");
+  });
+
   it("checks the audit log's hash chain", async () => {
     for (const task of ["one", "two", "three"]) {
       appendAudit(

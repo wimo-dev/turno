@@ -707,7 +707,9 @@ function tokenAgeCheck(env: NodeJS.ProcessEnv, now = Date.now()): Check[] {
   }
   const fresh = names.length - stale.length;
   const derived = fresh ? ` (${fresh} profile token${fresh === 1 ? "" : "s"} derived from it)` : "";
-  const days = Math.floor((now - mtime) / DAY_MS);
+  // A file time ahead of the clock (a corrected clock, or mtimeMs carrying a fraction of a
+  // millisecond that Date.now() drops) reads as a fresh token, not a negative age.
+  const days = Math.max(0, Math.floor((now - mtime) / DAY_MS));
   const out: Check[] = [];
   if (days > TOKEN_MAX_AGE_DAYS) {
     out.push(
