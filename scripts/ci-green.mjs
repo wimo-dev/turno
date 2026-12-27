@@ -47,6 +47,8 @@ export const MACOS_JOB = "macos passed";
 export const NIGHTLY_EVENTS = ["schedule", "workflow_dispatch"];
 /** The name of a run by hand of ci that tests `sha` on macOS (ci.yml's `sha` input). */
 export const macosRunName = (sha) => `ci macos for ${sha}`;
+/** The macos_runner input for MACOS_RUNNER: `air` in any case, as ci.yml's runs-on compares it, or `github`. */
+export const macosRunnerInput = (value) => (value?.toLowerCase() === "air" ? "air" : "github");
 /** The branch of the version pull request, the only pull request whose ci runs the macos job. */
 export const VERSION_BRANCH = "changeset-release/main";
 /** Attempts a ci run on main gets in all when GitHub gives some of its jobs no runner. */
@@ -322,7 +324,7 @@ export async function dispatchMacos({ repo, sha, api = ghApi, gh, macosRunner, p
       (run) => run.display_title === macosRunName(sha),
     );
   const before = new Set(named().map((run) => run.id));
-  const runner = macosRunner?.toLowerCase() === "air" ? "air" : "github";
+  const runner = macosRunnerInput(macosRunner);
   gh(["workflow", "run", "ci.yml", "--ref", "refs/heads/main", "-f", `sha=${sha}`, "-f", `macos_runner=${runner}`]);
   for (let tries = 0; tries < 24; tries++) {
     const run = named().find((run) => !before.has(run.id));

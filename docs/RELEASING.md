@@ -29,6 +29,11 @@ can check is in [SECURITY.md](../SECURITY.md#releases-and-how-to-verify-them).
   merge, and a change outside the list (a dependency bump among them) is first tested on macOS
   by the nightly after it merges. The release's gate is what enforces macOS (see build below). A
   Node line leaves the matrix, and `engines`, in the first minor release after its end of life.
+  GitHub may delay or drop a scheduled run, so the daily flake quarantine warning workflow also
+  watches the nightly (`scripts/macos-watchdog.mjs`): when no ci run on main started by the schedule
+  or by hand ran the macOS jobs in the last 26 hours, it runs ci on main by hand on the runner
+  `MACOS_RUNNER` names, then opens an issue titled "The nightly macOS run did not run", or comments
+  on the open one. Close the issue once a nightly runs again.
 
 ## The self-hosted Mac (MACOS_RUNNER)
 
@@ -395,9 +400,9 @@ Releases after that need nothing by hand. The same steps apply to any other new 
   every change to `.github/`; `scorecard.yml` runs the OpenSSF Scorecard weekly. Harden-Runner,
   by job:
   - Block mode, with an allow list each: the four jobs of `release.yml`, the jobs of
-    `main-watch.yml` and `ci-retry.yml`, and the Linux smoke job and the upload job of
-    `standalone.yml`. When one fails with a blocked connection, see
-    "Egress allow lists" below.
+    `main-watch.yml` and `ci-retry.yml`, the macOS watchdog job of `flake-quarantine-warn.yml`, and
+    the Linux smoke job and the upload job of `standalone.yml`. When one fails with a blocked
+    connection, see "Egress allow lists" below.
   - Audit mode: the build job and the macOS and Windows smoke jobs of `standalone.yml` (GitHub's
     macOS and Windows runners support only audit mode), the Linux jobs of `ci.yml` other than its
     `check` gates while they run on GitHub's runners (on the self-hosted Linux runner the host's
@@ -418,7 +423,8 @@ Releases after that need nothing by hand. The same steps apply to any other new 
 
 ## Egress allow lists
 
-Each job of `release.yml`, `main-watch.yml` and `ci-retry.yml`, and each Linux job of
+Each job of `release.yml`, `main-watch.yml` and `ci-retry.yml`, the macOS watchdog job of
+`flake-quarantine-warn.yml`, and each Linux job of
 `standalone.yml`, lists the hosts it may reach under `allowed-endpoints`. A host outside the list is blocked, and the step that needed it
 fails (a timeout or `ECONNREFUSED`, often a pnpm `ERR_PNPM_META_FETCH_FAIL`). To check a run, open the "View security insights"
 link that Harden-Runner prints in the job log: its Network events tab lists every connection,
