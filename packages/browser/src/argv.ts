@@ -282,7 +282,7 @@ function extractLive(args: string[]): { live?: LiveFlags; rest: string[] } {
 }
 
 /** Removes `--nearest <on|off>` from args and returns its value, checked (`nearest.ts`). */
-export function extractNearest(args: string[]): { nearest?: "on" | "off"; rest: string[] } {
+function extractNearest(args: string[]): { nearest?: "on" | "off"; rest: string[] } {
   const rest: string[] = [];
   let nearest: "on" | "off" | undefined;
   for (let i = 0; i < args.length; i++) {

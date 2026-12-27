@@ -51,7 +51,7 @@ export interface Wanted {
 }
 
 /** An element of the page now that comes near what was wanted. */
-export interface Candidate {
+interface Candidate {
   ref: string;
   role: string;
   name: string;
@@ -90,14 +90,14 @@ const SEEN_MAX = 20_000;
 const REF_ATTR = /^\[ref=((?:f\d+)?e\d+)\]$/;
 
 /** An element a snapshot line names: its ref, role and plain name. Never what follows the key's colon. */
-export interface RefLine {
+interface RefLine {
   ref: string;
   role: string;
   name?: string;
 }
 
 /** The element of one snapshot line, quoted key or not, when it has a ref. */
-export function refLine(line: string): RefLine | undefined {
+function refLine(line: string): RefLine | undefined {
   const key = keyOfLine(line);
   if (!key) return undefined;
   let ref: string | undefined;
