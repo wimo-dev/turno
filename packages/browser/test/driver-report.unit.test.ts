@@ -41,6 +41,23 @@ describe("driver patches at a program's start", () => {
     });
   });
 
+  it("names an edit that overlaps another patch's, and a second patch with the same id, apart", () => {
+    expect(start([probe("probe-one"), probe("probe-two")])).toEqual({
+      applied: ["probe-one"],
+      lines: [
+        "turno-browser-mcp: driver patches on: probe-one\n",
+        "turno-browser-mcp: driver patch probe-two is off: one of its edits overlaps another edit\n",
+      ],
+    });
+    expect(start([probe("probe-one"), probe("probe-one")])).toEqual({
+      applied: ["probe-one"],
+      lines: [
+        "turno-browser-mcp: driver patches on: probe-one\n",
+        "turno-browser-mcp: driver patch probe-one is off: the patch is not well formed\n",
+      ],
+    });
+  });
+
   it("says nothing and reads nothing with no patch on", () => {
     expect(
       start([], () => {

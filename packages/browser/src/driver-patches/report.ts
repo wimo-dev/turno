@@ -30,7 +30,7 @@ function unavailableReason(why: Exclude<PatchOutcome, { applied: true }>["why"])
     case "anchor":
       return "the code it edits is not in the driver file exactly once";
     case "overlap":
-      return "two of its edits overlap";
+      return "one of its edits overlaps another edit";
     case "license":
       return "an edit would touch a license notice";
     case "format":
@@ -54,7 +54,8 @@ export function driverPatchesAtStart(
 ): DriverPatch[] {
   if (!patches.length) return [];
   const outcomes = driverPatchOutcomes(patches, read);
-  const applied = patches.filter((p) => outcomes.some((o) => o.id === p.id && o.applied));
+  // By position, as the outcomes come: a second patch with the same id is refused on its own.
+  const applied = patches.filter((_, i) => outcomes[i]?.applied === true);
   if (applied.length) write(`${program}: driver patches on: ${applied.map((p) => p.id).join(", ")}\n`);
   for (const o of outcomes)
     if (!o.applied) write(`${program}: driver patch ${o.id} is off: ${unavailableReason(o.why)}\n`);
