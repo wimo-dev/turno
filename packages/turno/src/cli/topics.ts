@@ -189,7 +189,7 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
       ["VISUAL, EDITOR", "the editor of turno config edit"],
       [
         "NODE_COMPILE_CACHE, NODE_DISABLE_COMPILE_CACHE",
-        "Node's compile cache (turno keeps it in $XDG_CACHE_HOME/turno)",
+        "Node's compile cache (turno and turno-browser keep it in $XDG_CACHE_HOME/turno)",
       ],
     ],
   },

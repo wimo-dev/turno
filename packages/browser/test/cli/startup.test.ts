@@ -26,10 +26,11 @@ registerHooks({ load(url, context, next) { if (url.startsWith("file:")) appendFi
 `;
 
 /**
- * The most modules of this package `do` may load: the 19 it loads today (main.js among them) and
- * 10% more. A new import on that path raises the count; load the new module only where it is used.
+ * The most modules of this package `do` may load: the 20 it loads today (main.js and the compile
+ * cache among them) and 10% more. A new import on that path raises the count; load the new module
+ * only where it is used.
  */
-const DO_MODULES = 20;
+const DO_MODULES = 22;
 
 let sb: Sandbox;
 beforeEach(() => {
@@ -89,6 +90,6 @@ describe.skipIf(!READY)("what the turno-browser program loads", () => {
     const r = run(["--version"]);
     expect(r.code).toBe(0);
     expect(r.out).toMatch(/^turno-browser \d+\.\d+\.\d+/);
-    expect(r.modules).toEqual(["cli/main.js", "ids.js", "runtime-stats.js"]);
+    expect(r.modules).toEqual(["cli/main.js", "compile-cache.js", "ids.js", "runtime-stats.js"]);
   });
 });

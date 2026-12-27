@@ -19,6 +19,7 @@ import {
   withoutAsk,
   wrap,
 } from "turno-core/cli";
+import { enableCompileCache } from "../compile-cache.js";
 import { isValidIdentityId } from "../ids.js";
 import { PACKAGE_VERSION } from "../runtime-stats.js";
 import type { BrowserCli } from "./commands.js";
@@ -293,6 +294,8 @@ function isEntry(): boolean {
 }
 
 if (isEntry()) {
+  // Before the first command module loads, so it and everything it imports come from the cache.
+  enableCompileCache();
   main(process.argv.slice(2)).then(
     (code) => {
       process.exitCode = code;
