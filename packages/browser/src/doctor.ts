@@ -47,6 +47,7 @@ import {
 } from "./engine-camoufox.js";
 import { findProfileChrome, sweepOrphan } from "./lifecycle.js";
 import { VERIFIED_PATCHRIGHT, patchrightCoreVersion } from "./patchright.js";
+import { type AgentOptionsProblem, launchChrome } from "./chrome-launch.js";
 import { totalMemory } from "./memory.js";
 import { readChallenges, summarizeChallenges } from "./reputation.js";
 import { inUseMessage, readRuntimeLock, runtimeLockAlive, runtimeLockPath, stopCommand } from "./runtime-lock.js";
@@ -136,7 +137,12 @@ export interface DoctorOptions {
    * Starts and closes a browser (Chrome, or the first other one when Chrome is missing) on a
    * temporary profile; resolves with the milliseconds it took.
    */
-  smoke?: (env: NodeJS.ProcessEnv, launch?: BrowserLaunch) => Promise<number>;
+  smoke?: (
+    env: NodeJS.ProcessEnv,
+    launch?: BrowserLaunch,
+    browser?: string,
+    onProblem?: (problem: AgentOptionsProblem) => void,
+  ) => Promise<number>;
   /** Finds Lightpanda (tests inject one). */
   lightpanda?: (env: NodeJS.ProcessEnv) => LightpandaInfo | undefined;
   /** Finds Camoufox and the stock Playwright it runs on (tests inject them). */
@@ -206,12 +212,17 @@ function otherBrowsers(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): Detec
 }
 
 /** Starts a browser headless on a throwaway profile, opens a blank page and closes it. */
-async function smokeLaunch(env: NodeJS.ProcessEnv, launch: BrowserLaunch = { channel: "chrome" }): Promise<number> {
+async function smokeLaunch(
+  env: NodeJS.ProcessEnv,
+  launch: BrowserLaunch = { channel: "chrome" },
+  browser = "chrome",
+  onProblem?: (problem: AgentOptionsProblem) => void,
+): Promise<number> {
   const dir = mkdtempSync(join(tmpdir(), "turno-browser-doctor-"));
   const t0 = Date.now();
   try {
-    const { chromium } = await import("patchright-core");
-    const context = await chromium.launchPersistentContext(join(dir, "profile"), {
+    const launchFor = { browser, env, ...(onProblem ? { onProblem } : {}) };
+    const context = await launchChrome(join(dir, "profile"), launchFor, {
       ...launch,
       headless: true,
       timeout: 30_000,
@@ -1276,15 +1287,23 @@ async function collect(
   // The test launch uses Chrome, or the first other browser when Chrome is missing.
   const first = others[0];
   const target = chrome
-    ? { name: "Chrome", launch: { channel: "chrome" } as BrowserLaunch }
+    ? { name: "Chrome", launch: { channel: "chrome" } as BrowserLaunch, browser: "chrome" }
     : first
-      ? { name: first.label, launch: launchOf(first) }
+      ? { name: first.label, launch: launchOf(first), browser: first.id }
       : undefined;
   if (opts.launch === false) checks.push({ area: "chrome", level: "info", text: "smoke launch skipped (--no-launch)" });
   else if (!target) checks.push({ area: "chrome", level: "info", text: "smoke launch skipped: no browser to start" });
   else {
     try {
-      const ms = await (opts.smoke ?? smokeLaunch)(env, target.launch);
+      const ms = await (opts.smoke ?? smokeLaunch)(env, target.launch, target.browser, (problem) =>
+        // A config problem, not a failed start: the smoke launch went on with the previous options.
+        checks.push({
+          area: "chrome",
+          level: "warn",
+          text: `the agent's browser options could not be read from ${problem.source}: ${problem.message}`,
+          manual: "fix that config: the agent's browser cannot start with it either",
+        }),
+      );
       checks.push({
         area: "chrome",
         level: "ok",

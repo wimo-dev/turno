@@ -48,6 +48,7 @@
     "attach-not-listening",
     "sharing-not-exclusive",
     "stray-lightpanda",
-    "smoke-launch-failed"
+    "smoke-launch-failed",
+    "agent-options-unreadable"
   ]
 }

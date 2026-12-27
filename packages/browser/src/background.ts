@@ -17,6 +17,7 @@ import {
   backgroundAlive,
   backgroundDir,
   backgroundSocketPath,
+  backgroundOptionsPath,
   backgroundStatePath,
   backgroundTokenPath,
   isPipePath,
@@ -273,6 +274,10 @@ export async function serveBackground(host: Host, options: BackgroundOptions): P
   const log = options.log ?? ((line: string) => process.stderr.write(`turno-browser-mcp: ${line}\n`));
   const leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS;
   const state = claim(id, env, idleMs, options.headless === true);
+  const optionsFile = backgroundOptionsPath(id, env);
+  if (host.config.browser.launchOptions.chromiumSandbox === false)
+    writeFileSync(optionsFile, `${JSON.stringify({ chromiumSandbox: false })}\n`, { mode: 0o600 });
+  else rmSync(optionsFile, { force: true });
   const stateFile = backgroundStatePath(id, env);
   const socketPath = backgroundSocketPath(id, env);
   const tokenFile = backgroundTokenPath(id, env);

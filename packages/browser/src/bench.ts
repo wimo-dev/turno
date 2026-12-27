@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { browserPaths as paths } from "turno-core/paths";
 import { detectChallenge, parseRebrowser, parseSannysoft } from "./detectors.js";
 import { resolveFrom } from "./patchright.js";
+import { type PersistentLauncher, launchChromeWith } from "./chrome-launch.js";
 
 /**
  * `turno browser bench`: runs several browser engines against public bot detectors and the
@@ -90,12 +91,10 @@ interface Session {
   close(): Promise<void>;
 }
 
-interface LaunchableChromium {
-  launchPersistentContext(
-    dir: string,
-    options: Record<string, unknown>,
-  ): Promise<{ newPage(): Promise<PageLike>; close(): Promise<void> }>;
-}
+type LaunchableChromium = PersistentLauncher<
+  Record<string, unknown>,
+  { newPage(): Promise<PageLike>; close(): Promise<void> }
+>;
 
 async function importResolved(name: string): Promise<Record<string, unknown>> {
   const file = resolveFrom(name);
@@ -103,10 +102,19 @@ async function importResolved(name: string): Promise<Record<string, unknown>> {
   return (await import(pathToFileURL(file).href)) as Record<string, unknown>;
 }
 
-async function persistentChrome(chromium: LaunchableChromium, headless: boolean): Promise<Session> {
+async function persistentChrome(
+  chromium: LaunchableChromium,
+  headless: boolean,
+  env: NodeJS.ProcessEnv,
+): Promise<Session> {
   const dir = mkdtempSync(join(tmpdir(), "turno-bench-"));
   try {
-    const ctx = await chromium.launchPersistentContext(dir, { channel: "chrome", headless, viewport: null });
+    const ctx = await launchChromeWith(
+      chromium,
+      dir,
+      { browser: "chrome", env },
+      { channel: "chrome", headless, viewport: null },
+    );
     return {
       newPage: () => ctx.newPage(),
       close: async () => {
@@ -136,14 +144,14 @@ export function unavailableReason(engine: EngineName): string | undefined {
   return undefined;
 }
 
-async function launch(engine: EngineName): Promise<Session> {
+async function launch(engine: EngineName, env: NodeJS.ProcessEnv): Promise<Session> {
   switch (engine) {
     case "chrome-headed":
-      return persistentChrome(chromiumOf(await importResolved("patchright-core")), false);
+      return persistentChrome(chromiumOf(await importResolved("patchright-core")), false, env);
     case "chrome-headless":
-      return persistentChrome(chromiumOf(await importResolved("patchright-core")), true);
+      return persistentChrome(chromiumOf(await importResolved("patchright-core")), true, env);
     case "chrome-baseline":
-      return persistentChrome(chromiumOf(await importResolved("playwright-core")), true);
+      return persistentChrome(chromiumOf(await importResolved("playwright-core")), true, env);
     case "firefox": {
       const mod = await importResolved("camoufox-js");
       const Camoufox = (mod.Camoufox ?? (mod.default as Record<string, unknown> | undefined)?.Camoufox) as
@@ -234,7 +242,7 @@ export async function runBench(options: BenchOptions = {}): Promise<BenchReport>
     let session: Session;
     try {
       log(`${engine}: launching`);
-      session = await launch(engine);
+      session = await launch(engine, env);
     } catch (err) {
       report.engines.push({ engine, status: "error", reason: firstLine(err) });
       log(`${engine}: failed to launch (${firstLine(err)})`);

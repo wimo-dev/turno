@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { replaceFileSync } from "turno-core/paths";
 import { droppedChromeDefaults } from "./chrome-features.js";
 import { identityBrowserLaunch } from "./browsers.js";
+import { chromeLaunchOptions, launchChrome } from "./chrome-launch.js";
 import { clearHealth, readHealth } from "./health.js";
 import { signedInCheck, writeDetectedHealth } from "./health-detect.js";
 import { identityStateDir } from "./ids.js";
@@ -167,10 +168,10 @@ export async function loginIdentity(id: string, options: LoginOptions = {}): Pro
     // Chrome's session restore keeps the sign-in's session cookies when the window closes, and
     // brings them back without the last session's tabs.
     const keep = sessionCookieArgs(settings);
-    const { chromium } = await import("patchright-core");
     quietPasswordServices(dir);
+    const launchFor = { id, browser: settings?.browser, env };
     const ctx = await launchWithoutLastSessionTabs(dir, settings, id, () =>
-      chromium.launchPersistentContext(dir, {
+      launchChrome(dir, launchFor, {
         ...identityBrowserLaunch(settings, env, names().browser),
         headless: false,
         viewport: null,
@@ -283,7 +284,14 @@ export async function loginIdentity(id: string, options: LoginOptions = {}): Pro
       // identity has them for the coherent user agent without reading them first (`network-chrome.ts`).
       if (settings?.userAgent !== false && settings?.engine === undefined)
         await readChromeMetadata(
-          { browser: { launchOptions: identityBrowserLaunch(settings, env, names().browser) } } as unknown as McpConfig,
+          {
+            browser: {
+              launchOptions: await chromeLaunchOptions(
+                identityBrowserLaunch(settings, env, names().browser),
+                { ...launchFor, onProblem: () => {} }, // the launch above already said it
+              ),
+            },
+          } as unknown as McpConfig,
           env,
         );
       return result;

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContext, Page } from "patchright-core";
 import { droppedChromeDefaults, storagePartitioningArgs } from "./chrome-features.js";
+import { launchConfigured, isChromeForTestingOnLinux } from "./chrome-launch.js";
 import { headlessDisplayArgs, primaryDisplay } from "./display.js";
 import { type AttachTarget, createAttachEngine, parseAttachTarget } from "./engine-attach.js";
 import { createCamoufoxEngine } from "./engine-camoufox.js";
@@ -35,7 +36,7 @@ import {
 } from "./settings.js";
 import { type Tuning, launchTuning } from "./tuning.js";
 import { IdleTimer, idleMs } from "./idle-timer.js";
-import { type ClientInfo, type IdleTimerLike, type McpConfig, playwright, upstream } from "./upstream.js";
+import { type ClientInfo, type IdleTimerLike, type McpConfig, upstream } from "./upstream.js";
 import { names } from "./names.js";
 import { SIDE_PANEL_SWITCH } from "./side-panel.js";
 import { extensionReport, extensionsEngineClash, extensionsToLoad, loadExtensions } from "./extensions.js";
@@ -406,7 +407,7 @@ const chromeEngine: Engine = {
           // Every launch, the one after a failed user agent check too: session restore brings back
           // the session cookies, without the last session's tabs (`session-cookies.ts`).
           return await launchWithoutLastSessionTabs(userDataDir, settings, identity?.id, () =>
-            playwright()[config.browser.browserName].launchPersistentContext(userDataDir, options),
+            launchConfigured(config.browser.browserName, userDataDir, undefined, options),
           );
         } catch (err) {
           throw launchError(err as Error, config, userDataDir, options.channel as string | undefined);
@@ -691,9 +692,7 @@ export function withIdentityBrowser(
   const { launch } = resolve(choice);
   const { channel: _channel, ...rest } = lo;
   const launchOptions: McpConfig["browser"]["launchOptions"] = { ...rest, ...launch };
-  // As upstream does for `--browser chromium`: the downloaded build has no setuid sandbox helper
-  // on Linux, where user namespaces are often restricted.
-  if (platform === "linux" && choice === "chrome-for-testing") launchOptions.chromiumSandbox = false;
+  if (isChromeForTestingOnLinux(choice, platform)) launchOptions.chromiumSandbox = false;
   return { ...config, browser: { ...config.browser, launchOptions } };
 }
 

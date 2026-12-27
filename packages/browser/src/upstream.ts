@@ -230,6 +230,10 @@ interface Command {
   name(text: string): Command;
   action(fn: (options: Record<string, unknown>) => Promise<void> | void): Command;
   parseAsync(argv: string[], options: { from: "user" }): Promise<Command>;
+  parse(argv: string[], options: { from: "user" }): Command;
+  opts(): Record<string, unknown>;
+  exitOverride(): Command;
+  configureOutput(output: { writeOut(text: string): void; writeErr(text: string): void }): Command;
 }
 
 export interface UpstreamTools {

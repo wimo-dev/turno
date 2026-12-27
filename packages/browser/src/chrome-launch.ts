@@ -1,0 +1,160 @@
+/**
+ * The one place turno's own code launches a browser type. Every Chrome gets the launch options of
+ * the agent's browser (`withIdentityBrowser`).
+ */
+import type { Browser, BrowserContext, BrowserType } from "patchright-core";
+import { existsSync } from "node:fs";
+import { browserEntries, entryIdentity } from "./agent-mcp.js";
+import { playwrightFlags } from "./argv.js";
+import { backgroundOptionsPath } from "./background-state.js";
+import { names } from "./names.js";
+import { type McpConfig, playwright, upstream } from "./upstream.js";
+
+/**
+ * As upstream does for `--browser chromium`: the downloaded build has no setuid sandbox helper
+ * on Linux, where user namespaces are often restricted.
+ */
+export function isChromeForTestingOnLinux(browser: string | undefined, platform: NodeJS.Platform): boolean {
+  return platform === "linux" && browser === "chrome-for-testing";
+}
+
+/** Where a command's Chrome starts from: the identity, its browser and the caller's environment. */
+export interface LaunchFor {
+  id?: string;
+  browser?: string;
+  env: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
+  /** A config the agent's browser cannot resolve; default: one line on stderr. */
+  onProblem?: (problem: AgentOptionsProblem) => void;
+}
+
+export interface AgentOptionsProblem {
+  source: string;
+  /** A fixed phrase: never the parser's message or any of the config's text, which can hold secrets. */
+  message: string;
+}
+
+/** What went wrong, in fixed words: an error's own message can quote the config it read. */
+function problemOf(err: unknown): string {
+  if (err instanceof SyntaxError) return "it cannot be read as JSON";
+  const code = (err as { code?: unknown })?.code;
+  if (typeof code === "string" && code.startsWith("commander.")) return "it has arguments the server does not take";
+  if (code === "ENOENT") return "a file it names is not there";
+  return "it does not resolve as a config of the agent's browser";
+}
+
+/** Upstream's flags, parsed as the server parses them (`runHost`), with an action that starts nothing. */
+function parseFlags(flags: string[]): Record<string, unknown> {
+  const program = new (upstream().utils.program.constructor)();
+  upstream().tools.decorateMCPCommand(program);
+  program.action(() => {});
+  program.exitOverride().configureOutput({ writeOut: () => {}, writeErr: () => {} });
+  return program.parse(flags, { from: "user" }).opts();
+}
+
+/**
+ * True where the agent's browser starts with the value off: Linux as root, where Chrome requires
+ * it, or a config of the identity's agent that resolves it off (the caller's environment, each
+ * registration in the agents' config files with its own arguments and environment, and the last
+ * background server). A config that does not resolve keeps the options these commands had before.
+ */
+async function agentTurnsOff(at: LaunchFor): Promise<boolean> {
+  if ((at.platform ?? process.platform) === "linux" && process.getuid?.() === 0) return true;
+  const sources = [{ source: at.env.PLAYWRIGHT_MCP_CONFIG || "the environment", args: [] as string[], env: at.env }];
+  const report = at.onProblem ?? ((p) => process.stderr.write(`${names().browser}: ${problemLine(p)}\n`));
+  if (at.id !== undefined) {
+    if (existsSync(backgroundOptionsPath(at.id, at.env))) return true;
+    const { entries, errors } = browserEntries(at.env);
+    // An agent's config file that cannot be read may hold the identity's registration.
+    if (errors[0]) {
+      report({ source: errors[0].file, message: "it cannot be read" });
+      return true;
+    }
+    for (const e of entries.filter((entry) => entryIdentity(entry) === at.id))
+      sources.push({ source: e.file, args: e.args ?? [], env: { ...at.env, ...e.env } });
+  }
+  for (const { source, args, env } of sources) {
+    try {
+      // The server's flags, past `npx -y turno-browser-mcp` or `turno-browser mcp`.
+      const first = args.findIndex((a) => a.startsWith("--"));
+      const flags = first < 0 ? [] : args.slice(first);
+      const config = await upstream().tools.resolveCLIConfigForMCP(parseFlags(playwrightFlags(flags)), env);
+      if (config.browser.launchOptions.chromiumSandbox === false) return true;
+    } catch (err) {
+      report({ source, message: problemOf(err) });
+      return true;
+    }
+  }
+  return false;
+}
+
+/** What a command says about a config the agent's browser cannot resolve. */
+function problemLine(p: AgentOptionsProblem): string {
+  return `the agent's browser options could not be read from ${p.source}: ${p.message}; Chrome starts with turno's previous launch options`;
+}
+
+/**
+ * The options a Chrome for the identity's browser (identity.json `browser`) starts with: off where
+ * the agent's browser starts with it off (`agentTurnsOff`), and for the exception above; on
+ * otherwise.
+ */
+export async function chromeLaunchOptions<T extends object>(
+  options: T,
+  at: LaunchFor,
+): Promise<T & { chromiumSandbox: boolean }> {
+  const off = isChromeForTestingOnLinux(at.browser, at.platform ?? process.platform) || (await agentTurnsOff(at));
+  return { ...options, chromiumSandbox: !off };
+}
+
+export interface PersistentLauncher<O, C> {
+  launchPersistentContext(dir: string, options: O): Promise<C>;
+}
+
+/** Starts a Chrome profile for one of turno's commands (login, session export and import, doctor). */
+export async function launchChrome(
+  dir: string,
+  at: LaunchFor,
+  options: Parameters<BrowserType["launchPersistentContext"]>[1],
+): Promise<BrowserContext> {
+  const { chromium } = await import("patchright-core");
+  return launchChromeWith(chromium, dir, at, options ?? {});
+}
+
+/** The same with the caller's Chromium launcher: the bench also runs stock playwright-core. */
+export async function launchChromeWith<O extends object, C>(
+  chromium: PersistentLauncher<O, C>,
+  dir: string,
+  at: LaunchFor,
+  options: O,
+): Promise<C> {
+  return chromium.launchPersistentContext(dir, await chromeLaunchOptions(options, at));
+}
+
+/**
+ * Starts a Chrome without a profile for an MCP config's browser, with the value its launch options
+ * hold (the one the agent's browser runs with), or the default when they hold none.
+ */
+export async function launchChromeFor(
+  launchOptions: Readonly<Record<string, unknown>>,
+  options: Parameters<BrowserType["launch"]>[0],
+): Promise<Browser> {
+  const { chromium } = await import("patchright-core");
+  return chromium.launch({ ...options, chromiumSandbox: launchOptions.chromiumSandbox !== false });
+}
+
+/**
+ * Starts the agent's browser with the options upstream resolved, with `withIdentityBrowser`
+ * applied, and the default for Chromium when they hold none. Camoufox passes its own Firefox.
+ */
+export function launchConfigured(
+  browserName: McpConfig["browser"]["browserName"],
+  dir: string,
+  type: PersistentLauncher<Record<string, unknown>, BrowserContext> | undefined,
+  options: Readonly<Record<string, unknown>>,
+): Promise<BrowserContext> {
+  type ??= playwright()[browserName];
+  return type.launchPersistentContext(
+    dir,
+    browserName === "chromium" ? { ...options, chromiumSandbox: options.chromiumSandbox !== false } : options,
+  );
+}

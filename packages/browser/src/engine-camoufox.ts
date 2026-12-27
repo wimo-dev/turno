@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import type { BrowserContext } from "patchright-core";
 import { findOnPath, browserPaths as paths } from "turno-core/paths";
 import type { Engine, LaunchedBrowser } from "./engine.js";
+import { type PersistentLauncher, launchConfigured } from "./chrome-launch.js";
 import { IdleTimer, idleMs } from "./idle-timer.js";
 import { identityStateDir } from "./ids.js";
 import { FIREFOX_PROXY_PREFS, resolveProxy } from "./network.js";
@@ -159,9 +160,7 @@ export function playwrightMinor(): string {
 }
 
 /** Stock Playwright's Firefox launcher, the part of `playwright-core` this engine uses. */
-interface FirefoxLauncher {
-  launchPersistentContext(dir: string, options: Record<string, unknown>): Promise<BrowserContext>;
-}
+type FirefoxLauncher = PersistentLauncher<Record<string, unknown>, BrowserContext>;
 
 export interface PlaywrightCoreInfo {
   dir: string;
@@ -260,7 +259,7 @@ export function createCamoufoxEngine(): Engine {
           ...(languages ? { "intl.accept_languages": languages.join(",") } : {}),
           ...(proxy ? FIREFOX_PROXY_PREFS : {}),
         };
-        context = await firefox.launchPersistentContext(dir, {
+        context = await launchConfigured("firefox", dir, firefox, {
           executablePath: found.path,
           headless: config.browser.launchOptions.headless ?? false,
           ...(config.browser.contextOptions ?? {}),

@@ -346,4 +346,11 @@ export const DOCTOR_CHECKS = [
     title: "The test launch of the browser failed",
     why: "doctor starts Chrome (or, without Chrome, the first other Chromium-based browser it found) once on a temporary profile to see that it opens. It did not.",
   },
+  {
+    id: "browser-agent-options-unreadable",
+    source: BROWSER,
+    match: "the agent's browser options could not be read",
+    title: "The agent's browser options could not be read",
+    why: "turno-browser login, the session commands and doctor start Chrome with the launch options of the identity's agent, read from the same places the agent reads them. One of them did not resolve, so Chrome started with turno's previous launch options. The agent's browser cannot start with that config either.",
+  },
 ];

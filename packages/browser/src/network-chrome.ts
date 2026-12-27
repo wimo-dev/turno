@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import type { BrowserContext, Page } from "patchright-core";
 import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, browserPaths as paths, replaceFileSync } from "turno-core/paths";
 import { findBrowser, readVersion } from "./browsers.js";
+import { launchChromeFor } from "./chrome-launch.js";
 import { findChrome } from "./doctor.js";
 import {
   CHROME_PROXY_ARGS,
@@ -176,8 +177,7 @@ function keep(file: string, metadata: UserAgentMetadata): UserAgentMetadata {
 
 async function readMetadata(config: McpConfig): Promise<UserAgentMetadata> {
   const lo = config.browser.launchOptions;
-  const { chromium } = await import("patchright-core");
-  const browser = await chromium.launch({
+  const browser = await launchChromeFor(lo, {
     ...(typeof lo.executablePath === "string"
       ? { executablePath: lo.executablePath }
       : { channel: lo.channel ?? "chrome" }),

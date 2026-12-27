@@ -27,6 +27,7 @@ import { type BackgroundServer, extractBackground, serveBackground } from "../sr
 import {
   backgroundDir,
   backgroundLogPath,
+  backgroundOptionsPath,
   backgroundSocketPath,
   backgroundStatePath,
   backgroundTokenPath,
@@ -837,5 +838,27 @@ describe("where the background server listens on Windows", () => {
     expect(backgroundSocketPath("work", { ...env, TURNO_STATE_DIR: "D:\\turno" }, "win32")).not.toBe(pipe);
     expect(backgroundSocketPath("home", env, "win32")).not.toBe(pipe.replace("-work-", "-home-"));
     expect(isPipePath(backgroundSocketPath("work", { HOME: "/home/a" }, "linux"))).toBe(false);
+  });
+});
+
+describe("the options a background server ran with", () => {
+  it("are recorded where its config turned the value off, and kept after it stops", async () => {
+    const served = await host([sessionTool()]);
+    served.config.browser.launchOptions.chromiumSandbox = false;
+    const server = await serveBackground(served, {
+      identity: { id: ID, env },
+      idleMs: 0,
+      sharing: () => "session",
+      transport: "socket",
+      signals: false,
+      onClosed: () => {},
+      log: () => {},
+    });
+    servers.push(server);
+    expect(readFileSync(backgroundOptionsPath(ID, env), "utf8")).toBe('{"chromiumSandbox":false}\n');
+    await server.close("test");
+    expect(existsSync(backgroundOptionsPath(ID, env))).toBe(true);
+    await startInProcess();
+    expect(existsSync(backgroundOptionsPath(ID, env))).toBe(false);
   });
 });

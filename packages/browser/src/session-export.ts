@@ -4,6 +4,7 @@ import { replaceFileSync } from "turno-core/paths";
 import type { BrowserContext } from "patchright-core";
 import { droppedChromeDefaults } from "./chrome-features.js";
 import { identityBrowserLaunch } from "./browsers.js";
+import { launchChrome } from "./chrome-launch.js";
 import { clearHealth } from "./health.js";
 import { IdentityError, addIdentity, assertIdentityId, identityDir, identityExists } from "./identities.js";
 import { identityStateDir } from "./ids.js";
@@ -99,8 +100,8 @@ export async function withProfile<T>(
     const dir = identityDir(id, env);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const applied = launchSettings(settings, [], systemTimezone());
-    const { chromium } = await import("patchright-core");
-    const ctx = await chromium.launchPersistentContext(dir, {
+    const launchFor = { id, browser: settings?.browser, env };
+    const ctx = await launchChrome(dir, launchFor, {
       ...identityBrowserLaunch(settings, env, names().browser),
       headless: true,
       viewport: null,

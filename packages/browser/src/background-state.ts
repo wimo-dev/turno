@@ -53,6 +53,14 @@ export function backgroundDir(id: string, env: NodeJS.ProcessEnv = process.env):
   return join(identityStateDir(id, env), "background");
 }
 
+/**
+ * What the last background server's resolved config turned off, kept after it stops: login and
+ * the session commands follow it (`chrome-launch.ts`).
+ */
+export function backgroundOptionsPath(id: string, env: NodeJS.ProcessEnv = process.env): string {
+  return join(backgroundDir(id, env), "options.json");
+}
+
 export function backgroundStatePath(id: string, env: NodeJS.ProcessEnv = process.env): string {
   return join(backgroundDir(id, env), "server.json");
 }

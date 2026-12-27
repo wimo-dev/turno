@@ -307,6 +307,21 @@ function defaultTempDir(): string {
   return mkdtempSync(join(tmpdir(), "turno-browser-"));
 }
 
+/**
+ * The Playwright MCP flags among a server's arguments, turno's own taken out, with `--browser chrome`
+ * added where `buildArgv` adds it: what the agent's config resolves from (`chrome-launch.ts`).
+ */
+export function playwrightFlags(rawArgs: string[]): string[] {
+  // A bridge (`--connect`) runs no browser: the background server it starts does.
+  const own = rawArgs.some((a) => a === "--connect" || a.startsWith("--connect=")) ? [] : rawArgs;
+  const afterTuning = extractTuning(extractIdentity(own).rest).rest;
+  const rest = extractLive(extractEngine(afterTuning).rest).rest;
+  const turno = [ALLOW_HTTP_IDENTITY, VIRTUAL_DISPLAY, "--background", "--background-idle"];
+  const args = rest.filter((a, i) => !turno.includes(a.split("=")[0]!) && rest[i - 1] !== "--background-idle");
+  if (!hasAny(args, EXTERNAL_BROWSER) && !hasFlag(args, "--browser")) args.push("--browser", "chrome");
+  return args;
+}
+
 export function buildArgv(rawArgs: string[], options: BuildOptions = {}): BuiltArgv {
   const env = options.env ?? process.env;
   const { identity, rest: afterIdentity } = extractIdentity(rawArgs);
