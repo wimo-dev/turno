@@ -388,17 +388,60 @@ function fieldsProblem(fields: Record<string, string>, choices: readonly string[
   return undefined;
 }
 
+export interface VaultAddOptions extends VaultOptions {
+  /**
+   * Write the username, password, TOTP secret and fields anew: a TOTP secret or a field the input
+   * does not set goes. The passkeys stay (`vaultRemovePasskeys` removes them). An item that cannot
+   * be read is written anew too, and everything it holds goes.
+   */
+  replace?: boolean;
+  /** Asked before a replace drops something, with what it drops; no answer is a no. */
+  confirmLoss?: (lost: string[]) => Promise<boolean>;
+}
+
 /**
- * Store a site's credentials (replacing what was there, its passkeys aside, which stay) and record
- * it in the index. The item is deleted before it is written again: replacing a Keychain item in
- * place makes macOS ask for keychain access in a dialog, which a server or a script cannot answer.
+ * How many passkeys, as a person reads it: every stored one, revoked ones too, with how many of
+ * them the site revoked.
+ */
+function passkeyCount(total: number, revoked: number): string {
+  return `${total} passkey${total === 1 ? "" : "s"}${revoked ? ` (${revoked} revoked)` : ""}`;
+}
+
+/** What the index says a site's item holds beyond its password; never a value. */
+function indexHolds(s: IndexSite | undefined): string[] {
+  if (!s) return [];
+  const state = Object.values(s.passkeyState ?? {});
+  const total = state.length || (s.passkeys ?? 0);
+  return [
+    ...(total ? [passkeyCount(total, state.filter((x) => x.revoked).length)] : []),
+    ...(s.totp ? ["a TOTP secret"] : []),
+    ...(s.fields ?? []).map((f) => `the field ${f}`),
+  ];
+}
+
+/** The way out of a refused vault add, for its messages. */
+function replaceHint(id: string, site: string): string {
+  return `${names().browser} vault add ${id} ${site} --url <sign-in page> --replace writes it anew`;
+}
+
+/** The ways out for an item that is missing or cannot be read: write it anew, or remove the site. */
+function rewriteHint(id: string, site: string): string {
+  return `${replaceHint(id, site)}, or ${names().browser} vault rm ${id} ${site} removes the site`;
+}
+
+/**
+ * Store a site's credentials and record it in the index. What the input does not set stays: the
+ * passkeys always, and the TOTP secret and the other fields unless `replace` (after
+ * `confirmLoss`). An item that cannot be read, or that is gone while the index lists more than a
+ * password, is never taken for an empty one: without `replace` nothing is stored. A Keychain item
+ * is deleted before it is written again (see `writeItem`).
  */
 export async function vaultAdd(
   id: string,
   site: string,
   input: VaultAddInput,
-  options: VaultOptions = {},
-): Promise<VaultSite> {
+  options: VaultAddOptions = {},
+): Promise<VaultSite & { kept: string[] }> {
   const env = options.env ?? process.env;
   assertIdentityId(id);
   assertSiteKey(site);
@@ -423,38 +466,81 @@ export async function vaultAdd(
   const problem = extra ? fieldsProblem(extra, choices) : undefined;
   if (problem) throw new VaultError(problem);
   const totp = input.totp ? parseTotpSecret(input.totp) : undefined;
-  const known = readIndex(id, env).sites[site];
   const store = storeOf(options);
   const item = vaultItem(id, site);
+  const given = (n: string) => !!extra && Object.hasOwn(extra, n);
   return await withItemLock(item, async () => {
-    // A password changed again keeps the site's passkeys. The item is read only when the index
-    // says it holds some: a site with a password only is written without a read, as before.
-    const read = (known?.passkeys ?? 0) > 0 || known?.passkeyState ? await readItem(store, item, site) : undefined;
-    const kept = read?.credential?.passkeys ?? [];
+    // Always read the item, not only when the index lists passkeys: an index that lost track of
+    // them (removed, or written elsewhere) must not drop them.
+    const known = readIndex(id, env).sites[site];
+    const read = await itemState(store, item);
+    const listed = indexHolds(known);
+    let old: Credential | undefined;
+    let lost: string[];
+    if (read.kind === "unreadable" || (read.kind === "absent" && listed.length)) {
+      const why =
+        read.kind === "unreadable"
+          ? `the secret store item of ${site} cannot be read (${read.why})`
+          : `the secret store has no item for ${site}, though the vault index lists ${listed.join(", ")}`;
+      const loss =
+        read.kind === "unreadable"
+          ? `everything the stored item holds${listed.length ? `, including what the index lists: ${listed.join(", ")}` : ""}`
+          : `what the index lists for it: ${listed.join(", ")}`;
+      if (!options.replace)
+        throw new VaultError(`${why}; nothing was stored. ${replaceHint(id, site)}, and it drops ${loss}`);
+      lost = [loss];
+    } else {
+      old = read.kind === "ok" ? read.credential : undefined;
+      lost = options.replace
+        ? [
+            ...(old?.totp && !totp ? ["the TOTP secret"] : []),
+            ...Object.keys(old?.fields ?? {})
+              .filter((n) => !given(n))
+              .map((n) => `the field ${n}`),
+          ]
+        : [];
+    }
+    if (lost.length && !(await options.confirmLoss?.(lost)))
+      throw new VaultError(`replacing ${site} drops ${lost.join(", ")}; nothing was stored`);
+    const passkeys = old?.passkeys ?? [];
+    const fields = { ...(options.replace ? {} : old?.fields), ...extra };
+    const fieldNames = Object.keys(fields);
+    if (fieldNames.length > MAX_FIELDS)
+      throw new VaultError(
+        `at most ${MAX_FIELDS} fields per site, and ${site} would hold ${fieldNames.length} with the ones it holds now; --replace stores only the fields given`,
+      );
+    const allChoices = fieldNames.filter((n) => (given(n) ? choices : (known?.choices ?? [])).includes(n));
+    const keptTotp = totp ?? (options.replace ? undefined : old?.totp);
     const credential: Credential = {
       username: input.username,
       password: input.password,
-      ...(totp ? { totp } : {}),
-      ...(kept.length ? { passkeys: kept } : {}),
-      ...(extra ? { fields: { ...extra } } : {}),
+      ...(keptTotp ? { totp: keptTotp } : {}),
+      ...(passkeys.length ? { passkeys } : {}),
+      ...(fieldNames.length ? { fields } : {}),
     };
-    await writeItem(store, item, site, credential, read?.raw);
+    await writeItem(store, item, site, credential, read.kind === "absent" ? undefined : read.raw);
     const stamp = (options.now ?? new Date()).toISOString();
     // Read again: a sign-in may have stored a sign count while the item was written.
     const index = readIndex(id, env);
     const before = index.sites[site];
     const entry: IndexSite = {
       origins,
-      totp: !!totp,
-      ...passkeyEntry(kept, before?.passkeyState),
-      ...(extra ? { fields: Object.keys(extra) } : {}),
-      ...(choices.length ? { choices: [...choices] } : {}),
+      totp: !!keptTotp,
+      ...passkeyEntry(passkeys, before?.passkeyState),
+      ...(fieldNames.length ? { fields: fieldNames } : {}),
+      ...(allChoices.length ? { choices: allChoices } : {}),
       created: before?.created ?? stamp,
       updated: stamp,
     };
     index.sites[site] = entry;
     writeIndex(id, index, env);
-    return siteOf(site, entry);
+    const revoked = Object.values(entry.passkeyState ?? {}).filter((x) => x.revoked).length;
+    const kept = [
+      ...(passkeys.length ? [passkeyCount(passkeys.length, revoked)] : []),
+      ...(keptTotp && !totp ? ["the TOTP secret"] : []),
+      ...fieldNames.filter((n) => !given(n)).map((n) => `the field ${n}`),
+    ];
+    return { ...siteOf(site, entry), kept };
   });
 }
 
@@ -538,9 +624,35 @@ async function readItem(
 }
 
 /**
- * Writes an item: deleted first (see `vaultAdd`), and when the new value cannot be stored, the
- * `previous` one read under the same lock goes back, so a failed write does not lose the site's
- * passkeys.
+ * An item read under its lock, where a read that fails and a value this version cannot parse (a
+ * newer item, a damaged passkey) are one state, `unreadable`: never taken for an empty item. The
+ * value of one it cannot parse is kept in `raw`, so a failed write puts it back.
+ */
+type ItemState =
+  | { kind: "absent" }
+  | { kind: "ok"; raw: string; credential: Credential }
+  | { kind: "unreadable"; why: string; raw?: string };
+
+async function itemState(store: SecretStore, item: string): Promise<ItemState> {
+  let raw: string | undefined;
+  try {
+    raw = await store.get(item);
+  } catch (err) {
+    // Store errors name the item, never its value.
+    return { kind: "unreadable", why: `the secret store said: ${(err as Error).message}` };
+  }
+  if (raw === undefined) return { kind: "absent" };
+  const credential = credentialOf(raw);
+  if (!credential) return { kind: "unreadable", why: "this turno-browser cannot parse what it holds", raw };
+  return { kind: "ok", raw, credential };
+}
+
+/**
+ * Writes an item. libsecret, DPAPI and a secret helper replace an item in one step, so a write that
+ * fails leaves the old one as it was. A Keychain item is deleted first, because replacing one in
+ * place makes macOS ask for keychain access in a dialog that a server or a script cannot answer;
+ * when the new value then cannot be stored, the `previous` one read under the same lock goes back,
+ * and a failed restore is said in the error. Errors never hold a value.
  */
 async function writeItem(
   store: SecretStore,
@@ -549,15 +661,26 @@ async function writeItem(
   credential: Credential,
   previous: string | undefined,
 ): Promise<void> {
-  await guarded(`storing ${site}`, async () => {
-    await store.remove(item);
+  const value = JSON.stringify({ v: 1, ...credential });
+  if (store.kind !== "keychain") {
+    await guarded(`storing ${site}`, () => store.set(item, value));
+    return;
+  }
+  await guarded(`storing ${site}`, () => store.remove(item));
+  try {
+    await store.set(item, value);
+  } catch (error) {
+    const why = `storing ${site}: ${(error as Error).message}`;
+    if (previous === undefined) throw new VaultError(why);
     try {
-      await store.set(item, JSON.stringify({ v: 1, ...credential }));
-    } catch (error) {
-      if (previous !== undefined) await store.set(item, previous).catch(() => {});
-      throw error;
+      await store.set(item, previous);
+    } catch (restore) {
+      throw new VaultError(
+        `${why}; putting back the item it replaced failed too (${(restore as Error).message}), so the secret store no longer holds the credentials of ${site}`,
+      );
     }
-  });
+    throw new VaultError(`${why}; the item it replaced was put back`);
+  }
 }
 
 /** A protocol binary value: standard base64, not empty. */
@@ -690,11 +813,15 @@ export async function vaultAddPasskey(
   const store = storeOf(options);
   const item = vaultItem(id, site);
   return await withItemLock(item, async () => {
-    const read = await readItem(store, item, site);
-    const current = read.credential ?? {};
+    const read = await itemState(store, item);
+    if (read.kind === "unreadable")
+      throw new VaultError(
+        `the secret store item of ${site} cannot be read (${read.why}); nothing was stored. ${replaceHint(id, site)} (it drops everything the item holds), or ${names().browser} vault rm ${id} ${site} removes the site; then add the passkey again`,
+      );
+    const current = read.kind === "ok" ? read.credential : {};
     if (known && current.password === undefined && !current.passkeys?.length)
       throw new VaultError(
-        `the credentials of "${site}" are missing from the secret store; add them again with ${names().browser} vault add ${id} ${site}`,
+        `the credentials of "${site}" are missing from the secret store; nothing was stored. ${rewriteHint(id, site)}; then add the passkey again`,
       );
     const passkeys = (current.passkeys ?? []).filter(
       (p) => p.credentialId !== passkey.credentialId && !(options.replaceLabel && p.label === passkey.label),
@@ -702,7 +829,7 @@ export async function vaultAddPasskey(
     if (passkeys.length >= MAX_PASSKEYS)
       throw new VaultError(`"${site}" holds ${MAX_PASSKEYS} passkeys already, the most a site keeps`);
     passkeys.push(passkey);
-    await writeItem(store, item, site, { ...current, passkeys }, read.raw);
+    await writeItem(store, item, site, { ...current, passkeys }, read.kind === "absent" ? undefined : read.raw);
     const stamp = (options.now ?? new Date()).toISOString();
     // Read again, as in vaultAdd; the passkey added or replaced starts from what its item says.
     const index = readIndex(id, env);
@@ -789,7 +916,7 @@ export async function vaultRemovePasskeys(
     const current = read.credential;
     if (!current)
       throw new VaultError(
-        `the credentials of "${site}" are missing from the secret store; add them again with ${names().browser} vault add ${id} ${site}`,
+        `the credentials of "${site}" ${read.raw === undefined ? "are missing from the secret store" : "cannot be read: this turno-browser cannot parse what the item holds"}; ${rewriteHint(id, site)}`,
       );
     const all = current.passkeys ?? [];
     const gone = all.filter((p) => "all" in which || p.label === which.label);
@@ -968,15 +1095,19 @@ function isCredential(v: unknown): v is Credential & { v: 1 } {
 
 /** A site's credentials from the store, for browser_login only. Errors never include the item's content. */
 export async function readCredential(id: string, site: string, options: VaultOptions = {}): Promise<Credential> {
-  const raw = await guarded(`reading ${site}`, () => storeOf(options).get(vaultItem(id, site)));
+  const store = storeOf(options);
+  let raw: string | undefined;
+  try {
+    raw = await store.get(vaultItem(id, site));
+  } catch (err) {
+    throw new VaultError(`reading ${site}: ${(err as Error).message}; ${rewriteHint(id, site)}`);
+  }
   if (raw === undefined)
-    throw new VaultError(
-      `the credentials of "${site}" are missing from the secret store; add them again with ${names().browser} vault add ${id} ${site}`,
-    );
+    throw new VaultError(`the credentials of "${site}" are missing from the secret store; ${rewriteHint(id, site)}`);
   const credential = credentialOf(raw);
   if (!credential)
     throw new VaultError(
-      `the secret store item of "${site}" is not a turno-browser credential; add it again with ${names().browser} vault add ${id} ${site}`,
+      `the secret store item of "${site}" is not a credential this turno-browser can read; ${rewriteHint(id, site)}`,
     );
   if (!credential.passkeys) return credential;
   return { ...credential, passkeys: vaultPasskeysNow(id, site, credential.passkeys, options.env ?? process.env) };
@@ -1444,6 +1575,11 @@ function mergeSite(
   return { origins, passkeys, kept: mine.map((p) => p.label) };
 }
 
+/** Why a restore leaves a site as it is here: its item is one this version cannot parse. */
+function unreadableTransfer(site: string): string {
+  return `${site}: kept as it is here, this turno-browser cannot read its secret store item`;
+}
+
 /** What `vaultTransferIn` would do, site by site; never a value. */
 export interface VaultTransferPlan {
   /** Sites the vault here does not hold yet. */
@@ -1483,17 +1619,31 @@ export async function vaultTransferPlan(
   const plan: VaultTransferPlan = { added: [], replaced: [], skipped: [] };
   const index = readIndex(id, env);
   const sites = Object.entries(transfer.sites);
-  const store = sites.some(([site]) => Object.hasOwn(index.sites, site)) ? storeOf(options) : undefined;
+  // The items are read whatever the index says, as `vaultTransferIn` does; an identity that does
+  // not exist yet holds none.
+  const store = sites.length && existsDir(identityDir(id, env)) ? storeOf(options) : undefined;
   for (const [site, { entry, credential: given }] of sites) {
     const { credential, notes } = transferSite(id, site, given, policy);
     plan.skipped.push(...notes);
     if (!credential) continue;
-    if (!Object.hasOwn(index.sites, site)) {
+    const read = store ? await readItem(store, vaultItem(id, site), site) : { raw: undefined, credential: undefined };
+    if (read.raw !== undefined && !read.credential) {
+      plan.skipped.push(unreadableTransfer(site));
+      continue;
+    }
+    const known = Object.hasOwn(index.sites, site);
+    if (!known && read.raw === undefined) {
       plan.added.push(site);
       continue;
     }
-    const local = (await readItem(store!, vaultItem(id, site), site)).credential?.passkeys ?? [];
-    const merged = mergeSite(site, entry.origins, index.sites[site]!.origins, credential.passkeys ?? [], local);
+    const local = read.credential?.passkeys ?? [];
+    const merged = mergeSite(
+      site,
+      entry.origins,
+      known ? index.sites[site]!.origins : [],
+      credential.passkeys ?? [],
+      local,
+    );
     if ("keep" in merged) plan.skipped.push(merged.keep);
     else plan.replaced.push({ site, keeps: merged.kept });
   }
@@ -1528,9 +1678,15 @@ export async function vaultTransferIn(
     const item = vaultItem(id, site);
     await withItemLock(item, async () => {
       const read = await readItem(store!, item, site);
+      // An item this version cannot parse stays as it is; one it can keeps its passkeys, whatever
+      // the index says (an index that lost the site must not drop them).
+      if (read.raw !== undefined && !read.credential) {
+        done.skipped.push(unreadableTransfer(site));
+        return;
+      }
       const index = readIndex(id, env);
       const known = Object.hasOwn(index.sites, site);
-      const local = known ? (read.credential?.passkeys ?? []) : [];
+      const local = read.credential?.passkeys ?? [];
       const localOrigins = known ? index.sites[site]!.origins : [];
       const merged = mergeSite(site, entry.origins, localOrigins, credential.passkeys ?? [], local);
       if ("keep" in merged) {
@@ -1549,7 +1705,7 @@ export async function vaultTransferIn(
       const state = { ...(known ? index.sites[site]?.passkeyState : undefined), ...passkeyState };
       index.sites[site] = { ...rest, origins: merged.origins, ...passkeyEntry(merged.passkeys, state) };
       writeIndex(id, index, env);
-      (known ? done.replaced : done.added).push(site);
+      (known || read.raw !== undefined ? done.replaced : done.added).push(site);
       done.kept.push(...merged.kept.map((label) => `${site}: "${label}"`));
     });
   }

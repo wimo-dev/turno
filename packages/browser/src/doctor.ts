@@ -1050,7 +1050,7 @@ async function vaultRows(id: string, env: NodeJS.ProcessEnv, opts: DoctorOptions
         level: "fail",
         text: `the vault has ${sites.length} credential${sites.length === 1 ? "" : "s"} in the secret store, and this machine has none`,
         manual:
-          "install libsecret (secret-tool) or set TURNO_SECRET_STORE=command:<path> to a secret helper, then add them again with turno browser vault add",
+          "install libsecret (secret-tool) or set TURNO_SECRET_STORE=command:<path> to a secret helper, then add them again with turno browser vault add <identity> <site> --url <sign-in page> --replace",
       },
     ];
   const missing: string[] = [];
@@ -1080,7 +1080,7 @@ async function vaultRows(id: string, env: NodeJS.ProcessEnv, opts: DoctorOptions
       area,
       level: "fail",
       text: `vault: ${store.label} has no item for the credentials of ${site}, so browser_login cannot sign in there`,
-      fix: `turno browser vault add ${id} ${site} --url <sign-in page>`,
+      fix: `turno browser vault add ${id} ${site} --url <sign-in page> --replace`,
     });
   return out;
 }

@@ -1,9 +1,13 @@
+import { generateKeyPairSync } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BrowserFunctions as BrowserApi } from "../../src/api.js";
 import type { VaultInput } from "../../src/cli/context.js";
 import { vaultCommand } from "../../src/cli/vault.js";
+import { addIdentity } from "../../src/identities.js";
+import { readCredential, vaultAddPasskey, vaultItem } from "../../src/vault.js";
+import { fakeSecretStore } from "../helpers/fake-secret-store.js";
 import { type Sandbox, sandbox } from "../helpers/sandbox.js";
-import { cli, ctx, fakeIo } from "./helpers.js";
+import { cli, ctx, fakeIo, real } from "./helpers.js";
 
 let sb: Sandbox;
 beforeEach(() => {
@@ -322,5 +326,98 @@ describe("vault", () => {
       expect(await browser.run(args, io)).toBe(0);
       expect(io.lines.join("\n")).toMatch(/Examples:[\s\S]*turno-browser vault/);
     }
+  });
+});
+
+describe("vault add over a site with passkeys and a TOTP secret", () => {
+  /** A passkey with a test-only P-256 key. */
+  const key = (label: string) => ({
+    credentialId: Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64"),
+    rpId: "github.com",
+    privateKey: generateKeyPairSync("ec", { namedCurve: "prime256v1" })
+      .privateKey.export({ format: "der", type: "pkcs8" })
+      .toString("base64"),
+    discoverable: true,
+    signCount: 1,
+    backup: { eligible: false, state: false },
+    origin: "registered" as const,
+    label,
+    created: "2026-12-04T00:00:00.000Z",
+  });
+  async function site(confirm: (q: string) => Promise<boolean> = async () => false, isTty = false) {
+    const fake = fakeSecretStore(sb);
+    addIdentity("work", sb.env);
+    const urls = ["https://github.com/login"];
+    const api = await real();
+    await api.vaultAdd("work", "github", { urls, username: "alice", password: PASSWORD, totp: TOTP }, { env: sb.env });
+    for (const label of ["one", "two"]) await vaultAddPasskey("work", "github", key(label), { env: sb.env });
+    const input: VaultInput = {
+      isTty: () => isTty,
+      hidden: async () => PASSWORD,
+      visible: async () => "alice",
+      stdin: async () => `alice\n${PASSWORD}\n`,
+    };
+    const cmd = vaultCommand(ctx(api, { input, confirm, interactive: () => isTty }));
+    const run = (...flags: string[]) => {
+      const io = fakeIo({ ...sb.env, TURNO_NO_INPUT: "0" });
+      const args = ["add", "work", "github", "--url", urls[0]!, ...(isTty ? [] : ["--username-stdin"]), ...flags];
+      return cmd.run(args, io).then(
+        (code) => ({ code, text: printed(io) }),
+        (e: Error) => ({ code: -1, text: `${printed(io)}\n${e.message}` }),
+      );
+    };
+    const held = async () => {
+      const c = await readCredential("work", "github", { env: sb.env });
+      return { passkeys: c.passkeys?.length ?? 0, totp: !!c.totp };
+    };
+    return { run, held, fake };
+  }
+
+  it("keeps the passkeys and the TOTP secret and says so; --yes alone is refused", async () => {
+    const { run, held } = await site();
+    const done = await run();
+    expect(done.code).toBe(0);
+    expect(done.text).toMatch(/kept what github held already: 2 passkeys, the TOTP secret/);
+    expect(await held()).toEqual({ passkeys: 2, totp: true });
+    const alone = await run("--yes");
+    expect(alone.code).not.toBe(0);
+    expect(alone.text).toMatch(/--yes answers --replace/);
+  });
+
+  it("--replace keeps the passkeys, warns that it drops the TOTP secret, and needs --yes from a pipe", async () => {
+    const { run, held } = await site();
+    const refused = await run("--replace");
+    expect(refused.text).toMatch(/--replace drops what github holds now: the TOTP secret\n/);
+    expect(refused.text).toMatch(/needs an answer.*--yes/);
+    expect(await held()).toEqual({ passkeys: 2, totp: true });
+    const done = await run("--replace", "--yes");
+    expect(done.code).toBe(0);
+    expect(done.text).toMatch(/kept what github held already: 2 passkeys$/m);
+    expect(await held()).toEqual({ passkeys: 2, totp: false });
+  });
+
+  it("--replace on a terminal asks, and a no keeps everything", async () => {
+    const questions: string[] = [];
+    const answers = [false, true];
+    const { run, held } = await site(async (q: string) => (questions.push(q), answers.shift()!), true);
+    expect((await run("--replace")).code).not.toBe(0);
+    expect(await held()).toEqual({ passkeys: 2, totp: true });
+    expect((await run("--replace")).code).toBe(0);
+    expect(await held()).toEqual({ passkeys: 2, totp: false });
+    expect(questions[0]).toMatch(/drop the TOTP secret/);
+  });
+
+  it("refuses an item it cannot read, naming --replace, which writes it after --yes", async () => {
+    const { run, fake } = await site();
+    fake.write(vaultItem("work", "github"), JSON.stringify({ v: 2 }));
+    const refused = await run();
+    expect(refused.code).not.toBe(0);
+    expect(refused.text).toMatch(/cannot be read.*nothing was stored.*--replace/);
+    expect(fake.read(vaultItem("work", "github"))).toBe(JSON.stringify({ v: 2 }));
+    const done = await run("--replace", "--yes");
+    expect(done.text).toMatch(
+      /drops what github holds now: everything the stored item holds, including what the index lists: 2 passkeys, a TOTP secret/,
+    );
+    expect(done.code).toBe(0);
   });
 });

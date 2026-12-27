@@ -45,6 +45,8 @@ const ADD_FLAGS = {
   username: { type: "string" },
   totp: { type: "boolean" },
   field: { type: "string", multiple: true },
+  replace: { type: "boolean" },
+  yes: { type: "boolean", short: "y" },
   ...DRY_RUN,
 } as const;
 
@@ -70,7 +72,7 @@ async function add(c: Ctx, args: string[], io: Io, input: VaultInput): Promise<n
     io,
     p.positionals,
     2,
-    "add <identity> <site> --url <sign-in page> [--username-stdin] [--totp] [--field <name>]...",
+    "add <identity> <site> --url <sign-in page> [--username-stdin] [--totp] [--field <name>]... [--replace [--yes]]",
   );
   const urls = (p.values.url as string[] | undefined) ?? [];
   if (!urls.length) return fail("give the sign-in page with --url (for example --url https://github.com/login)");
@@ -84,10 +86,13 @@ async function add(c: Ctx, args: string[], io: Io, input: VaultInput): Promise<n
   const choices = specs.filter((f) => f.endsWith(":choice")).map((f) => f.replace(/:choice$/, ""));
   const twice = fieldNames.find((n, i) => fieldNames.indexOf(n) !== i);
   if (twice) return fail(`--field ${twice} is given twice`);
+  const replace = bool(p, "replace");
+  if (bool(p, "yes") && !replace)
+    return fail("--yes answers --replace; without it vault add keeps what it does not set");
   if (bool(p, "dry-run")) {
     const extra = fieldNames.length ? `, the field${fieldNames.length === 1 ? "" : "s"} ${fieldNames.join(", ")}` : "";
     io.out(
-      `(dry run) would store a username, a password${withTotp ? ", a TOTP secret" : ""}${extra} for ${site} in browser identity "${id}"`,
+      `(dry run) would store a username, a password${withTotp ? ", a TOTP secret" : ""}${extra} for ${site} in browser identity "${id}"${replace ? ", replacing the whole entry" : ""}`,
     );
     return 0;
   }
@@ -156,12 +161,25 @@ async function add(c: Ctx, args: string[], io: Io, input: VaultInput): Promise<n
       ...(fieldNames.length ? { fields } : {}),
       ...(choices.length ? { choices } : {}),
     },
-    { env: io.env },
+    {
+      env: io.env,
+      replace,
+      // A replace that drops something needs a yes: --yes, or the person on a terminal.
+      confirmLoss: async (lost) => {
+        io.err(`warning: --replace drops what ${site} holds now: ${lost.join(", ")}`);
+        if (bool(p, "yes")) return true;
+        if (!c.deps.interactive(io))
+          needsAnswer(`${c.names.subject}vault add --replace`, "--yes", { env: io.env, program: c.names.program });
+        return c.deps.confirm(`Replace the whole entry of ${site} and drop ${lost.join(", ")}? [y/N] `, io);
+      },
+    },
   );
-  const stored = ["username", "password", ...(entry.totp ? ["TOTP secret"] : []), ...(entry.fields ?? [])];
+  const stored = ["username", "password", ...(totp ? ["TOTP secret"] : []), ...fieldNames];
   io.out(
     `stored the credentials of ${entry.site} for browser identity "${id}" (${stored.join(", ")}) in the secret store`,
   );
+  const kept = entry.kept ?? [];
+  if (kept.length) io.out(`kept what ${entry.site} held already: ${kept.join(", ")}`);
   io.out(`origins: ${entry.origins.join(", ")}`);
   nextStep(
     io,
@@ -489,7 +507,13 @@ id, autocomplete or label is the field's name as a whole word, in the form of th
 password it fills, and fills none when two match: the agent then names it by ref in fields. A
 select gets the option whose value or label is the stored value.
 --username <name> still works, with a warning: any user of the machine can read a command's
-arguments in the process list.`;
+arguments in the process list.
+Adding a site the vault holds already changes only what the command sets: its passkeys, TOTP
+secret and other fields stay. --replace writes the username, password, TOTP secret and fields
+anew, and the passkeys still stay (vault passkey rm removes them). When it drops a TOTP secret
+or a field it names it and needs a yes on the terminal, or --yes. An item that cannot be read is
+never taken for an empty one: vault add stores nothing, and --replace writes it anew after the
+same yes, dropping everything it holds.`;
 
 /** The `vault` group. */
 export function vaultCommand(c: Ctx): Command {
@@ -511,7 +535,7 @@ export function vaultCommand(c: Ctx): Command {
     add: {
       summary: "store a site's username, password, optional TOTP secret and extra fields (asked, or on stdin)",
       synopsis:
-        "<identity> <site> --url <sign-in page> [--url <url>]... [--username-stdin] [--totp] [--field <name>]... [--dry-run]",
+        "<identity> <site> --url <sign-in page> [--url <url>]... [--username-stdin] [--totp] [--field <name>]... [--replace [--yes]] [--dry-run]",
 
       flags: flagsOf(ADD_FLAGS),
       run: withModule((c, args, io) => add(c, args, io, input)),

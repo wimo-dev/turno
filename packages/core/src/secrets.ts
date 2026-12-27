@@ -71,6 +71,8 @@ export interface ExecResult {
   stderr: string;
   /** stdout as bytes (DPAPI output is binary). */
   bytes: Buffer;
+  /** The signal that ended the process, when one did (`code` is then 1). */
+  signal?: NodeJS.Signals;
 }
 
 /** Run a command with optional stdin; never rejects (a missing binary is code 127). */
@@ -102,13 +104,14 @@ function exec(
     child.on("error", (e: NodeJS.ErrnoException) =>
       finish({ code: e.code === "ENOENT" ? 127 : 1, stdout: "", stderr: e.message, bytes: Buffer.alloc(0) }),
     );
-    child.on("close", (code) => {
+    child.on("close", (code, signal) => {
       const bytes = Buffer.concat(out);
       finish({
         code: code ?? 1,
         stdout: bytes.toString("utf8"),
         stderr: Buffer.concat(err).toString("utf8"),
         bytes,
+        ...(signal ? { signal } : {}),
       });
     });
     child.stdin.on("error", () => {
@@ -284,7 +287,7 @@ function keychainStore(bin: string, env: NodeJS.ProcessEnv): SecretStore {
       }
       throw new DamagedSecretError(
         `keychain:${service}`,
-        "its Keychain items are damaged or incomplete; store it again",
+        "its Keychain items are damaged or incomplete; replace it or remove it",
       );
     },
     async has(service) {
@@ -329,6 +332,15 @@ function attrs(service: string): string[] {
   return ["service", "turno", "account", service];
 }
 
+/** stderr without GLib's warning lines, which some machines print on every secret-tool call. */
+function withoutGlibWarnings(stderr: string): string {
+  return stderr
+    .split("\n")
+    .filter((l) => !/^\(secret-tool:\d+\): [\w.-]+-WARNING \*\*/.test(l))
+    .join("\n")
+    .trim();
+}
+
 function libsecretStore(bin: string, env: NodeJS.ProcessEnv): SecretStore {
   const lookup = (service: string) => exec(bin, ["lookup", ...attrs(service)], env);
   return {
@@ -337,9 +349,16 @@ function libsecretStore(bin: string, env: NodeJS.ProcessEnv): SecretStore {
     async get(service) {
       checkService(service);
       const r = await lookup(service);
-      if (r.code === 0) return r.stdout.replace(/\n$/, "");
-      if (!r.stderr.trim()) return undefined; // not found: exit 1, nothing on stderr
-      throw new SecretError(`keychain:${service}`, firstLine(r.stderr));
+      if (r.code === 0 && !r.signal) return r.stdout.replace(/\n$/, "");
+      // Not found: a normal exit 1, nothing on stdout, and nothing on stderr but GLib warnings.
+      // Anything else (another code, a signal, secret-tool's own "secret-tool: <message>") is
+      // an error: a failed read taken for a miss would let a write drop the item.
+      const err = withoutGlibWarnings(r.stderr);
+      if (r.code === 1 && !r.signal && r.stdout === "" && !err) return undefined;
+      throw new SecretError(
+        `keychain:${service}`,
+        firstLine(err) || (r.signal ? `secret-tool ended by ${r.signal}` : `secret-tool exited with ${r.code}`),
+      );
     },
     async has(service) {
       checkService(service);
@@ -482,7 +501,7 @@ export function parseDpapiFile(text: string, service: string): Buffer {
     v = undefined;
   }
   if (!v || v.v !== 1 || typeof v.dpapi !== "string" || v.name !== service)
-    throw new SecretError(`keychain:${service}`, "its file is damaged; store it again");
+    throw new SecretError(`keychain:${service}`, "its file is damaged; replace it or remove it");
   return Buffer.from(v.dpapi, "base64");
 }
 
@@ -493,7 +512,7 @@ export function dpapiFailure(r: ExecResult, op: DpapiOp, service: string): Secre
   if (r.code === 3 && op === "Unprotect")
     return new SecretError(
       ref,
-      "Windows could not decrypt it (DPAPI): it was stored by another Windows user or on another machine, or its file is damaged; store it again",
+      "Windows could not decrypt it (DPAPI): it was stored by another Windows user or on another machine, or its file is damaged; replace it or remove it",
     );
   return new SecretError(
     ref,
@@ -677,9 +696,15 @@ export function runHelper(
     child.on("error", (e: NodeJS.ErrnoException) =>
       finish({ code: e.code === "ENOENT" ? 127 : 1, stdout: "", stderr: e.message, bytes: Buffer.alloc(0) }),
     );
-    child.on("close", (code) => {
+    child.on("close", (code, signal) => {
       const bytes = Buffer.concat(out);
-      finish({ code: code ?? 1, stdout: bytes.toString("utf8"), stderr: Buffer.concat(err).toString("utf8"), bytes });
+      finish({
+        code: code ?? 1,
+        stdout: bytes.toString("utf8"),
+        stderr: Buffer.concat(err).toString("utf8"),
+        bytes,
+        ...(signal ? { signal } : {}),
+      });
     });
     child.stdin!.on("error", () => {
       /* the helper exited before reading; its exit code tells */
@@ -700,8 +725,14 @@ export function secretHelperStore(
   const timeoutMs = options.timeoutMs ?? HELPER_TIMEOUT_MS;
   const run = (op: "get" | "set" | "remove", service: string, input?: string) =>
     runHelper(bin, [op, service], env, input, timeoutMs);
+  // Only the operation's outcome, never the helper's output: a helper may echo what it was given
+  // (the value, on stdin for set) on stderr.
   const why = (r: ExecResult & { timedOut: boolean }) =>
-    r.timedOut ? `no answer within ${timeoutMs / 1000} s, so turno ended it` : firstLine(r.stderr) || `exit ${r.code}`;
+    r.timedOut
+      ? `no answer within ${timeoutMs / 1000} s, so turno ended it`
+      : r.signal
+        ? `ended by ${r.signal}`
+        : `exit ${r.code}`;
   return {
     kind: "command",
     label: "secret helper",

@@ -1,7 +1,15 @@
 import { generateKeyPairSync } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { secretStore } from "turno-core/secrets";
+import {
+  type DpapiRunner,
+  type SecretStore,
+  dpapiFileName,
+  dpapiStore,
+  secretHelperStore,
+  secretStore,
+} from "turno-core/secrets";
 import { addIdentity, removeIdentity } from "../src/identities.js";
 import { totp } from "../src/totp.js";
 import {
@@ -23,6 +31,9 @@ import {
   vaultRemovePasskeys,
   vaultSetSubmit,
   vaultSite,
+  vaultTransferIn,
+  vaultTransferOut,
+  vaultTransferPlan,
   vaultUpdatePasskey,
   vaultValues,
   VaultRedaction,
@@ -483,4 +494,341 @@ describe("passkeys in the vault", () => {
     expect(vaultSite("work", "local", sb.env)).toBeUndefined();
     expect(fake.read(vaultItem("work", "local"))).toBeUndefined();
   });
+});
+
+describe("vault add over a site that holds more than it sets", () => {
+  const INDEX = ".local/share/turno/browser/identities/work.vault.json";
+  const add = (over: Partial<Parameters<typeof vaultAdd>[2]> = {}, extra: Parameters<typeof vaultAdd>[3] = {}) =>
+    vaultAdd(
+      "work",
+      "github",
+      { urls: ["https://github.com/login"], username: "alice", password: "changed-pass", ...over },
+      { ...opts(), ...extra },
+    );
+  /** An index that no longer records the site's passkeys: removed after an error, or written by another copy. */
+  const forgetPasskeys = () => {
+    const index = JSON.parse(readFileSync(vaultPath("work", sb.env), "utf8"));
+    const { passkeys: _count, passkeyState: _state, ...rest } = index.sites.github;
+    sb.write(INDEX, JSON.stringify({ ...index, version: 1, sites: { github: rest } }));
+  };
+  const labels = async () => (await readCredential("work", "github", opts())).passkeys?.map((p) => p.label);
+
+  for (const count of [1, 2])
+    it(`keeps ${count} passkey${count === 1 ? "" : "s"}, also when the index no longer records them`, async () => {
+      await add({ password: PASSWORD });
+      for (let i = 0; i < count; i++) await vaultAddPasskey("work", "github", passkey({ label: `key ${i}` }), opts());
+      const keys = Array.from({ length: count }, (_, i) => `key ${i}`);
+      expect((await add()).passkeys).toBe(count);
+      expect(await labels()).toEqual(keys);
+      forgetPasskeys();
+      expect((await add({ password: "again-pass" })).passkeys).toBe(count);
+      expect(await labels()).toEqual(keys);
+      expect(vaultSite("work", "github", sb.env)?.site.passkeys).toBe(count);
+    });
+
+  it("keeps the TOTP secret and the fields it does not set, and changes the ones it sets", async () => {
+    await add({
+      password: PASSWORD,
+      totp: TOTP_SECRET,
+      fields: { pin: "4826-1937", profile: "Staff" },
+      choices: ["profile"],
+    });
+    const site = await add({ fields: { pin: "7391-2846" } });
+    expect(site).toMatchObject({ totp: true, fields: ["pin", "profile"], choices: ["profile"] });
+    const cred = await readCredential("work", "github", opts());
+    expect(cred.password === "changed-pass" && !!cred.totp).toBe(true);
+    expect(cred.fields?.pin === "7391-2846" && cred.fields?.profile === "Staff").toBe(true);
+  });
+
+  it("--replace keeps the passkeys, and drops the TOTP secret and fields it is not given only after a yes", async () => {
+    await add({ password: PASSWORD, totp: TOTP_SECRET, fields: { pin: "4826-1937" } });
+    await vaultAddPasskey("work", "github", passkey(), opts());
+    await vaultAddPasskey("work", "github", passkey({ label: "other" }), opts());
+    const asked: string[][] = [];
+    const no = add({}, { replace: true, confirmLoss: async (lost) => (asked.push(lost), false) });
+    await expect(no).rejects.toThrow(/nothing was stored/);
+    expect(asked).toEqual([["the TOTP secret", "the field pin"]]);
+    // No one to ask is a no.
+    await expect(add({}, { replace: true })).rejects.toThrow(/the TOTP secret/);
+    expect((await readCredential("work", "github", opts())).totp).toBeDefined();
+    const site = await add({}, { replace: true, confirmLoss: async () => true });
+    expect(site).toMatchObject({ passkeys: 2, totp: false, fields: [] });
+    const cred = await readCredential("work", "github", opts());
+    expect([cred.passkeys?.length, cred.totp, cred.fields]).toEqual([2, undefined, undefined]);
+    // Nothing to drop: no question, and the passkeys stay.
+    expect((await add({}, { replace: true })).passkeys).toBe(2);
+  });
+
+  it("--replace with a new TOTP secret names only what it drops, and asks nothing when that is nothing", async () => {
+    const other = "KRSXG5CTMVRXEZLUKRSXG5CTMVRXEZLU";
+    await add({ password: PASSWORD, totp: TOTP_SECRET, fields: { pin: "4826-1937" } });
+    const asked: string[][] = [];
+    await add({ totp: other }, { replace: true, confirmLoss: async (l) => (asked.push(l), true) });
+    expect(asked).toEqual([["the field pin"]]);
+    // A TOTP secret only, given anew: nothing is dropped, so no one is asked.
+    await add({ totp: TOTP_SECRET }, { replace: true });
+    expect((await readCredential("work", "github", opts())).totp?.secret).toBe(TOTP_SECRET);
+  });
+
+  it("puts the item back when the new value cannot be stored, also one it cannot parse", async () => {
+    /** The test store, where the next write fails and the ones after it work. */
+    const failingOnce = (): SecretStore => {
+      const s = opts().store;
+      let failed = false;
+      return {
+        kind: s.kind,
+        label: s.label,
+        get: (i) => s.get(i),
+        has: (i) => s.has(i),
+        set: async (i, v) => {
+          if (failed) return s.set(i, v);
+          failed = true;
+          throw new Error("write refused (test)");
+        },
+        remove: (i) => s.remove(i),
+      };
+    };
+    await add({ password: PASSWORD, totp: TOTP_SECRET });
+    await vaultAddPasskey("work", "github", passkey(), opts());
+    const before = fake.read(vaultItem("work", "github"));
+    await expect(add({}, { store: failingOnce() })).rejects.toThrow(/storing github: write refused/);
+    expect(fake.read(vaultItem("work", "github"))).toBe(before);
+    const newer = JSON.stringify({ v: 2, password: "x", future: true });
+    fake.write(vaultItem("work", "github"), newer);
+    const replace = { store: failingOnce(), replace: true, confirmLoss: async () => true };
+    await expect(add({}, replace)).rejects.toThrow(/storing github: write refused/);
+    expect(fake.read(vaultItem("work", "github"))).toBe(newer);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "a store that replaces in one step keeps the item when every write fails; a Keychain says when the restore failed too",
+    async () => {
+      // A secret helper that reads and removes but refuses every write once `refuse` exists.
+      const bin = sb.write(
+        "helper/refusing-helper",
+        `#!/bin/sh
+dir="$(dirname "$0")/items"; mkdir -p "$dir"
+name=$(printf %s "$2" | sed 's#/#__#g')
+case "$1" in
+  get) if [ -f "$dir/$name" ]; then cat "$dir/$name"; fi ;;
+  set) if [ -f "$(dirname "$0")/refuse" ]; then cat > /dev/null; exit 1; fi; cat > "$dir/$name" ;;
+  remove) rm -f "$dir/$name" ;;
+esac
+`,
+        0o755,
+      );
+      const helper = { env: sb.env, store: secretHelperStore(bin, sb.env) };
+      const itemFile = join(sb.home, "helper", "items", vaultItem("work", "github").replaceAll("/", "__"));
+      await add({ password: PASSWORD, totp: TOTP_SECRET }, helper);
+      await vaultAddPasskey("work", "github", passkey(), helper);
+      const before = readFileSync(itemFile, "utf8");
+      sb.write("helper/refuse", "");
+      await expect(add({}, helper)).rejects.toThrow(/^storing github: the secret helper did not store .*: exit 1$/);
+      expect(readFileSync(itemFile, "utf8")).toBe(before);
+      // The Keychain deletes before it writes: with every write refused, the restore fails too, and says so.
+      const mail = (password: string) =>
+        vaultAdd("work", "mail", { urls: ["https://mail.example.com"], username: "alice", password }, opts());
+      await mail(PASSWORD);
+      fake.failWrites(true);
+      await expect(mail("changed-pass")).rejects.toThrow(
+        /^storing mail: .*did not store.*; putting back the item it replaced failed too .*no longer holds the credentials of mail$/,
+      );
+    },
+  );
+
+  it("a given TOTP secret replaces the stored one, and the kept list leaves it out", async () => {
+    const other = "KRSXG5CTMVRXEZLUKRSXG5CTMVRXEZLU";
+    await add({ password: PASSWORD, totp: TOTP_SECRET, fields: { pin: "4826-1937" } });
+    const site = await add({ totp: other });
+    const cred = await readCredential("work", "github", opts());
+    expect(cred.totp?.secret === other && cred.fields?.pin === "4826-1937").toBe(true);
+    expect(site.kept).toEqual(["the field pin"]);
+    expect((await add()).kept).toEqual(["the TOTP secret", "the field pin"]);
+  });
+
+  it("counts every stored passkey, revoked ones too, and says how many are revoked", async () => {
+    await add({ password: PASSWORD });
+    const gone = passkey({ label: "gone" });
+    await vaultAddPasskey("work", "github", gone, opts());
+    await vaultAddPasskey("work", "github", passkey(), opts());
+    vaultUpdatePasskey("work", "github", gone.credentialId, { revoked: true }, opts());
+    expect((await add()).kept).toEqual(["2 passkeys (1 revoked)"]);
+  });
+
+  it("names --replace when the fields would pass 8, and --replace stores only the fields given", async () => {
+    const five = (prefix: string) =>
+      Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`${prefix}${i}`, "value"]));
+    await add({ password: PASSWORD, fields: five("a") });
+    await vaultAddPasskey("work", "github", passkey(), opts());
+    await expect(add({ fields: five("b") })).rejects.toThrow(/at most 8 fields.*--replace/);
+    const site = await add({ fields: five("b") }, { replace: true, confirmLoss: async () => true });
+    expect(site).toMatchObject({ passkeys: 1, fields: ["b0", "b1", "b2", "b3", "b4"] });
+  });
+
+  describe("an item it cannot read is never taken for an empty one", () => {
+    /** The test store, with reads that fail as a damaged Keychain item does. */
+    const refusing = (): SecretStore => {
+      const s = opts().store;
+      return {
+        kind: s.kind,
+        label: s.label,
+        get: async () => {
+          throw new Error("its Keychain items are damaged or incomplete; replace it or remove it");
+        },
+        has: (i) => s.has(i),
+        set: (i, v) => s.set(i, v),
+        remove: (i) => s.remove(i),
+      };
+    };
+    const newer = () => fake.write(vaultItem("work", "github"), JSON.stringify({ v: 2, password: "x", future: true }));
+
+    it("a read that fails: refused with --replace named, and --replace writes after a yes", async () => {
+      await add({ password: PASSWORD });
+      await vaultAddPasskey("work", "github", passkey(), opts());
+      const before = fake.read(vaultItem("work", "github"));
+      await expect(add({}, { store: refusing() })).rejects.toThrow(/cannot be read.*nothing was stored.*--replace/);
+      expect(fake.read(vaultItem("work", "github"))).toBe(before);
+      // A store that cannot say whether the item is there either: still unreadable, never empty.
+      const silent: SecretStore = {
+        ...refusing(),
+        has: async () => {
+          throw new Error("the store did not answer (test)");
+        },
+      };
+      await expect(add({}, { store: silent })).rejects.toThrow(/cannot be read.*nothing was stored/);
+      expect(fake.read(vaultItem("work", "github"))).toBe(before);
+      const asked: string[][] = [];
+      await add({}, { store: refusing(), replace: true, confirmLoss: async (l) => (asked.push(l), true) });
+      expect(asked).toEqual([["everything the stored item holds, including what the index lists: 1 passkey"]]);
+      expect((await readCredential("work", "github", opts())).password === "changed-pass").toBe(true);
+    });
+
+    it("an item this version cannot parse: refused, and --replace asks first", async () => {
+      await add({ password: PASSWORD, totp: TOTP_SECRET });
+      newer();
+      await expect(add()).rejects.toThrow(/cannot be read.*--replace/);
+      expect(JSON.parse(fake.read(vaultItem("work", "github"))!).v).toBe(2);
+      await expect(add({}, { replace: true, confirmLoss: async () => false })).rejects.toThrow(/nothing was stored/);
+      expect(JSON.parse(fake.read(vaultItem("work", "github"))!).v).toBe(2);
+      expect((await add({}, { replace: true, confirmLoss: async () => true })).totp).toBe(false);
+    });
+
+    it("an item gone while the index lists what it held: refused with --replace named", async () => {
+      await add({ password: PASSWORD, totp: TOTP_SECRET });
+      fake.remove(vaultItem("work", "github"));
+      await expect(add()).rejects.toThrow(/no item for github.*a TOTP secret.*--replace/);
+      expect(fake.read(vaultItem("work", "github"))).toBeUndefined();
+      expect((await add({}, { replace: true, confirmLoss: async () => true })).totp).toBe(false);
+      // A site with a password only is stored again as before.
+      await vaultAdd("work", "mail", { urls: ["https://mail.example.com"], username: "a", password: PASSWORD }, opts());
+      fake.remove(vaultItem("work", "mail"));
+      await vaultAdd("work", "mail", { urls: ["https://mail.example.com"], username: "a", password: PASSWORD }, opts());
+    });
+
+    it("an item gone while the index lists only fields: refused, naming them", async () => {
+      await add({ password: PASSWORD, fields: { pin: "4826-1937" } });
+      fake.remove(vaultItem("work", "github"));
+      await expect(add()).rejects.toThrow(/no item for github.*the field pin.*--replace/);
+      expect(fake.read(vaultItem("work", "github"))).toBeUndefined();
+    });
+
+    it("vault passkey add refuses too, for a site the index knows or not", async () => {
+      await add({ password: PASSWORD });
+      await expect(vaultAddPasskey("work", "github", passkey(), { ...opts(), store: refusing() })).rejects.toThrow(
+        /cannot be read.*nothing was stored.*--replace/,
+      );
+      newer();
+      await expect(vaultAddPasskey("work", "github", passkey(), opts())).rejects.toThrow(/cannot be read.*--replace/);
+      fake.write(vaultItem("work", "local"), JSON.stringify({ v: 2 }));
+      const local = { ...opts(), urls: ["http://localhost:3000/"] };
+      await expect(vaultAddPasskey("work", "local", passkey({ rpId: "localhost" }), local)).rejects.toThrow(
+        /cannot be read/,
+      );
+      expect(JSON.parse(fake.read(vaultItem("work", "local"))!)).toEqual({ v: 2 });
+    });
+  });
+
+  // libsecret's lookup of a missing item fails when secret-tool printed anything on stderr, and
+  // some machines print a GLib warning on every call: a failed read there is no item, unless the
+  // index lists more than a password.
+  it.skipIf(process.platform === "win32")(
+    "on a libsecret store that prints a warning on every call: a miss is a miss, so it stores a first add, reads it, adds again and imports, and still refuses a gone item the index lists",
+    async () => {
+      fake.warnOnStderr(true);
+      const linux = { env: sb.env, store: secretStore(sb.env, "linux")! };
+      const input = { urls: ["https://mail.example.com/login"], username: "alice", password: PASSWORD };
+      // A site never stored: "missing", not the warning.
+      const none = await readCredential("work", "mail", linux).catch((e: Error) => e.message);
+      expect(none).toMatch(/^the credentials of "mail" are missing from the secret store/);
+      expect(none).not.toMatch(/GLib/);
+      expect((await vaultAdd("work", "mail", input, linux)).kept).toEqual([]);
+      expect((await readCredential("work", "mail", linux)).password === PASSWORD).toBe(true);
+      await vaultAdd("work", "mail", { ...input, password: "changed-pass" }, linux);
+      expect((await readCredential("work", "mail", linux)).password === "changed-pass").toBe(true);
+      // --replace on a new site: nothing to drop, so no one is asked (no confirmLoss is a no).
+      await vaultAdd("work", "fresh", input, { ...linux, replace: true });
+      await vaultAddPasskey("work", "keys", passkey(), { ...linux, urls: ["https://github.com/login"] });
+      // An import into an identity that holds none of these sites: the plan and the import add them all.
+      addIdentity("home", sb.env);
+      const { transfer } = await vaultTransferOut("work", linux);
+      expect((await vaultTransferPlan("home", transfer, linux)).added).toEqual(["fresh", "keys", "mail"]);
+      expect((await vaultTransferIn("home", transfer, linux)).added).toEqual(["fresh", "keys", "mail"]);
+      await vaultAdd("work", "otp", { ...input, totp: TOTP_SECRET }, linux);
+      fake.remove(vaultItem("work", "otp"));
+      await expect(vaultAdd("work", "otp", input, linux)).rejects.toThrow(/no item for otp.*a TOTP secret.*--replace/);
+      expect(fake.read(vaultItem("work", "otp"))).toBeUndefined();
+    },
+  );
+
+  // Two failed reads in a row are never "no item", in any store: a get says "absent" only for a
+  // real miss (Keychain exit 44, a libsecret miss with nothing but GLib warnings on stderr, no DPAPI
+  // file). Import and vault passkey add, which no index guards, leave the item as it is.
+  for (const kind of ["libsecret", "keychain", "dpapi"] as const)
+    it.skipIf(process.platform === "win32" && kind !== "dpapi")(
+      `on ${kind}, when the next two reads fail, import and vault passkey add refuse and leave the item`,
+      async () => {
+        const dir = join(sb.home, "dpapi-test");
+        let fails = 0;
+        // DPAPI with a stand-in runner: no encryption, and an Unprotect that fails while `fails` lasts.
+        const run: DpapiRunner = async (op, input) => {
+          if (op === "Unprotect" && fails > 0) {
+            fails--;
+            return { code: 3, stdout: "", stderr: "CryptographicException (test)", bytes: Buffer.alloc(0) };
+          }
+          return { code: 0, stdout: "", stderr: "", bytes: Buffer.from(input.subarray(input.indexOf(10) + 1)) };
+        };
+        const store =
+          kind === "dpapi" ? dpapiStore(dir, run) : secretStore(sb.env, kind === "keychain" ? "darwin" : "linux")!;
+        const failNext = (n: number) => (kind === "dpapi" ? (fails = n) : fake.failNextRead(n));
+        const failTwice = () => failNext(2);
+        const stored = (id: string) =>
+          kind === "dpapi"
+            ? readFileSync(join(dir, dpapiFileName(vaultItem(id, "github"))), "utf8")
+            : fake.read(vaultItem(id, "github"));
+        const o = { env: sb.env, store };
+        const urls = ["https://github.com/login"];
+        await vaultAdd("work", "github", { urls, username: "alice", password: "from-export" }, o);
+        await vaultAddPasskey("work", "github", passkey({ label: "exported" }), o);
+        const { transfer } = await vaultTransferOut("work", o);
+        addIdentity("home", sb.env);
+        const full = { urls, username: "alice", password: PASSWORD, totp: TOTP_SECRET, fields: { pin: "4826-1937" } };
+        await vaultAdd("home", "github", full, o);
+        await vaultAddPasskey("home", "github", passkey({ label: "local" }), o);
+        const before = stored("home");
+        failTwice();
+        await expect(vaultTransferPlan("home", transfer, o)).rejects.toThrow(/reading github: /);
+        failTwice();
+        await expect(vaultTransferIn("home", transfer, o)).rejects.toThrow(/reading github: /);
+        expect(stored("home")).toBe(before);
+        // The index lost the site: vault passkey add has nothing to go by but the item.
+        rmSync(vaultPath("home", sb.env));
+        failTwice();
+        await expect(vaultAddPasskey("home", "github", passkey({ label: "new" }), { ...o, urls })).rejects.toThrow(
+          /cannot be read.*nothing was stored/,
+        );
+        expect(stored("home")).toBe(before);
+        failNext(0);
+        expect((await readCredential("home", "github", o)).passkeys?.map((p) => p.label)).toEqual(["local"]);
+      },
+    );
 });

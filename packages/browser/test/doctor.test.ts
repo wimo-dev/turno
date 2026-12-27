@@ -665,7 +665,8 @@ describe("browser doctor: the vault's credentials in the secret store", () => {
   async function withVault() {
     addIdentity("client", sb.env);
     const store = memoryStore([]);
-    const fake = { ...store, set: async () => undefined, remove: async () => false };
+    // vault add reads the item before it writes it; the doctor's own stores below never read.
+    const fake = { ...store, get: async () => undefined, set: async () => undefined, remove: async () => false };
     for (const site of ["canvas", "github"])
       await vaultAdd(
         "client",

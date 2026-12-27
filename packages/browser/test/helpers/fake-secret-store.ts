@@ -21,8 +21,9 @@ import type { Sandbox } from "./sandbox.js";
  * Keychain. `failWrites(true)` makes every store fail, like a locked Keychain, and
  * `FAKE_SECRETS_SLOW_MS` in the environment of the process that runs them makes every command
  * wait that long first, and `FAKE_SECRETS_CALLS` names a file each command adds a line to first.
- * `failNextRead()` makes the next read fail once, like a Keychain that refuses for a moment, and
- * `reads(item)` counts the reads of an item.
+ * `failNextRead(times)` makes the next reads fail (once by default), like a store that refuses for a moment,
+ * `reads(item)` counts the reads of an item, and `warnOnStderr(true)` makes every secret-tool call
+ * print a GLib warning on stderr first, as libsecret does on some machines.
  *
  * On Windows the store is the real one: DPAPI files under the sandbox's LOCALAPPDATA,
  * encrypted for the account that runs the tests, so nothing reaches the account's own store.
@@ -35,10 +36,12 @@ export interface FakeSecretStore {
   remove(service: string): void;
   services(): string[];
   failWrites(on: boolean): void;
-  /** POSIX only: the next read fails, with a message on stderr. */
-  failNextRead(): void;
+  /** POSIX only: the next read fails (or the next `times` reads; 0 ends that), with a message on stderr. */
+  failNextRead(times?: number): void;
   /** POSIX only: how many times an item was read. */
   reads(service: string): number;
+  /** POSIX only: every secret-tool call prints a GLib warning on stderr, whatever its result. */
+  warnOnStderr(on: boolean): void;
 }
 
 /** Undo securityQuote for one `security -i` line: words split on spaces, "..." with \ escapes. */
@@ -52,14 +55,17 @@ const args = process.argv.slice(2);
 const stdin = () => { try { return fs.readFileSync(0, "utf8"); } catch { return ""; } };
 const failing = () => fs.existsSync(path.join(dir, ".fail-writes"));
 if (process.env.FAKE_SECRETS_CALLS) fs.appendFileSync(process.env.FAKE_SECRETS_CALLS, cli + "\\n");
-// A read: logged, and refused once after failNextRead().
+// A read: logged, and refused as many times as failNextRead() asked.
 function reading(s) {
   fs.appendFileSync(path.join(dir, ".reads"), encodeURIComponent(s) + "\\n");
   const once = path.join(dir, ".fail-next-read");
   if (!fs.existsSync(once)) return;
-  fs.rmSync(once);
-  process.stderr.write("read refused (fake)\\n");
-  process.exit(1);
+  const left = Number(fs.readFileSync(once, "utf8") || 1) - 1;
+  if (left > 0) fs.writeFileSync(once, String(left));
+  else fs.rmSync(once);
+  // A locked Keychain exits 36; secret-tool reports its own errors as "secret-tool: <message>".
+  process.stderr.write(cli + ": read refused (fake)\\n");
+  process.exit(cli === "security" ? 36 : 1);
 }
 // A slow store, as a Keychain that takes its time: every command waits this long first.
 const slow = Number(process.env.FAKE_SECRETS_SLOW_MS || 0);
@@ -100,6 +106,8 @@ if (cli === "security") {
   process.exit(1);
 }
 const cmd = args[0];
+if (fs.existsSync(path.join(dir, ".warn-stderr")))
+  process.stderr.write("(secret-tool:4242): GLib-GIO-WARNING **: 10:00:00.000: fake warning on every call\\n");
 const rest = args.slice(cmd === "store" ? 2 : 1);
 if (rest[0] !== "service" || rest[1] !== "turno" || rest[2] !== "account") { process.stderr.write("bad attributes\\n"); process.exit(2); }
 const s = rest[3];
@@ -163,6 +171,9 @@ function windowsStore(sb: Sandbox): FakeSecretStore {
     reads() {
       throw new Error("reads: not with the DPAPI store");
     },
+    warnOnStderr() {
+      throw new Error("warnOnStderr: not with the DPAPI store");
+    },
   };
 }
 
@@ -193,13 +204,21 @@ export function fakeSecretStore(sb: Sandbox): FakeSecretStore {
       if (on) writeFileSync(flagFile, "");
       else rmSync(flagFile, { force: true });
     },
-    failNextRead: () => writeFileSync(join(dir, ".fail-next-read"), ""),
+    failNextRead: (times = 1) =>
+      times > 0
+        ? writeFileSync(join(dir, ".fail-next-read"), String(times))
+        : rmSync(join(dir, ".fail-next-read"), { force: true }),
     reads: (s) => {
       const log = join(dir, ".reads");
       if (!existsSync(log)) return 0;
       return readFileSync(log, "utf8")
         .split("\n")
         .filter((l) => l === encodeURIComponent(s)).length;
+    },
+    warnOnStderr(on) {
+      const flagFile = join(dir, ".warn-stderr");
+      if (on) writeFileSync(flagFile, "");
+      else rmSync(flagFile, { force: true });
     },
   };
 }

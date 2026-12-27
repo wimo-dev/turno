@@ -57,6 +57,31 @@ describe.skipIf(process.platform === "win32")("secret store, against the fake se
     });
   }
 
+  it("takes only a normal exit 1 with no output but GLib warnings for a libsecret miss", async () => {
+    // Some machines print a GLib warning on every secret-tool call; a miss is still exit 1.
+    const bin = sb.write(
+      "warnbin/secret-tool",
+      `#!/bin/sh
+echo "(secret-tool:4242): GLib-GIO-WARNING **: 10:00:00.000: a warning" >&2
+[ -n "$FAKE_LOOKUP_ERROR" ] && echo "secret-tool: Timeout was reached" >&2
+[ -n "$FAKE_STDOUT" ] && echo "partial"
+[ -n "$FAKE_SIGNAL" ] && kill -TERM $$
+exit \${FAKE_EXIT:-1}
+`,
+      0o755,
+    );
+    const env = { ...sb.env, PATH: `${join(bin, "..")}:${sb.env.PATH}` };
+    const get = (extra: Record<string, string> = {}) => secretStore({ ...env, ...extra }, "linux")!.get("turno-test/w");
+    expect(await get()).toBeUndefined();
+    await expect(get({ FAKE_LOOKUP_ERROR: "1" })).rejects.toThrow(
+      /^cannot resolve keychain:turno-test\/w: secret-tool: Timeout was reached$/,
+    );
+    // Another code, a signal or output on stdout, each with nothing but a warning on stderr: an error.
+    await expect(get({ FAKE_EXIT: "2" })).rejects.toThrow(/: secret-tool exited with 2$/);
+    await expect(get({ FAKE_SIGNAL: "1" })).rejects.toThrow(/: secret-tool ended by SIGTERM$/);
+    await expect(get({ FAKE_STDOUT: "1" })).rejects.toThrow(/: secret-tool exited with 1$/);
+  });
+
   it("reports a failed write without the value", async () => {
     const fake = fakeSecretStore(sb);
     fake.failWrites(true);
@@ -380,19 +405,21 @@ describe.skipIf(process.platform === "win32")("TURNO_SECRET_STORE=command:<helpe
     expect(secretStore({ ...env, TURNO_SECRET_STORE: "system" }, "linux")?.kind).not.toBe("command");
   });
 
-  it("reports a helper that fails with its own words, never the value, and a refused write", async () => {
+  it("reports a failing helper by its operation and exit status only, never its output", async () => {
+    // A helper that echoes what it was given (the value, on stdin for set) on stderr and stdout.
     const { env } = helperEnv(`#!/bin/sh
-cat > /dev/null
-echo "permission denied for $2" >&2
-exit 1
+in=$(cat)
+echo "denied: $in" >&2
+echo "denied: $in"
+exit 3
 `);
     const store = secretStore(env, "linux")!;
-    await expect(store.get("api-token")).rejects.toThrow(
-      /cannot resolve keychain:api-token: the secret helper failed \(get\): permission denied for api-token/,
-    );
-    const write = store.set("api-token", VALUE);
-    await expect(write).rejects.toThrow(/the secret helper did not store api-token: permission denied for api-token/);
-    await expect(write).rejects.not.toThrow(/v4l/);
+    const marker = randomBytes(12).toString("hex");
+    const get = await store.get("api-token").catch((e: Error) => e.message);
+    expect(get).toBe("cannot resolve keychain:api-token: the secret helper failed (get): exit 3");
+    const set = await store.set("api-token", `{"password":"${marker}"}`).catch((e: Error) => e.message);
+    expect(set).toBe("the secret helper did not store api-token: exit 3");
+    expect(String(set)).not.toContain(marker);
   });
 
   it("refuses a value it does not understand, a relative path and a missing helper", () => {

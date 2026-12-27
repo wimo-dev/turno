@@ -1,5 +1,5 @@
 import { generateKeyPairSync, randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openBitwardenExport } from "../src/bitwarden-crypto.js";
@@ -13,7 +13,9 @@ import {
   readCredential,
   vaultAdd,
   vaultAddPasskey,
+  vaultItem,
   vaultList,
+  vaultPath,
   vaultTransferIn,
   vaultTransferOut,
   vaultTransferPlan,
@@ -242,5 +244,34 @@ describe("passkey export", () => {
       "https://gist.github.com",
     ]);
     expect(await readCredential("home", "gitlab", opts())).toEqual(before);
+  });
+
+  it("keeps this machine's passkeys when its index no longer lists the site, and leaves an item it cannot read as it is", async () => {
+    await github("work", [passkey("turno work@laptop")]);
+    const here = passkey("turno home@desktop");
+    await github("home", [here]);
+    // The index of "home" lost the site (removed after an error, or written elsewhere).
+    const file = vaultPath("home", sb.env);
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), version: 1, sites: {} }));
+    const { transfer } = await vaultTransferOut("work", opts());
+    expect(await vaultTransferPlan("home", transfer, opts())).toEqual({
+      added: [],
+      replaced: [{ site: "github", keeps: ["turno home@desktop"] }],
+      skipped: [],
+    });
+    expect(await vaultTransferIn("home", transfer, opts())).toMatchObject({
+      replaced: ["github"],
+      kept: ['github: "turno home@desktop"'],
+    });
+    expect((await readCredential("home", "github", opts())).passkeys?.map((p) => p.label)).toEqual([
+      "turno work@laptop",
+      "turno home@desktop",
+    ]);
+    // An item a newer version wrote stays as it is.
+    await store.set(vaultItem("home", "github"), JSON.stringify({ v: 2 }));
+    const note = "github: kept as it is here, this turno-browser cannot read its secret store item";
+    expect((await vaultTransferPlan("home", transfer, opts())).skipped).toEqual([note]);
+    expect((await vaultTransferIn("home", transfer, opts())).skipped).toEqual([note]);
+    expect(await store.get(vaultItem("home", "github"))).toBe(JSON.stringify({ v: 2 }));
   });
 });
