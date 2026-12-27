@@ -49,6 +49,8 @@ if (values.list) {
 
 // Rewrites a report's markdown from its JSON, with the current exclusion notes (no new runs).
 if (values.render) {
+  const md = values.render.replace(/\.json$/i, ".md");
+  if (md === values.render) fail("--render takes a report path ending in .json");
   const rep = JSON.parse(readFileSync(values.render, "utf8"));
   for (const x of rep.subjects) x.excluded = subjectById(x.id).excluded;
   // Reports written before every action call was counted get the count from their recorded steps.
@@ -65,7 +67,7 @@ if (values.render) {
     rep.totals[x.id].actionCalls = calls;
   }
   writeFileSync(values.render, `${JSON.stringify(rep, null, 2)}\n`);
-  writeFileSync(values.render.replace(/\.json$/, ".md"), markdown(rep));
+  writeFileSync(md, markdown(rep));
   log(`compare: rewrote ${values.render} and its .md`);
   process.exit(0);
 }
