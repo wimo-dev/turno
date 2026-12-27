@@ -55,7 +55,16 @@ import {
   runHealthCheck,
   writeHealth,
 } from "./health.js";
-import { AgentCursor, CursorInput, agentName, cursorTools, detach, resolveCursor } from "./agent-cursor.js";
+import {
+  AgentCursor,
+  CursorInput,
+  agentName,
+  cursorTools,
+  detach,
+  presenceCursorOptions,
+  presenceDraws,
+  resolveCursor,
+} from "./agent-cursor.js";
 import { BrowserDrawnCursor } from "./agent-cursor-cdp.js";
 import {
   HumanInput,
@@ -96,6 +105,7 @@ import {
   viewRefusal,
 } from "./live.js";
 import { LiveServer } from "./live-server.js";
+import { Timeline } from "./live-timeline.js";
 import { SidePanel } from "./side-panel.js";
 import { appWindowCommand } from "./cli/app-window.js";
 import { type LastClick, classifyClick, lastClickRefusal, unreadClickRefusal } from "./last-click.js";
@@ -211,6 +221,7 @@ import { type SnapshotForm, compactResultText, compactSnapshot, snapshotForm } f
 import { SnapshotDeltas } from "./snapshot-delta.js";
 import { CallClock, type CallPhase, currentClock, resultTokens, timed, withClock, withLastText } from "./timing.js";
 import { type Tuning, type TuningFlags, resolveTuning } from "./tuning.js";
+import { type Palette, paletteOf } from "./presence.js";
 import { type UiLocale, uiLocale, uiStrings } from "./ui-strings.js";
 import { codeHelper } from "./code-helper.js";
 import { VaultRedaction, vaultHasSites, vaultHostsWithoutTotp, vaultTotpHosts } from "./vault.js";
@@ -909,6 +920,8 @@ interface Running {
   launched: LaunchedBrowser;
   governor: TabGovernor;
   tuning: Tuning;
+  /** The identity's palette (`presence.ts`), shared by every agent session on it. */
+  palette?: Palette;
   /** Attach mode: the file chooser, console log and downloads of each tab (`attach-tabs.ts`). */
   attachTabs?: AttachTabs;
   /** With the low-resource preset: the note for tool results when memory runs low. */
@@ -993,6 +1006,10 @@ type Held = { part?: string; step?: CallPhase; limitMs: number; script?: ScriptP
 
 class SessionBackend extends EventEmitter implements ServerBackend {
   private clientInfo: ClientInfo | undefined;
+  /** The steps of this server's sessions when there is no live view: they say when one looks stuck. */
+  private ownSteps: Timeline | undefined;
+  /** The presence level of the running browser draws in the page (`presenceDraws`): it shows a stuck session. */
+  private showsStuck = false;
   private current: Promise<Running> | undefined;
   /** The backend of the running browser, for the WebMCP tools a page registers. */
   private live: BrowserBackendInstance | undefined;
@@ -1224,6 +1241,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       this.notifier = new Notifier({ enabled: effective.notify.value === true, redactor: this.host.redactor });
       const tuning = resolveTuning(settings, this.host.tuning, effective);
       const locale = uiLocale(settings);
+      const palette = identity ? paletteOf(identity.id, settings?.color) : undefined;
+      this.showsStuck = presenceDraws(tuning.presence);
       // The low-resource preset's idle limit, unless the user set one (`resolveTuning`).
       const config =
         tuning.browserIdleMs === undefined
@@ -1394,6 +1413,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             title,
             locale,
             ...(identity ? { identity: identity.id } : {}),
+            // The palette, the stroke and, at balanced, the edge light; nothing at off (the default).
+            ...presenceCursorOptions(tuning.presence, palette?.colors),
+            ...(liveServer ? { ownOrigin: (origin: string) => liveServer.ownsOrigin(origin) } : {}),
             blocked: (page) => this.dialogIn(page) !== undefined,
             ...(this.host.live ? { onMark: this.host.live.mark.bind(this.host.live) } : {}),
             // A headless Chrome draws for the live view and the side panel, and for no one else: a
@@ -1712,6 +1734,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         launched,
         governor,
         tuning,
+        ...(palette ? { palette } : {}),
         ...(attachTabs ? { attachTabs } : {}),
         ...(tuning.lowResources ? { memory: new MemoryWatch() } : {}),
         ...(idle ? { idle } : {}),
@@ -2500,13 +2523,17 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     trace: GateTrace,
     result: ToolResult,
   ): ToolResult {
-    const live = this.host.live;
-    if (!live || !this.touchesBrowser(name)) return result;
+    if (!this.touchesBrowser(name)) return result;
+    // The live view's timeline, else, at a presence level that draws in the page, one of this
+    // server's own: it says when a session looks stuck. At off (the default) there is none.
+    if (!this.host.live && this.showsStuck && !this.ownSteps) this.ownSteps = new Timeline(this.host.redactor);
+    const timeline = this.host.live?.timeline ?? this.ownSteps;
+    if (!timeline) return result;
     const key = session ?? DIRECT_SESSION;
     const client = this.clients.get(key) ?? this.clientInfo?.clientName;
     const ms = performance.now() - started;
     const timing = currentClock()?.snapshot();
-    live.timeline.call({
+    const entry = timeline.call({
       // When it ended: a call held for the person lands after the hand-back, in order.
       at: at + ms,
       ms,
@@ -2519,6 +2546,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       ...(trace.held ? { held: trace.held } : {}),
       ...(timing ? { timing } : {}),
     });
+    // The page shows what the timeline says: this call's session stuck, none, or another (as was).
+    const now = timeline.stuck;
+    if (this.showsStuck && entry.kind === "call" && (!now || now.session === entry.session)) {
+      const stuck = now ? key : undefined;
+      detach(this.current?.then((running) => running?.cursor?.setStuck(stuck)));
+    }
     return result;
   }
 
@@ -3718,7 +3751,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             .catch(() => {});
         const page = acting();
         const key = session ?? DIRECT_SESSION;
-        await running.cursor?.begin(page, key, this.clients.get(key));
+        await running.cursor?.begin(page, key, this.clients.get(key), options.step);
         const moved = pin ? pinRefusal(pin) : undefined;
         const refused =
           (pending?.refused ? errorResult(pending.refused, json) : undefined) ??
@@ -3877,7 +3910,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
                 ?.bringToFront()
                 .catch(() => {});
             const acted = acting();
-            await running.cursor?.begin(acted, key, this.clients.get(key));
+            await running.cursor?.begin(acted, key, this.clients.get(key), options.step);
             const moved = pin ? pinRefusal(pin) : undefined;
             const refused =
               (pending?.refused ? errorResult(pending.refused, json) : undefined) ??

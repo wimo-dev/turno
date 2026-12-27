@@ -15,9 +15,9 @@ By default Chrome draws it, over the DevTools protocol, with nothing in the page
 
 Both are painted by the browser above the page, like the boxes of Chrome's DevTools, so no script of the page can see them: the page's DOM, its mutation observers and its layout stay as they would be without turno. On the [reputation bench](https://github.com/wimo-dev/turno/tree/main/bench/browser)'s probe page, which records the elements no page script made, the cursor drawn in the page shows up as one element (`turno-agent-cursor`) and Chrome's highlight as none. They show in Chrome's window and in the [live view](/docs/browser/live-view), and the highlight is hidden while `browser_take_screenshot` runs. Next to the page, Chrome's [side panel](/docs/browser/live-view#the-side-panel-in-the-agents-window) lists what the agent does and when it waits for you; it is a page of its own, outside the site's.
 
-It does not show who is at work: no arrow with the agent's name, no badge, no typing bubble. For those, set `cursor` to `on`. When Chrome refuses the protocol calls (an engine without them), the cursor in the page below is drawn instead. Chrome's `Overlay.highlightNode` is not painted into the live view's frames, which is why the highlight is a box at the element's place: if the page moves under it during the action, the box stays where the element was.
+It does not show who is at work: no arrow with the agent's name, no badge, no typing bubble. For those, set `presence` to `visual`. When Chrome refuses the protocol calls (an engine without them), the cursor in the page below is drawn instead. Chrome's `Overlay.highlightNode` is not painted into the live view's frames, which is why the highlight is a box at the element's place: if the page moves under it during the action, the box stays where the element was.
 
-## The cursor in the page (`on`)
+## The cursor in the page (`visual`)
 
 ![A sign-in page with two agent cursors, each with its name and the identity, a ring on the button one of them is about to click, and a badge that says turno, Claude Code at work](/browser-agent-cursor.png)
 
@@ -27,32 +27,67 @@ It does not show who is at work: no arrow with the agent's name, no badge, no ty
 |---|---|
 | An arrow with a pill, like `Claude Code · work` | which agent this is (the MCP client's name) and which identity; it glides to each element the agent acts on |
 | A ring on an element | the target of the action in progress |
+| A short line of light that runs down the page to the ring | the blocks the agent passed over to reach its target, in reading order: at most the last eight before it, never one after it |
 | A ripple | a click just happened there |
 | A bubble by a field | the agent is typing into it |
-| A thin frame with a badge, `turno · Claude Code at work` | an agent is driving this page; `+N` when other sessions are busy too |
+| Light running around the window's edge, in [the identity's color](#the-identitys-color), with a badge, `turno · Claude Code at work` | an agent is driving this page; `+N` when other sessions are busy too |
 
-With [several agents in one browser](/docs/browser/sharing), each session gets its own color and its own cursor. With [human-like input](/docs/browser/actions#human-like-input) on, the arrow follows the real curved path of the pointer. When your system asks for reduced motion, the cursor does not glide.
+With [several agents in one browser](/docs/browser/sharing), each session gets its own cursor in its own color; the edge light is the identity's when there is one. With [human-like input](/docs/browser/actions#human-like-input) on, the arrow follows the real curved path of the pointer. When your system asks for reduced motion, the cursor does not glide, the light stands still and only the ring marks the target.
 
-During a [live view](/docs/browser/live-view) pause the frame turns dashed and the badge says `paused · you have the controls`.
+The line of light starts as the arrow glides, and the action waits no longer for it. With human-like input on, the arrow follows the pointer instead of gliding, and the line runs for 320 ms just after the action's input. An arrow already on the element (a second click on it) gets no line, and an element that has to be scrolled into view first gets the ring alone. The line looks for blocks in short slices, in idle time when the page has some, and on a busy page it asks for one at least every 20 ms; when it cannot find them before it would end, it draws nothing, and the ring shows about 200 ms after the line would have ended (at `balanced`, about half a second after the click starts). At `balanced` it runs only on the first action after each page load whose element is in view and that is not a step, just after the action's input (after the click, after typing's last key), and only if that page is still there; a first action that fails leaves the line to the next one, and a line that found nothing in time still counts as the page's. A route change inside a single-page app is not a new page load. The steps of a batch, a replayed flow or an act run draw no line at any level, only the box. A block is a heading, a paragraph, an image, a field, a button, a link, a list, a table row or the like, the outermost of each nest that does not hold the element, partly in view and smaller than half the window.
+
+When a step needs you (a [person step](/docs/browser/live-view), a last click to confirm), the light turns sun yellow, wider, with a flash as it arrives, and the badge says `your turn`. During a [live view](/docs/browser/live-view) pause the light turns a faint sun and stands still, and the badge says `you have the controls`. Both show at `visual` and `balanced`; at `balanced` they bring the badge, which is otherwise left out, to the step's page even if the agent has not worked in it.
+
+When a session looks stuck (the same call on the same target failed three times in a row, as the [live view](/docs/browser/live-view) timeline counts it), the light on its pages turns red, stops turning and pulses slowly, and the badge says `looks stuck`, until an action of that session works (a read that works does not count), the session fails on another target, or another session looks stuck instead. With reduced motion the red edge stands still and the badge stays.
+
+Between calls the agent is thinking: from a moment after a call until the next one starts, or 20 seconds with none, the light keeps the identity's colors, turns more slowly (once every 24 seconds) and breathes; at `visual` the badge still says the agent is at work. With reduced motion it stands still. The model's screenshot never shows it, even after the last viewer left.
 
 ## When it is drawn
 
-`cursor` in `identity.json` has three values:
+`presence` in `identity.json` says how the agent shows itself. For now it has five values:
 
 | Value | What it does |
 |---|---|
-| `auto` (default) | drawn by Chrome when the browser can be seen: Chrome has a window, or someone has the live view or the side panel open |
-| `on` | the cursor in the page, always drawn |
-| `off` | never drawn: pages are left exactly as they are |
+| `off` (default) | the page is left untouched; Chrome draws its highlight when the browser can be seen: Chrome has a window, or someone has the live view or the side panel open |
+| `auto` | the same as `off` for now: drawn by Chrome while someone can see the browser |
+| `balanced` | Chrome's highlight as with `auto`, and in the page only the light around the window's edge while the agent works and thinks, and the line of light on the first action after each page load |
+| `visual` | the cursor in the page, always drawn |
+| `fast` | never drawn, not even by Chrome |
 
 ```sh
-turno-browser set work --cursor off
+turno-browser set work --presence visual
 turno-browser show work
 ```
 
+The older `cursor` key and `--cursor` flag still work and are deprecated: `on` is `visual`, `off` is `fast`, `auto` is `auto`. `set --cursor` writes the `presence` it stands for and removes `cursor`, and `turno-browser doctor` says which `--presence` replaces a `cursor` left in `identity.json`. When both are in `identity.json`, `presence` wins. On the server, `--presence` comes first, then `--cursor`, then the file.
+
 In a headless Chrome the live view is on by default, but a call that begins while no one has it open draws nothing and measures nothing, so the cursor costs no time there; once someone opens the view, the next call draws it.
 
-`turno-browser-mcp --cursor <mode>` sets it for one server and wins over `identity.json`. It is never drawn in [read mode](/docs/browser/engines#read-mode-lightpanda): Lightpanda lays out no page.
+`turno-browser-mcp --presence <level>` sets it for one server and wins over `identity.json`. It is never drawn in [read mode](/docs/browser/engines#read-mode-lightpanda): Lightpanda lays out no page.
+
+## The identity's color
+
+Each identity has a color: one of six palettes tuned by hand, each the identity's color and its two neighbours on the wheel:
+
+| Name | Color |
+|---|---|
+| `ocean` | `#2457F5` |
+| `fern` | `#0B7A5E` |
+| `violet` | `#7A3FE0` |
+| `orchid` | `#C2267E` |
+| `moss` | `#5A8F14` |
+| `slate` | `#56617A` |
+
+By default it is the palette the identity's id hashes to (32-bit FNV-1a of its UTF-8 bytes, modulo six), so it is the same on every machine. `--color <name>` on `set` or `add` pins one (`color` in `identity.json`), and `--color ""` goes back to the hashed one:
+
+```sh
+turno-browser set work --color fern
+turno-browser set work --color ""
+```
+
+With `presence` set to `visual` or `balanced` the light around the window's edge is the palette's three colors. The arrows keep a color for each agent session. Chrome's own pages, the side panel and the live view never get the light or the cursor.
+
+`turno-browser show` and `status --json` give the palette and whether it is pinned.
 
 ## Out of the model's view
 
@@ -60,4 +95,4 @@ The cursor in the page is drawn in a closed shadow root that is `aria-hidden`, i
 
 ## What it costs
 
-The cursor in the page (`on`) is an extra element on the page, and a script of the page can notice it. The default adds nothing to the page; `off` does not draw at all.
+The cursor in the page (`visual`) and the edge light of `balanced` are an extra element on the page, and a script of the page can notice it. The default adds nothing to the page; `fast` does not draw at all.

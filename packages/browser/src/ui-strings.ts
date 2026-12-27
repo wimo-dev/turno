@@ -241,7 +241,12 @@ export interface UiStrings {
     working: string;
     /** `{name}`: the agent's name. */
     workingAs: string;
+    /** The person took the browser (a live view pause). */
     paused: string;
+    /** A step waits for the person. */
+    yourTurn: string;
+    /** The same call on the same target failed again and again. */
+    stuck: string;
   };
   /** The page a login opens without --url (`login.ts`). `{id}`: the identity; `{command}`: the login command. */
   welcome: {
@@ -504,7 +509,9 @@ export const UI_STRINGS: Record<UiLocale, UiStrings> = {
       agent: "Agent",
       working: "turno · agent at work",
       workingAs: "turno · {name} at work",
-      paused: "paused · you have the controls",
+      paused: "you have the controls",
+      yourTurn: "your turn",
+      stuck: "looks stuck",
     },
     welcome: {
       title: "Sign in: {id}",
@@ -773,7 +780,9 @@ export const UI_STRINGS: Record<UiLocale, UiStrings> = {
       agent: "Agente",
       working: "turno · agente trabajando",
       workingAs: "turno · {name} trabajando",
-      paused: "En pausa · tú tienes el control",
+      paused: "tú tienes el control",
+      yourTurn: "te toca",
+      stuck: "parece atorado",
     },
     welcome: {
       title: "Inicia sesión: {id}",

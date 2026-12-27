@@ -95,7 +95,7 @@ const PAGE = `<title>cursor</title>
 #edge { position: absolute; right: 4px; top: 320px; width: 70px; height: 32px }</style>
 <input id="name" aria-label="Your name"><button id="go">Sign in</button><button id="edge">Help</button>
 <script>
-  const log = { clicks: 0, hosts: 0, visibility: [] };
+  const log = { clicks: 0, hosts: 0, visibility: [], animations: 0 };
   // Kept in a data attribute: the observer below watches only children and style.
   const save = () => { document.body.dataset.log = JSON.stringify(log); };
   document.getElementById("go").addEventListener("click", () => { log.clicks++; save(); });
@@ -106,6 +106,8 @@ const PAGE = `<title>cursor</title>
     }
     save();
   }).observe(document.documentElement, { childList: true, attributes: true, attributeFilter: ["style"], subtree: true });
+  // The most animations the page's own script ever sees: the light's are not its to see.
+  setInterval(() => { const n = document.getAnimations().length; if (n > log.animations) { log.animations = n; save(); } }, 50);
   save();
 </script>`;
 
@@ -123,6 +125,7 @@ interface PageLog {
   clicks: number;
   hosts: number;
   visibility: string[];
+  animations: number;
 }
 
 const pageLog = (client: Client) => evaluate<PageLog>(client, "() => JSON.parse(document.body.dataset.log)");
@@ -211,6 +214,95 @@ describe.skipIf(reason !== undefined)(
       expect(text).not.toMatch(/turno|at work|Cursor Test Agent/);
     });
 
+    it("lights the window's edge in the identity's palette, turning while the agent works", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("lit", sb.env);
+      writeIdentitySettings("lit", { color: "fern" }, sb.env);
+      const client = await start("lit", ["--cursor", "on"]);
+      await call(client, "browser_navigate", { url: web.url });
+      // browser_evaluate is itself a call: once its batch has reached the page, the light is on and
+      // turns, unless the system asks for reduced motion (a Windows runner can), where it stands still.
+      type Light = { colors: string[]; on: boolean; reduced: boolean; turning: string };
+      const read = () =>
+        evaluate<Light | null>(
+          client,
+          "() => { const p = window.__turnoAgentCursor; if (!p) return null; const s = p.halo.style; return { colors: [1, 2, 3].map((i) => s.getPropertyValue('--l' + i)), on: p.shell.classList.contains('on'), reduced: p.reduced, turning: p.turn?.playState ?? 'none' }; }",
+        );
+      let light = await read();
+      for (let i = 0; i < 10 && !light?.on; i++) light = await read();
+      expect(light?.on).toBe(true);
+      expect(light?.colors).toEqual(["#0B7A5E", "#2EA8C9", "#8FD66A"]);
+      expect(light?.turning).toBe(light?.reduced ? "none" : "running");
+      expect((await pageLog(client)).animations).toBe(0);
+    });
+
+    it("turns the light red with the words when the same call fails again and again, until one works", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const client = await start("stuck", ["--cursor", "on"]);
+      await call(client, "browser_navigate", { url: web.url });
+      type Seen = { stuck: boolean; badge: string } | null;
+      const seen = () =>
+        evaluate<Seen>(
+          client,
+          "() => { const p = window.__turnoAgentCursor; return p ? { stuck: p.shell.classList.contains('stuck'), badge: p.badgeText.textContent } : null; }",
+        );
+      // The same click on the same element fails three times (STUCK_AFTER): the session looks stuck.
+      // Nothing reads the page in between, as browser_evaluate is a call that works.
+      for (let i = 0; i < 3; i++) {
+        const res = await client.callTool({ name: "browser_click", arguments: { element: "Gone", target: "e9999" } });
+        expect(res.isError).toBe(true);
+      }
+      expect(await seen()).toEqual({ stuck: true, badge: "looks stuck" });
+      // That read was itself a call of the session that worked: the light is the agent's again.
+      expect((await seen())?.stuck).toBe(false);
+    });
+
+    it("strokes down to a click's target at presence visual, never in a batch's steps, and adds nothing at fast", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const client = await start("stroke", ["--presence", "visual"]);
+      // A Windows runner can ask for reduced motion, which draws no stroke.
+      await call(client, "browser_emulate_media", { reducedMotion: "no-preference" });
+      await call(client, "browser_navigate", { url: web.url });
+      const strokes = () => evaluate<number | null>(client, "() => window.__turnoAgentCursor?.strokes ?? null");
+      await call(client, "browser_click", { element: "Sign in", target: "#go" });
+      expect(await strokes()).toBe(1);
+      const steps = [
+        { tool: "browser_click", arguments: { target: "#edge" } },
+        { tool: "browser_click", arguments: { target: "#go" } },
+      ];
+      await call(client, "browser_batch", { actions: steps });
+      expect(await strokes()).toBe(1);
+      await call(client, "browser_click", { element: "Help", target: "#edge" });
+      expect(await strokes()).toBe(2);
+      const fast = await start("still", ["--presence", "fast"]);
+      await call(fast, "browser_navigate", { url: web.url });
+      await call(fast, "browser_click", { element: "Sign in", target: "#go" });
+      expect(await evaluate<boolean>(fast, "() => '__turnoAgentCursor' in window")).toBe(false);
+    });
+
+    it("strokes no step of a batch with one session at a time too", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("lone", sb.env);
+      writeIdentitySettings("lone", { sharing: "session" }, sb.env);
+      const client = await start("lone", ["--presence", "visual"]);
+      await call(client, "browser_emulate_media", { reducedMotion: "no-preference" });
+      await call(client, "browser_navigate", { url: web.url });
+      const strokes = () => evaluate<number | null>(client, "() => window.__turnoAgentCursor?.strokes ?? null");
+      const steps = [
+        { tool: "browser_click", arguments: { target: "#edge" } },
+        { tool: "browser_click", arguments: { target: "#go" } },
+      ];
+      await call(client, "browser_batch", { actions: steps });
+      expect(await strokes()).toBe(0);
+      // Away from the batch's last target, so the arrow glides.
+      await call(client, "browser_click", { element: "Help", target: "#edge" });
+      expect(await strokes()).toBe(1);
+    });
+
     it("hides the overlay while the model's screenshot is taken, then shows it again", async () => {
       const web = await site();
       onTestFinished(() => web.close());
@@ -239,7 +331,7 @@ describe.skipIf(reason !== undefined)(
         const snapshot = await call(client, "browser_snapshot");
         await call(client, "browser_click", { element: "Sign in", target: refOf(snapshot, "Sign in") });
         const log = await pageLog(client);
-        expect(log).toEqual({ clicks: 1, hosts: 0, visibility: [] });
+        expect(log).toEqual({ clicks: 1, hosts: 0, visibility: [], animations: 0 });
         expect(await overlayState(client)).toBeNull();
         expect(await evaluate<boolean>(client, "() => document.querySelector('turno-agent-cursor') === null")).toBe(
           true,

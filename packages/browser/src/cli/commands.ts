@@ -17,6 +17,7 @@ import {
   str,
   style,
 } from "turno-core/cli";
+import { PALETTE_NAMES } from "../presence.js";
 import { isAbsolute, parse } from "node:path";
 import { browserPaths, tildify } from "turno-core/paths";
 import { execCommand } from "../agent-mcp.js";
@@ -156,6 +157,7 @@ function add(c: Ctx, args: string[], io: Io): number {
   const id = checkId(c, p.positionals[0], "add");
   ident.refuseAgentProxy(p, io.env);
   const settings = ident.settingsPatch(p);
+  ident.warnCursor(p, io);
   const pick = settings.browser === undefined && !settings.engine ? ident.defaultBrowser(c, id, io.env) : undefined;
   if (pick?.browser) settings.browser = pick.browser;
   // A person at a terminal gets the choices that are theirs to make: never on an existing identity.
@@ -266,8 +268,8 @@ new, and what it leaves out and why:
     one never removes it)
 It asks first (or needs --yes) when the identity exists, and when a change sends data elsewhere,
 lets the agent do more or shows you less of it (lastClick, proxy, act, live, record, policy,
-sharing, and sidePanel or notify false, cursor off), even for a new identity; those values are
-shown whole.
+sharing, sidePanel or notify false, presence fast and cursor off), even for a new identity; those
+values are shown whole.
 
 An export made with --with-vault restores the vault last, into this machine's secret store. A
 site already here takes the export's username, password and TOTP secret, keeps its own origins
@@ -675,6 +677,7 @@ function subcommands(c: Ctx): Record<string, Sub> {
       synopsis:
         "<id> [--timezone <zone>] [--locale <tag>] [--languages <tag,...>] [--region <CC>] [--health-url <url> --health-text <text>] [--browser <name|path>] [--dry-run]",
       flags: ["--dry-run", ...ident.SETTINGS_FLAG_NAMES],
+      values: PALETTE_VALUES,
       run: run("add"),
     },
     ...(c.host.serve
@@ -700,6 +703,7 @@ function subcommands(c: Ctx): Record<string, Sub> {
       synopsis: `<id> ${ident.SET_SYNOPSIS}`,
       details: ident.setDetails(c.names),
       flags: ident.SET_FLAG_NAMES,
+      values: PALETTE_VALUES,
       json: ident.SET_JSON,
       run: run("set"),
     },
@@ -915,6 +919,9 @@ The live view's Hand back button does the same.`,
     },
   };
 }
+
+/** The palettes `--color` takes in add and set, for a host's shell completion. */
+const PALETTE_VALUES = { "--color": PALETTE_NAMES };
 
 /** The identity commands for one host. */
 export interface BrowserCli {

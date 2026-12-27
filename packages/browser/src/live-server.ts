@@ -721,6 +721,11 @@ export class LiveServer implements BrowserWatch {
 
   // HTTP.
 
+  /** Whether `origin` is this server's own (the live view): the agent cursor stays off it. */
+  ownsOrigin(origin: string): boolean {
+    return this.port > 0 && (origin === `http://127.0.0.1:${this.port}` || origin === `http://localhost:${this.port}`);
+  }
+
   private hostOk(req: IncomingMessage): boolean {
     const host = (req.headers.host ?? "").toLowerCase();
     return host === `127.0.0.1:${this.port}` || host === `localhost:${this.port}`;

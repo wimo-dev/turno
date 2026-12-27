@@ -8,6 +8,7 @@ import {
 } from "./agent-cursor-overlay.js";
 import { HUMANIZED_TOOLS, overlay as override } from "./human-input.js";
 import type { HumanCue, MarkKind } from "./live-effects.js";
+import type { PresenceLevel } from "./presence.js";
 import type { CursorMode } from "./settings.js";
 import { type UiLocale, uiStrings } from "./ui-strings.js";
 import type { UpstreamTool } from "./upstream.js";
@@ -17,8 +18,8 @@ import type { UpstreamTool } from "./upstream.js";
  * `agent-cursor-cdp.ts`): while an agent drives a browser someone can see (a headed Chrome
  * window, or any browser with the live view on), each page shows who is at work and where. A Figma-like
  * arrow with the agent's name glides to each element it acts on, a ring marks the element, a
- * click leaves a ripple, a field being typed into gets a typing bubble, and a thin frame with a
- * badge ("turno · Claude Code at work", "paused · you have the controls") goes around the page
+ * click leaves a ripple, a field being typed into gets a typing bubble, and light around the
+ * window's edge with a badge ("turno · Claude Code at work", "your turn", "you have the controls") goes around the page
  * while calls run. Several agent sessions on one identity's Chrome (`"sharing": "tabs"`) each
  * get a cursor and a color of their own.
  *
@@ -74,6 +75,13 @@ export interface Point {
   y: number;
 }
 
+/** A stroke that searches down to `box` over `ms` (`agent-cursor-overlay.ts`), in document `doc`. */
+export interface Seek {
+  box: OverlayBox;
+  ms: number;
+  doc?: number;
+}
+
 /** How long the arrow takes from `from` to `to`: a short base plus the distance, capped. */
 export function glideMs(from: Point | undefined, to: Point, max: number = MAX_GLIDE_MS): number {
   if (max <= 0) return 0;
@@ -81,6 +89,66 @@ export function glideMs(from: Point | undefined, to: Point, max: number = MAX_GL
   const d = Math.hypot(to.x - from.x, to.y - from.y);
   if (d < 2) return 0;
   return Math.round(Math.min(max, 140 + d * 0.35));
+}
+
+/**
+ * When the stroke that searches down to the target runs (`presence`): on every action at
+ * `visual`, on the first action of each document at `balanced`.
+ */
+export type StrokeMode = "every" | "first";
+
+/** The stroke each level runs: every action at `visual`, each page load's first at `balanced`. */
+export function strokeModeOf(level: "visual" | "balanced"): StrokeMode {
+  return level === "visual" ? "every" : "first";
+}
+
+/** Whether a level draws anything of its own in the page (the edge light, the stroke, the stuck state). */
+export function presenceDraws(level: PresenceLevel): level is "visual" | "balanced" {
+  return level === "visual" || level === "balanced";
+}
+
+/**
+ * What a level adds to the agent cursor's options: at `visual` and `balanced`, the palette, the
+ * stroke and, at `balanced`, the edge light next to Chrome's highlight. Nothing at `off` (the
+ * default), `auto` or `fast`: the cursor runs as it did before presence.
+ */
+export function presenceCursorOptions(
+  level: PresenceLevel,
+  palette?: readonly [string, string, string],
+): Pick<AgentCursorOptions, "palette" | "light" | "stroke"> {
+  if (!presenceDraws(level)) return {};
+  return {
+    ...(palette ? { palette } : {}),
+    ...(level === "balanced" ? { light: true } : {}),
+    stroke: strokeModeOf(level),
+  };
+}
+
+/**
+ * How long a stroke that goes just after the action's input runs: a document's first at
+ * `balanced`, and at `visual` one whose arrow followed humanize's path instead of gliding.
+ */
+export const FIRST_STROKE_MS = 320;
+
+/** The shortest a stroke runs, so that it reads as a line rather than a blink. */
+const STROKE_MIN_MS = 260;
+
+/**
+ * How long the stroke runs for one action, 0 for none. At `every` it starts with the arrow's
+ * glide and lasts as long, at least `STROKE_MIN_MS`: the action waits only for the glide, as
+ * before, and a short glide's stroke finishes while the action goes on. An arrow already on the
+ * target gets no stroke; one that `followed` humanize's path there gets `FIRST_STROKE_MS`. At
+ * `first` it runs on a document's first action only. Reduced motion, and the steps of a batch, a
+ * replay or an act run, get none: the box alone.
+ */
+export function strokeMs(
+  mode: StrokeMode | undefined,
+  a: { glide: number; reduced: boolean; step?: boolean; first?: boolean; followed?: boolean },
+): number {
+  if (!mode || a.reduced || a.step) return 0;
+  if (mode === "first") return a.first ? FIRST_STROKE_MS : 0;
+  if (a.followed) return FIRST_STROKE_MS;
+  return a.glide <= 0 ? 0 : Math.max(STROKE_MIN_MS, a.glide);
 }
 
 /** The center of a box. */
@@ -157,8 +225,22 @@ export interface AgentCursorOptions {
    * alone, or the call that answers the dialog would wait on its own page.
    */
   blocked?: (page: Page) => boolean;
+  /** The identity's palette (`presence.ts`): the edge light's colors. Without it, the agent's color. */
+  palette?: readonly [string, string, string];
+  /**
+   * The cursor Chrome draws (`BrowserDrawnCursor`) also puts the edge light in the page, and nothing
+   * else of the overlay: `presence: balanced`.
+   */
+  light?: boolean;
+  /**
+   * A page of turno's own (the live view): the overlay never goes on it. Chrome's own pages and
+   * extension pages are left alone without it (`ownPage`).
+   */
+  ownOrigin?: (origin: string) => boolean;
   /** Told each mark the cursor makes on a page (the live view draws it); `key` is the session. */
   onMark?: (page: Page, key: string, mark: CursorMark) => void;
+  /** When the stroke that searches down to the target runs (`strokeMs`); without it, never. */
+  stroke?: StrokeMode;
   /**
    * Whether someone can see the cursor now, read when each call begins. Without it the cursor
    * always draws (`on`, and a browser with a window). A call that begins while it says no draws
@@ -169,9 +251,58 @@ export interface AgentCursorOptions {
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** Chrome's own pages, its extensions' (the side panel) and DevTools: no overlay goes on them. */
+const OWN_SCHEMES = new Set([
+  "chrome:",
+  "chrome-error:",
+  "chrome-extension:",
+  "chrome-search:",
+  "chrome-untrusted:",
+  "devtools:",
+  "edge:",
+  "view-source:",
+]);
+
+/** Whether `url` is a page the overlay leaves alone: one of Chrome's, or of turno's (`ownOrigin`). */
+export function ownPage(url: string, ownOrigin?: (origin: string) => boolean): boolean {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  return OWN_SCHEMES.has(u.protocol) || (ownOrigin?.(u.origin) ?? false);
+}
+
+/** Whether `page` is one the overlay leaves alone (`ownPage`); a page whose URL cannot be read is not. */
+export function onOwnPage(page: Page, ownOrigin?: (origin: string) => boolean): boolean {
+  try {
+    return ownPage(page.url(), ownOrigin);
+  } catch {
+    return false;
+  }
+}
+
 /** Lets a drawing step go on by itself: nothing waits for it, and a failure of it is not the call's. */
 export function detach(step: Promise<unknown> | undefined): void {
   step?.catch(() => {});
+}
+
+/**
+ * Shows or hides the layer the page already has, and nothing else: no words, no state, and no
+ * layer built in a document that has none (the page navigated since it was drawn).
+ */
+async function shownOnly(page: Page, on: boolean): Promise<void> {
+  if (page.isClosed()) return;
+  await page
+    .evaluate((on) => {
+      const p = (window as unknown as Record<string, { visible: boolean; host: HTMLElement } | undefined>)
+        .__turnoAgentCursor;
+      if (!p) return;
+      p.visible = on;
+      p.host.style.setProperty("visibility", on ? "visible" : "hidden", "important");
+    }, on)
+    .catch(() => {});
 }
 
 /** The agent cursor of one running browser: its actors and what each page shows. */
@@ -186,10 +317,21 @@ export class AgentCursor {
   private readonly maxGlideMs: number;
   private lastKey = "";
   private paused = false;
+  /** The pause is a person step's: the light and the badge say it is their turn. */
+  private yours = false;
+  /** The session that looks stuck now, as the step timeline says (`live-timeline.ts`). */
+  private stuck: string | undefined;
   /** The sessions whose call in flight began with no one watching: they draw nothing. */
   private readonly quiet = new Set<string>();
   /** The sessions with a call in flight on this browser, whatever their page. */
   private readonly busy = new Set<string>();
+  /**
+   * The sessions whose call in flight is a step of a batch, a replay or an act run: no stroke. The
+   * batch's own call begins first, as no step, and its steps then add the key.
+   */
+  private readonly steps = new Set<string>();
+  /** The document of each page that a stroke ran on (its `doc`). */
+  private readonly stroked = new WeakMap<Page, number>();
   /** The pages the overlay has been on, so a call starting elsewhere updates their badge. */
   private readonly pages = new Set<Page>();
   /** The badge's words, and the name of an agent that sent none. */
@@ -253,6 +395,11 @@ export class AgentCursor {
     return this.reports.get(page);
   }
 
+  /** Whether the overlay is in `page` already (it has answered a batch). */
+  protected hasOverlay(page: Page): boolean {
+    return this.reports.has(page);
+  }
+
   /**
    * Sends commands to the page's overlay, with the actor and the arrow's last place first, so a
    * document the overlay has not been on yet shows the same thing. Never throws: a page that
@@ -266,15 +413,21 @@ export class AgentCursor {
     if (page.isClosed() || this.options.blocked?.(page) || this.isQuiet(key)) return undefined;
     // The direct session's key is "" (`DIRECT_SESSION`): every key, that one too, is an actor.
     const a = this.actor(key);
-    const { working, workingAs, paused } = this.text;
+    const { working, workingAs, paused, yourTurn, stuck } = this.text;
     const prelude: OverlayCommand[] = [
-      { op: "text", text: { working, workingAs, paused } },
+      { op: "text", text: { working, workingAs, paused, yourTurn, stuck } },
       { op: "actor", key, label: a.label, name: a.name, color: a.color },
+      ...(this.options.palette ? [{ op: "light" as const, colors: this.options.palette }] : []),
     ];
     const at = this.pointOf(page, key);
     if (at) prelude.push({ op: "move", key, x: at.x, y: at.y, ms: 0 });
-    prelude.push({ op: "paused", on: this.paused }, { op: "others", n: this.othersThan(key) });
+    prelude.push(
+      { op: "paused", on: this.paused, yours: this.yours },
+      { op: "stuck", on: this.stuck === key },
+      { op: "others", n: this.othersThan(key) },
+    );
     try {
+      if (onOwnPage(page, this.options.ownOrigin)) return undefined;
       const report = await page.evaluate(cursorOverlay, [...prelude, ...commands]);
       this.reports.set(page, report);
       this.pages.add(page);
@@ -312,12 +465,15 @@ export class AgentCursor {
   }
 
   /**
-   * A call of session `key` begins on this page: the frame and badge come on. `client` names the
-   * session's own agent when the call said it.
+   * A call of session `key` begins on this page: the light and badge come on. `client` names the
+   * session's own agent when the call said it; `step`: the call is a step of a batch, a replay or
+   * an act run.
    */
-  async begin(page: Page | undefined, key: string, client?: string): Promise<void> {
+  async begin(page: Page | undefined, key: string, client?: string, step = false): Promise<void> {
     this.actor(key, client);
     this.busy.add(key);
+    if (step) this.steps.add(key);
+    else this.steps.delete(key);
     // Read at every call, so a viewer that connects mid-session gets the cursor from the next call on.
     const draws = this.options.watched?.() !== false;
     if (draws) this.quiet.delete(key);
@@ -330,7 +486,7 @@ export class AgentCursor {
     if (draws) await this.send(page, [{ op: "busy", key, on: true }], key);
   }
 
-  /** The call ended (on this page, which may be a new one): the frame fades after a moment. */
+  /** The call ended (on this page, which may be a new one): the agent thinks, then the light fades. */
   async end(page: Page | undefined, key: string, failed = false): Promise<void> {
     this.busy.delete(key);
     this.recount(page);
@@ -341,16 +497,48 @@ export class AgentCursor {
     await this.send(page, [{ op: "busy", key, on: false, ...(failed ? { failed } : {}) }], key);
   }
 
-  /** Glides the arrow to `to` and waits for it to arrive. */
-  async glideTo(page: Page, to: Point): Promise<void> {
-    if (!this.draws(page)) return;
-    const key = this.ownerOf(page);
+  /** How long the arrow of the session acting on this page takes to `to` (`glideMs`). */
+  glideFor(page: Page, to: Point): number {
+    return this.reports.get(page)?.reducedMotion ? 0 : glideMs(this.pointOf(page), to, this.maxGlideMs);
+  }
+
+  /**
+   * How long the stroke runs for an action on this page whose arrow glides `glide` ms (`strokeMs`),
+   * and the document is marked stroked as soon as one is due, so a second action of the same call
+   * does not stroke it again before the page has answered (`unstroke` takes the mark back).
+   */
+  strokeFor(page: Page, glide: number, followed = false): number {
     const report = this.reports.get(page);
-    const ms = report?.reducedMotion ? 0 : glideMs(this.pointOf(page, key), to, this.maxGlideMs);
+    const step = this.steps.has(this.ownerOf(page));
+    const doc = report?.state.doc ?? -1;
+    const first = this.stroked.get(page) !== doc;
+    const reduced = report?.reducedMotion ?? false;
+    const ms = strokeMs(this.options.stroke, { glide, reduced, step, first, followed });
+    if (ms > 0) this.stroked.set(page, doc);
+    return ms;
+  }
+
+  /** Takes back the mark of `strokeFor` when the action failed before its stroke went. */
+  unstroke(page: Page): void {
+    this.stroked.delete(page);
+  }
+
+  /**
+   * Glides the arrow to `to` and waits for it to arrive. With `seek`, the stroke searches down to
+   * its box meanwhile: in the same batch, so the page looks for the blocks only once that batch
+   * has answered and the wait has begun. False when it did not glide (and sent no stroke): no
+   * arrow, reduced motion, or no glide at all.
+   */
+  async glideTo(page: Page, to: Point, seek?: Seek): Promise<boolean> {
+    if (!this.draws(page)) return false;
+    const key = this.ownerOf(page);
+    const ms = this.glideFor(page, to);
+    const stroke: OverlayCommand[] = seek && ms > 0 ? [{ op: "stroke", key, ...seek }] : [];
     // Sent from the last place (the batch's prelude puts the arrow there), then remembered.
-    await this.send(page, [{ op: "move", key, x: to.x, y: to.y, ms }], key);
+    await this.send(page, [{ op: "move", key, x: to.x, y: to.y, ms }, ...stroke], key);
     this.remember(page, key, to);
     if (ms > 0) await this.sleep(ms);
+    return ms > 0;
   }
 
   /** Moves the arrow along with a pointer path someone else plays (humanize): a short ease per step. */
@@ -377,11 +565,20 @@ export class AgentCursor {
     this.options.onMark(page, key, report?.scroll ? { ...mark, scroll: report.scroll } : mark);
   }
 
-  /** Rings the target of an action of this kind (null takes the ring away). */
-  async ring(page: Page, box: OverlayBox | null, kind?: "click" | "hover" | "type" | "drag"): Promise<void> {
+  /** The stroke alone, searching down to its box (`agent-cursor-overlay.ts`). */
+  async seek(page: Page, seek: Seek): Promise<void> {
+    if (this.draws(page)) await this.send(page, [{ op: "stroke", key: this.ownerOf(page), ...seek }]);
+  }
+
+  /**
+   * Rings the target of an action of this kind (null takes the ring away). `after`: it waits for
+   * a stroke to land on it, at most that many ms.
+   */
+  async ring(page: Page, box: OverlayBox | null, kind?: "click" | "hover" | "type" | "drag", after = 0): Promise<void> {
     if (!this.draws(page)) return;
     const key = this.ownerOf(page);
-    const report = await this.send(page, [{ op: "ring", key, box, ...(kind ? { kind } : {}) }], key);
+    const ring = { op: "ring" as const, key, box, ...(kind ? { kind } : {}), ...(after > 0 ? { after } : {}) };
+    const report = await this.send(page, [ring], key);
     if (box) this.marked(page, key, { mark: kind === "drag" ? "drag" : "box", box }, report);
   }
 
@@ -400,22 +597,50 @@ export class AgentCursor {
   }
 
   /**
-   * A pause: every page says the user has the controls. `cue` is the person step it is for, when
-   * it is one (the Chrome-drawn cursor marks its target).
+   * A pause: every page says the person has the browser. `cue` is the person step it is for, when
+   * it is one: then it is their turn (the Chrome-drawn cursor also marks the step's target);
+   * without it they took the controls.
    */
-  async setPaused(pages: readonly Page[], on: boolean, _cue?: HumanCue): Promise<void> {
+  async setPaused(pages: readonly Page[], on: boolean, cue?: HumanCue): Promise<void> {
     this.paused = on;
+    this.yours = on && cue !== undefined;
     await Promise.all(pages.map((page) => this.send(page, [])));
+  }
+
+  /**
+   * The session that looks stuck now (`undefined`: none). Every page of the session that was and of
+   * the one that is says so: their light and badge.
+   */
+  async setStuck(key: string | undefined): Promise<void> {
+    const was = this.stuck;
+    if (was === key) return;
+    this.stuck = key;
+    const pages = [...this.pages].filter((page) => {
+      if (page.isClosed()) return false;
+      const owner = this.ownerOf(page);
+      return owner === was || owner === key;
+    });
+    await Promise.all(pages.map((page) => this.send(page, [], this.ownerOf(page))));
   }
 
   /** Runs `fn` with the page's overlay hidden: the model's screenshot shows the page alone. */
   async hiddenDuring<T>(page: Page | undefined, fn: () => Promise<T>): Promise<T> {
-    if (!page || !this.draws(page) || !this.reports.has(page)) return await fn();
-    await this.send(page, [{ op: "visible", on: false }]);
+    if (!page || !this.reports.has(page)) return await fn();
+    // A page drawn while someone watched may still show the light (thinking lasts 20 s) after the
+    // viewer left: it is hidden for the shot all the same, and nothing else reaches it.
+    const quiet = !this.draws(page);
+    // As `send` does: a page a dialog holds (its renderer would not answer) or one of the browser's
+    // own is left alone.
+    const untouched = () => this.options.blocked?.(page) === true || onOwnPage(page, this.options.ownOrigin);
+    const shown = async (on: boolean) => {
+      if (!quiet) await this.send(page, [{ op: "visible", on }]);
+      else if (!untouched()) await shownOnly(page, on);
+    };
+    await shown(false);
     try {
       return await fn();
     } finally {
-      await this.send(page, [{ op: "visible", on: true }]);
+      await shown(true);
     }
   }
 }
@@ -503,18 +728,33 @@ export class CursorInput {
       return await run();
     }
     const followed = this.followed(page);
+    let late: Seek | undefined;
     let box = await this.boxOf(locator);
     const view = c.reportOf(page) ?? (await c.send(page, []));
     if (box && view && !inView(box, view)) box = null; // Playwright scrolls it in: mark it after
     if (box) {
       this.marked.set(page, box);
-      detach(c.ring(page, box, kind));
-      if (!followed) await c.glideTo(page, centerOf(box));
+      const center = centerOf(box);
+      // The stroke starts with the glide, and the ring shows as it lands (at most 200 ms after it
+      // ends); an arrow that followed humanize's path had its wait already.
+      const ms = c.strokeFor(page, followed ? 0 : c.glideFor(page, center), followed);
+      detach(c.ring(page, box, kind, ms > 0 ? ms + 200 : 0));
+      // The document the stroke is for: a click that loads another page leaves it, and that page drops it.
+      const doc = c.reportOf(page)?.state.doc;
+      const seek = ms > 0 ? { box, ms, ...(doc ? { doc } : {}) } : undefined;
+      // With no glide to start with (no arrow, or one that followed humanize's path), the stroke
+      // goes once the action's input is in, so the action never waits on it.
+      if (followed || !(await c.glideTo(page, center, seek))) late = seek;
       if (kind === "type") detach(c.typing(page, box));
       if (kind === "click" && !followed) detach(c.ripple(page, centerOf(box)));
     }
     try {
-      const result = await run();
+      // A failed action leaves the page's stroke to the next one.
+      const result = await run().catch((e: unknown) => {
+        if (late) c.unstroke(page);
+        throw e;
+      });
+      if (late) detach(c.seek(page, late));
       if (kind === "drag" && to) {
         const end = await this.boxOf(to, 200);
         if (end) {

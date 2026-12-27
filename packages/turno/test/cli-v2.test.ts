@@ -244,6 +244,9 @@ describe("completion", () => {
     expect(await complete(["exhausted", "p"], sb.env)).toEqual(["personal"]);
     expect(await complete(["profile", "add", "lab", "--c"], sb.env)).toEqual(["--color"]);
     expect(await complete(["profile", "add", "lab", "--browser", ""], sb.env)).toEqual(["chrome", "default"]);
+    // A browser identity's --color is its palette, not a status line color.
+    expect(await complete(["identity", "set", "browser:w", "--color", "o"], sb.env)).toEqual(["ocean", "orchid"]);
+    expect(await complete(["profile", "add", "lab", "--color", "o"], sb.env)).not.toContain("ocean");
     expect(await complete(["profile", "assign", ""], sb.env)).toEqual([":dir"]);
     expect(await complete(["run", ""], sb.env)).toEqual(["personal", "work", "auto"]);
     expect(await complete(["config", "set", "profiles.w"], sb.env)).toEqual([

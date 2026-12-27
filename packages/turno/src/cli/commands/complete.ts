@@ -100,6 +100,8 @@ export async function complete(words: string[], env: NodeJS.ProcessEnv): Promise
     args = args.slice(1);
   }
   const prev = before[before.length - 1]!;
+  const own = comp.values?.[prev];
+  if (own && comp.flags?.includes(prev)) return match([...own]);
   const flagValue = FLAG_VALUES[prev];
   if (flagValue && comp.flags?.includes(prev)) return match(await values(flagValue, env));
   if (cur.startsWith("-")) return match(comp.flags ?? []);

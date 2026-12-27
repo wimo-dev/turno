@@ -6,15 +6,20 @@ import {
   AgentCursor,
   CURSOR_COLORS,
   CursorInput,
+  FIRST_STROKE_MS,
+  strokeModeOf,
   agentName,
   MAX_GLIDE_MS,
   centerOf,
   cursorLabel,
   glideMs,
   inView,
+  ownPage,
   resolveCursor,
+  strokeMs,
 } from "../src/agent-cursor.js";
 import { extractTuning } from "../src/argv.js";
+import { cursorModeOf } from "../src/presence.js";
 import { CLIENT_META_KEY, clientFromMeta } from "../src/session.js";
 import { readIdentitySettings, writeIdentitySettings } from "../src/settings.js";
 import { resolveTuning } from "../src/tuning.js";
@@ -90,18 +95,32 @@ describe("the glide and the geometry", () => {
 });
 
 /** A page that records what the cursor sends it, and answers like the overlay. */
-function fakePage(report: Partial<OverlayReport> = {}) {
+function fakePage(report: Partial<OverlayReport> = {}, url = "https://example.test/") {
   const batches: OverlayCommand[][] = [];
   let closed = false;
   const page = {
     isClosed: () => closed,
+    url: () => url,
     evaluate: async (_fn: unknown, commands: OverlayCommand[]) => {
       batches.push(commands);
       return {
         reducedMotion: false,
         width: 1200,
         height: 800,
-        state: { connected: true, visible: true, busy: false, paused: false, badge: "", cursors: [] },
+        state: {
+          connected: true,
+          visible: true,
+          busy: false,
+          paused: false,
+          yours: false,
+          stuck: false,
+          thinking: false,
+          badge: "",
+          light: [],
+          turning: false,
+          lightOnly: false,
+          cursors: [],
+        },
         ...report,
       };
     },
@@ -131,6 +150,33 @@ describe("AgentCursor", () => {
     expect(cursor.actor("s1", "claude-code").label).toBe("Claude Code · work");
     expect(cursor.actor("s2", "codex-mcp-client")).toMatchObject({ name: "Codex", color: CURSOR_COLORS[1] });
     expect(cursor.actor("s3", "claude-code").label).toBe("Claude Code (2) · work");
+  });
+
+  it("lights the edge in the identity's palette, and stays off Chrome's pages and turno's own", async () => {
+    const palette = ["#0B7A5E", "#2EA8C9", "#8FD66A"] as const;
+    const live = (origin: string) => origin === "http://127.0.0.1:4100";
+    const cursor = new AgentCursor({ title: "Claude Code", palette, ownOrigin: live });
+    const site = fakePage();
+    await cursor.begin(site.page, "s1");
+    expect(site.batches[0]).toContainEqual({ op: "light", colors: palette });
+    for (const url of [
+      "http://127.0.0.1:4100/?code=x",
+      "chrome-extension://abc/panel.html",
+      "chrome://newtab/",
+      "chrome-error://chromewebdata/",
+      "view-source:https://example.test/",
+    ]) {
+      const own = fakePage({}, url);
+      await cursor.begin(own.page, "s1");
+      expect(own.batches, url).toEqual([]);
+    }
+    expect(ownPage("http://127.0.0.1:4101/", live)).toBe(false);
+    expect(ownPage("about:blank", live)).toBe(false);
+    expect(ownPage("not a url")).toBe(false);
+    // Without a palette the light takes the agent's color, as the badge does.
+    const plain = fakePage();
+    await new AgentCursor({ title: "Claude Code" }).begin(plain.page, "s1");
+    expect(plain.ops()).not.toContain("light");
   });
 
   it("tells every page it drew on how many other sessions are at work, wherever they work", async () => {
@@ -216,8 +262,13 @@ describe("AgentCursor", () => {
     const b = fakePage();
     b.close();
     await cursor.setPaused([a.page, b.page], true);
-    expect(a.batches.at(-1)).toContainEqual({ op: "paused", on: true });
+    expect(a.batches.at(-1)).toContainEqual({ op: "paused", on: true, yours: false });
     expect(b.batches).toEqual([]);
+    // A step that needs the person: it is their turn.
+    await cursor.setPaused([a.page], true, { kind: "step", page: a.page });
+    expect(a.batches.at(-1)).toContainEqual({ op: "paused", on: true, yours: true });
+    await cursor.setPaused([a.page], false);
+    expect(a.batches.at(-1)).toContainEqual({ op: "paused", on: false, yours: false });
     const broken = { isClosed: () => false, evaluate: async () => Promise.reject(new Error("navigated")) };
     await expect(cursor.begin(broken as unknown as Page, "s1")).resolves.toBeUndefined();
   });
@@ -231,9 +282,12 @@ const METRICS = {
 };
 
 /** A page with a protocol session that counts its calls; the methods in `hang` never answer. */
-function fakeChromePage(hang: readonly string[] = []) {
+function fakeChromePage(hang: readonly string[] = [], url = "https://example.test/") {
   const calls: string[] = [];
+  const batches: OverlayCommand[][] = [];
   let sessions = 0;
+  // The document the page shows (a page load makes a new one), and whether its overlay answers a stroke.
+  const doc = { n: 1, answers: true };
   const cdp = {
     send: (method: string) => {
       calls.push(method);
@@ -243,6 +297,15 @@ function fakeChromePage(hang: readonly string[] = []) {
   };
   const page = {
     isClosed: () => false,
+    url: () => url,
+    // The overlay in the page, for the edge light of `light`.
+    evaluate: async (_fn: unknown, commands: OverlayCommand[]) => {
+      batches.push(commands);
+      if (!doc.answers && commands.some((c) => c.op === "stroke")) await new Promise(() => {});
+      return { reducedMotion: false, width: 1200, height: 800, state: { doc: doc.n } };
+    },
+    mouse: { move: async () => {} },
+    keyboard: {},
     context: () => ({
       newCDPSession: async () => {
         sessions++;
@@ -250,7 +313,7 @@ function fakeChromePage(hang: readonly string[] = []) {
       },
     }),
   };
-  return { page: page as unknown as Page, calls, sessions: () => sessions };
+  return { page: page as unknown as Page, calls, batches, doc, sessions: () => sessions };
 }
 
 /** A locator that counts how often it is measured and clicked. */
@@ -282,6 +345,130 @@ async function within<T>(ms: number, work: Promise<T>): Promise<T> {
     clearTimeout(timer);
   }
 }
+
+describe("the light of presence balanced", () => {
+  it("puts the edge light alone in the page while Chrome draws the marks, and hides it for the shot", async () => {
+    const cursor = new BrowserDrawnCursor({ title: "Codex", light: true, palette: ["#0B7A5E", "#2EA8C9", "#8FD66A"] });
+    const p = fakeChromePage();
+    const { locator } = fakeLocator();
+    const click = new CursorInput(cursor, false).wrapLocator(locator, p.page);
+    await cursor.begin(p.page, "s1");
+    await click.click();
+    await cursor.hiddenDuring(p.page, async () => "shot");
+    await cursor.end(p.page, "s1");
+    await vi.waitFor(() => expect(p.calls).toContain("Overlay.highlightRect"));
+    const ops = p.batches.flat();
+    // Every batch is the light alone: no ring, ripple or move goes to the page.
+    for (const b of p.batches) expect(b).toContainEqual({ op: "only", on: true });
+    expect(ops).toContainEqual({ op: "light", colors: ["#0B7A5E", "#2EA8C9", "#8FD66A"] });
+    expect(ops.map((c) => c.op)).toEqual(expect.arrayContaining(["busy", "visible"]));
+    expect(ops.some((c) => c.op === "ring" || c.op === "ripple")).toBe(false);
+  });
+
+  it("draws nothing in the page without light, and nothing at all on a page of its own", async () => {
+    const plain = fakeChromePage();
+    await new BrowserDrawnCursor({ title: "Codex" }).begin(plain.page, "s1");
+    expect(plain.batches).toEqual([]);
+    // A click, the model's screenshot and a pause on the browser's own page open no session either.
+    const own = fakeChromePage([], "chrome-extension://abc/panel.html");
+    const cursor = new BrowserDrawnCursor({ title: "Codex", light: true });
+    const { locator, seen } = fakeLocator();
+    await cursor.begin(own.page, "s1");
+    await new CursorInput(cursor, false).wrapLocator(locator, own.page).click();
+    expect(await cursor.hiddenDuring(own.page, async () => "shot")).toBe("shot");
+    await cursor.setPaused([own.page], true, {
+      kind: "step",
+      page: own.page,
+      box: { x: 1, y: 1, width: 10, height: 10 },
+    });
+    await cursor.end(own.page, "s1");
+    expect(seen.clicks).toBe(1);
+    expect(own.batches).toEqual([]);
+    expect(own.sessions()).toBe(0);
+  });
+
+  it("puts a pause's light only in a page that has the light already, or the step's own page", async () => {
+    const cursor = new BrowserDrawnCursor({ title: "Codex", light: true });
+    const worked = fakeChromePage();
+    const idle = fakeChromePage();
+    await cursor.begin(worked.page, "s1");
+    await cursor.end(worked.page, "s1");
+    const before = worked.batches.length;
+    await cursor.setPaused([worked.page, idle.page], true);
+    expect(worked.batches.slice(before).flat()).toContainEqual({ op: "only", on: true });
+    expect(worked.batches.slice(before).flat()).toContainEqual({ op: "paused", on: true, yours: false });
+    expect(idle.batches).toEqual([]);
+    await cursor.setPaused([worked.page, idle.page], false);
+    // A step that needs the person reaches its own page, even one the agent never worked in.
+    await cursor.setPaused([worked.page, idle.page], true, { kind: "step", page: idle.page });
+    expect(idle.batches.flat()).toContainEqual({ op: "paused", on: true, yours: true });
+  });
+
+  it("hides the layer for the shot of a session no one watches, but not on a page a dialog holds", async () => {
+    let watched = true;
+    let blocked = false;
+    const cursor = new BrowserDrawnCursor({
+      title: "Codex",
+      light: true,
+      watched: () => watched,
+      blocked: () => blocked,
+    });
+    const p = fakeChromePage();
+    await cursor.begin(p.page, "s1");
+    await cursor.end(p.page, "s1");
+    watched = false;
+    await cursor.begin(p.page, "s1");
+    // A dialog holds the page: the shot runs, and nothing waits on its renderer.
+    blocked = true;
+    let at = p.batches.length;
+    expect(await cursor.hiddenDuring(p.page, async () => "shot")).toBe("shot");
+    expect(p.batches.length).toBe(at);
+    // Without the dialog the layer is hidden for the shot and shown after, and nothing else is sent.
+    blocked = false;
+    at = p.batches.length;
+    expect(await cursor.hiddenDuring(p.page, async () => "shot")).toBe("shot");
+    expect(p.batches.slice(at)).toEqual([false, true]);
+  });
+
+  it("says on every page of a stuck session that it looks stuck, and clears them all", async () => {
+    const cursor = new BrowserDrawnCursor({ title: "Codex", light: true });
+    const p = fakeChromePage();
+    const q = fakeChromePage();
+    const other = fakeChromePage();
+    for (const [page, key] of [
+      [p, "s1"],
+      [q, "s1"],
+      [other, "s2"],
+    ] as const) {
+      await cursor.begin(page.page, key);
+      await cursor.end(page.page, key);
+    }
+    const since = (): [number, number, number] => [p.batches.length, q.batches.length, other.batches.length];
+    const sent = (x: typeof p, from: number) => x.batches.slice(from).flat();
+    let at = since();
+    await cursor.setStuck("s1");
+    expect(sent(p, at[0])).toContainEqual({ op: "stuck", on: true });
+    expect(sent(q, at[1])).toContainEqual({ op: "stuck", on: true });
+    expect(other.batches.length).toBe(at[2]);
+    // Unchanged, nothing is sent.
+    at = since();
+    await cursor.setStuck("s1");
+    expect(since()).toEqual(at);
+    // Another session is stuck now: the first one's pages clear, the second one's turn red.
+    await cursor.setStuck("s2");
+    expect(sent(p, at[0])).toContainEqual({ op: "stuck", on: false });
+    expect(sent(q, at[1])).toContainEqual({ op: "stuck", on: false });
+    expect(sent(other, at[2])).toContainEqual({ op: "stuck", on: true });
+    // A batch of the first session on its page says it is not the stuck one.
+    at = since();
+    await cursor.begin(p.page, "s1");
+    expect(sent(p, at[0])).toContainEqual({ op: "stuck", on: false });
+    await cursor.end(p.page, "s1");
+    at = since();
+    await cursor.setStuck(undefined);
+    expect(sent(other, at[2])).toContainEqual({ op: "stuck", on: false });
+  });
+});
 
 describe("the cursor when no one watches", () => {
   it("draws nothing headless while no one watches, and starts drawing on the next call after a viewer connects", async () => {
@@ -377,6 +564,7 @@ describe("the cursor when no one watches", () => {
         const report = { reducedMotion: false, width: 1200, height: 800, state: {} };
         const page = {
           isClosed: () => false,
+          url: () => "https://example.test/",
           evaluate: (_fn: unknown, commands: OverlayCommand[]) => {
             batches.push(commands);
             const visual = commands.some((c) => c.op === "ring" || c.op === "ripple");
@@ -406,6 +594,162 @@ describe("the cursor when no one watches", () => {
     expect(seen.clicks).toBe(1);
     // They were asked for, not skipped.
     await vi.waitFor(() => expect(drawn()).toContain(ring));
+  });
+});
+
+describe("the stroke that searches down to the target", () => {
+  const box = { x: 100, y: 100, width: 120, height: 40 };
+  const strokes = (ops: OverlayCommand[]) => ops.filter((c) => c.op === "stroke");
+
+  it("runs for the arrow's glide at visual, 260 ms at least, and never without a glide, for reduced motion or unset", () => {
+    expect(strokeMs("every", { glide: 300, reduced: false })).toBe(300);
+    expect(strokeMs("every", { glide: 140, reduced: false })).toBe(260);
+    expect(strokeMs("every", { glide: 0, reduced: false })).toBe(0);
+    expect(strokeMs("every", { glide: 300, reduced: true })).toBe(0);
+    expect(strokeMs(undefined, { glide: 300, reduced: false })).toBe(0);
+  });
+
+  it("runs on a document's first action at balanced, and for no step of a batch or a replay at any level", () => {
+    expect([strokeModeOf("visual"), strokeModeOf("balanced")]).toEqual(["every", "first"]);
+    const at = { glide: 0, reduced: false, first: true };
+    expect(strokeMs("first", at)).toBe(FIRST_STROKE_MS);
+    expect(strokeMs("first", { ...at, first: false })).toBe(0);
+    expect(strokeMs("first", { ...at, reduced: true })).toBe(0);
+    expect(strokeMs("first", { ...at, step: true })).toBe(0);
+    expect(strokeMs("every", { ...at, glide: 300, step: true })).toBe(0);
+    // Fast has no cursor, so no stroke.
+    expect(resolveCursor(cursorModeOf("fast"), { headless: false, live: true, engine: "chrome" })).toBe(false);
+  });
+
+  it("at visual draws the ring alone for a step of a batch or a replay", async () => {
+    const cursor = new AgentCursor({ title: "Codex", sleep: async () => {}, stroke: "every" });
+    const p = fakePage();
+    await cursor.begin(p.page, "s1", undefined, true);
+    await new CursorInput(cursor, false).wrapLocator(fakeLocator().locator, p.page).click();
+    expect(strokes(p.batches.flat())).toEqual([]);
+    expect(p.batches.flat()).toContainEqual({ op: "ring", key: "s1", box, kind: "click" });
+  });
+
+  it("at balanced strokes a page load once, even before the page answers, in the page while Chrome draws the box, and after humanize's path", async () => {
+    const cursor = new BrowserDrawnCursor({ title: "Codex", light: true, stroke: "first" });
+    const p = fakeChromePage();
+    p.doc.answers = false;
+    const input = new CursorInput(cursor, true);
+    const click = input.wrapLocator(fakeLocator().locator, p.page);
+    const count = () => strokes(p.batches.flat()).length;
+    // Two actions of one call, the stroke's batch still unanswered: one stroke.
+    await cursor.begin(p.page, "s1");
+    await click.click();
+    await click.click();
+    await vi.waitFor(() => expect(count()).toBe(1));
+    // A page load, and an arrow that followed humanize's pointer path there: the stroke runs alone.
+    p.doc.n++;
+    await cursor.begin(p.page, "s1");
+    await input.wrapTab({ page: p.page }).page.mouse.move(150, 110);
+    await click.click();
+    await vi.waitFor(() => expect(count()).toBe(2));
+    // The box is Chrome's: the page gets the stroke and no ring.
+    await vi.waitFor(() => expect(p.calls).toContain("Overlay.highlightRect"));
+    expect(p.batches.flat().some((c) => c.op === "ring")).toBe(false);
+  });
+
+  it("strokes once the click's input is in when Chrome refuses its session and the arrow cannot glide", async () => {
+    const cursor = new BrowserDrawnCursor({ title: "Codex", light: true, stroke: "first" });
+    const p = fakeChromePage();
+    const order: string[] = [];
+    Object.assign(p.page, {
+      context: () => ({ newCDPSession: () => Promise.reject(new Error("refused")) }),
+      evaluate: async (_fn: unknown, commands: OverlayCommand[]) => {
+        if (strokes(commands).length) order.push("stroke");
+        return { reducedMotion: false, width: 1200, height: 800, state: { doc: 1 } };
+      },
+    });
+    const { locator } = fakeLocator();
+    const click = { ...locator, click: async () => void order.push("click") } as typeof locator;
+    await cursor.begin(p.page, "s1");
+    await new CursorInput(cursor, false).wrapLocator(click, p.page).click();
+    await vi.waitFor(() => expect(order).toEqual(["click", "stroke"]));
+  });
+
+  it("at balanced the click waits on no timer for its stroke: with the clock frozen it ends, the stroke sent", async () => {
+    const real = setTimeout;
+    vi.useFakeTimers();
+    try {
+      const cursor = new BrowserDrawnCursor({ title: "Codex", light: true, stroke: "first" });
+      const p = fakeChromePage();
+      const click = new CursorInput(cursor, false).wrapLocator(fakeLocator().locator, p.page);
+      await cursor.begin(p.page, "s1");
+      // The clock never moves, so a click that waited the stroke's 320 ms, or any timer, never ends.
+      const ended = await Promise.race([
+        click.click().then(() => "ended"),
+        new Promise((r) => real(r, 2000, "still waiting")),
+      ]);
+      expect(ended).toBe("ended");
+      expect(strokes(p.batches.flat())).toEqual([{ op: "stroke", key: "s1", box, ms: FIRST_STROKE_MS, doc: 1 }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("at visual strokes after the input when the arrow followed humanize's path, and a failed action leaves the page's stroke", async () => {
+    const cursor = new AgentCursor({ title: "Codex", sleep: async () => {}, stroke: "every" });
+    const p = fakePage();
+    Object.assign(p.page, { mouse: { move: async () => {} }, keyboard: {} });
+    const input = new CursorInput(cursor, true);
+    await cursor.begin(p.page, "s1");
+    await input.wrapTab({ page: p.page }).page.mouse.move(150, 110);
+    await input.wrapLocator(fakeLocator().locator, p.page).click();
+    await vi.waitFor(() =>
+      expect(strokes(p.batches.flat())).toEqual([{ op: "stroke", key: "s1", box, ms: FIRST_STROKE_MS }]),
+    );
+    // At balanced a first click that fails strokes nothing, and the next click has the page's stroke.
+    const chrome = new BrowserDrawnCursor({ title: "Codex", light: true, stroke: "first" });
+    const q = fakeChromePage();
+    const { locator } = fakeLocator();
+    let fail = true;
+    const click = {
+      ...locator,
+      click: async () => {
+        if (fail) throw new Error("detached");
+      },
+    } as typeof locator;
+    await chrome.begin(q.page, "s1");
+    const wrapped = new CursorInput(chrome, false).wrapLocator(click, q.page);
+    await expect(wrapped.click()).rejects.toThrow("detached");
+    fail = false;
+    await wrapped.click();
+    await vi.waitFor(() => expect(strokes(q.batches.flat()).length).toBe(1));
+  });
+
+  it("at visual strokes inside the glide and shows the ring as it lands, with the same wait as without it", async () => {
+    const run = async (report: Partial<OverlayReport> = {}, stroke?: "every") => {
+      const waits: number[] = [];
+      const cursor = new AgentCursor({
+        title: "Codex",
+        sleep: async (ms) => void waits.push(ms),
+        ...(stroke ? { stroke } : {}),
+      });
+      const p = fakePage(report);
+      await cursor.begin(p.page, "s1");
+      await new CursorInput(cursor, false).wrapLocator(fakeLocator().locator, p.page).click();
+      return { waits, batches: p.batches, ops: p.batches.flat() };
+    };
+    const plain = await run();
+    const stroked = await run({}, "every");
+    expect(stroked.waits).toEqual(plain.waits);
+    expect(strokes(plain.ops)).toEqual([]);
+    const wait = stroked.waits[0]!;
+    expect(wait).toBeGreaterThan(0);
+    const ms = Math.max(260, wait);
+    expect(strokes(stroked.ops)).toEqual([{ op: "stroke", key: "s1", box, ms }]);
+    // It rides in the glide's batch, so it starts with the glide while the host waits.
+    const glide = stroked.batches.find((b) => strokes(b).length > 0);
+    expect(glide).toContainEqual({ op: "move", key: "s1", x: 160, y: 120, ms: wait });
+    expect(stroked.ops).toContainEqual({ op: "ring", key: "s1", box, kind: "click", after: ms + 200 });
+    // Reduced motion: no stroke, the ring at once.
+    const still = await run({ reducedMotion: true }, "every");
+    expect(strokes(still.ops)).toEqual([]);
+    expect(still.ops).toContainEqual({ op: "ring", key: "s1", box, kind: "click" });
   });
 });
 

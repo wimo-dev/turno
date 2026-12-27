@@ -11,6 +11,15 @@
  * through it) and `position: fixed` with `contain: strict` (no layout, no scroll of its own).
  * It builds nodes with `createElement` and styles them through the CSSOM, so a page's Trusted
  * Types or style CSP does not stop it.
+ *
+ * While an agent works, light runs around the edge of the window in the identity's colors (`light`):
+ * a conic gradient turned by the Web Animations API, once every 11 s, seen only through a soft band
+ * at the edge. No `@property` (ignored in a shadow tree, and visible to the page on the document).
+ * With reduced motion it stands still.
+ *
+ * When an action arrives, a short line of light runs in reading order over the blocks in view
+ * before its target and lands on it (`stroke`); what comes after the target is never drawn.
+ * It animates opacity and transform alone.
  */
 
 /** A rectangle in viewport CSS pixels. */
@@ -25,23 +34,43 @@ export interface OverlayBox {
 export interface OverlayText {
   working: string;
   workingAs: string;
+  /** The person has the browser (a live view pause). */
   paused: string;
+  /** A step waits for the person. */
+  yourTurn: string;
+  /** The session's same call on the same target failed again and again (`live-timeline.ts`). */
+  stuck: string;
 }
 
 /** One instruction for the overlay. `key` names a cursor (one per agent session). */
 export type OverlayCommand =
   | { op: "text"; text: OverlayText }
+  /** The identity's palette (`presence.ts`): the edge light's three colors. */
+  | { op: "light"; colors: readonly [string, string, string] }
+  /** The light alone, with no arrow, badge or marks (`presence: balanced`, where Chrome draws the marks). */
+  | { op: "only"; on: boolean }
   | { op: "actor"; key: string; label: string; name: string; color: string }
   | { op: "move"; key: string; x: number; y: number; ms: number }
-  /** `kind`: the action the element is the target of; the Chrome-drawn cursor colors its box by it. */
-  | { op: "ring"; key: string; box: OverlayBox | null; kind?: "click" | "hover" | "type" | "drag" }
+  /**
+   * `kind`: the action the element is the target of; the Chrome-drawn cursor colors its box by it.
+   * `after`: the ring waits for the stroke to land on it, at most this many ms.
+   */
+  | { op: "ring"; key: string; box: OverlayBox | null; kind?: "click" | "hover" | "type" | "drag"; after?: number }
+  /**
+   * The stroke that searches down to `box`, over `ms` (`strokeOver`). Reduced motion skips it, and
+   * so does a document other than `doc` (the page loaded another one since the box was read).
+   */
+  | { op: "stroke"; key: string; box: OverlayBox; ms: number; doc?: number }
   | { op: "ripple"; key: string; x: number; y: number }
   | { op: "typing"; key: string; box: OverlayBox | null }
   /** `failed`: the call that ended failed (the Chrome-drawn cursor shows its box in red a moment). */
   | { op: "busy"; key: string; on: boolean; failed?: boolean }
   /** How many other sessions have a call in flight on this browser, on any page: the badge's "+N". */
   | { op: "others"; n: number }
-  | { op: "paused"; on: boolean }
+  /** The browser waits for the person: `yours` for a step that needs them, else they took the controls. */
+  | { op: "paused"; on: boolean; yours?: boolean }
+  /** The batch's session looks stuck: red, still, pulsing slowly, until one of its calls works. */
+  | { op: "stuck"; on: boolean }
   | { op: "visible"; on: boolean }
   | { op: "remove" };
 
@@ -58,11 +87,23 @@ export interface OverlayReport {
     visible: boolean;
     busy: boolean;
     paused: boolean;
+    /** The pause is a step that waits for the person. */
+    yours: boolean;
+    stuck: boolean;
+    /** No call runs, and one ended a moment ago: the agent is thinking. */
+    thinking: boolean;
     badge: string;
+    /** The edge light's colors now, and whether it turns. */
+    light: string[];
+    turning: boolean;
+    /** The light is all it shows (`only`). */
+    lightOnly: boolean;
     /** `moves`: how many times the arrow was sent somewhere; `pill`: the side its label is on. */
     cursors: { key: string; label: string; x: number; y: number; moves: number; pill: "right" | "left" }[];
     /** The sessions whose typing bubble shows. */
     typing: string[];
+    /** The document, by its time origin: a page load makes a new one. */
+    doc: number;
   };
 }
 
@@ -88,7 +129,11 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     host: HTMLElement;
     root: ShadowRoot;
     shell: HTMLElement;
-    frame: HTMLElement;
+    halo: HTMLElement;
+    spin: HTMLElement;
+    turn?: Animation;
+    light?: readonly [string, string, string];
+    lightOnly: boolean;
     badge: HTMLElement;
     badgeText: HTMLElement;
     layer: HTMLElement;
@@ -97,13 +142,34 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     typing: Map<string, HTMLElement>;
     timers: Map<string, number>;
     busy: Set<string>;
+    /** The sessions whose call ended a moment ago, until one starts or a while passes. */
+    thinking: Set<string>;
     /** The other sessions at work on this browser's other pages (`others`). */
     others: number;
     lastBusy: string;
     paused: boolean;
+    yours: boolean;
+    stuck: boolean;
     visible: boolean;
     reduced: boolean;
     text: OverlayText;
+    strokes: number;
+    /** Each session's latest stroke (its number in `strokes`): a newer one of the same session supersedes it. */
+    latest: Map<string, number>;
+    /**
+     * The last stroke: the blocks in view, those it runs over before the target, the time spent
+     * finding them and its longest slice. None drawn when the search outlasted the stroke.
+     */
+    stroke?: {
+      inView: number;
+      drawn: number;
+      looked: number;
+      skipped: number;
+      findMs: number;
+      longest: number;
+      ms: number;
+      boxes: { x: number; y: number }[];
+    };
   };
   const w = window as unknown as Record<string, Parts | undefined>;
   const important = (el: HTMLElement, props: Record<string, string>) => {
@@ -112,13 +178,20 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
   const CSS = `
     *{box-sizing:border-box}
     .shell{position:fixed;inset:0;pointer-events:none;font:600 12px/16px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;letter-spacing:.01em}
-    .frame{position:fixed;inset:0;border:2px solid var(--c);border-radius:2px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.35),inset 0 0 28px color-mix(in srgb,var(--c) 22%,transparent);opacity:0;transition:opacity .35s ease}
+    .halo{position:fixed;inset:0;overflow:hidden;opacity:0;transition:opacity .35s ease;-webkit-mask-image:var(--band);mask-image:var(--band);--band:linear-gradient(to right,#000,transparent 16px),linear-gradient(to left,#000,transparent 16px),linear-gradient(to bottom,#000,transparent 16px),linear-gradient(to top,#000,transparent 16px)}
+    .spin{position:absolute;left:50%;top:50%;width:150vmax;height:150vmax;margin:-75vmax 0 0 -75vmax;background:conic-gradient(var(--l1),var(--l2),var(--l3),var(--l1))}
     .badge{position:fixed;top:10px;left:50%;display:flex;align-items:center;gap:7px;padding:5px 11px 5px 9px;border-radius:999px;background:var(--c);color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.22),0 0 0 1px rgba(255,255,255,.25);white-space:nowrap;opacity:0;transform:translate(-50%,-8px);transition:opacity .35s ease,transform .35s ease}
     .dot{width:7px;height:7px;border-radius:50%;background:#fff;box-shadow:0 0 0 0 rgba(255,255,255,.7);animation:pulse 1.4s ease-out infinite}
-    .on .frame{opacity:1}
+    .on .halo{opacity:1}
+    .only .layer,.only:not(.paused):not(.stuck) .badge{display:none}
+    .stuck .halo{animation:breathe 2.4s ease-in-out infinite}
+    .thinking .halo{animation:breathe 4s ease-in-out infinite}
+    .paused .halo{opacity:.45}
+    .yours .halo{opacity:1;--band:linear-gradient(to right,#000,transparent 28px),linear-gradient(to left,#000,transparent 28px),linear-gradient(to bottom,#000,transparent 28px),linear-gradient(to top,#000,transparent 28px);animation:arrive .7s ease-out}
+    .paused .badge{color:#2a2110}
     .on .badge{opacity:1;transform:translate(-50%,0)}
-    .paused .frame{border-style:dashed}
-    .paused .dot{animation:none;border-radius:1px;width:6px;height:8px;background:linear-gradient(90deg,#fff 0 35%,transparent 35% 65%,#fff 65%)}
+    .paused .dot{animation:none;border-radius:1px;width:6px;height:8px;background:linear-gradient(90deg,currentColor 0 35%,transparent 35% 65%,currentColor 65%)}
+    .yours .dot{border-radius:50%;width:7px;height:7px;background:currentColor}
     .cursor{position:fixed;left:0;top:0;transform:translate(var(--x),var(--y));transition:transform var(--ms) cubic-bezier(.22,.61,.36,1),opacity .4s ease;will-change:transform}
     .cursor svg{display:block;overflow:visible;filter:drop-shadow(0 2px 3px rgba(0,0,0,.3))}
     .pill{position:absolute;left:15px;top:19px;padding:3px 8px;border-radius:3px 10px 10px 10px;background:var(--c);color:#fff;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.2)}
@@ -128,16 +201,23 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     .idle .cursor{opacity:.6}
     .ring{position:fixed;border:2px solid var(--c);border-radius:7px;box-shadow:0 0 0 4px color-mix(in srgb,var(--c) 20%,transparent);opacity:0;transition:opacity .25s ease,left .2s ease,top .2s ease,width .2s ease,height .2s ease}
     .ring.show{opacity:1}
+    .trace{position:fixed;inset:0;overflow:hidden}
+    .seg{position:fixed;overflow:hidden}
+    .seg b,.seg i{position:absolute;left:0;opacity:0}
+    .seg b{inset:0}
+    .seg i{bottom:0;height:2.4px;border-radius:2px}
     .ripple{position:fixed;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;border:2px solid var(--c);background:color-mix(in srgb,var(--c) 25%,transparent);animation:ripple .6s ease-out forwards}
     .typing{position:fixed;display:flex;align-items:center;gap:3px;padding:4px 7px;border-radius:10px;background:var(--c);color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.2)}
     .typing i{width:4px;height:4px;border-radius:50%;background:#fff;animation:blink 1s infinite}
     .typing i:nth-child(2){animation-delay:.15s}
     .typing i:nth-child(3){animation-delay:.3s}
     @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(255,255,255,.7)}70%{box-shadow:0 0 0 6px rgba(255,255,255,0)}100%{box-shadow:0 0 0 0 rgba(255,255,255,0)}}
+    @keyframes breathe{0%,100%{opacity:1}50%{opacity:.5}}
+    @keyframes arrive{0%{opacity:0;filter:brightness(1.9)}35%{opacity:1;filter:brightness(1.7)}100%{filter:none}}
     @keyframes ripple{to{transform:scale(3.4);opacity:0}}
     @keyframes blink{0%,100%{opacity:.35}50%{opacity:1}}
     @media (prefers-reduced-motion: reduce){
-      .frame,.badge,.cursor,.ring{transition:none}
+      .halo,.badge,.cursor,.ring,.yours .halo,.stuck .halo,.thinking .halo{transition:none;animation:none}
       .dot,.typing i{animation:none}
       .ripple{animation-duration:.01s}
     }`;
@@ -174,8 +254,11 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     }
     const shell = document.createElement("div");
     shell.className = "shell idle";
-    const frame = document.createElement("div");
-    frame.className = "frame";
+    const halo = document.createElement("div");
+    halo.className = "halo";
+    const spin = document.createElement("div");
+    spin.className = "spin";
+    halo.append(spin);
     const badge = document.createElement("div");
     badge.className = "badge";
     const dot = document.createElement("span");
@@ -183,7 +266,8 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     const badgeText = document.createElement("span");
     badge.append(dot, badgeText);
     const layer = document.createElement("div");
-    shell.append(frame, layer, badge);
+    layer.className = "layer";
+    shell.append(halo, layer, badge);
     root.append(shell);
     document.documentElement.append(host);
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
@@ -192,7 +276,9 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       host,
       root,
       shell,
-      frame,
+      halo,
+      spin,
+      lightOnly: false,
       badge,
       badgeText,
       layer,
@@ -201,18 +287,24 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       typing: new Map(),
       timers: new Map(),
       busy: new Set(),
+      thinking: new Set(),
       others: 0,
       lastBusy: "",
       paused: false,
+      yours: false,
+      stuck: false,
       visible: true,
       reduced,
+      strokes: 0,
+      latest: new Map(),
       // Every batch from the host starts with the words (`text`).
-      text: { working: "", workingAs: "", paused: "" },
+      text: { working: "", workingAs: "", paused: "", yourTurn: "", stuck: "" },
     };
   };
 
   let p = w[GLOBAL];
-  if (!p || p.doc !== document) {
+  const fresh = !p || p.doc !== document;
+  if (!p || fresh) {
     p = build();
     w[GLOBAL] = p;
   } else if (!p.host.isConnected) {
@@ -231,6 +323,11 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
         fn();
       }, ms),
     );
+  };
+  const showRing = (key: string, r: HTMLElement) => {
+    r.classList.remove("wait");
+    r.classList.add("show");
+    later(`ring:${key}`, 1600, () => r.classList.remove("show"));
   };
 
   const cursorFor = (key: string): Cursor => {
@@ -265,14 +362,250 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
 
   const colorOf = (key: string) => parts.cursors.get(key)?.color ?? "#2b59ff";
 
+  // The stroke that searches down to the target, as the presence trial drew it.
+  // A block: an element of BLOCKS (what a person reads or acts on), the outermost of each nest,
+  // visible, with at least 18 x 10 px in view and less than half the view (a block that big is
+  // the page's layout: its parts count instead); the thirty largest when there are more. In view:
+  // the part of its box inside the viewport less 4 px at each edge. Reading order: top to bottom
+  // by rows (a block within 12 px of the top of a row's first block is in that row), left to
+  // right within a row. Before the target: it ends above the target's top, or it starts above the
+  // target's middle and ends left of it. A block that holds the target does not count, its parts
+  // do. The stroke takes the last eight of those in reading order, runs over them and lands on
+  // the target.
+  // Only the elements near the target in the document are looked at (3,000 shown ones before it,
+  // 1,000 after, and 10,000 hidden ones or SVGs on both sides together, each skipped with its
+  // subtree), so the cost does not grow with the page; and in slices of at most 4 ms (checked
+  // before each element, hidden or not) that give way to input, in idle time when the page has
+  // some. A slice that the timeout forces (SLICE_EVERY) runs as a task, and a call to the page that
+  // arrives during it waits up to that slice, never the whole search. A search that outlasts the
+  // stroke draws nothing.
+  const BLOCKS =
+    "h1,h2,h3,h4,h5,h6,p,img,figure,input:not([type=hidden]),textarea,select,button,[role=button],[role=link],ul,ol,dl,li,table,tr,pre,blockquote,summary,label,a";
+  type Block = { e: Element; x: number; y: number; w: number; h: number; row: number };
+  // On a page that is never idle (busy, or on a busy machine) the search asks for a slice at least
+  // this often (ms): the timeout is the longest wait before the slice is queued, and it then waits
+  // behind the page's own tasks (10 to 12 slices in a stroke of 320 ms measured on a page that never
+  // idles, some 50 ms of them). So a search of some 20 ms of work still ends within the stroke.
+  const SLICE_EVERY = 20;
+  const inputPending = () =>
+    (navigator as unknown as { scheduling?: { isInputPending?: () => boolean } }).scheduling?.isInputPending?.() ===
+    true;
+  const strokeOver = (key: string, to: OverlayBox, ms: number, colors: readonly string[]) => {
+    const t0 = performance.now();
+    const seq = parts.strokes; // a newer stroke of the same session supersedes this one
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const found: Block[] = [];
+    const look = (e: Element) => {
+      if (!e.matches(BLOCKS)) return;
+      let r = e.getBoundingClientRect();
+      if (r.bottom < 4 || r.top > vh - 4 || r.right < 4 || r.left > vw - 4 || r.width < 18 || r.height < 10) return;
+      if (!e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return;
+      // A paragraph or heading of text alone is as wide as its text.
+      if (!e.children.length && /^(P|H[1-6]|SUMMARY)$/.test(e.tagName)) {
+        const range = document.createRange();
+        range.selectNodeContents(e);
+        const t = range.getBoundingClientRect();
+        if (t.width > 6) r = t;
+      }
+      const x = Math.max(r.left, 4);
+      const y = Math.max(r.top, 4);
+      const w = Math.min(r.right, vw - 4) - x;
+      const h = Math.min(r.bottom, vh - 4) - y;
+      if (w >= 18 && h >= 10 && w * h <= vw * vh * 0.5) found.push({ e, x, y, w, h, row: 0 });
+    };
+    // A subtree with no box (`display: contents` has none but shows its children) or an SVG is
+    // skipped whole: the walk yields its root, not shown, and goes on past it.
+    const shows = (e: Element) =>
+      !(e instanceof SVGElement) && (e.checkVisibility() || getComputedStyle(e).display === "contents");
+    let at: Element | null = null;
+    function* nearby(): Generator<[Element, boolean]> {
+      at = document.elementFromPoint(to.x + to.width / 2, to.y + to.height / 2);
+      if (!at) return;
+      yield [at, true]; // the target itself is a block in view too
+      let [shown, hidden] = [0, 0];
+      const room = (most: number) => shown < most && hidden < 10000 && found.length <= 600;
+      const step = (e: Element): [Element, boolean] => {
+        const ok = shows(e);
+        if (ok) shown++;
+        else hidden++;
+        return [e, ok];
+      };
+      // Before it: each earlier sibling, then its subtree from the end, then the parent, unless the
+      // walk came down into that parent.
+      let e = at;
+      let depth = 0;
+      while (room(3000)) {
+        const s = e.previousElementSibling;
+        if (!s) {
+          if (!e.parentElement) break;
+          e = e.parentElement;
+          if (depth > 0) depth--;
+          else yield step(e);
+          continue;
+        }
+        e = s;
+        let it = step(e);
+        yield it;
+        while (it[1] && e.lastElementChild && room(3000)) {
+          e = e.lastElementChild;
+          depth++;
+          it = step(e);
+          yield it;
+        }
+      }
+      // After it, in document order.
+      shown = 0;
+      e = at;
+      let into = true;
+      while (room(1000)) {
+        let n = into ? e.firstElementChild : null;
+        for (let u: Element | null = e; !n && u; u = u.parentElement) n = u.nextElementSibling;
+        if (!n) break;
+        e = n;
+        const it = step(e);
+        into = it[1];
+        yield it;
+      }
+    }
+    const near = nearby();
+    let work = 0;
+    let looked = 0;
+    let skipped = 0;
+    let longest = 0;
+    const scan = (d: IdleDeadline) => {
+      if (w[GLOBAL] !== parts || parts.latest.get(key) !== seq) return; // removed or superseded meanwhile
+      const start = performance.now();
+      if (start - t0 > ms) {
+        parts.stroke = { inView: 0, drawn: 0, looked, skipped, findMs: work, longest, ms, boxes: [] };
+        return;
+      }
+      const end = start + (d.didTimeout ? 4 : Math.min(4, d.timeRemaining()));
+      let done = false;
+      while (!done && performance.now() < end && !inputPending()) {
+        const n = near.next();
+        done = !!n.done;
+        if (done) break;
+        if (n.value[1]) {
+          look(n.value[0]);
+          looked++;
+        } else skipped++;
+      }
+      work += performance.now() - start;
+      longest = Math.max(longest, performance.now() - start);
+      // A line under 260 ms reads as a blink: one found late keeps that much.
+      if (done) finish(Math.max(260, ms - (performance.now() - t0)));
+      else requestIdleCallback(scan, { timeout: SLICE_EVERY });
+    };
+    const finish = (run: number) => {
+      // A block that holds the target is not before it, and its parts are.
+      const kept = found.filter((b) => b.e === at || !b.e.contains(at));
+      const all = new Set(kept.map((b) => b.e));
+      let blocks = kept.filter((b) => {
+        for (let up = b.e.parentElement; up; up = up.parentElement) if (all.has(up)) return false;
+        return true;
+      });
+      if (blocks.length > 30) blocks = blocks.sort((a, b) => b.w * b.h - a.w * a.h).slice(0, 30);
+      blocks.sort((a, b) => a.y - b.y || a.x - b.x);
+      let top = Number.NEGATIVE_INFINITY;
+      let row = -1;
+      for (const b of blocks) {
+        if (b.y - top >= 12) [top, row] = [b.y, row + 1];
+        b.row = row;
+      }
+      blocks.sort((a, b) => a.row - b.row || a.x - b.x);
+      const mid = to.y + to.height / 2;
+      const before = blocks.filter((b) => b.y + b.h <= to.y + 2 || (b.y < mid && b.x + b.w <= to.x + 2)).slice(-8);
+      const list = [...before, { x: to.x, y: to.y, w: to.width, h: to.height }];
+      const boxes = list.map(({ x, y }) => ({ x, y }));
+      parts.stroke = { inView: blocks.length, drawn: before.length, looked, skipped, findMs: work, longest, ms, boxes };
+      // Each session's line replaces its own still drawn, not another session's.
+      for (const t of parts.shell.querySelectorAll<HTMLElement>(".trace")) if (t.dataset.key === key) t.remove();
+      const trace = document.createElement("div");
+      trace.className = "trace";
+      trace.dataset.key = key;
+      const sweep = `linear-gradient(90deg,transparent,${colors.join(",")},transparent)`;
+      // Each block's line lasts `one`; the next starts `step` later, so the last ends with `run`.
+      const one = Math.min(240, run * 0.6);
+      const step = (run - one) / Math.max(list.length - 1, 1);
+      for (const [i, b] of list.entries()) {
+        const seg = document.createElement("div");
+        seg.className = "seg";
+        const [sw, sh] = [b.w + 6, b.h + 6];
+        Object.assign(seg.style, { left: `${b.x - 3}px`, top: `${b.y - 3}px`, width: `${sw}px`, height: `${sh}px` });
+        seg.style.borderRadius = `${Math.min(9, sh / 2)}px`;
+        const fill = document.createElement("b");
+        fill.style.background = colors[1] ?? colors[0] ?? "";
+        const bar = document.createElement("i");
+        const bw = Math.max(24, sw * 0.45);
+        Object.assign(bar.style, { width: `${bw}px`, background: sweep });
+        seg.append(fill, bar);
+        trace.append(seg);
+        const timing = { duration: one, delay: i * step, fill: "both" as const };
+        fill.animate(
+          [{ opacity: 0 }, { opacity: 0.1, offset: 0.35 }, { opacity: 0.1, offset: 0.6 }, { opacity: 0 }],
+          timing,
+        );
+        bar.animate(
+          [
+            { transform: `translateX(${-bw}px)`, opacity: 0 },
+            { opacity: 1, offset: 0.14 },
+            { opacity: 1, offset: 0.72 },
+            { transform: `translateX(${sw}px)`, opacity: 0 },
+          ],
+          { ...timing, easing: "cubic-bezier(.4,0,.2,1)" },
+        );
+      }
+      parts.shell.append(trace);
+      // The ring waiting for it shows as the line reaches the target.
+      later(`land:${key}`, (list.length - 1) * step + one * 0.3, () => {
+        const r = parts.rings.get(key);
+        if (r?.classList.contains("wait")) showRing(key, r);
+      });
+      later(`trace:${key}`, run + 80, () => trace.remove());
+    };
+    requestIdleCallback(scan, { timeout: SLICE_EVERY });
+  };
+
   const paintBadge = () => {
-    const on = parts.busy.size > 0 || parts.paused;
+    const on = parts.busy.size > 0 || parts.thinking.size > 0 || parts.paused || parts.stuck;
+    const stuck = parts.stuck && !parts.paused;
+    const thinking = parts.busy.size === 0 && parts.thinking.size > 0 && !parts.paused && !stuck;
     parts.shell.classList.toggle("on", on);
     parts.shell.classList.toggle("idle", !on);
     parts.shell.classList.toggle("paused", parts.paused);
-    const key = parts.busy.has(parts.lastBusy) ? parts.lastBusy : ([...parts.busy][0] ?? parts.lastBusy);
-    const color = parts.paused ? "#5c5f66" : colorOf(key);
-    parts.frame.style.setProperty("--c", color);
+    parts.shell.classList.toggle("yours", parts.paused && parts.yours);
+    parts.shell.classList.toggle("stuck", stuck);
+    parts.shell.classList.toggle("thinking", thinking);
+    // Whose light it is: a session at work, else one that thinks.
+    const key = parts.busy.has(parts.lastBusy)
+      ? parts.lastBusy
+      : ([...parts.busy][0] ??
+        (parts.thinking.has(parts.lastBusy) ? parts.lastBusy : ([...parts.thinking][0] ?? parts.lastBusy)));
+    // The person's turn, or their controls: sun, the same at every identity.
+    const color = parts.paused ? "#F5B93A" : stuck ? "#D23C3C" : colorOf(key);
+    // The colors change only while it shows: one that fades out keeps the colors it had.
+    if (on) {
+      const light = parts.paused || stuck ? [color, color, color] : (parts.light ?? [color, color, color]);
+      for (const [i, c] of light.entries()) parts.halo.style.setProperty(`--l${i + 1}`, c);
+    }
+    // It turns only while it shows (and while it fades out); standing still it costs nothing.
+    const still = parts.timers.get("still");
+    if (still !== undefined) {
+      clearTimeout(still);
+      parts.timers.delete("still");
+    }
+    if (on && !parts.paused && !stuck && !parts.reduced) {
+      parts.turn ??= parts.spin.animate([{ transform: "rotate(0turn)" }, { transform: "rotate(1turn)" }], {
+        duration: 11_000,
+        iterations: Number.POSITIVE_INFINITY,
+      });
+      parts.turn.play();
+      // Thinking, it turns more than twice as slowly: once every 24 s (the angle it reached stays).
+      const rate = thinking ? 11 / 24 : 1;
+      if (parts.turn.playbackRate !== rate) parts.turn.playbackRate = rate;
+    } else if (!on && !parts.reduced) later("still", 400, () => parts.turn?.pause());
+    else parts.turn?.pause();
     parts.badge.style.setProperty("--c", color);
     const name = parts.cursors.get(key)?.name;
     // The other sessions at work: those on this page, or on the browser's other pages (shared
@@ -280,15 +613,35 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     const n = Math.max(parts.busy.size - 1, parts.others);
     const others = n > 0 ? ` +${n}` : "";
     parts.badgeText.textContent = parts.paused
-      ? parts.text.paused
-      : `${name ? parts.text.workingAs.split("{name}").join(name) : parts.text.working}${others}`;
+      ? parts.yours
+        ? parts.text.yourTurn
+        : parts.text.paused
+      : stuck
+        ? parts.text.stuck
+        : `${name ? parts.text.workingAs.split("{name}").join(name) : parts.text.working}${others}`;
   };
+
+  // Reduced motion turned on or off while the page is open: the light follows it.
+  if (fresh) {
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").addEventListener?.("change", (e) => {
+      parts.reduced = e.matches;
+      if (w[GLOBAL] === parts) paintBadge();
+    });
+  }
 
   for (const cmd of commands) {
     switch (cmd.op) {
       case "text":
         parts.text = cmd.text;
         paintBadge();
+        break;
+      case "light":
+        parts.light = cmd.colors;
+        paintBadge();
+        break;
+      case "only":
+        parts.lightOnly = cmd.on;
+        parts.shell.classList.toggle("only", cmd.on);
         break;
       case "actor": {
         const c = cursorFor(cmd.key);
@@ -334,9 +687,21 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
         ring.style.top = `${Math.round(cmd.box.y - pad)}px`;
         ring.style.width = `${Math.round(cmd.box.width + 2 * pad)}px`;
         ring.style.height = `${Math.round(cmd.box.height + 2 * pad)}px`;
-        ring.classList.add("show");
         const r = ring;
-        later(`ring:${cmd.key}`, 1600, () => r.classList.remove("show"));
+        const after = parts.reduced ? 0 : (cmd.after ?? 0);
+        if (after > 0) {
+          r.classList.remove("show");
+          r.classList.add("wait");
+          later(`ring:${cmd.key}`, after, () => showRing(cmd.key, r));
+        } else showRing(cmd.key, r);
+        break;
+      }
+      case "stroke": {
+        if (parts.reduced || cmd.ms <= 0 || (cmd.doc !== undefined && cmd.doc !== performance.timeOrigin)) break;
+        parts.strokes++;
+        parts.latest.set(cmd.key, parts.strokes);
+        const colors = parts.light ?? [colorOf(cmd.key), colorOf(cmd.key), colorOf(cmd.key)];
+        strokeOver(cmd.key, cmd.box, cmd.ms, colors);
         break;
       }
       case "ripple": {
@@ -385,24 +750,39 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       case "busy": {
         if (cmd.on) {
           parts.busy.add(cmd.key);
+          parts.thinking.delete(cmd.key);
           parts.lastBusy = cmd.key;
-          const t = parts.timers.get(`idle:${cmd.key}`);
-          if (t !== undefined) {
-            clearTimeout(t);
-            parts.timers.delete(`idle:${cmd.key}`);
+          for (const name of [`think:${cmd.key}`, `idle:${cmd.key}`]) {
+            const t = parts.timers.get(name);
+            if (t !== undefined) {
+              clearTimeout(t);
+              parts.timers.delete(name);
+            }
           }
           paintBadge();
         } else {
-          // The frame stays a moment after a call, so a run of calls reads as one stretch of work.
-          later(`idle:${cmd.key}`, 2500, () => {
+          // A run of calls reads as one stretch of work; between calls the agent thinks, as the
+          // live view says (450 ms after a call, until 20 s pass with none).
+          later(`think:${cmd.key}`, 450, () => {
             parts.busy.delete(cmd.key);
+            parts.thinking.add(cmd.key);
+            paintBadge();
+          });
+          later(`idle:${cmd.key}`, 20_000, () => {
+            parts.busy.delete(cmd.key);
+            parts.thinking.delete(cmd.key);
             paintBadge();
           });
         }
         break;
       }
+      case "stuck":
+        parts.stuck = cmd.on;
+        paintBadge();
+        break;
       case "paused":
         parts.paused = cmd.on;
+        parts.yours = cmd.on && cmd.yours === true;
         paintBadge();
         break;
       case "others":
@@ -417,6 +797,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
         break;
       case "remove":
         for (const t of parts.timers.values()) clearTimeout(t);
+        parts.turn?.cancel();
         parts.host.remove();
         w[GLOBAL] = undefined;
         break;
@@ -434,7 +815,13 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       visible: parts.visible,
       busy: parts.busy.size > 0,
       paused: parts.paused,
+      yours: parts.yours,
+      stuck: parts.stuck,
+      thinking: parts.shell.classList.contains("thinking"),
       badge: parts.badgeText.textContent ?? "",
+      light: [1, 2, 3].map((i) => parts.halo.style.getPropertyValue(`--l${i}`)),
+      turning: parts.turn?.playState === "running",
+      lightOnly: parts.lightOnly,
       cursors: [...parts.cursors.entries()].map(([key, c]) => ({
         key,
         label: c.label,
@@ -444,6 +831,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
         pill: c.el.classList.contains("fx") ? ("left" as const) : ("right" as const),
       })),
       typing: [...parts.typing.keys()],
+      doc: performance.timeOrigin,
     },
   };
 }

@@ -207,6 +207,7 @@ export function identityCommand(browser?: Record<string, Sub>): Command {
           "--description",
           ...(browser?.add?.flags ?? ["--dry-run"]),
         ],
+        ...(browser?.add?.values ? { values: browser.add.values } : {}),
         run: add,
       },
       show: {
@@ -223,6 +224,7 @@ export function identityCommand(browser?: Record<string, Sub>): Command {
         details: browser?.set?.details ?? `The settings flags come with turno-browser (${NOT_INSTALLED}).`,
         args: ["identity"],
         flags: browser?.set?.flags ?? ["--dry-run", "--json"],
+        ...(browser?.set?.values ? { values: browser.set.values } : {}),
         ...(browser?.set?.json ? { json: browser.set.json } : {}),
         run: (a, io) => browserOnly("set", a, io),
       },

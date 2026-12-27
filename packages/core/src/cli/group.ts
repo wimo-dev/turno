@@ -52,7 +52,14 @@ export function group(
   const subcommands = Object.fromEntries(
     Object.entries(subs)
       .filter(([, s]) => !s.hidden)
-      .map(([n, s]) => [n, { ...(s.args ? { args: s.args } : {}), ...(s.flags ? { flags: s.flags } : {}) }]),
+      .map(([n, s]) => [
+        n,
+        {
+          ...(s.args ? { args: s.args } : {}),
+          ...(s.flags ? { flags: s.flags } : {}),
+          ...(s.values ? { values: s.values } : {}),
+        },
+      ]),
   );
   return {
     summary,

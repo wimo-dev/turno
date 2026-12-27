@@ -15,6 +15,7 @@ import {
   type ResourceMode,
 } from "./settings.js";
 import { parseAttachTarget } from "./engine-attach.js";
+import { PRESENCE_LEVELS, type PresenceLevel } from "./presence.js";
 import type { TuningFlags } from "./tuning.js";
 import { parseDuration } from "./units.js";
 
@@ -37,7 +38,7 @@ import { parseDuration } from "./units.js";
  * Headed mode and `viewport: null` are already the program's defaults for headed runs, so
  * nothing is added for them; no init scripts are ever added.
  *
- * The tab governor, background throttling, humanize, sharing and cursor flags (`TUNING_FLAGS`) are turno's: they are
+ * The tab governor, background throttling, humanize, sharing, presence and cursor flags (`TUNING_FLAGS`) are turno's: they are
  * taken out here and win over identity.json. So are `--engine <chrome|lightpanda|camoufox>` and `--attach <target>` (`engine.ts`); with either and
  * no identity there is no Chrome profile to create. So are `--live` and `--live-wait <duration>` (`live.ts`), which need an identity.
  *
@@ -149,6 +150,7 @@ export const TUNING_FLAGS = {
   "--background-throttling": "",
   "--humanize": "<auto|off|light|full|adaptive>",
   "--sharing": "<session|tabs>",
+  "--presence": "<auto|visual|balanced|fast|off>",
   "--cursor": "<auto|on|off>",
   "--resources": "<normal|low|auto>",
 } as const;
@@ -175,6 +177,10 @@ function tuningValue(flag: keyof typeof TUNING_FLAGS, value: string, out: Tuning
         `--cursor must be "auto" (while a window is shown or someone has the live view or panel open), "on" or "off", not "${value}"`,
       );
     out.cursor = value as CursorMode;
+  } else if (flag === "--presence") {
+    if (!(PRESENCE_LEVELS as readonly string[]).includes(value))
+      throw new Error(`--presence must be ${PRESENCE_LEVELS.join(", ")}, not "${value}"`);
+    out.presence = value as PresenceLevel;
   } else if (flag === "--resources") {
     if (!(RESOURCE_MODES as readonly string[]).includes(value))
       throw new Error(

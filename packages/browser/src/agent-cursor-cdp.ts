@@ -1,5 +1,5 @@
 import type { CDPSession, Page } from "patchright-core";
-import { AgentCursor, type AgentCursorOptions, type Point, detach } from "./agent-cursor.js";
+import { AgentCursor, type AgentCursorOptions, type Point, type Seek, detach, onOwnPage } from "./agent-cursor.js";
 import type { OverlayBox, OverlayCommand, OverlayReport } from "./agent-cursor-overlay.js";
 import type { HumanCue } from "./live-effects.js";
 
@@ -12,7 +12,7 @@ import type { HumanCue } from "./live-effects.js";
  * stay as they would be without turno. They show in the window and in the live view, and the
  * highlight is hidden while the model's screenshot is taken.
  *
- * What it does not draw: the named arrow that glides to the target, the frame and badge around
+ * What it does not draw: the named arrow that glides to the target, the light and badge around
  * the page, and the typing bubble. Those are elements in the page (`agent-cursor-overlay.ts`),
  * drawn with `cursor: "on"`, and as a fallback here when Chrome refuses the protocol calls (an
  * engine without them, or a Chrome too old for the ripple keeps the highlight).
@@ -93,15 +93,24 @@ interface Drawn {
   outline: boolean;
 }
 
+/** What the edge light of `presence: balanced` reads from a batch: whether a call runs, the pause, the shot, the stroke. */
+const LIGHT_OPS = new Set<OverlayCommand["op"]>(["busy", "paused", "others", "visible", "remove", "stroke"]);
+
 export class BrowserDrawnCursor extends AgentCursor {
   /** Each page's protocol session, or false when Chrome refused it (then the DOM cursor draws). */
   private readonly sessions = new WeakMap<Page, Promise<Drawn | false>>();
 
   private readonly blocked: AgentCursorOptions["blocked"];
+  private readonly ownOrigin: AgentCursorOptions["ownOrigin"];
+  private readonly light: boolean;
+  /** The page of the person step a pause is for: at the balanced level it gets the light and the badge. */
+  private stepPage: Page | undefined;
 
   constructor(options: AgentCursorOptions) {
     super({ ...options, maxGlideMs: 0 });
     this.blocked = options.blocked;
+    this.ownOrigin = options.ownOrigin;
+    this.light = options.light === true;
   }
 
   private session(page: Page): Promise<Drawn | false> {
@@ -160,7 +169,22 @@ export class BrowserDrawnCursor extends AgentCursor {
         width: m.cssVisualViewport.clientWidth,
         height: m.cssVisualViewport.clientHeight,
         ...(scroll ? { scroll } : {}),
-        state: { connected: false, visible: false, busy: false, paused: false, badge: "", cursors: [], typing: [] },
+        state: {
+          connected: false,
+          visible: false,
+          busy: false,
+          paused: false,
+          yours: false,
+          stuck: false,
+          thinking: false,
+          badge: "",
+          light: [],
+          turning: false,
+          lightOnly: false,
+          cursors: [],
+          typing: [],
+          doc: 0,
+        },
       } as OverlayReport;
     } catch {
       return undefined;
@@ -186,8 +210,16 @@ export class BrowserDrawnCursor extends AgentCursor {
   override async send(page: Page, commands: OverlayCommand[], key?: string): Promise<OverlayReport | undefined> {
     // A page's dialog holds its renderer, and the protocol calls with it.
     if (page.isClosed() || this.blocked?.(page) || this.isQuiet(key ?? this.ownerOf(page))) return undefined;
+    if (this.own(page)) return undefined;
     const d = await this.session(page);
     if (!d) return await super.send(page, commands, key);
+    // The edge light goes in the page, alone. An empty batch (a pause) reaches only a page that has
+    // the light already, or the page of the step that needs the person: a tab the agent never
+    // worked in gets no element for a pause.
+    const forward = commands.filter((c) => LIGHT_OPS.has(c.op));
+    const pause = commands.length === 0 && (this.hasOverlay(page) || page === this.stepPage);
+    if (this.light && (forward.length > 0 || pause))
+      await super.send(page, [{ op: "only", on: true }, ...forward], key);
     for (const c of commands) {
       if (c.op === "ring") await this.show(d, c.box, c.kind === "type" ? "type" : "agent");
       // The call ended: the element is no longer the agent's (a failed one shows red a moment).
@@ -197,23 +229,31 @@ export class BrowserDrawnCursor extends AgentCursor {
       } else if (c.op === "remove") await this.show(d, null);
     }
     // What the page reports (its viewport and scroll) is asked for by an empty batch, and goes with
-    // each mark to the live view. The arrow's moves and the frame draw nothing here and read nothing.
+    // each mark to the live view. The arrow's moves and the light draw nothing here and read nothing.
     const reads =
       commands.length === 0 || commands.some((c) => c.op === "ring" || c.op === "ripple" || c.op === "typing");
     return reads ? await this.report(d) : undefined;
   }
 
+  /** Chrome's own pages, extension pages and the live view: nothing is drawn there, and no session opens. */
+  private own(page: Page): boolean {
+    return onOwnPage(page, this.ownOrigin);
+  }
+
   /** The arrow is not drawn here: a move is only remembered (it places the next ripple), unless the page draws it. */
   private async arrowless(page: Page): Promise<boolean> {
-    // A closed page, or one a dialog holds, has no session to ask, and no overlay to draw either.
-    if (page.isClosed() || this.blocked?.(page)) return true;
+    // A closed page, one a dialog holds, or one of the browser's own has no session to ask, and no
+    // overlay to draw either.
+    if (page.isClosed() || this.blocked?.(page) || this.own(page)) return true;
     return (await this.session(page)) !== false;
   }
 
-  override async glideTo(page: Page, to: Point): Promise<void> {
-    if (!this.draws(page)) return;
-    if (await this.arrowless(page)) this.remember(page, this.ownerOf(page), to);
-    else await super.glideTo(page, to);
+  override async glideTo(page: Page, to: Point, seek?: Seek): Promise<boolean> {
+    if (!this.draws(page)) return false;
+    if (!(await this.arrowless(page))) return await super.glideTo(page, to, seek);
+    // No arrow, so no glide: the caller sends the stroke once the action's input is in.
+    this.remember(page, this.ownerOf(page), to);
+    return false;
   }
 
   override async track(page: Page, to: Point): Promise<void> {
@@ -234,9 +274,10 @@ export class BrowserDrawnCursor extends AgentCursor {
    * the step's own page.
    */
   override async setPaused(pages: readonly Page[], on: boolean, cue?: HumanCue): Promise<void> {
+    this.stepPage = on ? cue?.page : undefined;
     await super.setPaused(pages, on, cue);
     for (const page of pages) {
-      if (page.isClosed() || this.blocked?.(page)) continue;
+      if (page.isClosed() || this.blocked?.(page) || this.own(page)) continue;
       const mine = cue?.page === page;
       if (!mine && !this.sessions.has(page)) continue;
       const d = await this.session(page);
@@ -258,14 +299,20 @@ export class BrowserDrawnCursor extends AgentCursor {
     // A call that began with no one watching opens no session for the shot. A box drawn earlier on
     // a session that exists (a failed call's red box after the viewer left, a person step's
     // outline) is still hidden, so the model's screenshot shows the page alone.
+    // A page of the browser's own with no session from before gets nothing to hide.
+    if (page && this.own(page) && !this.sessions.has(page)) return await fn();
     const quiet = page !== undefined && !this.draws(page);
     const d = page ? (quiet ? await this.sessions.get(page) : await this.session(page)) : false;
-    if (quiet && !(d && d.box)) return await fn();
+    // The edge light in the page (`light`) is hidden for the shot as the overlay always was.
+    const shot = this.light ? () => super.hiddenDuring(page, fn) : fn;
+    // The layer in the page (the light, or the whole cursor where the protocol is refused) is hidden
+    // for the shot even when no one watches now: it may still show from before.
+    if (quiet && !(d && d.box)) return await super.hiddenDuring(page, fn);
     if (!d) return await super.hiddenDuring(page, fn);
     const { box, tone, outline } = d;
     if (box) await this.show(d, null);
     try {
-      return await fn();
+      return await shot();
     } finally {
       if (box && d.box === null) await this.show(d, box, tone, outline);
     }
