@@ -640,7 +640,7 @@ describe("browser doctor: mcp.toml against the identity's sharing", () => {
 
   it("says when a server lists the nearest elements under a not-found error, also one per session", async () => {
     addIdentity("work", sb.env);
-    const said = async (servers: ReturnType<typeof shared>[]) =>
+    const said = async (servers: (ReturnType<typeof shared> & { nearest?: string })[]) =>
       find((await doctor({ servers })).checks, "identity work", /nearest/);
     expect(await said([{ ...shared({ scope: "session" }), nearest: "on" }])).toEqual({
       area: "identity work",
