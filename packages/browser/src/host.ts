@@ -5822,6 +5822,8 @@ export async function runHost(
     tuning?: TuningFlags;
     engineFlags?: EngineFlags;
     live?: LiveFlags;
+    /** `--nearest`, resolved with `TURNO_BROWSER_NEAREST` (`nearestSetting`). */
+    nearest?: boolean;
     /**
      * Serves the host instead of stdio or `--port` (`--background`). Such a server has no client
      * on stdin, so upstream's watchdog, which exits when stdin closes, is not installed.
@@ -5830,7 +5832,7 @@ export async function runHost(
   } = {},
 ): Promise<void> {
   const { utils, core, version } = upstream();
-  const { identity, tuning, engineFlags, live } = options;
+  const { identity, tuning, engineFlags, live, nearest } = options;
   const serveWith = options.serve;
   const Command = utils.program.constructor;
   const program = new Command().version(`Version ${version}`).name("Playwright MCP");
@@ -5851,6 +5853,7 @@ export async function runHost(
       ...(tuning ? { tuning } : {}),
       ...(engineFlags ? { engineFlags } : {}),
       ...(live ? { live } : {}),
+      ...(nearest !== undefined ? { nearest } : {}),
     });
     if (serveWith) await serveWith(host);
     else await serve(host);
