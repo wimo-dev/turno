@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import module from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -63,7 +64,10 @@ describe("the driver hook on the real patchright-core", () => {
     return JSON.parse(execFileSync(process.execPath, ["--input-type=module", "--eval", script], { encoding: "utf8" }));
   };
 
-  for (const mode of ["hooks", "loader"] as const) {
+  // Node has load hooks from 22.15 and 23.5; before that, only the CommonJS loader is there to test.
+  const modes =
+    typeof (module as { registerHooks?: unknown }).registerHooks === "function" ? ["hooks", "loader"] : ["loader"];
+  for (const mode of modes as Array<"hooks" | "loader">) {
     it(`edits the pinned file in memory through ${mode === "hooks" ? "Node's load hooks" : "the CommonJS loader"}`, () => {
       expect(run(mode)).toEqual({
         via: mode,

@@ -37,28 +37,58 @@ export function settingEnv(setting: string): string {
 }
 
 /**
- * The patches a person turned on: `<setting> on` in the arguments (the last one wins) or
- * `TURNO_BROWSER_<SETTING>=on` in the environment, the flag winning. Off by default.
+ * Takes the patch settings out of the arguments, so the server's own parser never sees them:
+ * `<setting> on|off` or `<setting>=on|off`, the last one winning. Each one taken is also set as
+ * its TURNO_BROWSER_* variable, so a process the server starts (its background server) inherits it.
  */
-export function enabledDriverPatches(
+export function takeDriverArgs(
   argv: readonly string[],
   env: NodeJS.ProcessEnv,
   patches: readonly DriverPatch[] = DRIVER_PATCHES,
-): DriverPatch[] {
-  return patches.filter((patch) => {
-    let flag: string | undefined;
-    argv.forEach((arg, i) => {
-      if (arg === patch.setting) flag = argv[i + 1];
-      else if (arg.startsWith(`${patch.setting}=`)) flag = arg.slice(patch.setting.length + 1);
-    });
-    return (flag ?? env[settingEnv(patch.setting)]) === "on";
-  });
+): { rest: string[]; problems: string[] } {
+  const rest: string[] = [];
+  const problems: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    const patch = patches.find((p) => arg === p.setting || arg.startsWith(`${p.setting}=`));
+    if (!patch) {
+      rest.push(arg);
+      continue;
+    }
+    const value = arg === patch.setting ? argv[++i] : arg.slice(patch.setting.length + 1);
+    if (value !== "on" && value !== "off") problems.push(`${patch.setting} takes on or off`);
+    else env[settingEnv(patch.setting)] = value;
+  }
+  return { rest, problems };
 }
 
-/** The realpath of turno-browser's own copy of the pinned driver file. */
-export function driverFilePath(): string {
+/**
+ * The patches a person turned on: `TURNO_BROWSER_<SETTING>=on`, which takeDriverArgs() sets from
+ * the flag. Off by default.
+ */
+export function enabledDriverPatches(
+  env: NodeJS.ProcessEnv,
+  patches: readonly DriverPatch[] = DRIVER_PATCHES,
+): DriverPatch[] {
+  return patches.filter((patch) => env[settingEnv(patch.setting)] === "on");
+}
+
+/** turno-browser's own copy of the pinned driver file: its realpath, and the path Node resolves. */
+export function driverFilePaths(): { real: string; resolved: string } {
   const require = createRequire(import.meta.url);
-  return realpathSync(require.resolve(`${DRIVER_FILE.package}/${DRIVER_FILE.path.replace(/\.js$/, "")}`));
+  const resolved = require.resolve(`${DRIVER_FILE.package}/${DRIVER_FILE.path.replace(/\.js$/, "")}`);
+  return { real: realpathSync(resolved), resolved };
+}
+
+/** Paths compared as the file system does: without case on Windows. */
+function samePath(a: string, b: string): boolean {
+  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+/** One line about an error, with no path or second line in it. */
+function errorName(err: unknown): string {
+  const code = (err as { code?: unknown }).code;
+  return typeof code === "string" ? code : err instanceof Error ? err.name : "unknown error";
 }
 
 type Edit = (source: string) => string;
@@ -75,9 +105,7 @@ function editOrKeep(
     state.outcomes = out.outcomes;
     return out.source;
   } catch (err) {
-    state.error = (err as Error).message;
-    state.outcomes = patches.map((p) => ({ id: p.id, applied: false, why: "error" }));
-    write(`turno-browser: the driver patches did not apply (${state.error}); the driver runs as shipped\n`);
+    failed(patches, err, write);
     return source;
   }
 }
@@ -92,43 +120,57 @@ type RegisterHooks = (hooks: {
 type CompileModule = { _compile: (source: string, filename: string) => unknown };
 type Extensions = Record<string, (m: CompileModule, filename: string) => unknown>;
 
+function failed(patches: readonly DriverPatch[], err: unknown, write: (line: string) => void): void {
+  state.error = errorName(err);
+  state.outcomes = patches.map((p) => ({ id: p.id, applied: false, why: "error" }));
+  write(`turno-browser: the driver patches did not apply (${state.error}); the driver runs as shipped\n`);
+}
+
+let installed = false;
+
 /**
- * Installs the hook when at least one patch is on. Never throws: a failure leaves the driver as
- * upstream ships it, with one line on stderr.
+ * Installs the hook when at least one patch is on, once per process: a second call keeps the first
+ * hook and its state. Never throws: a failure leaves the driver as upstream ships it, with one line
+ * on stderr.
  */
 export function installDriverHook(
   patches: readonly DriverPatch[],
   options: {
-    target?: string;
+    target?: { real: string; resolved: string };
     write?: (line: string) => void;
     loaded?: (path: string) => boolean;
     registerHooks?: RegisterHooks | undefined;
     extensions?: Extensions;
     /** The hash the file must have; the pinned one unless a test gives its own. */
     pinned?: string;
+    /** Tests only: install again, as a fresh process would. */
+    fresh?: boolean;
   } = {},
 ): DriverHookState {
+  if (installed && !options.fresh) return state;
   state = { via: "none", outcomes: [] };
   if (patches.length === 0) return state;
+  installed = true;
   const write = options.write ?? ((line: string) => process.stderr.write(line));
   try {
-    const target = options.target ?? driverFilePath();
+    const target = options.target ?? driverFilePaths();
+    const candidates = [target.real, target.resolved];
     const require = createRequire(import.meta.url);
     const loaded = options.loaded ?? ((path: string) => path in require.cache);
-    if (loaded(target)) {
+    if (candidates.some(loaded)) {
       state.late = true;
       state.outcomes = patches.map((p) => ({ id: p.id, applied: false, why: "late" }));
       write("turno-browser: the driver had loaded before its patches could apply; it runs as shipped\n");
       return state;
     }
     const edit: Edit = (source) => editOrKeep(source, patches, write, options.pinned ?? DRIVER_FILE.sha256);
-    const name = basename(target);
-    // Only a file of the same name is resolved, so the other modules load at their usual cost.
+    const names = new Set(candidates.map((c) => basename(c).toLowerCase()));
+    // Only a file named like the bundle is looked at closely, so the other modules load at their usual cost.
     const isTarget = (path: string): boolean => {
-      if (path === target) return true;
-      if (basename(path) !== name) return false;
+      if (!names.has(basename(path).toLowerCase())) return false;
+      if (candidates.some((c) => samePath(c, path))) return true;
       try {
-        return realpathSync(path) === target;
+        return samePath(realpathSync(path), target.real);
       } catch {
         return false;
       }
@@ -138,14 +180,21 @@ export function installDriverHook(
     if (typeof registerHooks === "function") {
       registerHooks({
         load(url, context, nextLoad) {
+          // Errors of the load itself are Node's and stay as they are; only the edit is guarded.
           const result = nextLoad(url, context);
-          if (!url.startsWith("file:") || !isTarget(fileURLToPath(url))) return result;
-          const source =
-            result.source == null
-              ? readFileSync(target, "utf8")
-              : typeof result.source === "string"
-                ? result.source
-                : Buffer.from(result.source as ArrayBuffer).toString("utf8");
+          let source: string;
+          try {
+            if (!url.startsWith("file:") || !isTarget(fileURLToPath(url))) return result;
+            source =
+              result.source == null
+                ? readFileSync(fileURLToPath(url), "utf8")
+                : typeof result.source === "string"
+                  ? result.source
+                  : Buffer.from(result.source as ArrayBuffer).toString("utf8");
+          } catch (err) {
+            failed(patches, err, write);
+            return result;
+          }
           return { ...result, source: edit(source) };
         },
       });
@@ -154,15 +203,20 @@ export function installDriverHook(
       const extensions = options.extensions ?? (module as unknown as { _extensions: Extensions })._extensions;
       const original = extensions[".js"]!;
       extensions[".js"] = (m, filename) => {
-        if (!isTarget(filename)) return original(m, filename);
-        return m._compile(edit(readFileSync(filename, "utf8")), filename);
+        let source: string;
+        try {
+          if (!isTarget(filename)) return original(m, filename);
+          source = readFileSync(filename, "utf8");
+        } catch (err) {
+          failed(patches, err, write);
+          return original(m, filename);
+        }
+        return m._compile(edit(source), filename);
       };
       state.via = "loader";
     }
   } catch (err) {
-    state.error = (err as Error).message;
-    state.outcomes = patches.map((p) => ({ id: p.id, applied: false, why: "error" }));
-    write(`turno-browser: the driver patches did not apply (${state.error}); the driver runs as shipped\n`);
+    failed(patches, err, write);
   }
   return state;
 }
