@@ -161,7 +161,7 @@ const SCOPE_STEP = `      - name: Does the change need macOS
 
 `;
 const CHECK_IF =
-  "    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && !cancelled() && (needs.macos-scope.result != 'success' || needs.macos-scope.outputs.run == 'true') }}\n";
+  "    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && !cancelled() && (needs.macos-scope.result != 'success' || needs.macos-scope.outputs.run == 'true') && !(github.head_ref == 'changeset-release/main' && github.event.pull_request.head.repo.full_name == github.repository) }}\n";
 
 test("macos scope: ci.yml's scope job, its step and check-macos's condition are as pinned", () => {
   const yml = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");

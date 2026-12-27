@@ -77,8 +77,9 @@ pnpm cli-site:tapes               # re-render the text recordings (needs vhs, tt
   goes in that list; code that only picks a string by platform, tested per platform on Linux, goes
   in its left-out list with a reason. A test scans each package's sources for darwin or a macOS
   tool, command or location, and its tests for a branch on the host being darwin, and fails on a
-  file in neither list. Everything, dependency bumps included, is checked on macOS on every push
-  to main.
+  file in neither list. The check is optional (not required to merge). Everything, dependency
+  bumps included, is checked on macOS every night and on the version pull request (in a run a
+  maintainer starts: the bot's runs there run no job), and the release needs a macOS run green.
 - **Changesets**: a change a user would notice adds one (`pnpm changeset`). CI asks for it when
   a pull request touches `packages/*/src`. See [docs/RELEASING.md](docs/RELEASING.md).
 - **Commits**: [Conventional Commits](https://www.conventionalcommits.org/) in English

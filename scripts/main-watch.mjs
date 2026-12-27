@@ -56,10 +56,16 @@ function trackingIssue() {
   return open[0].number;
 }
 
+/** The comment's first line. The nightly and a run by hand are the macOS runs: it says so. */
+export function headline(run) {
+  const kind = run.event === "push" ? "" : ` (${run.event}, macOS)`;
+  return `[CI run](${run.html_url})${kind} failed on main at \`${run.head_sha.slice(0, 7)}\`.`;
+}
+
 function report(run) {
   const issue = trackingIssue();
   const pages = JSON.parse(api(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`, ["--paginate", "--slurp"]));
-  const lines = [`[CI run](${run.html_url}) failed on main at \`${run.head_sha.slice(0, 7)}\`.`];
+  const lines = [headline(run)];
   let unread = 0;
   for (const { id, name, conclusion, steps } of pages.flatMap((page) => page.jobs)) {
     if (conclusion === "cancelled") {

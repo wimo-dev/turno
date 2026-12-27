@@ -7,21 +7,38 @@ on:
   # The merge queue runs the required checks on the queued group, as on a pull request: its base
   # is merge_group.base_sha and its head (what is checked out) merge_group.head_sha.
   merge_group:
+  # macOS on main: once a night and by hand, not on every push (see the macos job). These runs
+  # run only the macOS jobs.
+  schedule:
+    - cron: "41 6 * * *"
+  workflow_dispatch:
+    inputs:
+      # This run's macOS runner, in place of the repository variable MACOS_RUNNER (see
+      # check-macos). Read only on a run by hand, and only by the macOS jobs' runs-on.
+      macos_runner:
+        description: "macOS runner for this run: github (macos-latest) or air (turno-macos-air)"
+        type: choice
+        options: [github, air]
+        default: github
 
 permissions: {}
 
-# A new push to a pull request cancels the run of the push before it. Every push to main gets a
-# group of its own and is never cancelled, so each merge's run on main finishes.
+# A new push to a pull request cancels the run of the push before it. Every push to main, every
+# nightly and every run by hand gets a group of its own and is never cancelled, so each merge's
+# run on main finishes, and a run by hand (the release's, among others) neither waits for the
+# nightly nor is cancelled by a later one.
 concurrency:
-  group: ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || '' }}
+  group: ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.run_id || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # macOS runners are few, so a pull request runs the macOS check only when it changes a path that
   # behaves differently there (the list, with a reason for each, is scripts/macos-scope.mjs), or
   # when it carries the `macos` label (read at the next push: adding a label does not start a
-  # run). Otherwise the check is skipped, which counts as passing. Pushes to main always run every
-  # Node line on macOS, each with a third of the browser suite (see the browser job).
+  # run). Otherwise the check is skipped. The check is not required: the ruleset does not list it,
+  # so a red macOS check does not stop a merge, and the release's gate is what enforces macOS
+  # (scripts/ci-green.mjs). The version pull request, main once a night and a run by hand check
+  # every Node line on macOS instead (the macos job).
   # A merge group is scoped the same way, but against main's tip (merge_group.base_ref, fetched),
   # not merge_group.base_sha: when groups queue one after another, a group's base_sha is the head of
   # the group before it, so a diff against it would see only this group's pull request while its
@@ -70,15 +87,13 @@ jobs:
   # The browser suite is most of the time a check takes, so it runs in parts that take about as
   # long (packages/browser/test/helpers/shard-sequencer.ts), each on a runner of its own. A pull
   # request or a merge group runs it once, in six parts across the three Linux Node lines. Main
-  # runs it in full on every Linux Node line, in two parts per line, and once on macOS, a third on
-  # each Node line: macOS runners are few, and GitHub cancels a job it could not place after 15
-  # minutes to an hour, so main asks for three short macOS jobs rather than three that each run
-  # the whole suite. With MACOS_RUNNER (see check-macos) they may run on the self-hosted Mac.
+  # runs it in full on every Linux Node line, in two parts per line. macOS is the macos job's.
   # The first part of each line also runs the rest of `pnpm check` (`pnpm check:fast`: the static
   # checks, the other packages' suites and the script tests) and the pack check, so on main every
-  # check but the browser suite still runs on every Node line of both systems.
+  # check but the browser suite still runs on every Node line.
   browser:
     name: browser (${{ matrix.os }}, node ${{ matrix.node }}, ${{ matrix.part }})
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group'
     strategy:
       fail-fast: false
       matrix:
@@ -86,17 +101,13 @@ jobs:
           ${{ fromJSON(github.event_name == 'push' && '[
           {"os":"ubuntu-latest","node":22,"part":"1/2","fast":true},{"os":"ubuntu-latest","node":22,"part":"2/2","fast":false},
           {"os":"ubuntu-latest","node":24,"part":"1/2","fast":true},{"os":"ubuntu-latest","node":24,"part":"2/2","fast":false},
-          {"os":"ubuntu-latest","node":26,"part":"1/2","fast":true},{"os":"ubuntu-latest","node":26,"part":"2/2","fast":false},
-          {"os":"macos-latest","node":22,"part":"1/3","fast":true},
-          {"os":"macos-latest","node":24,"part":"2/3","fast":true},
-          {"os":"macos-latest","node":26,"part":"3/3","fast":true}]' || '[
+          {"os":"ubuntu-latest","node":26,"part":"1/2","fast":true},{"os":"ubuntu-latest","node":26,"part":"2/2","fast":false}]' || '[
           {"os":"ubuntu-latest","node":22,"part":"1/6","fast":true},{"os":"ubuntu-latest","node":22,"part":"2/6","fast":false},
           {"os":"ubuntu-latest","node":24,"part":"3/6","fast":true},{"os":"ubuntu-latest","node":24,"part":"4/6","fast":false},
           {"os":"ubuntu-latest","node":26,"part":"5/6","fast":true},{"os":"ubuntu-latest","node":26,"part":"6/6","fast":false}]') }}
-    # macOS lines take their runner as check-macos does.
-    runs-on: ${{ matrix.os == 'macos-latest' && (vars.MACOS_RUNNER == 'air' && (contains(fromJSON('["push","merge_group"]'), github.event_name) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'wimo-dev/turno' && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-macos-air' || 'macos-latest') || matrix.os }}
-    # A part takes about 7 minutes on a pull request; on main 20 to 25 on Linux and 15 to 20 on
-    # macOS. A run that hangs gives its runner back at the limit.
+    runs-on: ${{ matrix.os }}
+    # A part takes about 7 minutes on a pull request and 20 to 25 on main. A run that hangs gives
+    # its runner back at the limit.
     timeout-minutes: ${{ github.event_name == 'push' && 45 || 30 }}
     permissions:
       contents: read # check out the code
@@ -112,6 +123,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Empty, the default: the event's commit. The macos job sets the version pull request's
+          # head here.
+          ref: ${{ env.CHECKOUT_REF }}
       # A pull request that changes only the sites' content (and changesets) cannot change what
       # the packages build or test: it skips them here, and the docs workflow checks the sites. The
       # base is fetched shallow and compared tree to tree, so anything that changed on main since
@@ -205,19 +219,20 @@ jobs:
           [ "$RESULT" = success ]
 
   # The pull request's macOS check, on the steps above with the whole browser suite, when
-  # macos-scope asks for it. Its name is not one of the matrix's, so every job of a run has a name
-  # of its own; it keeps saying macos-latest on the self-hosted runner too, so the name stays the
-  # same whichever runner it gets.
-  # The runner: macos-latest, or with MACOS_RUNNER=air the self-hosted Mac (turno-macos-air) for
-  # this repository's own trusted events only. The expression routes; it does not keep a fork off
-  # the Mac. What does, and when the runner may be registered and the variable set:
-  # docs/RELEASING.md (MACOS_RUNNER).
+  # macos-scope asks for it, but not on the version pull request, which runs the macos job
+  # instead. Its name is not one of the matrix's, so every job of a run has a name of its own; it
+  # keeps saying macos-latest on the self-hosted runner too, so the name stays the same whichever
+  # runner it gets, should the ruleset come to require it (today it does not).
+  # The runner: macos-latest, or with MACOS_RUNNER=air (or the macos_runner input of a run by hand)
+  # the self-hosted Mac (turno-macos-air) for this repository's own trusted events only. The
+  # expression routes; it does not keep a fork off the Mac. What does, and when the runner may be
+  # registered and the variable set: docs/RELEASING.md (MACOS_RUNNER).
   check-macos:
     name: check (macos-latest, node 24, scoped)
     needs: macos-scope
     # Fails closed: when the scope job did not succeed, the check runs.
-    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && !cancelled() && (needs.macos-scope.result != 'success' || needs.macos-scope.outputs.run == 'true') }}
-    runs-on: ${{ vars.MACOS_RUNNER == 'air' && (contains(fromJSON('["push","merge_group"]'), github.event_name) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'wimo-dev/turno' && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-macos-air' || 'macos-latest' }}
+    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && !cancelled() && (needs.macos-scope.result != 'success' || needs.macos-scope.outputs.run == 'true') && !(github.head_ref == 'changeset-release/main' && github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.macos_runner || vars.MACOS_RUNNER) == 'air' && (contains(fromJSON('["push","merge_group","schedule","workflow_dispatch"]'), github.event_name) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'wimo-dev/turno' && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-macos-air' || 'macos-latest' }}
     # One macOS check per pull request: a new push cancels the one of the push before it, queued or
     # running, so the few macOS runners go to the newest push. A merge group has no pull request
     # number and gets a group of its own.
@@ -234,6 +249,53 @@ jobs:
       contents: read # check out the code
     steps: *check-steps
 
+  # macOS on every Node line, a third of the browser suite on each and the rest of the check on
+  # all three, as main ran it on every push before: on the version pull request, and on main once
+  # a night and by hand. The release (scripts/ci-green.mjs) takes macOS from here: a run on a
+  # commit with the version commit's tree, or a nightly within 24 hours on a commit that contains
+  # the version commit. On the version pull request it checks out the pull request's head, not
+  # the merge with main, so the tree it tested is its head commit's, the one the release compares.
+  # Runner as in check-macos.
+  macos:
+    name: browser (macos-latest, node ${{ matrix.node }}, ${{ matrix.part }})
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.head_ref == 'changeset-release/main' && github.event.pull_request.head.repo.full_name == github.repository)
+    strategy:
+      fail-fast: false
+      matrix:
+        include: >-
+          ${{ fromJSON('[
+          {"node":22,"part":"1/3","fast":true},
+          {"node":24,"part":"2/3","fast":true},
+          {"node":26,"part":"3/3","fast":true}]') }}
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.macos_runner || vars.MACOS_RUNNER) == 'air' && (contains(fromJSON('["push","merge_group","schedule","workflow_dispatch"]'), github.event_name) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'wimo-dev/turno' && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-macos-air' || 'macos-latest' }}
+    # A part takes 15 to 20 minutes on GitHub's runners.
+    timeout-minutes: 45
+    permissions:
+      contents: read # check out the code
+    env:
+      NODE_LINE: ${{ matrix.node }}
+      CHECK_FAST: ${{ matrix.fast }}
+      TURNO_BROWSER_SHARD: ${{ matrix.part }}
+      CHECKOUT_REF: ${{ github.event.pull_request.head.sha }}
+    steps: *check-steps
+
+  # One name for "every part of the macos job succeeded", which the release reads (not the parts'
+  # names). It runs only where the macos job ran; elsewhere it is skipped.
+  macos-passed:
+    name: macos passed
+    needs: macos
+    if: ${{ !cancelled() && needs.macos.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every part of the macos job succeeded
+        env:
+          RESULT: ${{ needs.macos.result }}
+        run: |
+          echo "macos: $RESULT"
+          [ "$RESULT" = success ]
+
   windows:
     # turno-browser and the turno-core parts it uses on Windows. turno-cli (mcpd, launchd) is
     # not supported there, so only these two packages build and test here. Not a required check:
@@ -241,7 +303,7 @@ jobs:
     # The browser suite runs in parts as in the browser job: five on a pull request, two per line on
     # main. The first part of each line also runs the type check, the core suite and the npm install.
     name: browser on windows (node ${{ matrix.node }}, ${{ matrix.part }})
-    if: github.event_name != 'merge_group'
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
     strategy:
       fail-fast: false
       matrix:
@@ -330,9 +392,10 @@ jobs:
   # turno-input, the native input helper: its tests, then the X11 backend on an Xvfb display of
   # its own. A pull request or a merge group runs it only when it changes native/, this workflow
   # or the crate license scripts, compared with the base as in macos-scope; otherwise the steps are skipped, which
-  # counts as passing. Pushes to main always run it.
+  # counts as passing. Pushes to main always run it. It has no macOS backend.
   turno-input:
     name: turno-input (linux)
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -440,11 +503,12 @@ jobs:
   # One job that says every job this run needed passed: the release reads it (scripts/ci-green.mjs)
   # rather than a list of job names, and GitHub expands the matrices. Its needs are every job a
   # push runs; scripts/ci-green.test.mjs fails when a job is missing. On a push each one must
-  # succeed; on a pull request or a merge group a job or line left out there may be skipped.
+  # succeed; on a pull request or a merge group a job or line left out there may be skipped. The
+  # nightly and a run by hand run only the macos job, which macos passed answers for.
   ci-passed:
     name: ci passed
     needs: [browser, windows, turno-input]
-    if: always()
+    if: ${{ always() && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read # check out the script

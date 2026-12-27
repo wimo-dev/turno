@@ -50,6 +50,21 @@ test("retry: runs again the jobs main's tip, or a commit a release waits on, got
   assert.match(decide(setup({}, [cut], { 5: [NO_RUNNER] }, older)).skip, /a newer push/);
 });
 
+test("retry: a nightly or by-hand macOS run on main is run again, even once main has moved", () => {
+  const older = { tip: "b".repeat(40) };
+  const passed = { id: 9, name: "macos passed", conclusion: "failure", steps: [{ name: "check" }] };
+  for (const event of ["schedule", "workflow_dispatch"])
+    assert.deepEqual(decide(setup({ event }, [cut, passed], { 5: [NO_RUNNER] }, older)), {
+      rerun: ["browser (macos-latest, node 22, 1/3)"],
+    });
+  // Not off main, not at its last attempt, not for another failure.
+  assert.ok(decide(setup({ event: "workflow_dispatch", head_branch: "feature" })).skip);
+  assert.ok(decide(setup({ event: "schedule", run_attempt: 3 })).skip);
+  assert.ok(
+    decide(setup({ event: "schedule" }, [cut], { 5: [{ message: "Process completed with exit code 1." }] })).skip,
+  );
+});
+
 test("retry: the usual cut, with the ci passed job that ran and failed with it", () => {
   const passed = { id: 9, name: "ci passed", conclusion: "failure", steps: [{ name: "check" }] };
   assert.deepEqual(decide(setup({}, [cut, passed])), { rerun: ["browser (macos-latest, node 22, 1/3)"] });
@@ -58,6 +73,13 @@ test("retry: the usual cut, with the ci passed job that ran and failed with it",
 test("retry: ci-retry.yml stops at the same attempt as the scripts", () => {
   const yml = readFileSync(new URL("../.github/workflows/ci-retry.yml", import.meta.url), "utf8");
   assert.match(yml, new RegExp(`run_attempt < ${MAX_ATTEMPTS}\\n`));
+});
+
+test("retry: ci-retry.yml acts on a push's run, the nightly and a run by hand", () => {
+  const yml = readFileSync(new URL("../.github/workflows/ci-retry.yml", import.meta.url), "utf8");
+  const when = /^ {4}if: (.*)$/m.exec(yml)?.[1] ?? "";
+  for (const event of ["push", "schedule", "workflow_dispatch"])
+    assert.match(when, new RegExp(`github\\.event\\.workflow_run\\.event == '${event}'`), event);
 });
 
 test("retry: leaves the run alone at its last attempt, on any other failure and off main", () => {

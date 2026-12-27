@@ -1,11 +1,11 @@
 name: ci-retry
 
-# When macOS runners run short, GitHub cancels a queued job it could not place after 15 minutes to
-# an hour ("The job was not acquired by Runner of type hosted even after multiple attempts") and ci
-# on main fails with no test run. When that is the only reason the run of main's tip, or of a
-# commit a release waits on, failed, this runs the failed jobs again, up to three attempts in all
-# (scripts/ci-retry.mjs); the release waits for the new attempt (scripts/ci-green.mjs). Any other
-# failure is left as it is.
+# When runners run short, GitHub cancels a queued job it could not place after 15 minutes to an
+# hour ("The job was not acquired by Runner of type hosted even after multiple attempts") and ci
+# on main fails with no test run. When that is the only reason the run of main's tip, of a commit
+# a release waits on, or a nightly (or by hand) macOS run on main failed, this runs the failed jobs
+# again, up to three attempts in all (scripts/ci-retry.mjs); the release waits for the new attempt
+# (scripts/ci-green.mjs). Any other failure is left as it is.
 # It runs on workflow_run, with what the default branch holds: it reads the failed run through the
 # API only, never checking out its code or downloading its artifacts.
 on:
@@ -24,7 +24,7 @@ jobs:
   retry:
     name: retry jobs that got no runner
     # 3 is MAX_ATTEMPTS of scripts/ci-green.mjs (scripts/ci-retry.test.mjs checks they match).
-    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    if: (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch') && github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

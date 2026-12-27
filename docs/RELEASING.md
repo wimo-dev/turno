@@ -15,25 +15,32 @@ can check is in [SECURITY.md](../SECURITY.md#releases-and-how-to-verify-them).
 - **1.0** comes when the command tree, the config format (`config.toml`, `mcp.toml`) and the
   agent adapter interface are stable. From then on, breaking changes need a major version.
 - **Node**: every line that is LTS (active or maintenance) when a release ships. Today that is
-  22, 24 and 26; `engines` says `>=22.11` (the floor of Changesets 3). CI on main tests all
-  three on macOS and Linux, and Windows on Node 22 and 24. The browser suite, most of a check's
-  time, runs in parts that take about as long, each on a runner of its own
-  (`packages/browser/test/helpers/shard-sequencer.ts`): on main, two per Linux and Windows line,
-  and on macOS a third per line, so each browser test runs once on macOS while the other checks
-  run on every line; on a pull request, six across the three Linux lines (a merge group runs the
-  same six) and five on Windows Node 24. When its scope needs it, a pull request also runs the
-  full check on macOS, on Node 24 only. A Node line leaves the matrix, and `engines`, in the
-  first minor release after its end of life.
+  22, 24 and 26; `engines` says `>=22.11` (the floor of Changesets 3). CI on every push to main
+  tests all three on Linux, and Windows on Node 22 and 24. macOS tests all three on the version
+  pull request, every night on main and when ci is run by hand (the `macos` job), not on every
+  push. The browser suite, most of a check's time, runs in parts that take about as long, each on
+  a runner of its own (`packages/browser/test/helpers/shard-sequencer.ts`): on main, two per
+  Linux and Windows line; in the `macos` job a third per line, so each browser test runs once on
+  macOS while the other checks run on every line; on a pull request, six across the three Linux
+  lines (a merge group runs the same six) and five on Windows Node 24. A pull request also runs
+  the full check on macOS, on Node 24 only, when it changes a path that behaves differently there
+  (`scripts/macos-scope.mjs` lists them, each with its reason) or carries the `macos` label.
+  That check is not required: the ruleset does not list it, so a red macOS check does not stop a
+  merge, and a change outside the list (a dependency bump among them) is first tested on macOS
+  by the nightly after it merges. The release's gate is what enforces macOS (see build below). A
+  Node line leaves the matrix, and `engines`, in the first minor release after its end of life.
 
   ci.yml's macOS jobs run on GitHub's `macos-latest` unless the repository variable `MACOS_RUNNER`
   is `air` (in any case, as GitHub compares strings). Then the runner expression on those two jobs
-  routes only this repository's own trusted events to the self-hosted Mac with the label
-  `turno-macos-air`: a push to main, a merge group, and a pull request from a branch of this
-  repository that Dependabot did not open. Every other event, a fork's pull request and a
-  Dependabot pull request included, gets `macos-latest` from that expression. Unset, or any other
-  value, means GitHub's. The other workflows' macOS jobs (install, bench, standalone) keep
-  GitHub's runners. The scoped check keeps its name, `check (macos-latest, node 24, scoped)`, on
-  either runner.
+  routes only this repository's own trusted events that run macOS to the self-hosted Mac with the
+  label `turno-macos-air`: a merge group, the nightly, a run by hand, and a pull request from a
+  branch of this repository that Dependabot did not open. Every other event, a fork's pull request
+  and a Dependabot pull request included, gets `macos-latest` from that expression. Unset, or any
+  other value, means GitHub's. A run by hand (`gh workflow run ci.yml --ref main -f
+  macos_runner=air`) takes its `macos_runner` input, `github` by default, instead of the variable,
+  for that run only; no other event reads the input. The other workflows' macOS jobs (install,
+  bench, standalone) keep GitHub's runners. The scoped check keeps its name, `check (macos-latest,
+  node 24, scoped)`, on either runner.
 
   The expression is not what keeps a fork off the Mac. A fork's pull request runs its own copy of
   the workflow files, so it can name the label itself, and so can a reusable workflow (`uses:`)
@@ -47,9 +54,10 @@ can check is in [SECURITY.md](../SECURITY.md#releases-and-how-to-verify-them).
   self-hosted runner labeled `turno-macos-air` for this repository until its job-started hook is
   live, and keep `MACOS_RUNNER` unset until then too.
 
-  One runner takes a push's three macOS jobs one after another. While the Mac is offline its jobs
-  wait in the queue, up to 24 hours before GitHub cancels them, and `ci passed` on main waits with
-  them; unsetting the variable does not move jobs already queued: cancel them and run them again.
+  One runner takes a run's three macOS jobs one after another. While the Mac is offline its jobs
+  wait in the queue, up to 24 hours before GitHub cancels them (a release waits for them only as
+  long as build waits, below); unsetting the variable does not move jobs already queued: cancel
+  them and run them again.
 
 ## Every change
 
@@ -108,17 +116,39 @@ to `main`, in four jobs:
    checks that these are the packages release-commit.mjs found. Before the tarballs go up as a
    workflow artifact, `scripts/ci-green.mjs` waits, for up to 240 minutes, until the `ci` run of
    the push of the version commit has passed in its current attempt, with its `ci passed` job,
-   which needs every job a push runs. Every squash merge is a push of its own, so the version
+   which needs every job a push runs (Linux and Windows). It also needs macOS green, the
+   `macos passed` job of a `ci` run that is either on a commit with the same git tree as the
+   version commit (normally the version pull request's head, whose `macos` job checks out that
+   head) or a nightly or by-hand run on main on a commit that contains the version commit,
+   created at most 24 hours before this attempt of the release run started, or after it. The
+   window is fixed at the attempt's start, so it does not run out while the job waits. On the
+   first attempt that start is when the release run was created, even if it then waited behind
+   another release run in its concurrency group; "Re-run failed jobs" is a new attempt and
+   measures from its own start. ("Created", not "started", for the macOS run: a re-run moves a
+   run's start but keeps the jobs of its first attempt.) Each source is judged by its newest run
+   that ran macOS; a run cancelled after one of its macOS jobs started counts as a failure, while
+   one cancelled before any started did not run macOS and is passed over. The version
+   pull request's run only counts when its head's tree is the version commit's: the ruleset does
+   not require a pull request to be up to date with main, so a version pull request merged while
+   behind main lands with another tree, and the nightly, or a run by hand, has to cover it. With
+   no such run passed or running, the job fails at once. What always works then is a run by hand
+   on a branch at the version commit, which counts by its tree:
+   `git push origin <sha>:refs/heads/macos-<sha>` and `gh workflow run ci.yml --ref
+   macos-<sha>` (the error names both), then, once its macOS jobs pass, re-run the release's
+   failed jobs. A run by hand on main also counts while main's head still passes on macOS, but a
+   later commit that broke macOS on main would fail it. Every squash merge is a push of its own, so the version
    commit has its own `ci` run; a commit that reached main in one push with later commits (as a
    merge queue group would push them) has none, and the job fails at once. A ci that failed fails
    this job at once: rerun ci's failed jobs, and once that passes, use "Re-run failed jobs" on the
    release run (a ci run older than 30 days can no longer be rerun: then the way out is a new
    version pull request). The one exception is a run whose only failures are jobs GitHub gave no
-   runner (it cancels a job it could not place after 15 minutes to an hour when macOS runners run
-   short): `ci-retry.yml` runs those jobs again, up to three attempts in all, and this job keeps
-   waiting, as long as each new attempt starts within 45 minutes of the one before. This job has
-   no `id-token` and no secrets. It writes the version
-   commit, the packages and a link to that commit's `ci` run to the run's summary page.
+   runner (it cancels a job it could not place after 15 minutes to an hour when runners run
+   short): `ci-retry.yml` runs those jobs again, for a push's run and for a nightly or by-hand run
+   on main, up to three attempts in all, and this job keeps waiting, as long as each new attempt
+   starts within 45 minutes of the one before. A cut on the version pull request's run is not
+   run again by itself. This job has no `id-token` and no secrets. It writes the version
+   commit, the packages and links to that commit's `ci` run and to the macOS run to the run's
+   summary page.
 
    When the version commit's own release run never builds (a newer push replaces it while it is
    pending, and every push after it carries changesets, so their runs skip this job), nothing is
@@ -142,7 +172,9 @@ to `main`, in four jobs:
    check out the repository, install anything or use a cache, so no project or dependency code
    runs where the publish token lives. The provenance and the build attestation are signed with
    this run's token, so they name the push that started this run, not the version commit when a
-   later push released it.
+   later push released it. Before anything else it checks again that the `ci` run and the macOS
+   run the build job named are still the attempts that passed, and that the macOS run counts for
+   the version commit (the same tree, or a nightly on main that contains it).
 4. **tag**: creates the `name@version` git tags, on the version commit, and GitHub releases,
    with the SBOM attached.
    Each release's notes are its package's `CHANGELOG.md` section for that version, under a
@@ -229,13 +261,14 @@ line in the script's `LOGINS` first.
 
 The gate is the `npm` environment: the publish job waits until a required reviewer approves the
 deployment on GitHub. Approve it only once the `ci` run of the version commit on main is green
-(not cancelled) on every Node line and both systems, since pull requests run macOS on Node 24
-only. That commit and a link to its `ci` run are on the release run's summary page; it is the
-run's own commit unless a later push released it. The build job has already checked this by the
-API, and the publish job checks again that it is the same run and attempt, of the version
-commit, and that it still passed; a ci rerun started while the approval waits fails that check,
-and the release run is then re-run once the rerun passes. The approval stays a person's check of
-that run. The trusted publishers allow `npm publish`, so an
+(not cancelled) on every Linux and Windows line, and the macOS run the summary links is green on
+every Node line, since a pull request's scoped macOS check covers Node 24 only. That commit and
+links to both runs are on the release run's summary page; it is the run's own commit unless a
+later push released it. The build job has already checked this by the API, and the publish job
+checks again that they are the same runs and attempts, that the `ci` run is of the version
+commit, that the macOS run counts for it, and that both still passed; a rerun started while the
+approval waits fails that check, and the release run is then re-run once the rerun passes. The
+approval stays a person's check of those runs. The trusted publishers allow `npm publish`, so an
 approved run publishes directly (with provenance). Unticking "Allow npm publish" on npmjs.com
 would make every version wait as a staged version for a second approval there, with 2FA.
 
@@ -308,8 +341,8 @@ Releases after that need nothing by hand. The same steps apply to any other new 
     `check` gates, and the Linux jobs of `install.yml`, `bench.yml`, `short-bench.yml`,
     `docs.yml`, `scorecard.yml` and `zizmor.yml`.
   - None: the macOS jobs of `ci.yml`, `install.yml` and `bench.yml`, the Windows job of
-    `ci.yml`, and the three `check (ubuntu-latest, node N)` gates of `ci.yml`, which only test
-    the browser job's result and reach no host.
+    `ci.yml`, and the three `check (ubuntu-latest, node N)` gates and the `macos passed` gate of
+    `ci.yml`, which only test the browser or macos job's result and reach no host.
 - Dependencies: pnpm waits three days before installing a newly published version
   (`minimumReleaseAge`), refuses a version that lost its provenance (`trustPolicy:
   no-downgrade`) and refuses an unsupported Node (`engineStrict`). Dependabot opens one grouped

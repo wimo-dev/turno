@@ -88,6 +88,8 @@ jobs:
       sha: ${{ steps.commit.outputs.sha }}
       ci-run: ${{ steps.ci.outputs.ci-run }}
       ci-attempt: ${{ steps.ci.outputs.ci-attempt }}
+      macos-run: ${{ steps.ci.outputs.macos-run }}
+      macos-attempt: ${{ steps.ci.outputs.macos-attempt }}
     steps:
       # Block mode: checkout (github.com), pnpm, the install and release-commit's and release-plan's
       # `npm view` (registry.npmjs.org), tool downloads as in the version job, and the ci check
@@ -153,14 +155,15 @@ jobs:
           fi
       # Every job of ci on the push of the commit packed above passed, in its current attempt
       # (every squash merge is a push of its own; a commit that reached main in one push with
-      # later commits has no such run, and fails at once). It waits for ci to finish, for up to
-      # 240 minutes: a push's ci on main has taken from about half an hour to over two, most of it
-      # waiting for macOS runners, and up to three attempts when ci-retry.yml
-      # runs again the jobs GitHub gave no runner. Waiting longer costs nothing, since a ci that
-      # failed for any other reason fails this step at once. It comes before the upload, so a run whose ci
-      # failed leaves no artifact, and "Re-run failed jobs" after a green ci rerun starts from
-      # here. The approval stays a person's: this only makes the check that comes before it
-      # mechanical.
+      # later commits has no such run, and fails at once): Linux and Windows. And macOS passed,
+      # which a push no longer runs: on a commit with the same tree (normally the version pull
+      # request's head), or in a nightly or by-hand run on main created within 24 hours of this
+      # attempt's start, on a commit that contains it. It waits for ci to finish, for up to 240
+      # minutes, up to three attempts when ci-retry.yml runs again the jobs GitHub gave no runner.
+      # Waiting longer costs nothing, since a ci that failed for any other reason, or no macOS run
+      # at all, fails this step at once. It comes before the upload, so a run whose ci failed leaves no artifact, and
+      # "Re-run failed jobs" after a green ci rerun starts from here. The approval stays a
+      # person's: this only makes the check that comes before it mechanical.
       - id: ci
         if: steps.plan.outputs.count != '0'
         run: node scripts/ci-green.mjs release --wait 240 --sha "$SHA"
@@ -236,6 +239,63 @@ jobs:
             echo "it is now:              $now" >&2
             exit 1
           fi
+      # The macOS run the build job named is still the attempt that passed, its macos passed job
+      # succeeded, and it counts for the version commit: a commit with the same tree, or a
+      # nightly or by-hand run on main on a commit that contains it. Its age is the build job's to
+      # check: the approval may come more than 24 hours after the run.
+      - name: macOS still passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.build.outputs.sha }}
+          RUN: ${{ needs.build.outputs.macos-run }}
+          ATTEMPT: ${{ needs.build.outputs.macos-attempt }}
+        run: |
+          for n in "$RUN" "$ATTEMPT"; do
+            case "$n" in ''|*[!0-9]*) echo "no macOS run and attempt from the build job: '$RUN' '$ATTEMPT'" >&2; exit 1 ;; esac
+          done
+          if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "no commit from the build job: '$SHA'" >&2
+            exit 1
+          fi
+          api="repos/$GITHUB_REPOSITORY"
+          fields='"\(.path) \(.head_repository.full_name) \(.run_attempt) \(.status) \(.event) \(.head_branch) \(.head_sha) \(.head_commit.tree_id)"'
+          read -r path repo attempt status event branch head tree <<<"$(gh api "$api/actions/runs/$RUN" --jq "$fields")"
+          now="$path $repo $attempt $status"
+          want=".github/workflows/ci.yml $GITHUB_REPOSITORY $ATTEMPT completed"
+          if [ "$now" != "$want" ]; then
+            echo "macOS run $RUN should be: $want" >&2
+            echo "it is now:                $now" >&2
+            exit 1
+          fi
+          gate=$(gh api --paginate "$api/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name == "macos passed") | .conclusion')
+          if [ "$gate" != success ]; then
+            echo "macOS run $RUN: macos passed is '$gate', not success" >&2
+            exit 1
+          fi
+          want_tree=$(gh api "$api/git/commits/$SHA" --jq .tree.sha)
+          if ! [[ "$want_tree" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "no tree for $SHA: '$want_tree'" >&2
+            exit 1
+          fi
+          # The same two sources as scripts/ci-green.mjs: the version pull request's run, or a run
+          # by hand, on V's tree; a nightly or a run by hand on main on a commit that contains V.
+          if [ "$tree" = "$want_tree" ] && { [ "$event" = workflow_dispatch ] ||
+            { [ "$event" = pull_request ] && [ "$branch" = changeset-release/main ]; }; }; then
+            echo "macOS run $RUN tested the tree of $SHA"
+            exit 0
+          fi
+          if ! [[ "$head" =~ ^[0-9a-f]{40}$ ]] || [ "$branch" != main ] ||
+            { [ "$event" != schedule ] && [ "$event" != workflow_dispatch ]; }; then
+            echo "macOS run $RUN ($event on $branch) has another tree than $SHA and is no nightly on main" >&2
+            exit 1
+          fi
+          relation=$(gh api "$api/compare/$SHA...$head" --jq .status)
+          if [ "$relation" != ahead ] && [ "$relation" != identical ]; then
+            echo "macOS run $RUN is on $head, which does not contain $SHA ($relation)" >&2
+            exit 1
+          fi
+          echo "macOS run $RUN, a nightly on main, contains $SHA"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
