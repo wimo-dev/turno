@@ -2,6 +2,7 @@ name: release
 
 # Several jobs, so the one that can publish never runs project code:
 #   version  with pending changesets, opens or updates the "Version packages" pull request.
+#   approve  then approves that pull request's waiting runs, and no other run.
 #   build    after that pull request is merged: finds the commit that set the versions not on
 #            npm yet (scripts/release-commit.mjs) and checks out that commit, whatever was
 #            merged after it; checks, packs every unpublished package
@@ -15,7 +16,7 @@ name: release
 #            Publish needs it. The same smoke runs on macOS beside it; smoke on macOS, or no
 #            runner, lets publish go on unless macOS really failed to install or start, and
 #            publish reads that job again before it attests anything.
-#   version, build, the Linux smoke, the macOS smoke's gate, publish and tag run on Linux with
+#   version, approve, build, the Linux smoke, the macOS smoke's gate, publish and tag run on Linux with
 #   Harden-Runner in block mode, each with its own allow list.
 #   publish  downloads the tarballs, attests them and publishes with npm trusted publishing.
 #            No checkout, no install, no cache, runs in the protected "npm" environment,
@@ -79,6 +80,36 @@ jobs:
           pr-title: "chore(release): version packages"
           create-github-releases: false
           push-git-tags: false
+
+  # The version pull request's runs wait on the approval for outside contributors, since the
+  # workflow token pushed its branch (actor github-actions[bot]). This approves them, and only
+  # them: head repository wimo-dev/turno, head branch changeset-release/main and actor
+  # github-actions[bot], all three (scripts/approve-version-runs.mjs). Every other run keeps the
+  # fork policy. No install and no project code: the script imports Node's own modules.
+  approve-version-runs:
+    name: approve the version pull request's runs
+    needs: version
+    if: needs.version.outputs.has-changesets == 'true' && github.repository == 'wimo-dev/turno'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write # approve the version pull request's waiting runs
+      contents: read # check out the script
+      pull-requests: read # read the version pull request's head
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Approve the version pull request's runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/approve-version-runs.mjs
 
   build:
     name: check and pack

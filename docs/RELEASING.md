@@ -58,7 +58,8 @@ merge queue is on. A fork's pull request is another matter. The expression does 
 pull request off the Mac: that run uses its own copy of the workflow files, so it can name the
 label itself, and so can a reusable workflow (`uses:`) that runs on this repository's runners. Two
 things gate it: the repository's approval rule for runs from forks (approval for all external
-contributors), and the self-hosted runner's job-started hook, which refuses any job whose
+contributors; the release's approve job starts only the version pull request's own runs, see
+below), and the self-hosted runner's job-started hook, which refuses any job whose
 repository or head repository is not `wimo-dev/turno`, reusable workflows included. The hook ships
 with the runner's setup, not with this repository. A fork can name the label whether or not
 `MACOS_RUNNER` is set, so the exposure starts when a runner with that label serves this
@@ -161,6 +162,19 @@ every Linux line, turno-input, the scoped macOS check, short bench) still run on
 and report, but none is required: a red one is read, not a wall. Pushes to main still run the
 full Linux suite, and macOS runs every night.
 
+## The nightly
+
+The nightly (`ci.yml` on its schedule, `41 6 * * *` in UTC) runs the full suite on main: the
+Linux browser suite in full on every Node line and turno-input, as a push does, and the macOS
+jobs. It blocks nothing: no merge and no release waits for it. When it fails, `main-watch.yml`
+opens an issue labeled `backlog`, titled "The nightly full suite failed", with the failed jobs,
+their failing tests and the run's link, or comments on the open one. Failed Windows jobs (those
+named `browser on windows (...)`) go apart, to an issue labeled `backlog` and `windows`, titled
+"The nightly Windows run failed", which says it is lowest priority: Windows support is in beta.
+A run with failures on both sides reports to both issues. main-watch creates either label when
+the repository does not have it. A failed push run or run by hand on main still comments on the
+tracking issue. Close a backlog issue once its jobs pass again.
+
 ## Every change
 
 A change a user would notice gets a changeset in the same pull request:
@@ -187,9 +201,19 @@ to `main`, in these jobs:
 1. **version**: with pending changesets, Changesets opens or updates the pull request
    "chore(release): version packages", which bumps versions, writes each `CHANGELOG.md` and
    (through `scripts/sync-server-json.mjs`) the version in `packages/browser/server.json`.
-   It cannot publish. A pull request opened with the workflow token starts no workflows, so
-   close and reopen it to run `ci` before merging. That also runs the short bench
-   (`short-bench.yml`, about 10 minutes; also by hand from the Actions tab): the 11-task
+   It cannot publish. The workflow token pushes its branch, so its runs wait on the approval rule
+   for outside contributors (conclusion `action_required`, no environment). The
+   **approve the version pull request's runs** job, right after version, approves them through
+   `POST /actions/runs/{id}/approve` (`scripts/approve-version-runs.mjs`), and only a run that
+   matches all three: head repository `wimo-dev/turno`, head branch `changeset-release/main`, and
+   `github-actions[bot]` as actor and as the actor that triggered it. A branch name alone never
+   counts, since a fork can name its branch the same: such a run keeps waiting for a person, as
+   every other fork run does. A push's workflows do not show at once, so the job keeps reading the
+   head's runs until one of the version pull request's showed and a minute passed with no new run
+   (5 minutes at most; none of its runs by then fails the job). It has `actions: write` only for that, installs nothing and
+   runs no project code. Its runs include the short bench
+   (`short-bench.yml`, about 10 minutes; also by hand from the Actions tab), which is not a
+   required check but still reports: the 11-task
    evaluation suite and a secrets scan on local pages, this build paired against the
    turno-browser on npm. It fails when a run of either side errors, a task passes 2 or more
    runs fewer, the scan finds a vault value or cannot look everywhere it should, a total

@@ -1,8 +1,14 @@
-/** Comments on the tracking issue when ci fails on main: the run, the failed jobs and their failing tests, by name only (`main-watch.yml`). */
+/**
+ * Reports a failed ci run on main: the run, the failed jobs and their failing tests, by name only
+ * (`main-watch.yml`). A push's run or a run by hand: a comment on the tracking issue. The nightly
+ * (the full suite, which blocks nothing): one open `backlog` issue, opened or commented on, and
+ * the failed Windows jobs apart, on a `backlog` issue also labeled `windows` (see backlogReports).
+ */
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { stripVTControlCharacters } from "node:util";
+import { WINDOWS_PART } from "./ci-green.mjs";
 
 // After a test's name Vitest may say which attempts failed ("(initial run, 1st retry)", "(2 times
 // in 1st repeat)"), and after a file that failed as a whole, the file's path in brackets.
@@ -107,15 +113,92 @@ export function comment(run, jobs, logOf) {
   return { lines, unread };
 }
 
+// The conclusions comment() lists.
+const FAILED = ["failure", "cancelled"];
+/** The labels the nightly's issues carry, created when the repository does not have them. */
+export const LABELS = {
+  backlog: { color: "c5def5", description: "Not urgent: picked up when there is time" },
+  windows: { color: "bfd4f2", description: "Windows, in beta" },
+};
+
+/**
+ * The issues a failed nightly reports to, each with its failed jobs: the jobs other than Windows
+ * on the `backlog` issue, the Windows parts on the `backlog` and `windows` one, which says it is
+ * lowest priority. A side with no failed job is left out.
+ */
+export function backlogReports(jobs) {
+  const failed = jobs.filter((job) => FAILED.includes(job.conclusion));
+  const windows = failed.filter((job) => job.name.startsWith(WINDOWS_PART));
+  const reports = [
+    {
+      title: "The nightly full suite failed",
+      labels: ["backlog"],
+      intro: "The nightly runs the full suite on main and blocks nothing. Each failed run adds a comment here.",
+      jobs: failed.filter((job) => !windows.includes(job)),
+    },
+    {
+      title: "The nightly Windows run failed",
+      labels: ["backlog", "windows"],
+      intro:
+        "Windows support is in beta. Lowest priority: this issue only collects the nightly's Windows failures, and holds nothing back.",
+      jobs: windows,
+    },
+  ];
+  return reports.filter((report) => report.jobs.length);
+}
+
+/** The first line of a nightly report, in place of the tracking issue's headline. */
+export const nightlyHeadline = (run) =>
+  `[Nightly run](${run.html_url}) failed on main at \`${run.head_sha.slice(0, 7)}\`.`;
+
+/** Creates each label the repository does not have; one that already exists is left as it is. */
+function ensureLabels(names) {
+  for (const name of names) {
+    try {
+      api("labels", ["--input", "-", "--silent"], JSON.stringify({ name, ...LABELS[name] }));
+    } catch (error) {
+      if (!/already_exists|HTTP 422/.test(`${error.message}${error.stderr ?? ""}`)) throw error;
+    }
+  }
+}
+
+/** Opens the report's issue, or comments on the open one with its title and labels. */
+function postBacklog(report, body) {
+  ensureLabels(report.labels);
+  const query = `issues?labels=${report.labels.join(",")}&state=open&per_page=100`;
+  const open = JSON.parse(api(query, ["--paginate", "--slurp"]))
+    .flat()
+    .filter((issue) => !issue.pull_request && issue.title === report.title)
+    .sort((a, b) => a.number - b.number);
+  if (open.length) {
+    api(`issues/${open[0].number}/comments`, ["--input", "-", "--silent"], JSON.stringify({ body }));
+    return;
+  }
+  const issue = { title: report.title, labels: report.labels, body: `${report.intro}\n\n${body}` };
+  api("issues", ["--input", "-", "--silent"], JSON.stringify(issue));
+}
+
 function report(run) {
-  const issue = trackingIssue();
   const pages = JSON.parse(api(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`, ["--paginate", "--slurp"]));
   const jobs = pages.flatMap((page) => page.jobs);
   // Vitest colours its FAIL lines, and gh refuses to print escape codes unless told to.
-  const { lines, unread } = comment(run, jobs, (id) => api(`actions/jobs/${id}/logs`, ["--allow-escape-sequences"]));
+  const logOf = (id) => api(`actions/jobs/${id}/logs`, ["--allow-escape-sequences"]);
+  const unread = [];
+  if (run.event === "schedule") {
+    for (const target of backlogReports(jobs)) {
+      const said = comment(run, target.jobs, logOf);
+      said.lines[0] = nightlyHeadline(run);
+      unread.push(...said.unread);
+      postBacklog(target, said.lines.join("\n"));
+    }
+  } else {
+    const issue = trackingIssue();
+    const said = comment(run, jobs, logOf);
+    unread.push(...said.unread);
+    // The body goes on stdin: a long one would not fit in one command-line argument.
+    api(`issues/${issue}/comments`, ["--input", "-", "--silent"], JSON.stringify({ body: said.lines.join("\n") }));
+  }
   for (const job of unread) console.error(`Cannot read the log of ${job}`);
-  // The body goes on stdin: a long one would not fit in one command-line argument.
-  api(`issues/${issue}/comments`, ["--input", "-", "--silent"], JSON.stringify({ body: lines.join("\n") }));
   // The comment is posted all the same; the job still fails so that a missing log is seen.
   if (unread.length) process.exitCode = 1;
 }

@@ -238,6 +238,8 @@ const PULL_REQUEST_ONLY = ["macos-scope", "check", "check-macos", "pull-request"
 const MACOS_ONLY = ["macos-commit", "macos", "macos-passed"];
 const WINDOWS_BETA = ["windows"];
 const REQUIRED = [BUILD_JOB];
+// The Linux jobs the nightly runs as a push does, to run the full suite once a night.
+const NIGHTLY_LINUX = ["browser", "turno-input"];
 
 /**
  * Whether a job whose `if` is `when` runs on `event`, with `inputs`, every other context read as
@@ -286,15 +288,17 @@ test("ci.yml: the ci passed job needs every job a push runs", () => {
     }
   }
   assert.match(block("macos-passed"), new RegExp(`name: ${MACOS_JOB}\\n {4}needs: macos\\n`));
-  // The nightly and a run by hand run only macOS and Windows: no other job, and no ci passed.
+  // The nightly runs the full suite: macOS, Windows, the Linux browser suite and turno-input,
+  // never a pull request's jobs nor ci passed. A run by hand runs only macOS and Windows.
   for (const id of ids) {
     const when = /^ {4}if: (.*)$/m.exec(block(id))?.[1] ?? "";
-    const nightly = (MACOS_ONLY.includes(id) && id !== "macos-commit") || WINDOWS_BETA.includes(id);
+    const byHand = (MACOS_ONLY.includes(id) && id !== "macos-commit") || WINDOWS_BETA.includes(id);
+    const nightly = byHand || NIGHTLY_LINUX.includes(id);
     assert.equal(runsOn(when, "schedule"), nightly, `${id} on the nightly`);
-    assert.equal(runsOn(when, "workflow_dispatch"), nightly, `${id} by hand`);
+    assert.equal(runsOn(when, "workflow_dispatch"), byHand, `${id} by hand`);
     assert.equal(
       runsOn(when, "workflow_dispatch", { sha }),
-      nightly || id === "macos-commit",
+      byHand || id === "macos-commit",
       `${id} by hand for a commit`,
     );
   }

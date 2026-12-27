@@ -5,6 +5,9 @@ name: main-watch
 # at once. Test names only: never a test's output.
 # It runs on workflow_run, with what the default branch holds: it reads the failed run through the
 # API only, never checking out its code or downloading its artifacts.
+# The nightly runs the full suite and blocks nothing: its failures go to a `backlog` issue instead,
+# opened or commented on, and its Windows failures (beta) to a `backlog` and `windows` one, lowest
+# priority; the labels are created when missing (scripts/main-watch.mjs, backlogReports).
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers]
     workflows: [ci]
@@ -26,7 +29,7 @@ jobs:
     permissions:
       actions: read # read the failed run's jobs and logs
       contents: read # check out the script, from the default branch
-      issues: write # comment on the tracking issue
+      issues: write # comment on the tracking issue, open the backlog issues and create their labels
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:

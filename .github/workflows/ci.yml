@@ -10,8 +10,9 @@ on:
   # The merge queue runs the required checks on the queued group, as on a pull request: its base
   # is merge_group.base_sha and its head (what is checked out) merge_group.head_sha.
   merge_group:
-  # macOS and Windows on main: once a night and by hand, not on every push (see the macos and
-  # windows jobs). These runs run only those jobs.
+  # The nightly runs the full suite on main: the Linux browser suite and turno-input as a push
+  # does, macOS and Windows (see the macos and windows jobs). It blocks nothing; main-watch opens
+  # a backlog issue when it fails. A run by hand runs only the macOS and Windows jobs.
   schedule:
     - cron: "41 6 * * *"
   workflow_dispatch:
@@ -136,18 +137,19 @@ jobs:
   # The browser suite is most of the time a check takes, so it runs in parts that take about as
   # long (packages/browser/test/helpers/shard-sequencer.ts), each on a runner of its own. A pull
   # request or a merge group runs it once, in six parts across the three Linux Node lines. Main
-  # runs it in full on every Linux Node line, in two parts per line. macOS is the macos job's.
+  # (every push, and the nightly, which runs the full suite and blocks nothing) runs it in full on
+  # every Linux Node line, in two parts per line. macOS is the macos job's.
   # The first part of each line also runs the rest of `pnpm check` (`pnpm check:fast`: the static
   # checks, the other packages' suites and the script tests) and the pack check, so on main every
   # check but the browser suite still runs on every Node line.
   browser:
     name: browser (${{ matrix.os }}, node ${{ matrix.node }}, ${{ matrix.part }})
-    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'pull_request' || github.event_name == 'merge_group'
     strategy:
       fail-fast: false
       matrix:
         include: >-
-          ${{ fromJSON(github.event_name == 'push' && '[
+          ${{ fromJSON((github.event_name == 'push' || github.event_name == 'schedule') && '[
           {"os":"ubuntu-latest","node":22,"part":"1/2","fast":true},{"os":"ubuntu-latest","node":22,"part":"2/2","fast":false},
           {"os":"ubuntu-latest","node":24,"part":"1/2","fast":true},{"os":"ubuntu-latest","node":24,"part":"2/2","fast":false},
           {"os":"ubuntu-latest","node":26,"part":"1/2","fast":true},{"os":"ubuntu-latest","node":26,"part":"2/2","fast":false}]' || '[
@@ -158,7 +160,7 @@ jobs:
     runs-on: ${{ matrix.os == 'ubuntu-latest' && (vars.LINUX_RUNNER_ROUTE == 'self-hosted' && github.repository == 'wimo-dev/turno' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'wimo-dev/turno' && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-linux-self-hosted' || 'ubuntu-latest') || matrix.os }}
     # A part takes about 7 minutes on a pull request and 20 to 25 on main. A run that hangs gives
     # its runner back at the limit.
-    timeout-minutes: ${{ github.event_name == 'push' && 45 || 30 }}
+    timeout-minutes: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && 45 || 30 }}
     permissions:
       contents: read # check out the code
     env:
@@ -486,10 +488,10 @@ jobs:
   # turno-input, the native input helper: its tests, then the X11 backend on an Xvfb display of
   # its own. A pull request or a merge group runs it only when it changes native/, this workflow
   # or the crate license scripts, compared with the base as in macos-scope; otherwise the steps are skipped, which
-  # counts as passing. Pushes to main always run it. It has no macOS backend.
+  # counts as passing. Pushes to main and the nightly always run it. It has no macOS backend.
   turno-input:
     name: turno-input (linux)
-    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'pull_request' || github.event_name == 'merge_group'
     # The self-hosted Linux runner has xvfb-run, so the Xvfb step's sudo apt-get runs only on GitHub's.
     runs-on: ${{ vars.LINUX_RUNNER_ROUTE == 'self-hosted' && github.repository == 'wimo-dev/turno' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'wimo-dev/turno' && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-linux-self-hosted' || 'ubuntu-latest' }}
     timeout-minutes: 20
@@ -513,7 +515,7 @@ jobs:
           QUEUED_ON: ${{ github.event.merge_group.base_ref }}
           EVENT: ${{ github.event_name }}
         run: |
-          if [ "$EVENT" = "push" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "$EVENT" = "push" ] || [ "$EVENT" = "schedule" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           # A merge group compares with main's tip, fetched now (see macos-scope); no tip, no base.
           if [ -n "$QUEUED_ON" ]; then BASE=$(git fetch --no-tags --depth=1 origin "$QUEUED_ON" && git rev-parse FETCH_HEAD) || BASE=""; fi
           # Fails closed: a base that cannot be read runs the job.

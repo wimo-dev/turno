@@ -1,14 +1,15 @@
 name: short bench
 
-# The release gate: the 11-task evaluation suite and the secrets scan, this build paired against
+# Not a required check, and no release waits for it; it still reports on the version pull
+# request. The 11-task evaluation suite and the secrets scan, this build paired against
 # the turno-browser on npm, on the version pull request (branch changeset-release/main) and by
 # hand. Local fixture pages on 127.0.0.1 only, and an invented vault credential in a secret
 # helper of the run's own: no portal, no credential, no secret. bench/browser/gate.mjs sets the
 # limits and writes the summary.
 on:
   pull_request:
-  # A required check reports on a merge group too. The job's condition skips it there (no
-  # head_ref), which counts as passing: it builds nothing and asks npm for nothing.
+  # The job's condition skips a merge group (no head_ref): it builds nothing and asks npm for
+  # nothing there.
   merge_group:
   workflow_dispatch:
     inputs:

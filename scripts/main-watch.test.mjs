@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { comment, failedTests, headline, SHA_CHECKS } from "./main-watch.mjs";
+import { WINDOWS_PART } from "./ci-green.mjs";
+import { backlogReports, comment, failedTests, headline, LABELS, nightlyHeadline, SHA_CHECKS } from "./main-watch.mjs";
 
 test("keeps distinct Vitest names through runner and workspace prefixes, and a file that failed with no test named", () => {
   const name = "test/x.test.ts > describe > it";
@@ -119,4 +123,122 @@ test("main-watch: the comment heads with the headline and lists failed jobs with
     steps: [{ name: "On main", conclusion: "failure" }],
   };
   assert.match(comment(dispatched, [refused], logOf).lines[0], /ran no macOS or Windows: its sha input was refused/);
+});
+
+test("main-watch: a nightly's Windows failures go apart, on the windows backlog issue", () => {
+  const job = (name, conclusion = "failure") => ({ id: name.length, name, conclusion, steps: [{ name: "x" }] });
+  const win = job("browser on windows (node 22, 1/2)");
+  const linux = job("browser (ubuntu-latest, node 22, 1/2)");
+  const mac = job("browser (macos-latest, node 24, 2/3)", "cancelled");
+  const reports = (jobs) => backlogReports(jobs).map((r) => [r.title, r.labels, r.jobs.map((j) => j.name)]);
+  // Only Windows failed: only the windows issue, which says it is lowest priority.
+  assert.deepEqual(reports([win, job("check", "success")]), [
+    ["The nightly Windows run failed", ["backlog", "windows"], [win.name]],
+  ]);
+  assert.match(backlogReports([win])[0].intro, /^Windows support is in beta\. Lowest priority/);
+  // Anything else failed: its own backlog issue, without the windows label.
+  assert.deepEqual(reports([linux, mac]), [["The nightly full suite failed", ["backlog"], [linux.name, mac.name]]]);
+  // Both: each side on its own issue.
+  assert.deepEqual(
+    reports([linux, win]).map(([title, labels]) => [title, labels]),
+    [
+      ["The nightly full suite failed", ["backlog"]],
+      ["The nightly Windows run failed", ["backlog", "windows"]],
+    ],
+  );
+  assert.deepEqual(reports([job("check", "success"), job("x", "skipped")]), []);
+  assert.deepEqual(Object.keys(LABELS), ["backlog", "windows"]);
+  // The prefix is the one ci.yml's windows job names its parts with.
+  const ci = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const windowsJob = /\n {2}windows:\n(?:.*\n)*? {4}name: (.*)\n/.exec(ci)?.[1] ?? "";
+  assert.ok(windowsJob.startsWith(WINDOWS_PART), windowsJob);
+  assert.equal(
+    nightlyHeadline({ html_url: "https://example.test/run", head_sha: "abcdef1234567890" }),
+    "[Nightly run](https://example.test/run) failed on main at `abcdef1`.",
+  );
+});
+
+/** Runs main-watch.mjs on `run` with a fake `gh` that answers `answers` (path -> JSON) and records every call. */
+function watch(run, answers, { labelExists = false } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "main-watch-"));
+  try {
+    const gh = `#!/usr/bin/env node
+const fs = require("node:fs");
+const dir = ${JSON.stringify(dir)};
+const args = process.argv.slice(2);
+const input = args.includes("--input") ? fs.readFileSync(0, "utf8") : "";
+fs.appendFileSync(dir + "/calls", JSON.stringify({ path: args[1], input }) + "\\n");
+const path = args[1].replace(/^repos\\/owner\\/repo\\//, "");
+if (path === "labels" && ${labelExists}) { console.error("gh: Validation Failed (HTTP 422) already_exists"); process.exit(1); }
+const answers = ${JSON.stringify(answers)};
+const key = Object.keys(answers).find((k) => path.startsWith(k));
+process.stdout.write(key ? JSON.stringify(answers[key]) : "{}");
+`;
+    writeFileSync(join(dir, "gh"), gh, { mode: 0o755 });
+    writeFileSync(join(dir, "event.json"), JSON.stringify({ workflow_run: run }));
+    const r = spawnSync(process.execPath, [new URL("./main-watch.mjs", import.meta.url).pathname], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PATH: `${dir}:${process.env.PATH}`,
+        GITHUB_REPOSITORY: "owner/repo",
+        GITHUB_EVENT_PATH: join(dir, "event.json"),
+      },
+    });
+    const calls = readFileSync(join(dir, "calls"), "utf8").trim().split("\n").map(JSON.parse);
+    return {
+      code: r.status,
+      err: r.stderr,
+      calls: calls.map((c) => ({ ...c, input: c.input && JSON.parse(c.input) })),
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("main-watch: a failed nightly opens its backlog issue with the labels, or comments on the open one", () => {
+  const run = {
+    id: 9,
+    run_attempt: 1,
+    event: "schedule",
+    html_url: "https://example.test/run",
+    head_sha: "abcdef1234567890",
+  };
+  const jobs = {
+    "actions/runs/9/attempts/1/jobs": [
+      { jobs: [{ id: 1, name: "browser on windows (node 22, 1/2)", conclusion: "failure", steps: [] }] },
+    ],
+  };
+  const opened = watch(run, { ...jobs, issues: [[]] });
+  assert.equal(opened.code, 0, opened.err);
+  const posts = opened.calls.filter((c) => c.input);
+  assert.deepEqual(
+    posts.map((c) => [c.path, c.input.name ?? c.input.title]),
+    [
+      ["repos/owner/repo/labels", "backlog"],
+      ["repos/owner/repo/labels", "windows"],
+      ["repos/owner/repo/issues", "The nightly Windows run failed"],
+    ],
+  );
+  assert.deepEqual(posts[2].input.labels, ["backlog", "windows"]);
+  assert.match(
+    posts[2].input.body,
+    /^Windows support is in beta\. Lowest priority.*\n\n\[Nightly run\]\(https:\/\/example\.test\/run\) failed on main at `abcdef1`\.\n\n- browser on windows \(node 22, 1\/2\): failed$/s,
+  );
+  assert.ok(
+    opened.calls.some((c) => c.path === "repos/owner/repo/issues?labels=backlog,windows&state=open&per_page=100"),
+  );
+  // Labels already there, and an open issue with that title: a comment on it.
+  const open = [
+    [
+      { number: 12, title: "The nightly Windows run failed" },
+      { number: 3, title: "Other", pull_request: null },
+    ],
+  ];
+  const commented = watch(run, { ...jobs, "issues?": open }, { labelExists: true });
+  assert.equal(commented.code, 0, commented.err);
+  const last = commented.calls.at(-1);
+  assert.equal(last.path, "repos/owner/repo/issues/12/comments");
+  assert.match(last.input.body, /^\[Nightly run\]/);
+  assert.ok(!commented.calls.some((c) => c.path === "repos/owner/repo/issues"));
 });
