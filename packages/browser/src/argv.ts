@@ -71,6 +71,8 @@ export interface BuiltArgv {
   changeWaits?: "on" | "off";
   /** `--strict-captures`, when given: no capture of a tab a secret went into (`capture-mask.ts`). */
   strictCaptures?: "on" | "off";
+  /** `--capture-cover`, when given: whether screenshots cover secret fields (`capture-mask.ts`). */
+  captureCover?: "on" | "off";
   /** `--virtual-display`: start an Xvfb of the server's own where there is no display (`virtual-display.ts`). */
   virtualDisplay?: boolean;
 }
@@ -365,13 +367,11 @@ export function playwrightFlags(rawArgs: string[]): string[] {
   // Every option turno-browser-mcp takes out before the agent's parser runs (buildArgv, and the
   // driver patches' settings in bin/mcp.ts): one left in makes that parser refuse the arguments.
   const afterLive = extractLive(extractEngine(afterTuning).rest).rest;
-  const afterOwn = extractOnOff(extractOnOff(afterLive, "--nearest").rest, "--change-waits").rest;
+  const afterOwn = ["--nearest", "--change-waits", "--strict-captures", "--capture-cover"].reduce(
+    (args, flag) => extractOnOff(args, flag).rest,
+    afterLive,
+  );
   const rest = withoutDriverSettings(extractVerifyFlows(afterOwn).rest);
-  const afterOwn = extractOnOff(
-    extractOnOff(extractOnOff(afterLive, "--nearest").rest, "--change-waits").rest,
-    "--strict-captures",
-  ).rest;
-  const rest = withoutDriverSettings(afterOwn);
   const turno = [ALLOW_HTTP_IDENTITY, VIRTUAL_DISPLAY, "--background", "--background-idle"];
   const args = rest.filter((a, i) => !turno.includes(a.split("=")[0]!) && rest[i - 1] !== "--background-idle");
   if (!hasAny(args, EXTERNAL_BROWSER) && !hasFlag(args, "--browser")) args.push("--browser", "chrome");
@@ -386,7 +386,8 @@ export function buildArgv(rawArgs: string[], options: BuildOptions = {}): BuiltA
   const { live, rest: afterLive } = extractLive(afterEngine);
   const { value: nearest, rest: afterNearest } = extractOnOff(afterLive, "--nearest");
   const { value: changeWaits, rest: afterChangeWaits } = extractOnOff(afterNearest, "--change-waits");
-  const { value: strictCaptures, rest } = extractOnOff(afterChangeWaits, "--strict-captures");
+  const { value: strictCaptures, rest: afterStrict } = extractOnOff(afterChangeWaits, "--strict-captures");
+  const { value: captureCover, rest } = extractOnOff(afterStrict, "--capture-cover");
   // The live view's control socket and live.json belong to the identity's state folder.
   if (live && identity === undefined) throw new Error("--live and --live-wait apply only with --identity");
   const allowHttp = rest.includes(ALLOW_HTTP_IDENTITY);
@@ -403,6 +404,7 @@ export function buildArgv(rawArgs: string[], options: BuildOptions = {}): BuiltA
     ...(nearest ? { nearest } : {}),
     ...(changeWaits ? { changeWaits } : {}),
     ...(strictCaptures ? { strictCaptures } : {}),
+    ...(captureCover ? { captureCover } : {}),
     ...(virtualDisplay ? { virtualDisplay } : {}),
   };
   const otherEngine =

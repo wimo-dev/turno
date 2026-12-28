@@ -542,6 +542,33 @@ describe("turno browser doctor and mcp.toml", () => {
     });
   });
 
+  it("reads the capture and change-wait settings of each server, the flag before its environment", () => {
+    sb.write(
+      ".config/turno/mcp.toml",
+      [
+        "[server.browser-a]",
+        'command = "turno-browser-mcp"',
+        'args = ["--identity", "a", "--capture-cover", "off", "--strict-captures=on", "--change-waits", "on"]',
+        "",
+        "[server.browser-b]",
+        'command = "turno-browser-mcp"',
+        'args = ["--identity", "b", "--capture-cover=on"]',
+        'env = { TURNO_BROWSER_CAPTURE_COVER = "off", TURNO_BROWSER_STRICT_CAPTURES = "on", TURNO_BROWSER_CHANGE_WAITS = "on" }',
+        "",
+        "[server.browser-c]",
+        'command = "turno-browser-mcp"',
+        'args = ["--identity", "c"]',
+        'env = { TURNO_BROWSER_CAPTURE_COVER = "off" }',
+        "",
+      ].join("\n"),
+    );
+    expect(servedIdentities(sb.env).map((s) => [s.name, s.captureCover, s.strictCaptures, s.changeWaits])).toEqual([
+      ["browser-a", "off", "on", "on"],
+      ["browser-b", "on", "on", "on"],
+      ["browser-c", "off", undefined, undefined],
+    ]);
+  });
+
   it("warns, through the real package, when sessions of a one-session identity would share a tab", async () => {
     const mod = await real();
     mod.addIdentity("client", sb.env, { sharing: "session" });

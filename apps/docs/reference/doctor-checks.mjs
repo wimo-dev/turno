@@ -341,6 +341,14 @@ export const DOCTOR_CHECKS = [
     why: 'mcp.toml runs the identity\'s server with exclusive = false, so mcpd lets every agent session in at once, but the identity serves one session at a time ("sharing": "session", the default). Those sessions then share one current tab: one agent\'s navigation replaces the page another is reading. Either give each session its own tabs (the fix below, which keeps exclusive = false), or set exclusive = true for that server in mcp.toml and run turno mcp sync, so sessions take turns.',
   },
   {
+    id: "browser-capture-cover-off",
+    source: BROWSER,
+    match: "takes screenshots that show password, one-time code, card, secret and vault fields as the page shows them (--capture-cover off)",
+    title: "Screenshots show secret fields",
+    why: "mcp.toml starts the identity's server with --capture-cover off, or TURNO_BROWSER_CAPTURE_COVER=off in its environment. Its screenshots then show every field as the page shows it, a password, a one-time code, a card number and a vault value included, instead of covering them. That is a choice, not a fault: keep it if you want those images.",
+    fix: "To cover those fields again, remove --capture-cover off (or TURNO_BROWSER_CAPTURE_COVER=off) from the server's block in mcp.toml and run turno mcp sync.",
+  },
+  {
     id: "browser-stray-lightpanda",
     source: BROWSER,
     match: "Lightpanda pid <stray> was left running by a server that is gone",

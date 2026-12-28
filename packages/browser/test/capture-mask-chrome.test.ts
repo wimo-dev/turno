@@ -9,8 +9,10 @@ import { type Browser, type Page, chromium } from "patchright-core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import {
   COVER_COLOR,
+  COVER_OFF_LINE,
   CaptureHolds,
   STRICT_REFUSAL,
+  captureCoverSetting,
   captureRefusal,
   capturesPlainly,
   cardDigits,
@@ -383,6 +385,48 @@ describe.skipIf(reason !== undefined)(
       expect(coveredIn(loose, await boxOf(other, "#pw"))).toBe(true);
     });
 
+    it("off: the bytes of a capture without covering, no read of the page, and strict still refuses", async () => {
+      const own = await launch();
+      onTestFinished(() => own.close());
+      const p = await own.newPage({ viewport: { width: 600, height: 500 } });
+      await p.setContent(FORM);
+      await p.fill("#pw", PASSWORD);
+      await p.fill("#code", CODE);
+      await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      // The same page and options, before any cover is registered for this browser.
+      const before = {
+        png: await p.screenshot(),
+        jpeg: await p.screenshot({ type: "jpeg", quality: 80 }),
+        full: await p.screenshot({ fullPage: true }),
+        element: await p.locator("#pw").screenshot(),
+      };
+      let strict = false;
+      const holds = new CaptureHolds();
+      coverCaptures(p, {
+        check: (x: Page) => (strict && holds.holds(x) ? raise() : undefined),
+        hides: () => true,
+        paints: false,
+      });
+      const frame = p.mainFrame() as unknown as { evaluate: (...a: unknown[]) => Promise<unknown> };
+      const evaluate = frame.evaluate.bind(frame);
+      let reads = 0;
+      frame.evaluate = (...a: unknown[]) => {
+        reads++;
+        return evaluate(...a);
+      };
+      expect((await p.screenshot()).equals(before.png)).toBe(true);
+      expect((await p.screenshot({ type: "jpeg", quality: 80 })).equals(before.jpeg)).toBe(true);
+      expect((await p.screenshot({ fullPage: true })).equals(before.full)).toBe(true);
+      expect((await p.locator("#pw").screenshot()).equals(before.element)).toBe(true);
+      expect(await capturesPlainly(p)).toBe(true);
+      expect(takeCovered(p)).toBeUndefined();
+      expect(reads).toBe(0);
+      holds.mark(p);
+      strict = true;
+      await expect(p.screenshot()).rejects.toThrow(STRICT_REFUSAL);
+      await expect(p.pdf()).rejects.toThrow(STRICT_REFUSAL);
+    });
+
     it("leaves a browser that was never registered as it is", async () => {
       const own = await launch();
       onTestFinished(() => own.close());
@@ -420,6 +464,7 @@ describe.skipIf(reason !== undefined)(
       sb.cleanup();
     });
 
+    let stderr = "";
     async function start(id: string, args: string[] = [], env: Record<string, string> = {}): Promise<Client> {
       const transport = new StdioClientTransport({
         command: process.execPath,
@@ -429,6 +474,10 @@ describe.skipIf(reason !== undefined)(
         stderr: "pipe",
       });
       running.push(transport);
+      stderr = "";
+      transport.stderr?.on("data", (chunk: Buffer) => {
+        stderr += chunk.toString();
+      });
       const client = new Client({ name: "capture-mask", version: "0.0.0" });
       await client.connect(transport);
       return client;
@@ -491,6 +540,33 @@ describe.skipIf(reason !== undefined)(
       expect(coveredIn(png, scaled(boxes[0]!))).toBe(false); // empty username
     });
 
+    it("--capture-cover off says so once as it starts, and the screenshot shows the fields as the page does", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("bare", sb.env);
+      const client = await start("bare", [], { TURNO_BROWSER_CAPTURE_COVER: "off" });
+      await client.callTool({ name: "browser_navigate", arguments: { url: `${web.url}/typed` } });
+      const got = await shot(client);
+      expect(got.error, got.text).toBe(false);
+      expect(got.text).not.toMatch(/The image covers/);
+      expect(stderr.split("\n").filter((l) => l === COVER_OFF_LINE)).toHaveLength(1);
+      const rects = await client.callTool({
+        name: "browser_evaluate",
+        arguments: {
+          function: `() => ({ w: innerWidth, box: (() => { const r = document.getElementById("pw").getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })() })`,
+        },
+      });
+      const raw = ((rects.content ?? []) as Content[]).map((c) => c.text ?? "").join("\n");
+      const { w, box } = JSON.parse(/### Result\n([\s\S]*?)(?:\n###|$)/.exec(raw)![1]!) as {
+        w: number;
+        box: { x: number; y: number; width: number; height: number };
+      };
+      const k = got.png!.width / w;
+      expect(coveredIn(got.png!, { x: box.x * k, y: box.y * k, width: box.width * k, height: box.height * k })).toBe(
+        false,
+      );
+    });
+
     it("strict: refuses a screenshot after browser_login filled the tab, until it shows another origin", async () => {
       const web = await site();
       onTestFinished(() => web.close());
@@ -519,7 +595,7 @@ describe.skipIf(reason !== undefined)(
       expect(after.png).toBeDefined();
     });
 
-    it("off: browser_login's tab takes a screenshot with both fields covered", async () => {
+    it("strict off: browser_login's tab takes a screenshot with both fields covered", async () => {
       const web = await site();
       onTestFinished(() => web.close());
       addIdentity("loose", sb.env);
@@ -546,6 +622,14 @@ describe.skipIf(reason !== undefined)(
 // The cover's color is the one the checks above look for.
 it("covers with #2b2b2b", () => {
   expect(COVER_COLOR).toBe("#2b2b2b");
+});
+
+it("covers unless --capture-cover off, the flag before TURNO_BROWSER_CAPTURE_COVER", () => {
+  expect(captureCoverSetting(undefined, {})).toBe(true);
+  expect(captureCoverSetting("off", {})).toBe(false);
+  expect(captureCoverSetting(undefined, { TURNO_BROWSER_CAPTURE_COVER: "off" })).toBe(false);
+  expect(captureCoverSetting("on", { TURNO_BROWSER_CAPTURE_COVER: "off" })).toBe(true);
+  expect(captureCoverSetting(undefined, { TURNO_BROWSER_CAPTURE_COVER: "on" })).toBe(true);
 });
 
 it("reads a card number by its digits: 13 to 19, spaces or dashes between, passing Luhn", () => {

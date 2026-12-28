@@ -47,6 +47,11 @@ export interface CaptureCover {
   check(page: Page): void;
   /** Whether a field's value is one the redactor hides, whatever its kind. */
   hides(value: string): boolean;
+  /**
+   * False with `--capture-cover off`: the image is returned as taken, nothing is read before it,
+   * and only `check` runs.
+   */
+  paints?: boolean;
 }
 
 /**
@@ -497,6 +502,7 @@ function covering(original: Shot): Shot {
     if (!cover) return await original.call(this, options);
     cover.check(page);
     lastCovered.delete(page);
+    if (cover.paints === false) return await original.call(this, options);
     // A second try when the page changed size between the read and the shot.
     const done =
       (await coveredShot(this, original, page, cover, options)) ??
@@ -566,7 +572,7 @@ export function captureRefusal(page: Page): string | undefined {
  */
 export async function capturesPlainly(page: Page): Promise<boolean> {
   const cover = coverOf(page);
-  if (!cover) return true;
+  if (!cover || cover.paints === false) return true;
   try {
     return (await planOf(page, cover)).covers.length === 0;
   } catch {
@@ -678,6 +684,16 @@ function tupleOrigin(url: string): string | undefined {
     return undefined;
   }
 }
+
+/** Whether screenshots cover fields: on unless `--capture-cover off`, else `TURNO_BROWSER_CAPTURE_COVER=off`. */
+export function captureCoverSetting(flag: string | undefined, env: NodeJS.ProcessEnv = process.env): boolean {
+  const value = (flag ?? env.TURNO_BROWSER_CAPTURE_COVER ?? "").trim().toLowerCase();
+  return !(value === "off" || value === "false" || value === "0");
+}
+
+/** The line turno-browser-mcp writes on stderr as it starts with `--capture-cover off`. */
+export const COVER_OFF_LINE =
+  "turno-browser-mcp: --capture-cover off: screenshots show password, one-time code, card, secret and vault fields as the page shows them";
 
 /** Whether `--strict-captures` is on: the flag wins over `TURNO_BROWSER_STRICT_CAPTURES`; off when neither says. */
 export function strictCapturesSetting(flag: string | undefined, env: NodeJS.ProcessEnv = process.env): boolean {

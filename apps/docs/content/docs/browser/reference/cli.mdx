@@ -1364,6 +1364,10 @@ Playwright MCP flags --browser and --executable-path win over identity.json for 
                            the same as --nearest on (the flag wins)
   TURNO_BROWSER_CHANGE_WAITS=on
                            the same as --change-waits on (the flag wins)
+  TURNO_BROWSER_STRICT_CAPTURES=on
+                           the same as --strict-captures on (the flag wins)
+  TURNO_BROWSER_CAPTURE_COVER=off
+                           the same as --capture-cover off (the flag wins)
   TURNO_BROWSER_PAGE_SCRIPTS=on
                            also list browser_evaluate_page, which runs a function in the
                            page's own context (its globals and functions), where
@@ -1419,6 +1423,14 @@ Results:
                            page now with a similar role and name, each with its ref. Costs one
                            page snapshot of at most 500 ms on that error only; names come from
                            the snapshot, never what a field holds (default: off)
+  --strict-captures <on|off>
+                           on: no screenshot or PDF of a tab a vault value or a typed secret
+                           went into, while it shows that origin; another origin releases it.
+                           Either way, a screenshot covers each field with a password, a
+                           one-time code, a card number, a secret or a vault value (default: off)
+  --capture-cover <on|off> off: screenshots show every field as the page shows it, a password,
+                           a one-time code, a card number, a secret and a vault value included;
+                           --strict-captures still applies (default: on)
 
 Person steps:
   --change-waits <on|off>  on: a person step (browser_request_human, a passkey prompt) waits

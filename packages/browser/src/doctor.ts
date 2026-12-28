@@ -83,7 +83,7 @@ import { enabledDriverPatches, settingEnv } from "./driver-patches/hook.js";
 import { DRIVER_PATCHES } from "./driver-patches/index.js";
 import { driverPatchOutcomes, serverDriverPatches, unavailableReason } from "./driver-patches/report.js";
 import { changeWaitsSetting } from "./step-wait.js";
-import { strictCapturesSetting } from "./capture-mask.js";
+import { captureCoverSetting, strictCapturesSetting } from "./capture-mask.js";
 
 /**
  * `turno browser doctor`: what a browser identity needs to work, one check per row,
@@ -200,6 +200,8 @@ export interface ServedIdentity {
   changeWaits?: string;
   /** `--strict-captures` in the server's args, else TURNO_BROWSER_STRICT_CAPTURES in its env (`capture-mask.ts`). */
   strictCaptures?: string;
+  /** `--capture-cover` in the server's args, else TURNO_BROWSER_CAPTURE_COVER in its env (`capture-mask.ts`). */
+  captureCover?: string;
   /** The launcher and its options as mcp.toml gives them. */
   command?: string;
   /**
@@ -569,7 +571,7 @@ function settingsFix(id: string, problem: string): string | undefined {
 }
 
 /**
- * The mcp.toml servers of an identity: one with `--nearest on` or `--strict-captures on` says so (an option that is on shows
+ * The mcp.toml servers of an identity: one with `--nearest on`, `--strict-captures on` or `--capture-cover off` says so (an option that is on shows
  * here), and one that lets several client sessions in (`exclusive = false`, one server for all
  * of them) on an identity that serves one session at a time is a warning: those sessions
  * silently share one current tab, and one agent's navigation replaces the page another is reading.
@@ -594,6 +596,11 @@ function servingRows(id: string, settings: IdentitySettings | undefined, servers
       out.push({
         level: "info",
         text: `[server.${server.name}] in mcp.toml takes no screenshot or PDF of a tab a secret went into while it shows that origin (--strict-captures on)`,
+      });
+    if (!captureCoverSetting(server.captureCover, {}))
+      out.push({
+        level: "warn",
+        text: `[server.${server.name}] in mcp.toml takes screenshots that show password, one-time code, card, secret and vault fields as the page shows them (--capture-cover off)`,
       });
     if (server.scope === "session") continue;
     const sharing = server.sharing ?? settings?.sharing ?? byDefault;

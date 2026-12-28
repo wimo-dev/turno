@@ -144,6 +144,11 @@ Not covered: a value the page shows anywhere else, such as in a paragraph, an ed
 a canvas; a field that appears or moves between the read and the shot; a PDF; and captures that
 arbitrary code takes (`browser_run_code_unsafe` with an element handle or a DevTools session).
 
+Turn it off with `--capture-cover off` or `TURNO_BROWSER_CAPTURE_COVER=off`: the server then reads
+nothing before a screenshot and returns the image as Chrome takes it, says so once on stderr as it
+starts, and `turno-browser doctor` and `turno-browser show <id>` list the server. `--strict-captures`
+still applies when you turn it on.
+
 `turno-browser-mcp --strict-captures on` (or `TURNO_BROWSER_STRICT_CAPTURES=on`) goes further: a
 tab a vault value or a typed secret went into takes no screenshot or PDF, and no recording
 screenshot, while it shows that origin, and the call says why. The tab's first navigation to

@@ -355,7 +355,9 @@ What it does not guard against:
   cannot be read within 2 s has its whole area covered; a page whose main frame cannot be read
   gets no screenshot, and a frame with over 1,000 filled fields has every filled field covered.
   `browser_take_screenshot` and `browser_save_page` say how many fields the image covers; a
-  recording's index does not.
+  recording's index does not. Turn it off with `--capture-cover off` or
+  `TURNO_BROWSER_CAPTURE_COVER=off`: screenshots then show those fields as the page does, the
+  server says so on stderr as it starts, and doctor warns about it.
   Not covered: a value the page shows anywhere else (a paragraph, an editable element, a canvas,
   a closed shadow root), a field that appears, moves or is filled between the read and the shot,
   a scaled or rotated frame (its boxes may be misplaced), a PDF, a video, a trace, the live

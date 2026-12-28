@@ -75,6 +75,17 @@ describe("buildArgv", () => {
     );
   });
 
+  it("takes --capture-cover out for the host and checks its value", () => {
+    const b = buildArgv(["--capture-cover", "off", "--headless"], { env: sb.env, makeTempDir: fakeTemp });
+    expect(b.captureCover).toBe("off");
+    expect(b.args.some((a) => a.startsWith("--capture-cover") || a === "off")).toBe(false);
+    expect(buildArgv(["--capture-cover=on"], { env: sb.env, makeTempDir: fakeTemp }).captureCover).toBe("on");
+    expect(buildArgv([], { env: sb.env, makeTempDir: fakeTemp }).captureCover).toBeUndefined();
+    expect(() => buildArgv(["--capture-cover", "no"], { env: sb.env, makeTempDir: fakeTemp })).toThrow(
+      '--capture-cover must be "on" or "off", not "no"',
+    );
+  });
+
   it("takes --strict-captures out for the host and checks its value", () => {
     const b = buildArgv(["--strict-captures", "on", "--headless"], { env: sb.env, makeTempDir: fakeTemp });
     expect(b.strictCaptures).toBe("on");

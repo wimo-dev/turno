@@ -152,6 +152,7 @@ export function servedIdentities(env: NodeJS.ProcessEnv): ServedIdentity[] {
     const nearest = lastFlagValue(server.args, "--nearest") ?? server.env.TURNO_BROWSER_NEAREST;
     const changeWaits = lastFlagValue(server.args, "--change-waits") ?? server.env.TURNO_BROWSER_CHANGE_WAITS;
     const strictCaptures = lastFlagValue(server.args, "--strict-captures") ?? server.env.TURNO_BROWSER_STRICT_CAPTURES;
+    const captureCover = lastFlagValue(server.args, "--capture-cover") ?? server.env.TURNO_BROWSER_CAPTURE_COVER;
     // A value resolved when the server starts (keychain:, env:) is not known here.
     const env = Object.entries(server.env).filter(([, v]) => !isSecretRef(v));
     out.push({
@@ -163,6 +164,7 @@ export function servedIdentities(env: NodeJS.ProcessEnv): ServedIdentity[] {
       ...(nearest ? { nearest } : {}),
       ...(changeWaits ? { changeWaits } : {}),
       ...(strictCaptures ? { strictCaptures } : {}),
+      ...(captureCover ? { captureCover } : {}),
       command: server.command,
       args: server.args,
       ...(env.length ? { env: Object.fromEntries(env) } : {}),

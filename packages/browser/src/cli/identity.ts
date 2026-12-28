@@ -60,7 +60,7 @@ import {
   rememberExtensions,
 } from "../extensions.js";
 import { type ServerView, megabytes, serverViews } from "../runtime-stats.js";
-import { strictCapturesSetting } from "../capture-mask.js";
+import { captureCoverSetting, strictCapturesSetting } from "../capture-mask.js";
 import { nearestSetting } from "../nearest.js";
 import { serverDriverPatches } from "../driver-patches/report.js";
 import type { ServedIdentity } from "../doctor.js";
@@ -86,6 +86,7 @@ export const SHOW_JSON = jsonOutput([
   "driverPatches",
   "changeWaits",
   "strictCaptures",
+  "captureCover",
 ]);
 /** `set --json`: what changed, or would. */
 export const SET_JSON = jsonOutput(["id", "settingsFile", "dryRun", "changes", "settings"]);
@@ -839,6 +840,8 @@ export function serverLine(s: ServerView): string {
     parts.push("person steps wait for changes (--change-waits on)");
   if (Array.isArray(s.on) && s.on.includes("strict-captures"))
     parts.push("no capture of a tab a secret went into (--strict-captures on)");
+  if (Array.isArray(s.on) && s.on.includes("capture-cover-off"))
+    parts.push("screenshots show secret fields as the page does (--capture-cover off)");
   if (s.memory)
     parts.push(
       `${megabytes(s.memory.totalBytes)} ${s.memory.metric.toUpperCase()} in ${s.memory.processes} process${
@@ -889,6 +892,7 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
   const patches = driverPatchesOf(served);
   const changeWaitsOn = served?.filter((v) => changeWaitsSetting(v.changeWaits, {})).map((v) => v.name);
   const strictOn = served?.filter((v) => strictCapturesSetting(v.strictCaptures, {})).map((v) => v.name);
+  const coverOff = served?.filter((v) => !captureCoverSetting(v.captureCover, {})).map((v) => v.name);
   if (bool(p, "json")) {
     emit(io, p, SHOW_JSON, {
       id: `browser:${id}`,
@@ -911,6 +915,7 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
       driverPatches: patches ?? null,
       changeWaits: changeWaitsOn ? { on: changeWaitsOn.length > 0, servers: changeWaitsOn } : null,
       strictCaptures: strictOn ? { on: strictOn.length > 0, servers: strictOn } : null,
+      captureCover: coverOff ? { off: coverOff.length > 0, servers: coverOff } : null,
     });
     return Exit.ok;
   }
@@ -1082,6 +1087,13 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
       strictOn.length
         ? `on in ${strictOn.map((n) => `[server.${n}]`).join(", ")}: no screenshot or PDF of a tab a secret went into while it shows that origin`
         : s.muted("off (screenshots cover secret fields; --strict-captures on in the server's args also refuses them)"),
+    ]);
+  if (coverOff)
+    rows.push([
+      "capture cover",
+      coverOff.length
+        ? `off in ${coverOff.map((n) => `[server.${n}]`).join(", ")}: screenshots show password, one-time code, card, secret and vault fields as the page does`
+        : s.muted("on (screenshots cover secret fields; --capture-cover off in the server's args turns it off)"),
     ]);
   io.out(s.bold(`browser:${id}`));
   const width = Math.max(...rows.map(([k]) => k.length));

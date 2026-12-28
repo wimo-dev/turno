@@ -110,6 +110,10 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         "on: turno-browser takes no screenshot or PDF of a tab a vault value or a typed secret went into while it shows that origin; another origin releases it. Screenshots cover password, one-time code, card, secret and vault fields either way (default: off; turno-browser-mcp --strict-captures wins)",
       ],
       [
+        "TURNO_BROWSER_CAPTURE_COVER",
+        "off: turno-browser's screenshots show password, one-time code, card, secret and vault fields as the page shows them, instead of covering them; TURNO_BROWSER_STRICT_CAPTURES still applies (default: on; turno-browser-mcp --capture-cover wins)",
+      ],
+      [
         "TURNO_BROWSER_PAGE_SCRIPTS",
         "on: turno-browser also lists browser_evaluate_page, which runs a function in the page's own context, where its globals and functions are (default: off; an identity with consent lists it too)",
       ],

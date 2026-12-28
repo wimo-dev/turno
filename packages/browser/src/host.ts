@@ -231,6 +231,7 @@ import {
   coverCaptures,
   coveredLine,
   strictCapturesSetting,
+  captureCoverSetting,
   takeCovered,
 } from "./capture-mask.js";
 import {
@@ -368,6 +369,8 @@ export interface HostOptions {
   changeWaits?: boolean;
   /** `--strict-captures`: no capture of a tab a secret went into; default: `TURNO_BROWSER_STRICT_CAPTURES`, else off. */
   strictCaptures?: boolean;
+  /** `--capture-cover`: whether screenshots cover secret fields; default: `TURNO_BROWSER_CAPTURE_COVER`, else on. */
+  captureCover?: boolean;
 }
 
 export interface Host {
@@ -1265,6 +1268,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       changeWaits: boolean;
       /** No screenshot or PDF of a tab a secret went into, while it shows that origin (`capture-mask.ts`). */
       strictCaptures: boolean;
+      /** Whether screenshots cover secret fields (`--capture-cover`, `capture-mask.ts`). */
+      captureCover: boolean;
       /** The tabs a secret went into, for `strictCaptures`. */
       captureHolds: CaptureHolds;
       /** The server's own `--caps`, when given: then it is the whole list. */
@@ -1695,6 +1700,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             if (this.host.strictCaptures && this.host.captureHolds.holds(p)) throw new Error(STRICT_REFUSAL);
           },
           hides: (value) => this.host.redactor.covers(value),
+          paints: this.host.captureCover,
         });
         // The origins of its blank and srcdoc frames, for deciding a dialog's message at once.
         this.host.guard.observe(page);
@@ -1899,6 +1905,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           ...(this.host.nearest ? ["nearest"] : []),
           ...(this.host.changeWaits ? ["change-waits"] : []),
           ...(this.host.strictCaptures ? ["strict-captures"] : []),
+          ...(this.host.captureCover ? [] : ["capture-cover-off"]),
         ]);
         const tabs = governor;
         report = () => {
@@ -6111,6 +6118,7 @@ export function createHost(options: HostOptions): Host {
     nearest: options.nearest ?? nearestSetting(undefined),
     changeWaits: options.changeWaits ?? changeWaitsSetting(undefined),
     strictCaptures: options.strictCaptures ?? strictCapturesSetting(undefined),
+    captureCover: options.captureCover ?? captureCoverSetting(undefined),
     captureHolds,
     ...(given ? { caps: given } : {}),
     ...(live ? { live } : {}),
@@ -6491,6 +6499,8 @@ export async function runHost(
     changeWaits?: boolean;
     /** `--strict-captures`, resolved with `TURNO_BROWSER_STRICT_CAPTURES` (`strictCapturesSetting`). */
     strictCaptures?: boolean;
+    /** `--capture-cover`, resolved with `TURNO_BROWSER_CAPTURE_COVER` (`captureCoverSetting`). */
+    captureCover?: boolean;
     /**
      * Serves the host instead of stdio or `--port` (`--background`). Such a server has no client
      * on stdin, so upstream's watchdog, which exits when stdin closes, is not installed.
@@ -6499,8 +6509,8 @@ export async function runHost(
   } = {},
 ): Promise<void> {
   const { utils, core, version } = upstream();
-  const { identity, tuning, engineFlags, live, nearest, changeWaits, browserFlag } = options;
-  const { identity, tuning, engineFlags, live, nearest, changeWaits, strictCaptures } = options;
+  const { identity, tuning, engineFlags, live, nearest, changeWaits, browserFlag, strictCaptures, captureCover } =
+    options;
   const serveWith = options.serve;
   const Command = utils.program.constructor;
   const program = new Command().version(`Version ${version}`).name("Playwright MCP");
@@ -6531,6 +6541,7 @@ export async function runHost(
       ...(nearest !== undefined ? { nearest } : {}),
       ...(changeWaits !== undefined ? { changeWaits } : {}),
       ...(strictCaptures !== undefined ? { strictCaptures } : {}),
+      ...(captureCover !== undefined ? { captureCover } : {}),
     });
     if (serveWith) await serveWith(host);
     else await serve(host);
