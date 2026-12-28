@@ -184,6 +184,7 @@ export const SETTINGS_FLAGS: FlagSpec = {
   "component-updates": { type: "string" },
   // How the agent shows itself (format 19): auto, visual, balanced, fast or off.
   presence: { type: "string" },
+  "no-presence": { type: "boolean" },
   // The identity's palette (format 19): one of PALETTE_NAMES, empty for the one the id hashes to.
   color: { type: "string" },
   // Deprecated (format 12): auto, on or off, written as the presence it stands for.
@@ -584,9 +585,16 @@ function tuningPatch(
   if (presence !== undefined && cursor !== undefined) fail("--cursor is deprecated: use --presence alone");
   if (cursor !== undefined && cursor !== null && !Object.hasOwn(PRESENCE_OF_CURSOR, cursor))
     fail(`--cursor must be "auto", "on" or "off", not "${cursor}"`);
-  if (presence !== undefined || cursor !== undefined) {
+  if (bool(p, "no-presence")) {
+    if (presence !== undefined || cursor !== undefined)
+      fail("--no-presence does not go with --presence or --cursor");
+    patch.presence = null;
+    patch.cursor = null;
+  } else if (presence !== undefined || cursor !== undefined) {
     patch.presence = (
-      cursor === undefined ? presence : cursor && PRESENCE_OF_CURSOR[cursor as keyof typeof PRESENCE_OF_CURSOR]
+      cursor === undefined
+        ? presence === null || presence?.toLowerCase() === "default" ? null : presence
+        : cursor && PRESENCE_OF_CURSOR[cursor as keyof typeof PRESENCE_OF_CURSOR]
     ) as PresenceLevel | null;
     patch.cursor = null;
   }
@@ -1078,7 +1086,7 @@ const SET_FLAGS: FlagSpec = {
 export const SET_SYNOPSIS =
   "[--timezone <zone>] [--locale <tag>] [--languages <tag,...>] [--region <CC>] [--health-url <url>] [--health-text <text>] [--health-selector <css>] [--health off] [--no-health] " +
   "[--tabs-max <n>] [--tabs-popups close|keep] [--tabs-park <duration>] [--tabs-close <duration>] [--no-tabs] [--background-throttling true|false] [--settle <duration>] [--resources normal|low|auto] " +
-  "[--block-trackers true|false] [--block-types image,media,font] [--block-patterns <host|glob>,...] [--no-block] [--cache] [--cache-max-size <size>] [--no-cache] [--humanize auto|off|light|full|adaptive] [--presence auto|visual|balanced|fast|off] [--color <palette>] [--notify true|false] [--last-click true|false] [--side-panel true|false] [--keep-session-cookies true|false] [--permissions <name>=grant@<site>|deny|ask|default,...] [--sharing session|tabs] [--tab-lock-wait <duration>] [--tab-lock-release <duration>] [--tab-lock-ended keep|close] " +
+  "[--block-trackers true|false] [--block-types image,media,font] [--block-patterns <host|glob>,...] [--no-block] [--cache] [--cache-max-size <size>] [--no-cache] [--humanize auto|off|light|full|adaptive] [--presence auto|visual|balanced|fast|off] [--no-presence] [--color <palette>] [--notify true|false] [--last-click true|false] [--side-panel true|false] [--keep-session-cookies true|false] [--permissions <name>=grant@<site>|deny|ask|default,...] [--sharing session|tabs] [--tab-lock-wait <duration>] [--tab-lock-release <duration>] [--tab-lock-ended keep|close] " +
   "[--engine chrome|lightpanda] [--attach auto|<dir>|<url>] [--record-flows true|false] [--record-traces true|false] [--record-screenshots true|false] [--record-max-size <size>] [--no-record] " +
   "[--act] [--act-sampling true|false] [--act-provider chat-completions] [--act-endpoint <url>] [--act-model <name>] [--act-key keychain:<item>] [--act-max-steps <n>] [--act-max-tokens <n>] [--act-timeout <duration>] [--no-act] " +
   "[--captcha-provider task-api] [--captcha-endpoint <url>] [--captcha-key keychain:<item>] [--captcha-timeout <duration>] [--no-captcha] [--live true|false|auto] [--live-wait <duration>] [--no-live] " +
@@ -1151,7 +1159,8 @@ Input:
                                   arrow with the agent's name that glides to what it acts on, a
                                   ring, click ripples, the edge light and a badge, drawn the same
                                   way.
-                                  fast: nothing drawn
+                                  fast: nothing drawn. default, --no-presence or an empty
+                                  value removes the key and goes back to the default
   --color <palette>               the identity's color: ocean, fern, violet, orchid, moss or
                                   slate. By default the one its id hashes to; an empty value
                                   unpins it

@@ -179,6 +179,18 @@ describe("presence on the command line", () => {
     expect(stored?.cursor).toBeUndefined();
   });
 
+  it("set --presence default or --no-presence removes the key and returns to the default", async () => {
+    writeIdentitySettings("site", { presence: "visual" }, sb.env);
+    const io = fakeIo(sb.env);
+    expect(await cli(api).run("set", ["site", "--presence", "default"], io)).toBe(0);
+    expect(readIdentitySettings("site", sb.env)?.presence).toBeUndefined();
+    expect(io.lines.join("\n")).toMatch(/\(off\)/);
+
+    writeIdentitySettings("site", { presence: "fast" }, sb.env);
+    expect(await cli(api).run("set", ["site", "--no-presence"], fakeIo(sb.env))).toBe(0);
+    expect(readIdentitySettings("site", sb.env)?.presence).toBeUndefined();
+  });
+
   it("show resolves an old cursor to its level", async () => {
     writeIdentitySettings("site", { cursor: "off" }, sb.env);
     const io = fakeIo(sb.env);

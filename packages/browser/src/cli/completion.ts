@@ -50,7 +50,7 @@ const FLAG_VALUES: Record<string, readonly string[] | "identity" | "file"> = {
   "--out": "file",
   "--color": ["auto", "always", "never"],
   "--agent": [...SETUP_AGENTS, "none"],
-  "--presence": PRESENCE_LEVELS,
+  "--presence": [...PRESENCE_LEVELS, "default"],
   "--cursor": CURSOR_MODES,
   "--resources": RESOURCE_MODES,
   "--browser": BROWSER_IDS,
