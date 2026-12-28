@@ -179,9 +179,27 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
       [360, 360, 360, 360],
     );
     await send(page, [{ op: "ripple", key: "s1", x: 260, y: 435, trail: box }]);
+    expect(await page.evaluate(`${TRACE}.lastElementChild.querySelector("b").getAnimations().length`)).toBe(0);
     const tail = `${GLOBAL}.shell.querySelector(":scope > .seg")`;
     expect(await page.evaluate(`${tail}.getAnimations()[0].effect.getTiming().duration`)).toBe(600);
     await expect.poll(() => page.evaluate(`!!${tail}`)).toBe(false);
+    await page.close();
+  });
+
+  it.each([
+    ["white", "rgb(10, 10, 10)"],
+    ["black", "rgb(240, 240, 240)"],
+  ])("chooses the contrasting palette end on %s", async (background, expected) => {
+    const { page, box } = await rows();
+    await page.evaluate((bg) => {
+      document.body.style.background = bg;
+    }, background);
+    await send(page, [
+      { op: "light", colors: ["#808080", "#f0f0f0", "#0a0a0a"] },
+      { op: "stroke", key: "s1", box, ms: 1000 },
+    ]);
+    await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(3);
+    expect(await page.evaluate(`${TRACE}.querySelector("b").style.backgroundColor`)).toBe(expected);
     await page.close();
   });
 

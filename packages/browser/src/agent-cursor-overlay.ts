@@ -736,6 +736,12 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       case "ripple": {
         if (cmd.trail && !parts.reduced) {
           const { x, y, width, height } = cmd.trail;
+          // Replace the target fill so the two opacities never add up.
+          for (const trace of parts.shell.querySelectorAll<HTMLElement>(".trace")) {
+            if (trace.dataset.key !== cmd.key) continue;
+            const fill = trace.lastElementChild?.querySelector("b");
+            for (const animation of fill?.getAnimations() ?? []) animation.cancel();
+          }
           const tail = document.createElement("div");
           tail.className = "seg";
           Object.assign(tail.style, {
