@@ -43,6 +43,35 @@ function recording(
   return { transport, calls };
 }
 
+describe("do flags before the action", () => {
+  it("parses common, transport and action flags like flags after the action", async () => {
+    const { transport, calls } = recording();
+    transport.flags = { profile: { type: "string" } };
+    const targets: unknown[] = [];
+    const target = transport.target;
+    transport.target = async (id, parsed, io, action) => {
+      targets.push({ values: parsed.values, action });
+      return target(id, parsed, io, action);
+    };
+    const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: transport });
+    const before = ["--session", "demo", "--profile=work", "--humanize", "off", "--clear", "--slowly", "--json"];
+    expect(await browserDo(c, ["work", ...before, "type", "e5", "text"], fakeIo({}))).toBe(0);
+    expect(await browserDo(c, ["work", "type", "e5", "text", ...before], fakeIo({}))).toBe(0);
+    expect(targets[0]).toEqual(targets[1]);
+    expect(calls[0]).toEqual(calls[1]);
+  });
+
+  it("rejects dash-prefixed identities and action names", async () => {
+    const { transport } = recording();
+    const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: transport });
+    await expect(browserDo(c, ["-work", "open", "https://example.com"], fakeIo({}))).rejects.toThrow(
+      "invalid identity",
+    );
+    await expect(browserDo(c, ["work", "-open"], fakeIo({}))).rejects.toThrow();
+    await expect(browserDo(c, ["work", "--session", "demo", "-open"], fakeIo({}))).rejects.toThrow();
+  });
+});
+
 describe("do pdf", () => {
   it("passes the print options, and moves the PDF the server saved to --out", async () => {
     const dir = mkdtempSync(join(tmpdir(), "turno-do-pdf-"));

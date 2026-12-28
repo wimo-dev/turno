@@ -976,6 +976,8 @@ ${columns(
   40,
 )}
 
+Flags can go before or after the action.
+
 Refs (e12, or f3e12 once the tab has gone on to another page or in an iframe) come from the last
 snapshot; take a new one after the page changes.
 --humanize off|light|full|adaptive|auto runs this command's action at that humanize level
@@ -1023,7 +1025,7 @@ const IDENTITY_ID = /^[a-z0-9][a-z0-9_-]*$/;
 /** `<browser> do <id> <action> [args]`. */
 export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number> {
   const b = c.names.browser;
-  const [id, action, ...rest] = args;
+  const [id, ...words] = args;
   if (id === undefined || id === "--help" || id === "-h" || id === "help") {
     io.out(doUsage(c));
     return Exit.ok;
@@ -1031,6 +1033,23 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
   const lister = c.names.subject ? `${b} identities` : `${b} list`;
   if (!IDENTITY_ID.test(id) || id.length > 64)
     return fail(`invalid identity "${id}": use lowercase letters, digits, "-" and "_" (${lister} lists them)`);
+  // Find the action while keeping the original flag order for the action's parser.
+  const flags: FlagSpec = Object.assign(
+    {},
+    COMMON,
+    c.host.doTransport?.flags,
+    ...Object.values(ACTIONS).map((a) => a.flags),
+  );
+  let at = 0;
+  while (at < words.length && words[at]?.startsWith("-") && words[at] !== "--help" && words[at] !== "-h") {
+    const word = words[at]!;
+    const name = word.startsWith("--") ? word.slice(2).split("=", 1)[0]! : "";
+    const spec = flags[name];
+    if (!spec) return fail(`unknown option ${word.split("=", 1)[0]}`);
+    at += spec.type === "string" && !word.includes("=") ? 2 : 1;
+  }
+  const action = words[at];
+  const rest = [...words.slice(0, at), ...words.slice(at + 1)];
   if (action === undefined || action.startsWith("-")) {
     if (action === "--help" || action === "-h") {
       io.out(doUsage(c));
@@ -1043,8 +1062,9 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
     return fail(`unknown action "${action}" (actions: ${ACTION_NAMES.join(", ")}; ${b} do --help)`);
   }
   const help = rest.includes("--help") || rest.includes("-h");
-  if (help && action === "call" && rest[0] !== undefined && !rest[0].startsWith("-"))
-    return await toolHelp(c, id, rest[0], io);
+  const actionArgs = words.slice(at + 1);
+  if (help && action === "call" && actionArgs[0] !== undefined && !actionArgs[0].startsWith("-"))
+    return await toolHelp(c, id, actionArgs[0], io);
   if (help) {
     io.out(actionUsage(c, action));
     return Exit.ok;
