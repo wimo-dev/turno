@@ -1080,7 +1080,7 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
     rows.push([
       "strict captures",
       strictOn.length
-        ? `on in ${strictOn.map((n) => `[server.${n}]`).join(", ")}: no screenshot or PDF of a tab a secret went into while it shows that site`
+        ? `on in ${strictOn.map((n) => `[server.${n}]`).join(", ")}: no screenshot or PDF of a tab a secret went into while it shows that origin`
         : s.muted("off (screenshots cover secret fields; --strict-captures on in the server's args also refuses them)"),
     ]);
   io.out(s.bold(`browser:${id}`));

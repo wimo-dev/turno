@@ -593,7 +593,7 @@ function servingRows(id: string, settings: IdentitySettings | undefined, servers
     if (strictCapturesSetting(server.strictCaptures, {}))
       out.push({
         level: "info",
-        text: `[server.${server.name}] in mcp.toml takes no screenshot or PDF of a tab a secret went into while it shows that site (--strict-captures on)`,
+        text: `[server.${server.name}] in mcp.toml takes no screenshot or PDF of a tab a secret went into while it shows that origin (--strict-captures on)`,
       });
     if (server.scope === "session") continue;
     const sharing = server.sharing ?? settings?.sharing ?? byDefault;

@@ -137,7 +137,7 @@ Results:
                            the snapshot, never what a field holds (default: off)
   --strict-captures <on|off>
                            on: no screenshot or PDF of a tab a vault value or a typed secret
-                           went into, while it shows that site; another site releases it.
+                           went into, while it shows that origin; another origin releases it.
                            Either way, a screenshot covers each field with a password, a
                            one-time code, a card number, a secret or a vault value (default: off)
 

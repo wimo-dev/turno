@@ -671,7 +671,7 @@ describe("browser doctor: mcp.toml against the identity's sharing", () => {
     expect(await said([{ ...shared(), strictCaptures: "on" }])).toEqual({
       area: "identity work",
       level: "info",
-      text: "[server.browser-work] in mcp.toml takes no screenshot or PDF of a tab a secret went into while it shows that site (--strict-captures on)",
+      text: "[server.browser-work] in mcp.toml takes no screenshot or PDF of a tab a secret went into while it shows that origin (--strict-captures on)",
     });
     expect(await said([{ ...shared(), strictCaptures: "off" }])).toBeUndefined();
     expect(await said([shared()])).toBeUndefined();

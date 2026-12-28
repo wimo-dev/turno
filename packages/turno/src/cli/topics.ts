@@ -107,7 +107,7 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
       ],
       [
         "TURNO_BROWSER_STRICT_CAPTURES",
-        "on: turno-browser takes no screenshot or PDF of a tab a vault value or a typed secret went into while it shows that site; another site releases it. Screenshots cover password, one-time code, card, secret and vault fields either way (default: off; turno-browser-mcp --strict-captures wins)",
+        "on: turno-browser takes no screenshot or PDF of a tab a vault value or a typed secret went into while it shows that origin; another origin releases it. Screenshots cover password, one-time code, card, secret and vault fields either way (default: off; turno-browser-mcp --strict-captures wins)",
       ],
       [
         "TURNO_BROWSER_PAGE_SCRIPTS",

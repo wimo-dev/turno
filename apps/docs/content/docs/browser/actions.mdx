@@ -131,17 +131,25 @@ From a shell, `turno-browser do <id> save [--label <word>] [--full]` calls it an
 ### Screenshots and secret fields
 
 Every screenshot turno-browser takes of a page, `browser_take_screenshot` of the page or of one
-element included, covers with a dark box each input and text area that holds a password, a
-one-time code, a card number, a value named like a secret, or a value turno hides from results
-(a vault value, such as the username `browser_login` filled). The box is drawn for the shot only,
-and the result says how many fields it covers. Fields in child frames and open shadow roots are
-covered too; a value the page shows anywhere else, such as in a paragraph or a canvas, is not,
-and neither is a PDF.
+element included, covers with a dark box each input, text area and select that holds a password,
+a one-time code, a card number (named as one, or 13 to 19 digits that pass the Luhn check), a
+value named like a secret, or a value turno hides from results (a vault value of 4 characters or
+more, such as the username `browser_login` filled), a button's label included. The fields are
+read just before the shot and the boxes are painted on the image, not in the page.
+`browser_take_screenshot` and `browser_save_page` say how many fields the image covers. Fields in
+child frames and open shadow roots are covered too; a child frame that does not answer within 2 s
+is covered whole, and a page that does not answer gets no screenshot.
+
+Not covered: a value the page shows anywhere else, such as in a paragraph, an editable element or
+a canvas; a field that appears or moves between the read and the shot; a PDF; and captures that
+arbitrary code takes (`browser_run_code_unsafe` with an element handle or a DevTools session).
 
 `turno-browser-mcp --strict-captures on` (or `TURNO_BROWSER_STRICT_CAPTURES=on`) goes further: a
-tab a vault value or a typed secret went into takes no screenshot or PDF while it shows that
-site, and the call says why. Navigating the tab to another site releases it. It is off unless you turn it on;
-`turno-browser doctor` and `turno-browser show <id>` list the servers that turn it on.
+tab a vault value or a typed secret went into takes no screenshot or PDF, and no recording
+screenshot, while it shows that origin, and the call says why. The tab's first navigation to
+another origin (another port counts) releases it; a blank page, a `data:` URL or a fragment change
+keeps it. It is off unless you turn it on; `turno-browser doctor` and `turno-browser show <id>`
+list the servers that turn it on.
 
 ## Actions
 

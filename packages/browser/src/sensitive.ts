@@ -37,12 +37,6 @@ export interface PageField extends FieldInfo {
   /** The snapshot ref Playwright gave the element (`e12`, `f1e3`), when it is in a snapshot. */
   ref?: string;
   kind?: FieldKind;
-  /**
-   * A CSS path to the element in its frame, by position from the root (`html > body:nth-child(2) >
-   * input:nth-child(3)`), a shadow host standing for its open shadow root, as Playwright's CSS reads
-   * it: what a screenshot covers the field by (`capture-mask.ts`).
-   */
-  path?: string;
 }
 
 /** What a masked value reads in a snapshot. */
@@ -113,26 +107,7 @@ function readFrame(frame: Frame): Promise<PageField[]> {
       id: string;
       value: string;
       ref?: string;
-      path: string;
     }[] = [];
-    // By position: a page's own ids and classes can repeat or change, the position of the element
-    // at the moment of the read cannot. A child of an open shadow root steps up to its host.
-    const pathOf = (el: Element): string => {
-      const parts: string[] = [];
-      for (let cur: Element | null = el; cur; ) {
-        const parent: Node | null = cur.parentNode;
-        const name = CSS.escape(cur.localName);
-        if (!(parent instanceof Element) && !(parent instanceof ShadowRoot)) {
-          parts.unshift(name);
-          break;
-        }
-        let n = 1;
-        for (let s = cur.previousElementSibling; s; s = s.previousElementSibling) n++;
-        parts.unshift(`${name}:nth-child(${n})`);
-        cur = parent instanceof ShadowRoot ? parent.host : parent;
-      }
-      return parts.join(" > ");
-    };
     const skip = new Set(["checkbox", "radio", "submit", "button", "reset", "image", "file", "range", "color"]);
     const walk = (root: Document | ShadowRoot) => {
       for (const el of Array.from(root.querySelectorAll("*"))) {
@@ -150,7 +125,6 @@ function readFrame(frame: Frame): Promise<PageField[]> {
           name: field.getAttribute("name") ?? "",
           id: field.id,
           value: field.value,
-          path: pathOf(el),
           ...(typeof ref === "string" ? { ref } : {}),
         });
       }
@@ -165,28 +139,18 @@ function readFrame(frame: Frame): Promise<PageField[]> {
  * frame, in parallel. A frame that cannot be read (navigating, detached) is skipped.
  */
 export async function pageFields(page: Page): Promise<PageField[]> {
-  return (await framedFields(page)).flatMap((f) => f.fields);
-}
-
-/** `pageFields`, frame by frame: a frame that could not be read has none. */
-export async function framedFields(page: Page): Promise<{ frame: Frame; fields: PageField[] }[]> {
   const main = page.mainFrame();
   // A child frame that does not answer (`frame-answer.ts`) would hold the read for good: skipped.
-  return await Promise.all(
-    page.frames().map(async (frame) => {
-      const read = () => readFrame(frame).catch(() => [] as PageField[]);
-      const got = await (frame === main
-        ? read()
-        : unlessSilent(frame as unknown as ProbeFrame, read, [] as PageField[]));
-      return {
-        frame,
-        fields: got.map((f) => {
-          const kind = fieldKind(f);
-          return kind ? { ...f, kind } : f;
-        }),
-      };
+  const frames = await Promise.all(
+    page.frames().map((f) => {
+      const read = () => readFrame(f).catch(() => [] as PageField[]);
+      return f === main ? read() : unlessSilent(f as unknown as ProbeFrame, read, [] as PageField[]);
     }),
   );
+  return frames.flat().map((f) => {
+    const kind = fieldKind(f);
+    return kind ? { ...f, kind } : f;
+  });
 }
 
 /** The sensitive fields (`sensitiveKind`) of `page` that hold a value. */

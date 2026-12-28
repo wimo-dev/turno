@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -10,9 +11,11 @@ import {
   COVER_COLOR,
   CaptureHolds,
   STRICT_REFUSAL,
+  captureRefusal,
+  capturesPlainly,
+  cardDigits,
   coverCaptures,
   coveredLine,
-  coversNow,
   takeCovered,
 } from "../src/capture-mask.js";
 import { addIdentity } from "../src/identities.js";
@@ -31,9 +34,10 @@ import { type Sandbox, sandbox } from "./helpers/sandbox.js";
  */
 
 const reason = chromeUnavailable();
+type Pixels = { width: number; height: number; data: Buffer | Uint8Array };
 const require_ = createRequire(import.meta.url);
 const { PNG } = require_("patchright-core/lib/utilsBundle") as {
-  PNG: { sync: { read(b: Buffer): { width: number; height: number; data: Buffer } } };
+  PNG: { sync: { read(b: Buffer): Pixels; write(p: Pixels): Buffer } };
 };
 
 const PASSWORD = "Synthetic-pw-4729";
@@ -49,18 +53,17 @@ const FORM = `<style>body { margin: 0; font: 16px sans-serif } input { display: 
 <div id="host"></div>
 <script>document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = '<input id="inner" type="password" style="display:block;margin:10px;width:300px;height:30px;background:#fff">';</script>`;
 
-type Pixels = { width: number; height: number; data: Buffer };
 const rgb = (png: Pixels, x: number, y: number) => {
   const i = (Math.round(y) * png.width + Math.round(x)) * 4;
   return [png.data[i]!, png.data[i + 1]!, png.data[i + 2]!];
 };
 const COVER = [0x2b, 0x2b, 0x2b];
 /** Whether the 9 points of a 3x3 grid inside `box` all have the cover's color. */
-const coveredIn = (png: Pixels, box: { x: number; y: number; width: number; height: number }) =>
+const coveredIn = (png: Pixels, box: { x: number; y: number; width: number; height: number }, slack = 2) =>
   [0.2, 0.5, 0.8].every((fx) =>
     [0.25, 0.5, 0.75].every((fy) => {
       const c = rgb(png, box.x + box.width * fx, box.y + box.height * fy);
-      return c.every((v, i) => Math.abs(v - COVER[i]!) <= 2);
+      return c.every((v, i) => Math.abs(v - COVER[i]!) <= slack);
     }),
   );
 
@@ -78,6 +81,10 @@ async function site(): Promise<{ url: string; other: string; close(): Promise<vo
         document.getElementById("pw").value = ${JSON.stringify(PASSWORD)};
         document.getElementById("code").value = ${JSON.stringify(CODE)};
         document.getElementById("decoy").value = ${JSON.stringify(DECOY)};</script>`);
+    else if (req.url?.startsWith("/field"))
+      res.end(
+        `<title>Field</title><style>body{margin:0}</style><input id="fpw" type="password" style="display:block;margin:10px;width:300px;height:30px;background:#fff">`,
+      );
     else res.end(`<title>Elsewhere</title><p>Another page</p>`);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -95,124 +102,303 @@ describe.skipIf(reason !== undefined)(
     let home: Sandbox;
     let browser: Browser;
     let web: Awaited<ReturnType<typeof site>>;
+    let port2: Awaited<ReturnType<typeof site>>;
+    const launch = () => chromium.launch({ channel: "chrome", headless: true, env: chromeEnv(home.env) });
     beforeAll(async () => {
       home = sandbox();
-      browser = await chromium.launch({ channel: "chrome", headless: true, env: chromeEnv(home.env) });
+      browser = await launch();
       web = await site();
+      port2 = await site();
     });
     afterAll(async () => {
       await browser?.close();
       await web?.close();
+      await port2?.close();
       home?.cleanup();
     });
 
-    const filled = async (): Promise<Page> => {
-      const page = await browser.newPage({ viewport: { width: 600, height: 500 } });
-      await page.goto(`${web.url}/blank`);
-      await page.setContent(FORM);
-      await page.fill("#user", VAULT_USER);
-      await page.fill("#pw", PASSWORD);
-      await page.fill("#code", CODE);
-      await page.fill("#decoy", DECOY);
-      await page.locator("#inner").fill(PASSWORD);
-      return page;
+    // Every page of `browser` shares this cover: it hides the synthetic vault username.
+    const cover = { check: () => {}, hides: (v: string) => v === VAULT_USER };
+    const page = async (scale?: number): Promise<Page> => {
+      const context = await browser.newContext({
+        viewport: { width: 600, height: 500 },
+        ...(scale ? { deviceScaleFactor: scale } : {}),
+      });
+      const p = await context.newPage();
+      onTestFinished(() => context.close());
+      await p.goto(`${web.url}/blank`);
+      coverCaptures(p, cover);
+      return p;
     };
-    const boxOf = async (page: Page, selector: string) => (await page.locator(selector).boundingBox())!;
+    const filled = async (scale?: number): Promise<Page> => {
+      const p = await page(scale);
+      await p.setContent(FORM);
+      await p.fill("#user", VAULT_USER);
+      await p.fill("#pw", PASSWORD);
+      await p.fill("#code", CODE);
+      await p.fill("#decoy", DECOY);
+      await p.locator("#inner").fill(PASSWORD);
+      return p;
+    };
+    const boxOf = async (p: Page, selector: string) => (await p.locator(selector).boundingBox())!;
+    const scaled = (b: { x: number; y: number; width: number; height: number }, k: number) => ({
+      x: b.x * k,
+      y: b.y * k,
+      width: b.width * k,
+      height: b.height * k,
+    });
+    const inPage = (p: Page, fn: string) => p.evaluate(fn, undefined, { isolatedContext: false });
 
     it("covers the password, one-time code, vault and shadow root fields, and leaves the others", async () => {
-      const page = await filled();
-      onTestFinished(() => page.close());
-      coverCaptures(page, { check: () => {}, hides: (v) => v === VAULT_USER });
-      const png = PNG.sync.read(await page.screenshot());
+      const p = await filled();
+      const png = PNG.sync.read(await p.screenshot());
       for (const sel of ["#user", "#pw", "#code", "#inner"])
-        expect(coveredIn(png, await boxOf(page, sel)), sel).toBe(true);
-      expect(coveredIn(png, await boxOf(page, "#decoy"))).toBe(false);
-      const kinds = takeCovered(page);
+        expect(coveredIn(png, await boxOf(p, sel)), sel).toBe(true);
+      expect(coveredIn(png, await boxOf(p, "#decoy"))).toBe(false);
+      const kinds = takeCovered(p);
       expect([...(kinds ?? [])].sort()).toEqual(["hidden value", "one-time code", "password", "password"]);
-      expect(takeCovered(page)).toBeUndefined();
+      expect(takeCovered(p)).toBeUndefined();
       expect(coveredLine(kinds!)).toBe(
         "The image covers 4 fields that hold a password, a one-time code or a value turno hides from results, so their values do not show.",
       );
-      // The cover is drawn only for the shot: the page shows the fields as they are after it.
-      const after = PNG.sync.read(await page.screenshot({ mask: [] }));
-      expect(after.width).toBe(png.width);
-      expect(await page.locator("x-pw-glass").count()).toBe(0);
     });
 
-    it("covers an element screenshot of a field, and a full-page shot", async () => {
-      const page = await filled();
-      onTestFinished(() => page.close());
-      coverCaptures(page, { check: () => {}, hides: () => false });
-      const shot = PNG.sync.read(await page.locator("#pw").screenshot());
-      expect(coveredIn(shot, { x: 0, y: 0, width: shot.width, height: shot.height })).toBe(true);
-      const decoy = PNG.sync.read(await page.locator("#decoy").screenshot());
-      expect(coveredIn(decoy, { x: 0, y: 0, width: decoy.width, height: decoy.height })).toBe(false);
-      const full = PNG.sync.read(await page.screenshot({ fullPage: true }));
-      expect(coveredIn(full, await boxOf(page, "#code"))).toBe(true);
-      // The vault-like username is not a hidden value here: left as it is.
-      expect(coveredIn(full, await boxOf(page, "#user"))).toBe(false);
-    });
-
-    it("covers a field in a child frame, and says when there is nothing to cover", async () => {
-      const page = await browser.newPage({ viewport: { width: 600, height: 500 } });
-      onTestFinished(() => page.close());
-      await page.goto(`${web.url}/blank`);
-      await page.setContent(
-        `<style>body{margin:0}</style><iframe id="f" style="width:400px;height:200px;border:0" src="${web.url}/blank"></iframe>`,
+    it("draws nothing in the page: its observer records nothing, and its styles change nothing", async () => {
+      const p = await filled();
+      await inPage(
+        p,
+        `(() => {
+          const style = document.createElement("style");
+          style.textContent = "x-pw-glass { opacity: 0 !important } * { outline: none }";
+          document.head.append(style);
+          window.seen = [];
+          new MutationObserver((records) => { for (const r of records) window.seen.push(r.type + " " + r.target.nodeName); })
+            .observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+        })()`,
       );
-      const frame = page.frames()[1]!;
-      await frame.waitForLoadState();
-      await frame.evaluate(() => {
-        document.body.innerHTML =
-          '<input id="fpw" type="password" style="display:block;margin:10px;width:300px;height:30px;background:#fff">';
-      });
-      coverCaptures(page, { check: () => {}, hides: () => false });
-      expect(await coversNow(page)).toBe(false);
-      await page.screenshot();
-      expect(takeCovered(page)).toBeUndefined();
-      await frame.fill("#fpw", PASSWORD);
-      expect(await coversNow(page)).toBe(true);
-      const png = PNG.sync.read(await page.screenshot());
-      const inner = (await frame.locator("#fpw").boundingBox())!;
-      expect(coveredIn(png, inner)).toBe(true);
+      const png = PNG.sync.read(await p.screenshot());
+      const jpeg = await p.screenshot({ type: "jpeg", quality: 90 });
+      await p.locator("#pw").screenshot();
+      expect(await inPage(p, "window.seen")).toEqual([]);
+      expect(coveredIn(png, await boxOf(p, "#pw"))).toBe(true);
+      // A JPEG is painted too (its compression leaves the gray a few levels off).
+      const { jpegjs } = require_("patchright-core/lib/utilsBundle") as {
+        jpegjs: { decode(b: Buffer): Pixels };
+      };
+      expect(coveredIn(jpegjs.decode(jpeg), await boxOf(p, "#code"), 10)).toBe(true);
     });
 
-    it("leaves a page that was never registered as it is", async () => {
-      const page = await filled();
-      onTestFinished(() => page.close());
-      const png = PNG.sync.read(await page.screenshot());
-      expect(coveredIn(png, await boxOf(page, "#pw"))).toBe(false);
-      expect(await coversNow(page)).toBe(false);
+    it("covers a button label the redactor hides and a card number by its digits, and no other number", async () => {
+      const p = await page();
+      await p.setContent(
+        `<style>body{margin:0} input{display:block;margin:10px;width:300px;height:30px;background:#fff}</style>
+        <input id="button" type="button" value="${VAULT_USER}">
+        <input id="card" value="4111 1111 1111 1111">
+        <input id="dashed" value="5500-0000-0000-0004">
+        <input id="other" value="4111 1111 1111 1112">
+        <input id="short" value="12345">
+        <textarea id="area" style="display:block;margin:10px;width:300px;height:30px">${VAULT_USER}</textarea>`,
+      );
+      const png = PNG.sync.read(await p.screenshot());
+      for (const sel of ["#button", "#card", "#dashed", "#area"])
+        expect(coveredIn(png, await boxOf(p, sel)), sel).toBe(true);
+      for (const sel of ["#other", "#short"]) expect(coveredIn(png, await boxOf(p, sel)), sel).toBe(false);
+      expect([...(takeCovered(p) ?? [])].sort()).toEqual(["card", "card", "hidden value", "hidden value"]);
+    });
+
+    it("covers an element screenshot of a field, names only the fields in it, and covers a full-page shot", async () => {
+      const p = await filled();
+      const shot = PNG.sync.read(await p.locator("#pw").screenshot());
+      expect(coveredIn(shot, { x: 0, y: 0, width: shot.width, height: shot.height })).toBe(true);
+      expect(takeCovered(p)).toEqual(["password"]);
+      const decoy = PNG.sync.read(await p.locator("#decoy").screenshot());
+      expect(coveredIn(decoy, { x: 0, y: 0, width: decoy.width, height: decoy.height })).toBe(false);
+      expect(takeCovered(p)).toBeUndefined();
+      await p.evaluate(() => {
+        document.body.style.height = "3000px";
+        scrollTo(0, 40);
+      });
+      const path = join(home.home, "shots", "full.png");
+      const full = PNG.sync.read(await p.screenshot({ fullPage: true, path }));
+      const code = await boxOf(p, "#code");
+      expect(coveredIn(full, { ...code, y: code.y + 40 })).toBe(true);
+      // What is written is the painted image.
+      expect(coveredIn(PNG.sync.read(readFileSync(path)), { ...code, y: code.y + 40 })).toBe(true);
+    });
+
+    it("covers at the device's scale", async () => {
+      const p = await filled(2);
+      const png = PNG.sync.read(await p.screenshot());
+      expect(png.width).toBe(1200);
+      expect(coveredIn(png, scaled(await boxOf(p, "#pw"), 2))).toBe(true);
+      expect(coveredIn(png, scaled(await boxOf(p, "#decoy"), 2))).toBe(false);
+      const css = PNG.sync.read(await p.screenshot({ scale: "css" }));
+      expect(coveredIn(css, await boxOf(p, "#code"))).toBe(true);
+    });
+
+    it("covers fields in same-origin and cross-origin frames, and says when there is nothing to cover", async () => {
+      const p = await page();
+      await p.setContent(
+        `<style>body{margin:0} iframe{display:block;width:400px;height:150px;border:3px solid #000;padding:5px}</style>
+        <iframe id="same" src="${web.url}/field"></iframe><iframe id="cross" src="${web.other}/field"></iframe>`,
+      );
+      await p.waitForLoadState("load");
+      const [same, cross] = [p.frame({ url: `${web.url}/field` })!, p.frame({ url: `${web.other}/field` })!];
+      expect(await capturesPlainly(p)).toBe(true);
+      await p.screenshot();
+      expect(takeCovered(p)).toBeUndefined();
+      await same.fill("#fpw", PASSWORD);
+      await cross.fill("#fpw", CODE);
+      expect(await capturesPlainly(p)).toBe(false);
+      const png = PNG.sync.read(await p.screenshot());
+      expect(coveredIn(png, (await same.locator("#fpw").boundingBox())!)).toBe(true);
+      expect(coveredIn(png, (await cross.locator("#fpw").boundingBox())!)).toBe(true);
+      expect(takeCovered(p)).toEqual(["password", "password"]);
+    });
+
+    it("covers the whole of a frame that does not answer in time", async () => {
+      const p = await page();
+      await p.setContent(
+        `<style>body{margin:0}</style><input id="decoy" style="display:block;width:300px;height:30px;background:#fff" value="${DECOY}">
+        <iframe id="busy" style="display:block;width:400px;height:150px;border:0" src="${web.other}/field"></iframe>`,
+      );
+      await p.waitForLoadState("load");
+      const busy = p.frame({ url: `${web.other}/field` })!;
+      await busy.fill("#fpw", CODE);
+      // Busy for 4 s from 100 ms on: past the 2 s the read waits for.
+      await busy.evaluate(() => {
+        setTimeout(() => {
+          const end = Date.now() + 4_000;
+          while (Date.now() < end) {}
+        }, 100);
+      });
+      await new Promise((r) => setTimeout(r, 300));
+      const png = PNG.sync.read(await p.screenshot());
+      const frame = (await p.locator("#busy").boundingBox())!;
+      expect(coveredIn(png, frame)).toBe(true);
+      expect(coveredIn(png, await boxOf(p, "#decoy"))).toBe(false);
+      expect(takeCovered(p)).toEqual(["frame"]);
+      expect(coveredLine(["frame"])).toBe(
+        "The image covers a frame whose fields could not be read within 2 s, so their values do not show.",
+      );
+    });
+
+    it("covers every filled field of a frame with more than it checks", async () => {
+      const p = await page();
+      await p.setContent(
+        `<style>body{margin:0} .n{width:12px;height:12px;margin:0;padding:0;border:0}</style>
+        <input id="first" class="n" value="x"> ${'<input class="n" value="x">'.repeat(1000)}
+        <input id="code" autocomplete="one-time-code" value="${CODE}" style="position:absolute;top:200px;left:10px;width:300px;height:30px">`,
+      );
+      const png = PNG.sync.read(await p.screenshot());
+      expect(coveredIn(png, await boxOf(p, "#code"))).toBe(true);
+      expect(coveredIn(png, await boxOf(p, "#first"))).toBe(true);
+      // Every filled field of the frame, the one-time code past the 1,000 checked among them.
+      const kinds = takeCovered(p) ?? [];
+      expect(kinds).toHaveLength(1002);
+      expect(new Set(kinds)).toEqual(new Set(["unchecked"]));
     });
 
     it("strict: refuses screenshots and PDFs of a held tab until it shows another origin", async () => {
-      const page = await browser.newPage({ viewport: { width: 600, height: 500 } });
-      onTestFinished(() => page.close());
-      await page.goto(`${web.url}/login`);
+      const p = await page();
+      await p.goto(`${web.url}/login`);
       const holds = new CaptureHolds();
-      coverCaptures(page, {
-        check: (p) => {
-          if (holds.holds(p)) throw new Error(STRICT_REFUSAL);
-        },
+      const strict = { check: (x: Page) => (holds.holds(x) ? raise() : undefined), hides: () => false };
+      coverCaptures(p, strict);
+      expect((await p.screenshot()).length).toBeGreaterThan(0);
+      holds.mark(p);
+      await expect(p.screenshot()).rejects.toThrow(STRICT_REFUSAL);
+      await expect(p.locator("input").first().screenshot()).rejects.toThrow(STRICT_REFUSAL);
+      await expect(p.pdf()).rejects.toThrow(STRICT_REFUSAL);
+      expect(captureRefusal(p)).toBe(STRICT_REFUSAL);
+      // Another page of the same origin is still held.
+      await p.goto(`${web.url}/elsewhere`);
+      await expect(p.screenshot()).rejects.toThrow(STRICT_REFUSAL);
+      // Another origin releases it, without a capture there; back on the first, it takes shots.
+      await p.goto(`${web.other}/elsewhere`);
+      await p.goto(`${web.url}/elsewhere`);
+      expect((await p.screenshot()).length).toBeGreaterThan(0);
+      expect((await p.pdf()).length).toBeGreaterThan(0);
+      expect(captureRefusal(p)).toBeUndefined();
+      // Another port is another origin.
+      holds.mark(p);
+      await expect(p.screenshot()).rejects.toThrow(STRICT_REFUSAL);
+      await p.goto(`${port2.url}/elsewhere`);
+      expect((await p.screenshot()).length).toBeGreaterThan(0);
+    });
+
+    it("strict: a blank page holds its opener's origin, through a fragment change", async () => {
+      const p = await page();
+      await p.goto(`${web.url}/elsewhere`);
+      const holds = new CaptureHolds();
+      const [popup] = await Promise.all([p.waitForEvent("popup"), inPage(p, `void window.open("about:blank")`)]);
+      expect(popup.url()).toBe("about:blank");
+      // Its own cover: the context's is the shared one above, which never refuses.
+      coverCaptures(popup, { check: (x: Page) => (holds.holds(x) ? raise() : undefined), hides: () => false });
+      holds.mark(popup);
+      await expect(popup.screenshot()).rejects.toThrow(STRICT_REFUSAL);
+      await popup.evaluate(() => {
+        location.hash = "part";
+      });
+      await expect.poll(() => popup.url()).toBe("about:blank#part");
+      await expect(popup.screenshot()).rejects.toThrow(STRICT_REFUSAL);
+      // The same origin as its opener's keeps it; another releases it.
+      await popup.goto(`${web.url}/elsewhere`);
+      await expect(popup.screenshot()).rejects.toThrow(STRICT_REFUSAL);
+      await popup.goto(`${web.other}/elsewhere`);
+      expect((await popup.screenshot()).length).toBeGreaterThan(0);
+    });
+
+    it("covers and holds the pages of another context of the browser and their popups, strict on and off", async () => {
+      const own = await launch();
+      onTestFinished(() => own.close());
+      let strict = true;
+      const holds = new CaptureHolds();
+      const first = await own.newPage({ viewport: { width: 600, height: 500 } });
+      coverCaptures(first, {
+        check: (x: Page) => (strict && holds.holds(x) ? raise() : undefined),
         hides: () => false,
       });
-      expect((await page.screenshot()).length).toBeGreaterThan(0);
-      holds.mark(page);
-      await expect(page.screenshot()).rejects.toThrow(STRICT_REFUSAL);
-      await expect(page.locator("input").first().screenshot()).rejects.toThrow(STRICT_REFUSAL);
-      await expect(page.pdf()).rejects.toThrow(STRICT_REFUSAL);
-      // Another page of the same origin is still held.
-      await page.goto(`${web.url}/elsewhere`);
-      await expect(page.screenshot()).rejects.toThrow(STRICT_REFUSAL);
-      await page.goto(`${web.other}/elsewhere`);
-      expect((await page.screenshot()).length).toBeGreaterThan(0);
-      expect((await page.pdf()).length).toBeGreaterThan(0);
-      // Released for good: back on the first origin it takes shots again.
-      await page.goto(`${web.url}/elsewhere`);
-      expect((await page.screenshot()).length).toBeGreaterThan(0);
+      // A context opened later, as `browser_tabs new` with an isolated context does, never registered.
+      const isolated = await own.newContext({ viewport: { width: 600, height: 500 } });
+      const other = await isolated.newPage();
+      await other.goto(`${web.url}/typed`);
+      const png = PNG.sync.read(await other.screenshot());
+      expect(coveredIn(png, await boxOf(other, "#pw"))).toBe(true);
+      expect(coveredIn(png, await boxOf(other, "#decoy"))).toBe(false);
+      const [popup] = await Promise.all([
+        other.waitForEvent("popup"),
+        other.evaluate((u) => void window.open(u), `${web.url}/typed`, { isolatedContext: false }),
+      ]);
+      await popup.waitForLoadState("load");
+      await popup.setViewportSize({ width: 600, height: 500 });
+      const popped = PNG.sync.read(await popup.screenshot());
+      expect(coveredIn(popped, await boxOf(popup, "#code"))).toBe(true);
+      holds.mark(other);
+      await expect(other.screenshot()).rejects.toThrow(STRICT_REFUSAL);
+      await expect(other.pdf()).rejects.toThrow(STRICT_REFUSAL);
+      expect((await first.screenshot()).length).toBeGreaterThan(0);
+      strict = false;
+      const loose = PNG.sync.read(await other.screenshot());
+      expect(coveredIn(loose, await boxOf(other, "#pw"))).toBe(true);
+    });
+
+    it("leaves a browser that was never registered as it is", async () => {
+      const own = await launch();
+      onTestFinished(() => own.close());
+      const p = await own.newPage({ viewport: { width: 600, height: 500 } });
+      await p.setContent(FORM);
+      await p.fill("#pw", PASSWORD);
+      const png = PNG.sync.read(await p.screenshot());
+      expect(coveredIn(png, await boxOf(p, "#pw"))).toBe(false);
+      expect(await capturesPlainly(p)).toBe(true);
     });
   },
 );
+
+const raise = (): never => {
+  throw new Error(STRICT_REFUSAL);
+};
 
 const pkg = fileURLToPath(new URL("..", import.meta.url));
 const bin = join(pkg, "dist", "bin", "mcp.js");
@@ -305,7 +491,7 @@ describe.skipIf(reason !== undefined)(
       expect(coveredIn(png, scaled(boxes[0]!))).toBe(false); // empty username
     });
 
-    it("strict: refuses a screenshot after browser_login filled the tab, until it shows another site", async () => {
+    it("strict: refuses a screenshot after browser_login filled the tab, until it shows another origin", async () => {
       const web = await site();
       onTestFinished(() => web.close());
       addIdentity("strict", sb.env);
@@ -360,4 +546,11 @@ describe.skipIf(reason !== undefined)(
 // The cover's color is the one the checks above look for.
 it("covers with #2b2b2b", () => {
   expect(COVER_COLOR).toBe("#2b2b2b");
+});
+
+it("reads a card number by its digits: 13 to 19, spaces or dashes between, passing Luhn", () => {
+  for (const v of ["4111111111111111", "4111 1111 1111 1111", "5500-0000-0000-0004", "378282246310005"])
+    expect(cardDigits(v), v).toBe(true);
+  for (const v of ["4111 1111 1111 1112", "411111111111", "12345", "4111.1111.1111.1111", "card 4111111111111111", ""])
+    expect(cardDigits(v), v).toBe(false);
 });

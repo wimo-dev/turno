@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { replaceFileSync } from "turno-core/paths";
 import type { BrowserContext, CDPSession, Page } from "patchright-core";
-import { coversNow } from "./capture-mask.js";
+import { UNREAD_REFUSAL, captureRefusal, capturesPlainly } from "./capture-mask.js";
 import type { IdentityRef } from "./engine.js";
 import { identityStateDir } from "./ids.js";
 import type { Redactor, VaultGuard } from "./redact.js";
@@ -69,6 +69,12 @@ const TRACES_TMP = ".traces-tmp";
 export const DIALOG_NOTE = "no screenshot: a dialog held the page";
 
 const VAULT_NOTE = "no screenshot: the page holds vault or sensitive values";
+
+/** The index's note for a step of a tab `--strict-captures on` holds (`capture-mask.ts`). */
+export const STRICT_NOTE = "no screenshot: --strict-captures is on and the tab shows the origin a secret went into";
+
+/** The index's note for a step whose page's fields could not be read, so could not be covered. */
+const UNREAD_NOTE = "no screenshot: the page's fields could not be read in time";
 
 /**
  * A call that changes nothing on screen: its step is kept without a screenshot. Only the tab
@@ -688,7 +694,7 @@ export class Recording {
       return;
     }
     const shot = await this.capture(page);
-    if (shot === DIALOG_NOTE) entry.note = DIALOG_NOTE;
+    if (typeof shot === "string") entry.note = shot;
     if (typeof shot === "string" || !shot || !this.room(shot.length)) return;
     const rel = join("steps", `${String(entry.n).padStart(3, "0")}-${entry.tool}.jpg`);
     try {
@@ -706,9 +712,10 @@ export class Recording {
    * when a dialog holds the page (one open now, or one that opens while the shot is taken): the
    * capture would wait until someone answers it, and the next call that acts with it.
    */
-  private async capture(page: Page): Promise<Buffer | typeof DIALOG_NOTE | undefined> {
+  private async capture(page: Page): Promise<Buffer | string | undefined> {
     const dialogs = this.o.dialogs;
     if (dialogs?.holds(page)) return DIALOG_NOTE;
+    if (captureRefusal(page)) return STRICT_NOTE;
     let timer: NodeJS.Timeout | undefined;
     let stopListening: (() => void) | undefined;
     const timeout = new Promise<typeof DIALOG_NOTE | undefined>((resolve) => {
@@ -725,10 +732,14 @@ export class Recording {
 
   /**
    * Through a CDP session where the engine has one (Chrome), else through Playwright (Camoufox).
-   * A page with a field to cover (`capture-mask.ts`) goes through Playwright, which covers it.
+   * A page with anything to cover (`capture-mask.ts`) goes through Playwright, which covers it;
+   * one whose fields could not be read gets no screenshot.
    */
-  private async shoot(page: Page): Promise<Buffer | undefined> {
-    if (await coversNow(page)) return await page.screenshot({ type: "jpeg", quality: 60, timeout: SHOT_TIMEOUT_MS });
+  private async shoot(page: Page): Promise<Buffer | string | undefined> {
+    if (!(await capturesPlainly(page)))
+      return await page
+        .screenshot({ type: "jpeg", quality: 60, timeout: SHOT_TIMEOUT_MS })
+        .catch((e: unknown) => (e instanceof Error && e.message === UNREAD_REFUSAL ? UNREAD_NOTE : undefined));
     let session = this.cdp.get(page);
     if (!session) {
       session = Promise.resolve()

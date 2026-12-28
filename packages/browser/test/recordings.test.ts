@@ -3,10 +3,12 @@ import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import type { BrowserContext, Page } from "patchright-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { STRICT_REFUSAL, coverCaptures } from "../src/capture-mask.js";
 import { Redactor, VaultGuard } from "../src/redact.js";
 import { redactFields } from "../src/vault.js";
 import {
   DIALOG_NOTE,
+  STRICT_NOTE,
   type RecordPlan,
   Recording,
   type RecordingOptions,
@@ -233,6 +235,30 @@ describe("a recording", () => {
     });
     expect(readdirSync(join(rec!.dir, "steps"))).toEqual(["001-browser_click.jpg"]);
     expect(index.ended).toBeTruthy();
+  });
+
+  it("takes no screenshot of a tab --strict-captures holds, and says so in the index", async () => {
+    const page = fakePage();
+    let held = true;
+    coverCaptures(page, {
+      check: () => {
+        if (held) throw new Error(STRICT_REFUSAL);
+      },
+      hides: () => false,
+    });
+    const { context } = fakeContext([page], () => "");
+    const { r } = await open({ screenshots: true }, context);
+    await r.afterStep({ tool: "browser_click", element: "Next", ok: true, page, screenshot: true });
+    await r.settled();
+    held = false;
+    await r.afterStep({ tool: "browser_click", element: "Next", ok: true, page, screenshot: true });
+    await r.close();
+    const [rec] = listRecordings("work", sb.env);
+    const index = JSON.parse(readFileSync(join(rec!.dir, "index.json"), "utf8"));
+    expect(index.steps[0].note).toBe(STRICT_NOTE);
+    expect(index.steps[0].screenshot).toBeUndefined();
+    expect(index.steps[1].note).toBeUndefined();
+    expect(index.steps[1].screenshot).toBe("steps/002-browser_click.jpg");
   });
 
   it("takes no screenshot for browser_tabs list, and one for the tab actions that change what is shown", () => {

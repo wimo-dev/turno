@@ -342,16 +342,30 @@ What it guards against:
 
 What it does not guard against:
 
-- A screenshot shows what the page shows, except the fields it covers. Every screenshot taken
-  through Playwright (`browser_take_screenshot`, of the page or of one element, the screenshot of
-  `browser_save_page`, and a recording's screenshot of a page with such a field) covers each input
-  and text area that holds a password, a one-time code, a card number or a value named like a
-  secret, or a value the redactor hides, such as the vault's username, with a dark box drawn
-  for the shot only, and the result says how many fields it covered. Not covered: a value the
-  page shows anywhere else (a paragraph, a canvas, a closed shadow root), a PDF, a video, a trace
-  and the live view's screencast. A page whose fields cannot be read within 2 s has every input
-  and text area covered. With `--strict-captures on`, a tab a vault value or a typed secret went
-  into takes no screenshot or PDF while it shows that origin.
+- A screenshot shows what the page shows, except the fields it covers. Every screenshot the
+  server takes through Playwright's page and locator screenshots (`browser_take_screenshot`, of
+  the page or of one element, the screenshot of `browser_save_page`, and a recording's screenshot
+  of a page with something to cover) covers each input, text area and select that holds a
+  password, a one-time code, a card number (by its field's name or autocomplete, or by its digits:
+  13 to 19 that pass the Luhn check), a value named like a secret, or a value the redactor hides
+  (4 characters or more), such as the vault's username, a button's label included. Just before
+  the shot, each frame's fields and their boxes are read from the frame's isolated world; the
+  image is then taken as asked, and the boxes are painted over its pixels in the server's process
+  before it is returned or written. Nothing is added to the page. A child frame whose fields
+  cannot be read within 2 s has its whole area covered; a page whose main frame cannot be read
+  gets no screenshot, and a frame with over 1,000 filled fields has every filled field covered.
+  `browser_take_screenshot` and `browser_save_page` say how many fields the image covers; a
+  recording's index does not.
+  Not covered: a value the page shows anywhere else (a paragraph, an editable element, a canvas,
+  a closed shadow root), a field that appears, moves or is filled between the read and the shot,
+  a scaled or rotated frame (its boxes may be misplaced), a PDF, a video, a trace, the live
+  view's screencast, and captures taken by arbitrary code (`browser_run_code_unsafe` through an
+  element handle's screenshot or a DevTools session).
+  With `--strict-captures on`, a tab a vault value or a typed secret went into takes no
+  screenshot or PDF, and a recording takes no screenshot of it, until its main frame navigates to
+  another origin (another port counts); a blank page is held to the origin it inherited, and a
+  navigation whose origin cannot be told from its URL (a blank page, a `data:` URL, a fragment)
+  keeps the hold.
 - The page itself, once filled, can do anything with the values: that is the site you chose
   to sign into.
 - Redaction matches text. Every registered value of 4 UTF-16 code units or more is also caught
