@@ -10,7 +10,6 @@ import { readCredential, vaultAdd, vaultSite, vaultTransferIn, vaultTransferOut 
 import { type Sandbox, expectMode, sandbox } from "../helpers/sandbox.js";
 import { parseTotpSecret, totp } from "../../src/totp.js";
 import { flowSecretEnv } from "../helpers/flow-secret-store.js";
-import { memorySecretStore } from "../helpers/memory-secret-store.js";
 import { cli, ctx, fakeIo, real } from "./helpers.js";
 import { fakeProgram, slashes } from "../helpers/programs.js";
 
