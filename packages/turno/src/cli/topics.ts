@@ -106,6 +106,10 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         "on: a person step (browser_request_human, a passkey prompt) waits for a change the page reports instead of reading the page every 150 ms, and still reads it once a second, and for a step with until.selector every 150 ms on a page with open shadow roots (default: off; turno-browser-mcp --change-waits wins)",
       ],
       [
+        "TURNO_BROWSER_STRICT_CAPTURES",
+        "on: turno-browser takes no screenshot or PDF of a tab a vault value or a typed secret went into while it shows that site; another site releases it. Screenshots cover password, one-time code, card, secret and vault fields either way (default: off; turno-browser-mcp --strict-captures wins)",
+      ],
+      [
         "TURNO_BROWSER_PAGE_SCRIPTS",
         "on: turno-browser also lists browser_evaluate_page, which runs a function in the page's own context, where its globals and functions are (default: off; an identity with consent lists it too)",
       ],

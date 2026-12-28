@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { replaceFileSync } from "turno-core/paths";
 import type { BrowserContext, CDPSession, Page } from "patchright-core";
+import { coversNow } from "./capture-mask.js";
 import type { IdentityRef } from "./engine.js";
 import { identityStateDir } from "./ids.js";
 import type { Redactor, VaultGuard } from "./redact.js";
@@ -722,8 +723,12 @@ export class Recording {
     }
   }
 
-  /** Through a CDP session where the engine has one (Chrome), else through Playwright (Camoufox). */
+  /**
+   * Through a CDP session where the engine has one (Chrome), else through Playwright (Camoufox).
+   * A page with a field to cover (`capture-mask.ts`) goes through Playwright, which covers it.
+   */
   private async shoot(page: Page): Promise<Buffer | undefined> {
+    if (await coversNow(page)) return await page.screenshot({ type: "jpeg", quality: 60, timeout: SHOT_TIMEOUT_MS });
     let session = this.cdp.get(page);
     if (!session) {
       session = Promise.resolve()

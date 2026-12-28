@@ -69,6 +69,8 @@ export interface BuiltArgv {
   nearest?: "on" | "off";
   /** `--change-waits`, when given: a person step waits for changes (`step-wait.ts`). */
   changeWaits?: "on" | "off";
+  /** `--strict-captures`, when given: no capture of a tab a secret went into (`capture-mask.ts`). */
+  strictCaptures?: "on" | "off";
   /** `--virtual-display`: start an Xvfb of the server's own where there is no display (`virtual-display.ts`). */
   virtualDisplay?: boolean;
 }
@@ -378,7 +380,8 @@ export function buildArgv(rawArgs: string[], options: BuildOptions = {}): BuiltA
   const { engineFlags, rest: afterEngine } = extractEngine(afterTuning);
   const { live, rest: afterLive } = extractLive(afterEngine);
   const { value: nearest, rest: afterNearest } = extractOnOff(afterLive, "--nearest");
-  const { value: changeWaits, rest } = extractOnOff(afterNearest, "--change-waits");
+  const { value: changeWaits, rest: afterChangeWaits } = extractOnOff(afterNearest, "--change-waits");
+  const { value: strictCaptures, rest } = extractOnOff(afterChangeWaits, "--strict-captures");
   // The live view's control socket and live.json belong to the identity's state folder.
   if (live && identity === undefined) throw new Error("--live and --live-wait apply only with --identity");
   const allowHttp = rest.includes(ALLOW_HTTP_IDENTITY);
@@ -394,6 +397,7 @@ export function buildArgv(rawArgs: string[], options: BuildOptions = {}): BuiltA
     ...(live ? { live } : {}),
     ...(nearest ? { nearest } : {}),
     ...(changeWaits ? { changeWaits } : {}),
+    ...(strictCaptures ? { strictCaptures } : {}),
     ...(virtualDisplay ? { virtualDisplay } : {}),
   };
   const otherEngine =

@@ -118,7 +118,7 @@ For single-character code boxes, the server also masks their joined value once a
 
 `browser_network_requests` and `browser_network_request` keep the names of credentials and show `[redacted]` for their values: the `Authorization`, `Proxy-Authorization`, `Cookie` and `Set-Cookie` headers (the scheme and the cookie names stay), and query parameters, form fields and JSON fields named like a token, a code, a session, a key, a secret or a password (`access_token`, `code`, `sid`, `api_key`, `client_secret`). A request saved to a file with `filename` is redacted the same way.
 
-Values are matched as typed and in the usual encodings; one shorter than four characters is masked in snapshots only. A value the page hashes or encodes some other way, and what a screenshot shows, are not covered.
+Values are matched as typed and in the usual encodings; one shorter than four characters is masked in snapshots only. A value the page hashes or encodes some other way is not covered. A screenshot covers the fields that hold a vault value or a secret, not a value the page shows elsewhere ([Screenshots and secret fields](/docs/browser/actions#screenshots-and-secret-fields)).
 
 ## Tokens in URLs
 

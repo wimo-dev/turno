@@ -123,9 +123,25 @@ file follows links.
 `browser_save_page` saves the current tab into one new folder of the output folder,
 `page-<time>[-<label>]`: `screenshot.png` (the whole page with `fullPage`), `page.html`, masked as
 a result is (after a new read of the cookies and storage), and `page.pdf` (Chromium only, with the
-server's `pdf` capability). The screenshot and the PDF are not masked: they show what the page
-shows, a typed value included, and the PDF's text can be copied. The policy's `save` feature turns it off.
+server's `pdf` capability). The screenshot covers the fields that hold a secret, as every
+screenshot does (see [Screenshots and secret fields](#screenshots-and-secret-fields)); the rest of it
+and the PDF are not masked: they show what the page shows, and the PDF's text can be copied. The policy's `save` feature turns it off.
 From a shell, `turno-browser do <id> save [--label <word>] [--full]` calls it and prints the paths.
+
+### Screenshots and secret fields
+
+Every screenshot turno-browser takes of a page, `browser_take_screenshot` of the page or of one
+element included, covers with a dark box each input and text area that holds a password, a
+one-time code, a card number, a value named like a secret, or a value turno hides from results
+(a vault value, such as the username `browser_login` filled). The box is drawn for the shot only,
+and the result says how many fields it covers. Fields in child frames and open shadow roots are
+covered too; a value the page shows anywhere else, such as in a paragraph or a canvas, is not,
+and neither is a PDF.
+
+`turno-browser-mcp --strict-captures on` (or `TURNO_BROWSER_STRICT_CAPTURES=on`) goes further: a
+tab a vault value or a typed secret went into takes no screenshot or PDF while it shows that
+site, and the call says why. Navigating the tab to another site releases it. It is off unless you turn it on;
+`turno-browser doctor` and `turno-browser show <id>` list the servers that turn it on.
 
 ## Actions
 

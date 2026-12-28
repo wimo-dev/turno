@@ -7,6 +7,7 @@ import { extractConnect, runConnect } from "../connect.js";
 import { engineChoice } from "../engine.js";
 import { lightpandaCookieJar, sweepOrphanLightpandas } from "../engine-lightpanda.js";
 import { runHost } from "../host.js";
+import { strictCapturesSetting } from "../capture-mask.js";
 import { nearestSetting } from "../nearest.js";
 import { changeWaitsSetting } from "../step-wait.js";
 import { VERIFY_FLOWS_ENV } from "../verify-flow.js";
@@ -77,6 +78,8 @@ Playwright MCP flags --browser and --executable-path win over identity.json for 
                            the same as --nearest on (the flag wins)
   TURNO_BROWSER_CHANGE_WAITS=on
                            the same as --change-waits on (the flag wins)
+  TURNO_BROWSER_STRICT_CAPTURES=on
+                           the same as --strict-captures on (the flag wins)
   TURNO_BROWSER_PAGE_SCRIPTS=on
                            also list browser_evaluate_page, which runs a function in the
                            page's own context (its globals and functions), where
@@ -132,6 +135,11 @@ Results:
                            page now with a similar role and name, each with its ref. Costs one
                            page snapshot of at most 500 ms on that error only; names come from
                            the snapshot, never what a field holds (default: off)
+  --strict-captures <on|off>
+                           on: no screenshot or PDF of a tab a vault value or a typed secret
+                           went into, while it shows that site; another site releases it.
+                           Either way, a screenshot covers each field with a password, a
+                           one-time code, a card number, a secret or a vault value (default: off)
 
 Person steps:
   --change-waits <on|off>  on: a person step (browser_request_human, a passkey prompt) waits
@@ -367,6 +375,7 @@ await runHost(built.args, {
   ...(built.live ? { live: built.live } : {}),
   nearest: nearestSetting(built.nearest, identity?.env ?? process.env),
   changeWaits: changeWaitsSetting(built.changeWaits, identity?.env ?? process.env),
+  strictCaptures: strictCapturesSetting(built.strictCaptures, identity?.env ?? process.env),
   ...(background.background && identity
     ? {
         serve: async (host) => {

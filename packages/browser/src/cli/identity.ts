@@ -60,6 +60,7 @@ import {
   rememberExtensions,
 } from "../extensions.js";
 import { type ServerView, megabytes, serverViews } from "../runtime-stats.js";
+import { strictCapturesSetting } from "../capture-mask.js";
 import { nearestSetting } from "../nearest.js";
 import { serverDriverPatches } from "../driver-patches/report.js";
 import type { ServedIdentity } from "../doctor.js";
@@ -84,6 +85,7 @@ export const SHOW_JSON = jsonOutput([
   "nearest",
   "driverPatches",
   "changeWaits",
+  "strictCaptures",
 ]);
 /** `set --json`: what changed, or would. */
 export const SET_JSON = jsonOutput(["id", "settingsFile", "dryRun", "changes", "settings"]);
@@ -835,6 +837,8 @@ export function serverLine(s: ServerView): string {
     parts.push("nearest elements listed under a not-found error (--nearest on)");
   if (Array.isArray(s.on) && s.on.includes("change-waits"))
     parts.push("person steps wait for changes (--change-waits on)");
+  if (Array.isArray(s.on) && s.on.includes("strict-captures"))
+    parts.push("no capture of a tab a secret went into (--strict-captures on)");
   if (s.memory)
     parts.push(
       `${megabytes(s.memory.totalBytes)} ${s.memory.metric.toUpperCase()} in ${s.memory.processes} process${
@@ -884,6 +888,7 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
   const nearestOn = served?.filter((v) => nearestSetting(v.nearest, {})).map((v) => v.name);
   const patches = driverPatchesOf(served);
   const changeWaitsOn = served?.filter((v) => changeWaitsSetting(v.changeWaits, {})).map((v) => v.name);
+  const strictOn = served?.filter((v) => strictCapturesSetting(v.strictCaptures, {})).map((v) => v.name);
   if (bool(p, "json")) {
     emit(io, p, SHOW_JSON, {
       id: `browser:${id}`,
@@ -905,6 +910,7 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
       nearest: nearestOn ? { on: nearestOn.length > 0, servers: nearestOn } : null,
       driverPatches: patches ?? null,
       changeWaits: changeWaitsOn ? { on: changeWaitsOn.length > 0, servers: changeWaitsOn } : null,
+      strictCaptures: strictOn ? { on: strictOn.length > 0, servers: strictOn } : null,
     });
     return Exit.ok;
   }
@@ -1069,6 +1075,13 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
       changeWaitsOn.length
         ? `on in ${changeWaitsOn.map((n) => `[server.${n}]`).join(", ")}: person steps wait for changes the page reports`
         : s.muted("off (--change-waits on in the server's args: person steps wait for changes, not a 150 ms poll)"),
+    ]);
+  if (strictOn)
+    rows.push([
+      "strict captures",
+      strictOn.length
+        ? `on in ${strictOn.map((n) => `[server.${n}]`).join(", ")}: no screenshot or PDF of a tab a secret went into while it shows that site`
+        : s.muted("off (screenshots cover secret fields; --strict-captures on in the server's args also refuses them)"),
     ]);
   io.out(s.bold(`browser:${id}`));
   const width = Math.max(...rows.map(([k]) => k.length));

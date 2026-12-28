@@ -209,7 +209,8 @@ What it guards against:
 - **Leaking into files.** The same redactor covers what the server writes: the snapshots,
   console logs and saved bodies in `.playwright-mcp`, flows, and its stderr (the background
   server's `server.log`), a fatal error that ends the server included. Screenshots, PDFs, videos
-  and traces are images or archives it cannot redact; `browser_login` refuses to run while a
+  and traces are images or archives it cannot redact (a screenshot covers some fields, below);
+  `browser_login` refuses to run while a
   trace, video or session log is recorded. Files written before the server knew a value (by an
   older version, or before the site was added to the vault) are cleaned with
   `turno browser scrub <identity>`, which replaces the values in the identity's state folder and
@@ -341,8 +342,16 @@ What it guards against:
 
 What it does not guard against:
 
-- A screenshot shows what the page shows, usually the username (passwords are masked by the
-  page, not by turno).
+- A screenshot shows what the page shows, except the fields it covers. Every screenshot taken
+  through Playwright (`browser_take_screenshot`, of the page or of one element, the screenshot of
+  `browser_save_page`, and a recording's screenshot of a page with such a field) covers each input
+  and text area that holds a password, a one-time code, a card number or a value named like a
+  secret, or a value the redactor hides, such as the vault's username, with a dark box drawn
+  for the shot only, and the result says how many fields it covered. Not covered: a value the
+  page shows anywhere else (a paragraph, a canvas, a closed shadow root), a PDF, a video, a trace
+  and the live view's screencast. A page whose fields cannot be read within 2 s has every input
+  and text area covered. With `--strict-captures on`, a tab a vault value or a typed secret went
+  into takes no screenshot or PDF while it shows that origin.
 - The page itself, once filled, can do anything with the values: that is the site you chose
   to sign into.
 - Redaction matches text. Every registered value of 4 UTF-16 code units or more is also caught
@@ -395,7 +404,8 @@ What it does not guard against:
   back, and the page can see the attribute change. A password typed by a person in a step is
   guarded the same way, by the hold.
 - A script (`browser_evaluate`, `browser_evaluate_page`, `browser_run_code_unsafe`) can
-  transform a cookie or token before returning it, a screenshot shows what the page shows, and
+  transform a cookie or token before returning it, a screenshot shows what the page shows
+  outside the fields it covers, and
   a trace the agent starts with the devtools capability saves the network traffic, cookie
   headers included, to the workspace.
   An identity policy can turn `storage`, `evaluate` and `run_code` off.

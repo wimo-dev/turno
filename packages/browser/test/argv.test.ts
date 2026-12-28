@@ -75,6 +75,17 @@ describe("buildArgv", () => {
     );
   });
 
+  it("takes --strict-captures out for the host and checks its value", () => {
+    const b = buildArgv(["--strict-captures", "on", "--headless"], { env: sb.env, makeTempDir: fakeTemp });
+    expect(b.strictCaptures).toBe("on");
+    expect(b.args.some((a) => a.startsWith("--strict-captures") || a === "on")).toBe(false);
+    expect(buildArgv(["--strict-captures=off"], { env: sb.env, makeTempDir: fakeTemp }).strictCaptures).toBe("off");
+    expect(buildArgv([], { env: sb.env, makeTempDir: fakeTemp }).strictCaptures).toBeUndefined();
+    expect(() => buildArgv(["--strict-captures", "yes"], { env: sb.env, makeTempDir: fakeTemp })).toThrow(
+      '--strict-captures must be "on" or "off", not "yes"',
+    );
+  });
+
   it("uses the identity dir under the data dir", () => {
     const b = buildArgv(["--identity", "client"], { env: sb.env, makeTempDir: fakeTemp });
     const dir = join(sb.home, ".local", "share", "turno", "browser", "identities", "client");

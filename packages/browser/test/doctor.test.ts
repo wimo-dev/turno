@@ -663,6 +663,19 @@ describe("browser doctor: mcp.toml against the identity's sharing", () => {
     expect(await said([{ ...shared(), changeWaits: "off" }])).toBeUndefined();
     expect(await said([shared()])).toBeUndefined();
   });
+
+  it("says when a server refuses captures of a tab a secret went into", async () => {
+    addIdentity("work", sb.env);
+    const said = async (servers: (ReturnType<typeof shared> & { strictCaptures?: string })[]) =>
+      find((await doctor({ servers })).checks, "identity work", /strict-captures/);
+    expect(await said([{ ...shared(), strictCaptures: "on" }])).toEqual({
+      area: "identity work",
+      level: "info",
+      text: "[server.browser-work] in mcp.toml takes no screenshot or PDF of a tab a secret went into while it shows that site (--strict-captures on)",
+    });
+    expect(await said([{ ...shared(), strictCaptures: "off" }])).toBeUndefined();
+    expect(await said([shared()])).toBeUndefined();
+  });
 });
 
 /** A secret store in memory: lookups only, as the doctor makes them. */

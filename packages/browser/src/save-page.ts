@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { TurnoTool } from "./tools.js";
+import { coveredLine, takeCovered } from "./capture-mask.js";
 import { type ToolSchema, upstream } from "./upstream.js";
 import { checkWrite } from "./workspace-files.js";
 
@@ -70,7 +71,9 @@ export function savePageTool(): TurnoTool {
       };
       const html = await page.content();
       await ctx.save.refresh();
+      takeCovered(page);
       const shot = write("screenshot.png", await page.screenshot({ fullPage: params.fullPage === true }));
+      const covered = takeCovered(page);
       const source = write("page.html", ctx.save.redact(html));
       let pdf = "not saved: the server's pdf capability is off";
       if (ctx.save.pdf)
@@ -79,7 +82,12 @@ export function savePageTool(): TurnoTool {
         } catch (error) {
           pdf = `not saved: ${(error as Error).message.split("\n")[0]}`;
         }
-      const lines = [`Folder: ${dir}`, `- Screenshot: ${shot} (not masked)`, `- HTML: ${source}`, `- PDF: ${pdf}`];
+      const lines = [
+        `Folder: ${dir}`,
+        `- Screenshot: ${shot} (${covered ? `${coveredLine(covered)} Other text in it is not masked` : "not masked"})`,
+        `- HTML: ${source}`,
+        `- PDF: ${pdf}`,
+      ];
       return { content: [{ type: "text", text: `### Result\n${lines.join("\n")}` }] };
     },
   };
