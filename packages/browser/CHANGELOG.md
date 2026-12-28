@@ -1,5 +1,13 @@
 # turno-browser
 
+## 0.28.2
+
+### Patch Changes
+
+- 800da2b: browser_close no longer leaves the next navigation failing when it closed the browser's last tab.
+- 492f55b: A page that moves focus into a frame on its own no longer counts as the person taking over.
+- d0e289a: Guide passkey confirmations on vault sites to browser_login.
+
 ## 0.28.1
 
 ### Patch Changes
