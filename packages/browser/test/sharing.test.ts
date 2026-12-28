@@ -122,7 +122,10 @@ function setup(policy: TabLockPolicy = { waitMs: 0, releaseMs: 60_000 }) {
   const views: ReturnType<typeof fakeView>[] = [];
   const logged: string[] = [];
   const sharing = new TabSharing({
-    context: { pages: () => browser.pages } as unknown as BrowserContext,
+    context: {
+      pages: () => browser.pages,
+      newPage: async () => browser.open("about:blank"),
+    } as unknown as BrowserContext,
     root,
     policy,
     now: () => t,
@@ -438,6 +441,32 @@ describe("tab sharing: each session's own tab", () => {
     const b = (await s.call(B, "browser_navigate")).current!;
     const result = await s.sharing.close(A);
     expect(result.content[0]).toMatchObject({ text: expect.stringContaining("Closed 2 tabs of this session") });
+    expect(s.browser.pages).toEqual([b]);
+  });
+});
+
+describe("tab sharing: browser_close of the browser's last tabs", () => {
+  it("keeps a blank tab that is nobody's, and the session's next call starts in it", async () => {
+    const s = setup();
+    const first = (await s.call(A, "browser_navigate", {}, (ctx) => ctx.currentTab()?.page.goto("http://a/"))).current!;
+    const result = await s.sharing.close(A);
+    expect(result.content[0]).toMatchObject({ text: expect.stringContaining("Closed 1 tab of this session") });
+    expect(s.browser.pages).toHaveLength(1);
+    const kept = s.browser.pages[0]!;
+    expect(kept).not.toBe(first);
+    expect(kept.url()).toBe("about:blank");
+    expect(s.sharing.tabInfo(kept as unknown as Page)).toEqual({ session: null, held: false, usedAt: null });
+    expect(s.sharing.owner(kept as unknown as Page)).toBeUndefined();
+    const again = await s.call(A, "browser_navigate");
+    expect(again.current).toBe(kept);
+    expect(s.browser.pages).toEqual([kept]);
+  });
+
+  it("opens no tab when another tab stays open", async () => {
+    const s = setup();
+    await s.call(A, "browser_navigate");
+    const b = (await s.call(B, "browser_navigate")).current!;
+    await s.sharing.close(A);
     expect(s.browser.pages).toEqual([b]);
   });
 });

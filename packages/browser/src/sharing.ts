@@ -43,7 +43,8 @@ import {
  * - A session with no tab yet gets one on its first call, except for `browser_evaluate`: a blank
  *   tab opened for it would hold nothing to run on. (`browser_run_code_unsafe` gets one: its code
  *   can navigate it.)
- * - `browser_close` closes only the session's tabs: the browser stays for the others.
+ * - `browser_close` closes only the session's tabs: the browser stays for the others. When they
+ *   are its last tabs, a blank tab that is nobody's stays in their place, so the browser stays open.
  */
 
 export type SharingMode = "session" | "tabs";
@@ -348,6 +349,16 @@ export class TabSharing {
   /** `browser_close` of one session: closes its tabs and lets go of them; the browser stays. */
   async close(session: string): Promise<ToolResult> {
     const pages = this.locks.releaseSession(session).filter((p) => !p.isClosed());
+    // The browser's last tab stays, as when a session ends: headed Chrome quits once its last
+    // window closes, and a call that comes before Playwright reports the browser gone finds one
+    // that opens no tab. So a blank tab opens first. No session opened, used or holds it, so it is
+    // nobody's in the tab list and in the tab cap, and the next session that needs a tab starts in
+    // it (`pick`) instead of opening another.
+    const others = this.options.context.pages().filter((p) => !p.isClosed() && !pages.includes(p));
+    if (pages.length && !others.length)
+      await this.options.context.newPage().catch((error: unknown) => {
+        this.options.log(`could not open a blank tab to keep the browser open: ${(error as Error).message}`);
+      });
     for (const page of pages) await page.close().catch(() => {});
     this.working.delete(session);
     await this.dropView(session);
