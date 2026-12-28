@@ -358,6 +358,16 @@ describe.skipIf(reason !== undefined)(
       }
     });
 
+    it("hints on a click without using the stored passkey", async () => {
+      const before = (await stored("alice")).signCount;
+      await call("browser_navigate", { url: `${rp.site}/settings` });
+      const ref = await refOf("Confirm with passkey");
+      const clicked = await call("browser_click", { element: "Confirm with passkey", target: ref });
+      expect(clicked.text).toContain("this page asks for a passkey: call browser_login with method passkey");
+      expect(await statusSoon(/failed:/)).toMatch(/failed:/);
+      expect((await stored("alice")).signCount).toBe(before);
+    }, 90_000);
+
     it("answers a passkey request on a settings page", async () => {
       const before = (await stored("alice")).signCount;
       await call("browser_navigate", { url: `${rp.site}/settings` });
@@ -379,20 +389,6 @@ describe.skipIf(reason !== undefined)(
       expect(await statusSoon(/signed in as alice/)).toMatch(/signed in as alice \(count \d+\)/);
       expect((await stored("alice")).signCount).toBeGreaterThan(before);
       expect((await stored("alice")).lastUsed).toBeDefined();
-
-      // The same button again, as the agent's own click: the person's ceremony, which nobody
-      // answers here, so the page keeps waiting and the result says only the person can.
-      const counted = (await stored("alice")).signCount;
-      const clicked = await call("browser_click", {
-        element: "Sign in with a passkey",
-        target: ref,
-        _meta: { json: true },
-      });
-      const later = clicked.text.includes('"passkey"')
-        ? clicked.text
-        : (await call("browser_tabs", { action: "list", _meta: { json: true } })).text;
-      expect(passkeyOf(later)).toMatchObject({ op: "get", unseen: true });
-      expect(await statusSoon(/count/, 2_000)).not.toMatch(new RegExp(`count ${counted + 1}`));
     }, 90_000);
 
     it("signs in through passkey autofill, and with a passkey that is not discoverable after the username", async () => {

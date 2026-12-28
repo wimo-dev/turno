@@ -240,12 +240,15 @@ import {
   VaultRedaction,
   type VaultSite,
   originAllowed,
+  readCredential,
+  vaultList,
+  rpIdCovers,
   vaultHasSites,
   vaultHostsWithoutTotp,
   vaultTotpHosts,
 } from "./vault.js";
 import { VaultAuthenticators } from "./virtual-authenticator.js";
-import { recordedLoginMethod } from "./login-passkey.js";
+import { allowedFor, passkeyUnavailable, recordedLoginMethod } from "./login-passkey.js";
 import { NOT_SUBMITTED } from "./login-tool.js";
 import {
   type BrowserBackendInstance,
@@ -3314,10 +3317,20 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         this.pending();
         if (typeof armed === "string") return errorResult(armed, json);
         const disarm = armed;
+        const clickWatch = name === "browser_click" ? await this.watchVaultClick(key) : undefined;
         let result: ToolResult;
         try {
           result = await this.callAny(name, args, signal, session, sample, progress);
+          if (clickWatch && (await clickWatch.wait()))
+            result = withTrailer(
+              result,
+              "Hint",
+              "this page asks for a passkey: call browser_login with method passkey",
+              "hint",
+              json,
+            );
         } finally {
+          clickWatch?.close();
           disarm?.();
         }
         this.pending("the checks turno runs on the page after the call");
@@ -3422,6 +3435,75 @@ class SessionBackend extends EventEmitter implements ServerBackend {
    * leaves the page (the next document starts unwrapped). Returns what ends the action, or
    * undefined when nothing was wrapped.
    */
+  private async watchVaultClick(key: string): Promise<{ wait(): Promise<boolean>; close(): void } | undefined> {
+    const identity = this.host.identity;
+    const page = await this.currentPageOf(key);
+    const running = await this.current?.catch(() => undefined);
+    if (
+      !identity ||
+      !page ||
+      this.dialogIn(page) ||
+      passkeyUnavailable(running?.authenticators, this.host.policy, running?.launched.engine)
+    )
+      return undefined;
+    const options = { env: identity.env, ...(this.host.vaultStore ? { store: this.host.vaultStore } : {}) };
+    const sites = (await vaultList(identity.id, options)).sites.filter(
+      (site) => site.stored && site.passkeys && allowedFor(site, this.host.policy)(page.url()),
+    );
+    const rps = new Map<string, Set<string>>();
+    for (const site of sites) {
+      const credential = await readCredential(identity.id, site.site, options);
+      for (const frame of page.frames()) {
+        if (!allowedFor(site, this.host.policy)(frame.url())) continue;
+        const host = new URL(frame.url()).hostname;
+        for (const passkey of credential.passkeys ?? []) {
+          if (passkey.revoked || !rpIdCovers(passkey.rpId, host)) continue;
+          const origins = rps.get(new URL(frame.url()).origin) ?? new Set<string>();
+          origins.add(passkey.rpId);
+          rps.set(new URL(frame.url()).origin, origins);
+        }
+      }
+    }
+    if (!rps.size) return undefined;
+    let found = false;
+    let wake: (() => void) | undefined;
+    const probe = createPasskeyProbe(
+      (report) => {
+        if (report.op === "get" && report.phase === "start" && report.cancelledByVaultClick) {
+          found = true;
+          wake?.();
+        }
+      },
+      0,
+      undefined,
+      (frame) => {
+        try {
+          return [...(rps.get(new URL(frame.url()).origin) ?? [])];
+        } catch {
+          return [];
+        }
+      },
+    );
+    const disarm = await probe.arm(page, (frame) => {
+      try {
+        return rps.has(new URL(frame.url()).origin);
+      } catch {
+        return false;
+      }
+    });
+    return {
+      wait: async () => {
+        if (!found)
+          await new Promise<void>((resolve) => {
+            wake = resolve;
+            setTimeout(resolve, 3000);
+          });
+        return found;
+      },
+      close: disarm,
+    };
+  }
+
   private async armPasskeys(name: string, key: string): Promise<(() => void) | string | undefined> {
     if (this.readsOnly(name) || NO_PASSKEY_ARM.has(name)) return undefined;
     // Each wait is named in the call's pending part: a call the watchdog answers says which one held it.
