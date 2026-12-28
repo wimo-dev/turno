@@ -382,6 +382,7 @@ const MACHINE_KEYS: Record<string, string> = {
  * an import never brings them, and the identity keeps its own value.
  */
 const PERSON_KEYS: Record<string, string> = {
+  cdp: "set CDP consent again from your own terminal",
   typeCodes: "off here: only turno-browser set <id> --type-codes, run in your own terminal, turns it on",
   consent: "off here: only turno-browser set <id> --consent full, run in your own terminal, turns it on",
   extensions:

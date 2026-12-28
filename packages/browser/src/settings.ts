@@ -133,7 +133,7 @@ import { parseDuration, parseSize } from "./units.js";
  * only when it uses one of them, so an older turno-browser keeps reading every other file and
  * refuses one it would misread with "update turno-browser".
  */
-export const IDENTITY_FORMAT_VERSION = 20;
+export const IDENTITY_FORMAT_VERSION = 21;
 
 /** The keys format 2 added. */
 const FORMAT_2_KEYS = ["tabs", "backgroundThrottling", "settle", "block", "cache"] as const;
@@ -212,6 +212,7 @@ const FORMAT_18_KEYS = ["extensions", "geolocation"] as const;
 const FORMAT_19_KEYS = ["presence", "color"] as const;
 /** The keys format 20 added: the window color (`window-color.ts`). */
 const FORMAT_20_KEYS = ["windowColor"] as const;
+const FORMAT_21_KEYS = ["cdp"] as const;
 
 /** The values of `componentUpdates` (`network.ts`). */
 const COMPONENT_UPDATE_MODES = ["proxy", "off"] as const;
@@ -383,9 +384,16 @@ export interface IdentitySettings {
   geolocation?: Geolocation;
   /** The identity's color on its Chrome window (`window-color.ts`); off by default. */
   windowColor?: boolean;
+  cdp?: CdpConsent | false;
   /** ISO dates. */
   created: string;
   updated: string;
+}
+
+export interface CdpConsent {
+  allow: string;
+  warning: number;
+  named: { vaultSites: number; passkeys: number; policy: boolean };
 }
 
 /** A change to identity.json: a value sets the key, `null` removes it. */
@@ -414,7 +422,8 @@ export type SettingsPatch = {
     | (typeof FORMAT_17_KEYS)[number]
     | (typeof FORMAT_18_KEYS)[number]
     | (typeof FORMAT_19_KEYS)[number]
-    | (typeof FORMAT_20_KEYS)[number]]?: IdentitySettings[K] | null;
+    | (typeof FORMAT_20_KEYS)[number]
+    | (typeof FORMAT_21_KEYS)[number]]?: IdentitySettings[K] | null;
 };
 
 const KEYS = new Set([
@@ -443,6 +452,7 @@ const KEYS = new Set([
   ...FORMAT_18_KEYS,
   ...FORMAT_19_KEYS,
   ...FORMAT_20_KEYS,
+  ...FORMAT_21_KEYS,
   "created",
   "updated",
 ]);
@@ -831,6 +841,19 @@ function problemsOf(raw: unknown, enabling: SettingsPatch = {}): string[] {
     }
   }
   browserProblems(v, out, enabling);
+  if (v.cdp !== undefined && v.cdp !== false) {
+    const r = v.cdp;
+    if (
+      !isObject(r) ||
+      !isoDate(r.allow) ||
+      !Number.isSafeInteger(r.warning) ||
+      !isObject(r.named) ||
+      !Number.isSafeInteger(r.named.vaultSites) ||
+      !Number.isSafeInteger(r.named.passkeys) ||
+      typeof r.named.policy !== "boolean"
+    )
+      out.push("cdp must be false or a CDP consent record");
+  }
   if (!isoDate(v.created)) out.push("created must be an ISO date");
   if (!isoDate(v.updated)) out.push("updated must be an ISO date");
   for (const k of Object.keys(v)) if (!KEYS.has(k)) out.push(`unknown key "${k}"`);
@@ -943,6 +966,8 @@ function patched(current: IdentitySettings | undefined, patch: SettingsPatch, no
     next.version = 18;
   if (FORMAT_19_KEYS.some((k) => next[k] !== undefined)) next.version = 19;
   if (FORMAT_20_KEYS.some((k) => next[k] !== undefined)) next.version = 20;
+  if (FORMAT_21_KEYS.some((k) => next[k] !== undefined) || (Array.isArray(disabled) && disabled.includes("cdp")))
+    next.version = 21;
   if (typeof next.locale === "string") next.locale = canonicalLocale(next.locale) ?? next.locale;
   if (Array.isArray(next.languages)) next.languages = (next.languages as string[]).map((l) => canonicalLocale(l) ?? l);
   if (typeof next.region === "string" && /^[a-z]{2}$/i.test(next.region)) next.region = next.region.toUpperCase();

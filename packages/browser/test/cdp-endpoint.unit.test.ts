@@ -5,7 +5,7 @@ import { type CdpEndpoint, hostAllowed, openCdpEndpoint, pathToken, tokenMatches
 import type { CdpMessage, MuxClient } from "../src/cdp-mux.js";
 
 /** A multiplexer that answers every message with its own method, on a session per client. */
-function fakeMux() {
+function fakeMux(loaded: readonly string[] = []) {
   let n = 0;
   const detached: string[] = [];
   return {
@@ -19,7 +19,7 @@ function fakeMux() {
           detached.push(sessionId);
         },
         counts: () => ({ in: 0, out: 0, domains: {}, named: {}, refused: 0 }),
-        extensionIds: () => [],
+        extensionIds: () => (sessionId === "S1" ? [...loaded] : []),
       };
     },
     version: async () => ({ product: "Chrome/159", protocolVersion: "1.3", userAgent: "UA", jsVersion: "1" }),
@@ -78,6 +78,31 @@ afterEach(async () => {
 });
 
 describe("cdp-endpoint checks", () => {
+  it("admits an extension socket only for an extension loaded by the connected program", async () => {
+    const extension = "a".repeat(32);
+    endpoint = await openCdpEndpoint(fakeMux([extension]));
+    const url = new URL(endpoint.ws);
+    const request = (id: string) =>
+      raw(
+        endpoint!.port,
+        url.pathname,
+        {
+          host: url.host,
+          origin: `chrome-extension://${id}`,
+        },
+        true,
+      );
+    expect((await request(extension)).status).toBe(403);
+    const program = await wsOpen(endpoint.ws);
+    try {
+      expect((await request("b".repeat(32))).status).toBe(403);
+      expect((await request(extension)).status).toBe(101);
+      expect((await wsCall(program, { id: 1, method: "Browser.getVersion" })).result?.session).toBe("S1");
+    } finally {
+      program.close();
+    }
+  });
+
   it("lets Host be 127.0.0.1 or localhost with its own port only", () => {
     expect(hostAllowed("127.0.0.1:4000", 4000)).toBe(true);
     expect(hostAllowed("LOCALHOST:4000", 4000)).toBe(true);

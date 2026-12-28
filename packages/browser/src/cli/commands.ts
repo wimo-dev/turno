@@ -32,6 +32,7 @@ import { SCRUB_DETAILS, SCRUB_JSON, scrub } from "./scrub.js";
 import { SITE_DATA_DETAILS, SITE_DATA_JSON, siteData } from "./site-data.js";
 import { BANDWIDTH_DETAILS, BANDWIDTH_JSON, bandwidth } from "./bandwidth.js";
 import { type BrowserCliHost, type CliDeps, type Ctx, context } from "./context.js";
+import { cdpEnabled, hasCdpSetting, requireCdp } from "../cdp-gate.js";
 import { ACTION_NAMES, browserDo, doSub } from "./do.js";
 import * as flowCmd from "./flows.js";
 import * as ident from "./identity.js";
@@ -493,7 +494,11 @@ async function dispatch(c: Ctx, sub: string, rest: string[], io: Io): Promise<nu
       case "show":
         return ident.show(c, checkId(c, firstId(rest), "show"), rest, io);
       case "set":
+        if (hasCdpSetting(rest)) requireCdp(io.env);
         return ident.set(c, checkId(c, firstId(rest), "set"), rest, io);
+      case "cdp":
+        requireCdp(io.env);
+        return (await import("./cdp.js")).cdp(c, rest, io);
       case "doctor":
         return await ident.doctor(c, rest, io);
       case "install-browser":
@@ -601,7 +606,7 @@ function examples(c: Ctx): string[] {
 }
 
 /** The subcommands, each with its help and completion data. */
-function subcommands(c: Ctx): Record<string, Sub> {
+function subcommands(c: Ctx, env: NodeJS.ProcessEnv): Record<string, Sub> {
   const b = c.names.browser;
   const alone = c.names.subject === "";
   const run =
@@ -665,6 +670,19 @@ function subcommands(c: Ctx): Record<string, Sub> {
     : {};
   return {
     ...own,
+    ...(cdpEnabled(env)
+      ? {
+          cdp: {
+            summary: "open a local CDP endpoint for one identity",
+            synopsis:
+              "<id> [--yes] [--headless] [--idle <duration>] [--allow-extension-loading] [--json] -- <program> [<args>...] | <id> --close",
+            details:
+              "The connected program controls the identity's browser. With -- <program>, its environment gets TURNO_CDP_URL and TURNO_CDP_HTTP.",
+            flags: ["--yes", "--headless", "--idle", "--allow-extension-loading", "--json", "--close"],
+            run: run("cdp"),
+          },
+        }
+      : {}),
     // On its own the program says `list`, like `turno identity list`; turno browser keeps `identities`.
     identities: {
       summary: alone ? "same as list" : "list browser identities and whether they are in use",
@@ -710,9 +728,9 @@ function subcommands(c: Ctx): Record<string, Sub> {
     },
     set: {
       summary: "change an identity's identity.json (an empty value removes a setting)",
-      synopsis: `<id> ${ident.SET_SYNOPSIS}`,
+      synopsis: `<id> ${ident.SET_SYNOPSIS}${cdpEnabled(env) ? " [--cdp allow|ask|off]" : ""}`,
       details: ident.setDetails(c.names),
-      flags: ident.SET_FLAG_NAMES,
+      flags: cdpEnabled(env) ? [...ident.SET_FLAG_NAMES, "--cdp"] : ident.SET_FLAG_NAMES,
       values: PALETTE_VALUES,
       json: ident.SET_JSON,
       run: run("set"),
@@ -970,12 +988,12 @@ export interface BrowserCli {
  * The identity commands, named and wired by `host`. turno-cli calls it through the typed api
  * (`api.cli`) with its own host; the `turno-browser` program with `standaloneHost()`.
  */
-export function browserCli(host: BrowserCliHost, deps: CliDeps): BrowserCli {
+export function browserCli(host: BrowserCliHost, deps: CliDeps, env: NodeJS.ProcessEnv = process.env): BrowserCli {
   // Messages from the library (doctor fixes, errors) name the commands the way this host does.
   useNames(host.names);
   useServedIdentities((env) => host.servers?.(env) ?? []);
   const c = context(host, deps);
-  const subs = subcommands(c);
+  const subs = subcommands(c, env);
   const name = c.names.subject.trim() || c.names.program;
   const command = group(name, `browser identities: ${c.names.browser} <command>`, subs, {
     footer: host.footer,
@@ -985,7 +1003,11 @@ export function browserCli(host: BrowserCliHost, deps: CliDeps): BrowserCli {
   return {
     command: {
       ...command,
-      run: (args, io) => (shortDo(args, subs) ? browserDo(c, args, io) : command.run(args, io)),
+      run: async (args, io) => {
+        if ((args[0] === "cdp" || (args[0] === "set" && hasCdpSetting(args.slice(1)))) && !cdpEnabled(io.env))
+          return dispatch(c, args[0], args.slice(1), io);
+        return shortDo(args, subs) ? browserDo(c, args, io) : command.run(args, io);
+      },
     },
     subs,
     run: (sub, args, io) => dispatch(c, sub, args, io),

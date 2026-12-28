@@ -35,6 +35,7 @@ import { sessionCookieSummary } from "../session-cookies-summary.js";
 import { findCamoufox } from "../engine-camoufox.js";
 import { findLightpanda } from "../engine-lightpanda.js";
 import { FEATURE_NAMES } from "../policy.js";
+import { hasCdpSetting, requireCdp } from "../cdp-gate.js";
 import {
   CURSOR_DEPRECATED,
   PALETTE_NAMES,
@@ -1566,12 +1567,20 @@ function extensionsPatch(
 
 export async function set(c: Ctx, id: string, args: string[], io: Io): Promise<number> {
   const m = c.api;
-  const p = parseFlags(args, SET_FLAGS, 1);
+  const requestedCdp = hasCdpSetting(args);
+  if (requestedCdp) requireCdp(io.env);
+  const p = parseFlags(args, requestedCdp ? { ...SET_FLAGS, cdp: { type: "string" } } : SET_FLAGS, 1);
   if (!m.identityExists(id, io.env)) return fail(`identity "${id}" does not exist (${c.names.identity("add", id)})`);
   const current = m.checkIdentitySettings(id, io.env).settings;
   refuseAgentProxy(p, io.env);
   const storePassword = await proxyLine(c, id, p, io);
   const patch = settingsPatch(p, current);
+  if (patch.policy?.disabled?.includes("cdp") && !current?.policy?.disabled?.includes("cdp")) requireCdp(io.env);
+  const cdp = str(p, "cdp");
+  if (cdp !== undefined) {
+    const proposed = patch.policy === undefined ? current : patch.policy ? { policy: patch.policy } : undefined;
+    patch.cdp = await (await import("../cdp-consent.js")).cdpSetting(c, id, proposed, cdp, bool(p, "dry-run"), io);
+  }
   warnCursor(p, io);
   const consent = consentPatch(p, io.env);
   if (consent !== undefined) patch.consent = consent;

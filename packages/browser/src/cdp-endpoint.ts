@@ -29,6 +29,8 @@ export interface CdpEndpointOptions {
   attach(deliver: (message: CdpMessage) => void, closed: (reason: string) => void): Promise<MuxClient>;
   /** `Browser.getVersion`'s result, for `/json/version`. */
   version(): Promise<Record<string, unknown>>;
+  /** Restores the browser settings after every connected session has detached. */
+  restore?(): Promise<void>;
   /** A refused request: the cause, and for an Origin refusal the Origin's scheme and host. */
   onRefused?(cause: RefusedCause, origin?: string): void;
   /** Called when a program connects and when it leaves, with what it sent. */
@@ -73,7 +75,7 @@ function originLabel(origin: string | undefined): string {
     const u = new URL(origin ?? "");
     return `${u.protocol}//${u.host}`;
   } catch {
-    return String(origin).slice(0, 40);
+    return "invalid";
   }
 }
 
@@ -111,20 +113,19 @@ export async function openCdpEndpoint(options: CdpEndpointOptions): Promise<CdpE
   let port = 0;
   interface Slot {
     socket: WsSocket;
+    extension?: string;
     client?: MuxClient;
-    detached?: true;
+    ready?: Promise<void>;
+    finishing?: Promise<void>;
   }
   const live = new Set<Slot>();
-  const detach = (slot: Slot) => {
-    if (slot.detached || !slot.client) return Promise.resolve();
-    slot.detached = true;
-    return slot.client.detach().catch(() => {});
-  };
+  let primary: Slot | undefined;
+  let closing = false;
 
   /** The first check that fails, or undefined. Order: Host, Origin, token. */
   const check = (req: IncomingMessage, kind: "ws" | "http"): RefusedCause | undefined => {
     if (!hostAllowed(req.headers.host, port)) return "host";
-    if (req.headers.origin !== undefined) return "origin";
+    if (kind === "http" && req.headers.origin !== undefined) return "origin";
     const path = (req.url ?? "").split("?")[0] ?? "";
     const candidate = pathToken(path, kind);
     if (candidate === undefined || !tokenMatches(tokenDigest, candidate)) return "token";
@@ -157,7 +158,20 @@ export async function openCdpEndpoint(options: CdpEndpointOptions): Promise<CdpE
 
   server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     let cause = check(req, "ws");
-    if (!cause && live.size > 0) cause = "busy";
+    const origin = req.headers.origin;
+    const extension = origin === undefined ? undefined : /^chrome-extension:\/\/([a-p]{32})$/.exec(origin)?.[1];
+    if (
+      !cause &&
+      origin !== undefined &&
+      (!extension || primary?.finishing || !primary?.client?.extensionIds().includes(extension))
+    )
+      cause = "origin";
+    if (
+      !cause &&
+      (closing ||
+        (extension ? live.size >= 3 || [...live].some((slot) => slot.extension === extension) : primary !== undefined))
+    )
+      cause = "busy";
     if (cause) {
       refused[cause]++;
       options.onRefused?.(cause, cause === "origin" ? originLabel(req.headers.origin) : undefined);
@@ -168,16 +182,42 @@ export async function openCdpEndpoint(options: CdpEndpointOptions): Promise<CdpE
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
       const since = Date.now();
-      const slot: Slot = { socket: ws };
+      const slot: Slot = { socket: ws, ...(extension ? { extension } : {}) };
       live.add(slot);
+      if (!extension) primary = slot;
       const queue: string[] = [];
+      let queuedBytes = 0;
       let end = "client_closed";
       const finish = () => {
-        if (!live.has(slot)) return;
-        live.delete(slot);
-        const counts = slot.client?.counts() ?? { in: 0, out: 0, domains: {}, named: {}, refused: 0 };
-        void detach(slot);
-        options.onClient?.({ type: "disconnected", ms: Date.now() - since, end, counts });
+        slot.finishing ??= (async () => {
+          await slot.ready;
+          await slot.client?.detach().catch(() => {});
+          live.delete(slot);
+          if (primary === slot) {
+            const extras = [...live];
+            for (const extra of extras) extra.socket.terminate();
+            await Promise.all(
+              extras.map(
+                (extra) =>
+                  extra.finishing ??
+                  new Promise<void>((resolve) => {
+                    extra.socket.on("close", () => void extra.finishing?.then(resolve));
+                  }),
+              ),
+            );
+            if (slot.client && !closing) {
+              try {
+                await options.restore?.();
+              } catch {
+                closing = true;
+              }
+            }
+            primary = undefined;
+          }
+          if (slot.client)
+            options.onClient?.({ type: "disconnected", ms: Date.now() - since, end, counts: slot.client.counts() });
+        })();
+        return slot.finishing;
       };
       const handle = (text: string) => {
         let message: CdpMessage;
@@ -192,12 +232,17 @@ export async function openCdpEndpoint(options: CdpEndpointOptions): Promise<CdpE
       };
       ws.on("message", (data) => {
         const text = typeof data === "string" ? data : data.toString("utf8");
-        if (slot.client) handle(text);
-        else queue.push(text);
+        if (slot.client) {
+          handle(text);
+          return;
+        }
+        queuedBytes += Buffer.byteLength(text);
+        if (queuedBytes <= 1024 * 1024 && queue.length < 128) queue.push(text);
+        else ws.close(1009, "session still opening");
       });
-      ws.on("close", finish);
+      ws.on("close", () => void finish());
       ws.on("error", () => {});
-      options
+      slot.ready = options
         .attach(
           (message) => {
             if (ws.readyState === OPEN) ws.send(JSON.stringify(message));
@@ -209,11 +254,8 @@ export async function openCdpEndpoint(options: CdpEndpointOptions): Promise<CdpE
         )
         .then((client) => {
           slot.client = client;
+          if (ws.readyState !== OPEN) return;
           options.onClient?.({ type: "connected" });
-          if (ws.readyState !== OPEN) {
-            finish();
-            return;
-          }
           for (const text of queue.splice(0)) handle(text);
         })
         .catch(() => {
@@ -233,14 +275,24 @@ export async function openCdpEndpoint(options: CdpEndpointOptions): Promise<CdpE
     port,
     tokenId,
     refused,
-    connected: () => live.size > 0,
+    connected: () => primary !== undefined,
     async close() {
-      for (const slot of [...live]) {
-        await detach(slot);
-        slot.socket.terminate();
-      }
+      closing = true;
+      const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
+      const slots = [...live];
+      for (const slot of slots) slot.socket.terminate();
+      await Promise.all(
+        slots.map(
+          (slot) =>
+            slot.finishing ??
+            new Promise<void>((resolve) => {
+              slot.socket.on("close", () => void slot.finishing?.then(resolve));
+            }),
+        ),
+      );
+      await primary?.finishing;
       wss.close();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await stopped;
     },
   };
   // Not enumerable: a JSON.stringify or a util.inspect of the endpoint never carries the token.

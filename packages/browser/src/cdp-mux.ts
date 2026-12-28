@@ -1,4 +1,4 @@
-import type { BrowserContext } from "patchright-core";
+import type { BrowserContext, Page } from "patchright-core";
 
 /**
  * A second DevTools client on the Chrome that Patchright drives over `--remote-debugging-pipe`,
@@ -75,10 +75,14 @@ const NAMED = new Set([
 
 /** The methods that add or remove an extension: refused unless `allowExtensionLoading`. */
 const EXTENSION_LOADING = new Set(["Extensions.loadUnpacked", "Extensions.uninstall"]);
+const INDIRECT_COMMANDS = new Set(["Target.sendMessageToTarget", "Target.exposeDevToolsProtocol"]);
 
 export interface CdpMuxOptions {
   /** Lets clients call `Extensions.loadUnpacked` and `Extensions.uninstall`. Off by default. */
   allowExtensionLoading?: boolean;
+  guardContexts?: boolean;
+  readyTarget?: (target: string, signal: AbortSignal) => Promise<void>;
+  onPinWait?: (ms: number, late: boolean) => void;
 }
 
 /** The methods whose reply hands the caller a new session. */
@@ -103,6 +107,7 @@ interface InFlight {
   method: string;
   /** The extension id of an `Extensions.uninstall`. */
   extensionId?: string;
+  ownContext?: boolean;
 }
 
 interface Client {
@@ -129,7 +134,10 @@ export class CdpMux {
   private readonly send: (message: CdpMessage) => void;
   private readonly allowExtensionLoading: boolean;
 
-  private constructor(transport: CdpTransport, options: CdpMuxOptions) {
+  private constructor(
+    transport: CdpTransport,
+    private readonly options: CdpMuxOptions,
+  ) {
     const patchright = transport.onmessage;
     if (!patchright) throw new Error("cdp-mux: the transport has no reader (Patchright's connection is gone)");
     this.patchright = patchright;
@@ -163,6 +171,64 @@ export class CdpMux {
     if (!transport || typeof transport.send !== "function")
       throw new Error("cdp-mux: the browser's CDP transport cannot be reached");
     return transport;
+  }
+
+  static downloadSettings(context: BrowserContext): Record<string, unknown> {
+    const bridge = (context as unknown as { _connection: { toImpl(value: unknown): unknown } })._connection;
+    const server = bridge.toImpl(context) as {
+      _browser: { options: { downloadsPath: string } };
+      _browserContextId?: string;
+      _options: { acceptDownloads?: string };
+    };
+    return {
+      behavior:
+        server._options.acceptDownloads === "accept"
+          ? "allowAndName"
+          : server._options.acceptDownloads === "internal-browser-default"
+            ? "default"
+            : "deny",
+      browserContextId: server._browserContextId,
+      downloadPath: server._browser.options.downloadsPath,
+      eventsEnabled: true,
+    };
+  }
+
+  static async targetReady(
+    context: BrowserContext,
+    target: string,
+    signal: AbortSignal,
+    pin: (page: Page) => Promise<void>,
+  ): Promise<void> {
+    const bridge = (
+      context as unknown as { _connection: { toImpl(page: Page): { delegate?: { _targetId?: string } } } }
+    )._connection;
+    const matches = (page: Page) => bridge.toImpl(page).delegate?._targetId === target;
+    const existing = context.pages().find(matches);
+    if (existing) return pin(existing);
+    return new Promise<Page>((resolve, reject) => {
+      const clean = () => {
+        context.off("page", page);
+        signal.removeEventListener("abort", abort);
+      };
+      const abort = () => {
+        clean();
+        reject(new Error("The target did not become ready."));
+      };
+      const page = (p: Page) => {
+        if (!matches(p)) return;
+        clean();
+        resolve(p);
+      };
+      context.on("page", page);
+      signal.addEventListener("abort", abort, { once: true });
+      if (signal.aborted) abort();
+    }).then(pin);
+  }
+
+  async browserCommand(method: string, params?: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const reply = await this.request(method, params);
+    if (reply.error) throw new Error(`Chrome did not complete ${method}.`);
+    return reply.result ?? {};
   }
 
   get clientCount(): number {
@@ -252,7 +318,11 @@ export class CdpMux {
     const domain = message.method.split(".")[0] ?? "";
     client.counts.domains[domain] = (client.counts.domains[domain] ?? 0) + 1;
     if (NAMED.has(message.method)) client.counts.named[message.method] = (client.counts.named[message.method] ?? 0) + 1;
-    if (EXTENSION_LOADING.has(message.method) && !this.allowExtensionLoading) {
+    if (
+      (EXTENSION_LOADING.has(message.method) && !this.allowExtensionLoading) ||
+      INDIRECT_COMMANDS.has(message.method) ||
+      (message.method === "Target.createBrowserContext" && this.options.guardContexts)
+    ) {
       client.counts.refused++;
       client.deliver({
         id: message.id,
@@ -265,6 +335,9 @@ export class CdpMux {
     const extensionId = message.params?.id;
     client.inflight.set(`${sessionId}:${message.id}`, {
       method: message.method,
+      ...(message.method === "Target.createTarget" && message.params?.browserContextId !== undefined
+        ? { ownContext: true }
+        : {}),
       ...(message.method === "Extensions.uninstall" && typeof extensionId === "string" ? { extensionId } : {}),
     });
     this.send({ ...message, sessionId });
@@ -318,9 +391,49 @@ export class CdpMux {
       const request = client.inflight.get(key);
       client.inflight.delete(key);
       if (request && !message.error) this.replied(client, request, message.result);
+      if (
+        request?.method === "Target.createTarget" &&
+        !request.ownContext &&
+        typeof message.result?.targetId === "string" &&
+        this.options.readyTarget
+      ) {
+        void this.waitForPin(client, message, message.result.targetId, this.options.readyTarget);
+        return;
+      }
     }
+    this.deliver(client, message);
+  }
+
+  private async waitForPin(
+    client: Client,
+    message: CdpMessage,
+    target: string,
+    ready: NonNullable<CdpMuxOptions["readyTarget"]>,
+  ): Promise<void> {
+    const start = performance.now();
+    const controller = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        ready(target, controller.signal),
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => reject(new Error("The target did not become ready.")), 2_000);
+        }),
+      ]);
+      this.options.onPinWait?.(performance.now() - start, false);
+    } catch {
+      client.counts.named.pin_late = (client.counts.named.pin_late ?? 0) + 1;
+      this.options.onPinWait?.(performance.now() - start, true);
+    } finally {
+      clearTimeout(timer);
+      controller.abort();
+      if (!client.gone) this.deliver(client, message);
+    }
+  }
+
+  private deliver(client: Client, message: CdpMessage): void {
     client.counts.out++;
-    if (session === client.sessionId) {
+    if (message.sessionId === client.sessionId) {
       const { sessionId: _drop, ...rest } = message;
       client.deliver(rest);
     } else client.deliver(message);

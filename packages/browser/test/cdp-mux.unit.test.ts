@@ -56,6 +56,52 @@ describe("cdp-mux", () => {
     }
   });
 
+  it("accepts commands only through sessions the multiplexer can check", async () => {
+    const f = fake();
+    const { client, got } = await attached(f, CdpMux.install(f.transport, { guardContexts: true }));
+    const sent = f.sent.length;
+    for (const method of ["Target.sendMessageToTarget", "Target.exposeDevToolsProtocol", "Target.createBrowserContext"])
+      client.send({ id: got.length + 1, method });
+    expect(f.sent).toHaveLength(sent);
+    expect(got).toHaveLength(3);
+    expect(got.every((message) => message.error?.code === -32000)).toBe(true);
+  });
+
+  it("holds a target reply until the pin is ready and releases a late one after two seconds", async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fake();
+      let pinned!: () => void;
+      const waits: boolean[] = [];
+      const mux = CdpMux.install(f.transport, {
+        readyTarget: (target) =>
+          target === "early"
+            ? new Promise<void>((r) => {
+                pinned = r;
+              })
+            : new Promise(() => {}),
+        onPinWait: (_ms, late) => waits.push(late),
+      });
+      const { client, got } = await attached(f, mux);
+      client.send({ id: 1, method: "Target.createTarget" });
+      f.chrome({ sessionId: "B1", id: 1, result: { targetId: "early" } });
+      expect(got).toEqual([]);
+      pinned();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(got).toEqual([{ id: 1, result: { targetId: "early" } }]);
+      client.send({ id: 2, method: "Target.createTarget" });
+      f.chrome({ sessionId: "B1", id: 2, result: { targetId: "late" } });
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(got).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(got.at(-1)).toEqual({ id: 2, result: { targetId: "late" } });
+      expect(waits).toEqual([false, true]);
+      expect(client.counts().named.pin_late).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("opens a browser session with an id Patchright never uses, and keeps its reply from Patchright", async () => {
     const f = fake();
     const mux = CdpMux.install(f.transport);

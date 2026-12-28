@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import type { Browser, BrowserContext, Page } from "patchright-core";
 import { droppedChromeDefaults, storagePartitioningArgs } from "./chrome-features.js";
 import { launchConfigured, isChromeForTestingOnLinux } from "./chrome-launch.js";
+import { requireCdp } from "./cdp-gate.js";
 import { headlessDisplayArgs, primaryDisplay } from "./display.js";
 import { type AttachTarget, createAttachEngine, parseAttachTarget } from "./engine-attach.js";
 import { camoufoxProfileDir, createCamoufoxEngine } from "./engine-camoufox.js";
@@ -100,6 +101,7 @@ export interface LaunchedBrowser {
   proxy?: ResolvedProxy;
   /** The browser the chrome engine launched (`launchedBrowser`), for the reputation log. */
   browser?: BrowserId | "other";
+  cdp?: { pin?: (page: Page) => Promise<void>; restorePermissions(): Promise<void> };
 }
 
 export interface LaunchRequest {
@@ -115,6 +117,7 @@ export interface LaunchRequest {
   tuning?: Tuning;
   /** Hides a secret the launch read (proxy credentials) from every tool result. */
   secret?: (value: string, label: string) => void;
+  cdp?: boolean;
 }
 
 /** A browser identity as the host knows it: its id and the environment that locates its files. */
@@ -305,7 +308,8 @@ function userSetViewport(config: McpConfig, cliOptions: Record<string, unknown>,
  */
 const chromeEngine: Engine = {
   id: "chrome",
-  async launch({ config, clientInfo, cliOptions, title, identity, tuning, secret }) {
+  async launch({ config, clientInfo, cliOptions, title, identity, tuning, secret, cdp }) {
+    if (cdp) requireCdp(identity?.env ?? process.env);
     const userDataDir = config.browser.userDataDir;
     if (userDataDir === undefined) throw new Error("the chrome engine needs a profile directory");
     const { tools } = upstream();
@@ -336,9 +340,10 @@ const chromeEngine: Engine = {
             },
           )
         : proxied;
-    const held = identity ? acquireRuntimeLock(identity.id, identity.env, { holder: "mcp" }) : undefined;
+    const held = identity ? acquireRuntimeLock(identity.id, identity.env, { holder: cdp ? "cdp" : "mcp" }) : undefined;
     let context: BrowserContext;
     let browser: Browser;
+    let devtools: LaunchedBrowser["cdp"];
     try {
       if (await profileLocked(userDataDir)) throw profileInUse(identity, userDataDir);
       const ignore = config.browser.launchOptions.ignoreDefaultArgs;
@@ -444,8 +449,9 @@ const chromeEngine: Engine = {
       };
       context = await open(launchOptions);
       browser = context.browser() as Browser;
+      let pinned: ReturnType<typeof pinUserAgent> | undefined;
       try {
-        const pinned = network?.pin ? pinUserAgent(context, network.pin) : undefined;
+        pinned = network?.pin ? pinUserAgent(context, network.pin) : undefined;
         if (network?.verify) await verifyCoherence(context, browser.version(), network.verify, pinned);
       } catch (err) {
         await browser.close().catch(() => {});
@@ -453,6 +459,7 @@ const chromeEngine: Engine = {
         // The default coherent user agent did not check out on this Chrome: launch as it is.
         dropped(err);
         network = proxied;
+        pinned = undefined;
         const userAgentArgs = new Set(launchOptions.args.filter((a) => a.startsWith("--user-agent=")));
         context = await open({ ...launchOptions, args: launchOptions.args.filter((a) => !userAgentArgs.has(a)) });
         browser = context.browser() as Browser;
@@ -475,6 +482,12 @@ const chromeEngine: Engine = {
       try {
         // Before any page of the agent's asks: a prompt in a window waits for a person.
         await applyPermissions(context, geo.permissions);
+        if (cdp) {
+          devtools = {
+            ...(pinned ? { pin: pinned.ready } : {}),
+            restorePermissions: () => applyPermissions(context, geo.permissions),
+          };
+        }
         // A folder changed since it was set still loads as it is; the log says so.
         if (identity)
           try {
@@ -506,7 +519,7 @@ const chromeEngine: Engine = {
             identitySignInHosts(identity.id, identity.env, readIdentitySettings(identity.id, identity.env)),
           )
         : Promise.resolve();
-    const ms = idleMs(config);
+    const ms = cdp ? undefined : idleMs(config);
     let idleTimer: IdleTimer | undefined;
     if (ms) {
       const timer = new IdleTimer(ms, () => {
@@ -534,6 +547,7 @@ const chromeEngine: Engine = {
       context,
       ...(pid !== undefined ? { pid } : {}),
       ...(network?.proxy ? { proxy: network.proxy } : {}),
+      ...(devtools ? { cdp: devtools } : {}),
       ...(idleTimer ? { idleTimer } : {}),
       isOpen: () => !closing && browser.isConnected(),
       async close() {
@@ -762,6 +776,7 @@ export function createEngine(
           identity.env,
           engine.id === "camoufox" ? camoufoxProfileDir(identity.id, identity.env) : undefined,
         );
+      if (request.cdp && engine.id !== "chrome") throw new Error("A CDP endpoint needs a managed Chrome identity.");
       const settings = request.identity ? readIdentitySettings(request.identity.id, request.identity.env) : undefined;
       if (privateNetwork) {
         if (engine.id !== "chrome" && engine.id !== "upstream")
@@ -785,6 +800,8 @@ export function createEngine(
       if (clash) throw new Error(clash);
       if (engine.id === "chrome") {
         const config = withIdentityBrowser(request.config, settings, flags);
+        if (request.cdp && config.browser.launchOptions.chromiumSandbox !== true)
+          throw new Error("A CDP endpoint needs Chrome to run with its sandbox enabled.");
         const launched = await engine.launch({ ...request, config });
         launched.browser = launchedBrowser(config.browser.launchOptions);
         return launched;
