@@ -390,19 +390,42 @@ export function findEntry(agent: McpAgent, id: string, env: NodeJS.ProcessEnv): 
   return agentServers(agent, env).entries.find((e) => e.server === serverName(id));
 }
 
-/**
- * True when the entry runs turno-browser-mcp (by name, or this package's bin/mcp.js), the
- * standalone turno-browser executable with `mcp`, or turno. A server merely named
- * `browser-<something>` (browser-use, say) is someone else's.
- */
-export function isTurnoEntry(e: McpEntry): boolean {
-  if (e.transport) return false;
+type InvocationEntry = Pick<McpEntry, "command" | "args" | "transport">;
+
+/** The launcher word after which the server's arguments start. */
+function turnoInvocation(e: InvocationEntry): { index: number; legacy?: true } | undefined {
+  if (e.transport) return undefined;
   const words = [e.command ?? "", ...(e.args ?? [])];
-  if (/^turno-browser(\.exe)?$/i.test(e.command?.split(/[\\/]/).pop() ?? "") && e.args?.[0] === "mcp") return true;
-  return words.some(
-    (w) =>
-      /(^|[\\/])(turno-browser-mcp|turno)(\.cmd|\.exe)?$/i.test(w) || /turno-browser[\\/].*bin[\\/]mcp\.js$/.test(w),
-  );
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i]!;
+    if (word === "--package" || word === "-p") {
+      i++;
+      continue;
+    }
+    if (word.startsWith("-")) continue;
+    if (
+      /(^|[\\/])turno-browser-mcp(?:\.cmd|\.exe|@[^\\/\s]+)?$/i.test(word) ||
+      /turno-browser[\\/].*bin[\\/]mcp\.js$/.test(word)
+    )
+      return { index: i };
+    if (/(^|[\\/])turno-browser(?:\.exe)?$/i.test(word) && words[i + 1] === "mcp") return { index: i + 1 };
+    if (/(^|[\\/])turno(?:\.cmd|\.exe)?$/i.test(word)) return { index: i, legacy: true };
+  }
+  return undefined;
+}
+
+/** True when the entry runs the browser server or its turno launcher. */
+export function isTurnoEntry(e: McpEntry): boolean {
+  return turnoInvocation(e) !== undefined;
+}
+
+/** Server arguments after the launcher, past any package runner's own options. */
+export function browserEntryArgs(e: InvocationEntry): string[] {
+  const invocation = e.command ? turnoInvocation(e) : undefined;
+  const rest = (e.args ?? []).slice(invocation?.index ?? 0);
+  if (invocation && !invocation.legacy) return rest;
+  const first = rest.findIndex((word) => word.startsWith("--"));
+  return first < 0 ? [] : rest.slice(first);
 }
 
 /** The identity an entry serves: its `--identity` argument, else its `browser-<id>` name. */

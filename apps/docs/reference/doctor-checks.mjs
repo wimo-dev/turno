@@ -351,6 +351,6 @@ export const DOCTOR_CHECKS = [
     source: BROWSER,
     match: "the agent's browser options could not be read",
     title: "The agent's browser options could not be read",
-    why: "turno-browser login, the session commands and doctor start Chrome with the launch options of the identity's agent, read from the same places the agent reads them. One of them did not resolve, so Chrome started with turno's previous launch options. The agent's browser cannot start with that config either.",
+    why: "turno-browser login, the session commands and doctor start Chrome with the launch options of the identity's agent, read from the same places the agent reads them. Chrome uses its default launch options when a source cannot be read, unless a readable source supplies an opt-out. An opt-out in an unreadable file takes effect after you fix the file. Chrome's launch error names the opt-out when needed.",
   },
 ];

@@ -159,6 +159,7 @@ export function servedIdentities(env: NodeJS.ProcessEnv): ServedIdentity[] {
       scope: server.scope,
       ...(sharing ? { sharing } : {}),
       ...(nearest ? { nearest } : {}),
+      command: server.command,
       args: server.args,
       ...(env.length ? { env: Object.fromEntries(env) } : {}),
     });

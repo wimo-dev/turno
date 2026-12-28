@@ -189,7 +189,8 @@ export interface ServedIdentity {
   sharing?: string;
   /** `--nearest` in the server's args, else TURNO_BROWSER_NEAREST in its env (`nearest.ts`). */
   nearest?: string;
-  /** The server's arguments and environment, as mcp.toml gives them: login and the session commands read its config from them. */
+  /** The launcher and its options as mcp.toml gives them. */
+  command?: string;
   args?: readonly string[];
   env?: Readonly<Record<string, string>>;
 }
@@ -1323,11 +1324,11 @@ async function collect(
   else {
     try {
       const ms = await (opts.smoke ?? smokeLaunch)(env, target.launch, target.browser, (problem) =>
-        // A config problem, not a failed start: the smoke launch went on with the previous options.
+        // Report the config problem alongside the smoke launch result.
         checks.push({
           area: "chrome",
           level: "warn",
-          text: `the agent's browser options could not be read from ${problem.source}: ${problem.message}`,
+          text: `the agent's browser options could not be read from ${problem.source}: ${problem.message}. Chrome starts with its default launch options`,
           manual: "fix that config: the agent's browser cannot start with it either",
         }),
       );
