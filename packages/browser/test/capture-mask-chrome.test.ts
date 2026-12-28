@@ -93,6 +93,14 @@ async function site(): Promise<{ url: string; other: string; close(): Promise<vo
         document.getElementById("pw").value = ${JSON.stringify(PASSWORD)};
         document.getElementById("code").value = ${JSON.stringify(CODE)};
         document.getElementById("decoy").value = ${JSON.stringify(DECOY)};</script>`);
+    else if (req.url?.startsWith("/mid"))
+      res.end(
+        `<title>Mid</title><style>body{margin:0}</style><iframe src="/field?inner" style="display:block;width:280px;height:140px;border:0"></iframe>`,
+      );
+    else if (req.url?.startsWith("/reflect"))
+      res.end(
+        `<title>Reflect</title><style>body{margin:0}</style><input id="fpw" type="password" style="display:block;margin:10px;width:200px;height:30px;background:#fff;-webkit-box-reflect:below 10px">`,
+      );
     else if (req.url?.startsWith("/field"))
       res.end(
         `<title>Field</title><style>body{margin:0}</style><input id="fpw" type="password" style="display:block;margin:10px;width:300px;height:30px;background:#fff">`,
@@ -347,6 +355,69 @@ describe.skipIf(reason !== undefined)(
       expect(cornersIn(png, field)).toBe(true);
       expect(coveredIn(png, { x: el.x + 10, y: el.y + 60, width: 200, height: 40 })).toBe(false);
       expect(takeCovered(p)).toEqual(["password"]);
+    });
+
+    it("covers the frame a page transforms whole when a frame inside it has something to cover", async () => {
+      for (const origin of [web.url, web.other]) {
+        const p = await page();
+        await p.setContent(
+          `<style>body{margin:0}</style><iframe id="tall" src="${origin}/mid" style="display:block;width:300px;height:150px;border:0;transform-origin:0 0;transform:scaleY(2)"></iframe>`,
+        );
+        await p.waitForLoadState("load");
+        const inner = p.frame({ url: `${origin}/field?inner` })!;
+        await inner.waitForSelector("#fpw");
+        await inner.fill("#fpw", CODE);
+        const png = PNG.sync.read(await p.screenshot());
+        const frame = await boxOf(p, "#tall");
+        expect(frame.height, origin).toBeGreaterThan(290);
+        expect(coveredIn(png, frame), origin).toBe(true);
+        expect(cornersIn(png, frame), origin).toBe(true);
+        expect(takeCovered(p), origin).toEqual(["frame-transformed"]);
+      }
+    });
+
+    it("covers the whole area when a field to cover is drawn with an effect it cannot place", async () => {
+      const p = await page();
+      await p.setContent(
+        `<style>body{margin:0} input{display:block;margin:10px;width:200px;height:30px;background:#fff}</style>
+        <input id="plain" value="${DECOY}" style="filter:blur(1px)">
+        <input id="code" autocomplete="one-time-code" value="${CODE}" style="-webkit-box-reflect:below 10px">`,
+      );
+      const png = PNG.sync.read(await p.screenshot());
+      expect(cornersIn(png, { x: 0, y: 0, width: png.width, height: png.height })).toBe(true);
+      expect(coveredIn(png, { x: 0, y: 0, width: png.width, height: png.height })).toBe(true);
+      expect(takeCovered(p)).toEqual(["page-effect"]);
+      expect(coveredLine(["page-effect"])).toBe(
+        "The image is covered whole: the page draws a field to cover with an effect turno cannot place (a reflection, a filter, a mask, a shadow or a transform).",
+      );
+      // In a child frame, that frame alone; a field with nothing to cover may carry an effect.
+      const q = await page();
+      await q.setContent(
+        `<style>body{margin:0}</style><input id="plain" value="${DECOY}" style="display:block;width:200px;height:30px;background:#fff;filter:blur(1px)">
+        <iframe id="shiny" src="${web.other}/reflect" style="display:block;width:300px;height:150px;border:0"></iframe>`,
+      );
+      await q.waitForLoadState("load");
+      await q.frame({ url: `${web.other}/reflect` })!.fill("#fpw", PASSWORD);
+      const shot = PNG.sync.read(await q.screenshot());
+      const frame = await boxOf(q, "#shiny");
+      expect(cornersIn(shot, frame)).toBe(true);
+      expect(coveredIn(shot, frame)).toBe(true);
+      expect(coveredIn(shot, await boxOf(q, "#plain"))).toBe(false);
+      expect(takeCovered(q)).toEqual(["frame-effect"]);
+    });
+
+    it("reads an option by its label, in a list and as a drop-down's choice", async () => {
+      const p = await page();
+      await p.setContent(
+        `<style>body{margin:0} select{display:block;margin:10px;width:300px;height:30px;background:#fff}</style>
+        <select id="multi" multiple style="height:60px"><option selected>Plain</option><option label="4111 1111 1111 1111">other</option></select>
+        <select id="drop"><option selected label="${VAULT_USER}">plain</option></select>
+        <select id="calm"><option selected label="Calm">plain</option><option label="4111 1111 1111 1111">x</option></select>`,
+      );
+      const png = PNG.sync.read(await p.screenshot());
+      for (const sel of ["#multi", "#drop"]) expect(coveredIn(png, await boxOf(p, sel)), sel).toBe(true);
+      expect(coveredIn(png, await boxOf(p, "#calm"))).toBe(false);
+      expect([...(takeCovered(p) ?? [])].sort()).toEqual(["card", "hidden value"]);
     });
 
     it("covers a card number inside other text, and the options a list shows", async () => {
@@ -741,6 +812,68 @@ it("finds a card number inside other text, by its digit groups", () => {
     "",
   ])
     expect(cardIn(v), v).toBe(false);
+});
+
+it("works out a chain of frames that cannot be read in time linear in their number", async () => {
+  const read = {
+    fields: [],
+    frames: [],
+    unchecked: false,
+    overflow: false,
+    bent: false,
+    effect: false,
+    root: [0, 0, 600, 500],
+    view: [600, 500],
+    scroll: [0, 0],
+    doc: [600, 500],
+    dpr: 1,
+  };
+  const calls = async (n: number) => {
+    let count = 0;
+    class StandInFrame {
+      constructor(readonly parent?: StandInFrame) {}
+      parentFrame() {
+        count++;
+        return this.parent ?? null;
+      }
+      isDetached() {
+        return false;
+      }
+      evaluate() {
+        return this.parent ? Promise.reject(new Error("not answering")) : Promise.resolve(read);
+      }
+      locator() {
+        return { boundingBox: async () => null };
+      }
+      async frameElement() {
+        return { boundingBox: async () => null, dispose: async () => {} };
+      }
+    }
+    const main = new StandInFrame();
+    const frames = [main];
+    for (let i = 0; i < n; i++) frames.push(new StandInFrame(frames.at(-1)));
+    class StandInPage {
+      mainFrame() {
+        return main;
+      }
+      frames() {
+        return frames;
+      }
+      async screenshot() {
+        return Buffer.alloc(0);
+      }
+      async pdf() {
+        return Buffer.alloc(0);
+      }
+    }
+    const page = new StandInPage() as unknown as Page;
+    coverCaptures(page, { check: () => {}, hides: () => false });
+    await capturesPlainly(page);
+    return count;
+  };
+  const counts = [await calls(100), await calls(200), await calls(400)];
+  expect(counts[2]!).toBeLessThan(8 * 400);
+  expect(counts[2]! / counts[0]!).toBeLessThan(6);
 });
 
 it("paints 20000 overlapping boxes the size of the image in bounded time", () => {

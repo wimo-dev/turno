@@ -350,7 +350,7 @@ What it does not guard against:
   13 to 19 that pass the Luhn check, alone or among other words), a value named like a secret, or
   a value the redactor hides (4 characters or more), such as the vault's username, a button's
   label included. A list select (multiple, or a size over 1) is read by every option it lists,
-  selected or not; a drop-down by its choice. Just before
+  selected or not, and a drop-down by its choice, each option by its label and its text. Just before
   the shot, each frame's fields and their boxes are read from the frame's isolated world; the
   image is then taken as asked, and the boxes are painted over its pixels in the server's process
   before it is returned or written. Nothing is added to the page. A child frame whose fields
@@ -358,8 +358,13 @@ What it does not guard against:
   gets no screenshot, and a frame with over 1,000 filled fields has every filled field covered.
   A child frame with over 20,000 filled fields is covered whole, and so is the whole image when
   the main frame has that many. A child frame of a page that rotates, scales or skews a frame is
-  covered whole; only a frame moved by a translation has its fields covered one by one. The
-  result says which frames were covered whole and why.
+  covered whole; only a frame moved by a translation has its fields covered one by one. When a
+  frame inside such a frame has something to cover, the outermost frame that cannot be placed is
+  the one covered whole. A paint effect the server cannot place, on a field to cover or on an
+  element around it in its frame (a reflection, a filter, a mask, a text shadow, or a move other
+  than a translation), can draw the value outside the field's box: that frame is covered whole,
+  and the whole image when it is the main frame. The result says which frames were covered whole
+  and why.
   `browser_take_screenshot` and `browser_save_page` say how many fields the image covers; a
   recording's index does not. Turn it off with `--capture-cover off` or
   `TURNO_BROWSER_CAPTURE_COVER=off`: screenshots then show those fields as the page does, the

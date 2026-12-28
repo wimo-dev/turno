@@ -135,14 +135,18 @@ element included, covers with a dark box each input, text area and select that h
 a one-time code, a card number (named as one, or 13 to 19 digits that pass the Luhn check, alone or
 among other words), a value named like a secret, or a value turno hides from results (a vault
 value of 4 characters or more, such as the username `browser_login` filled), a button's label
-included. A list select is read by every option it lists, a drop-down by its choice. The fields
+included. A list select is read by every option it lists, a drop-down by its choice, each option
+by its label and its text. The fields
 are read just before the shot and the boxes are painted on the image, not in the page.
 `browser_take_screenshot` and `browser_save_page` say how many fields the image covers. Fields in
 child frames and open shadow roots are covered too. Some frames are covered whole, and the result
 says which and why: a child frame that does not answer within 2 s, one with over 20,000 filled
-fields, and every child frame of a page that rotates, scales or skews a frame (a frame moved by a
-translation alone has its fields covered one by one). When the page itself has over 20,000 filled
-fields, the whole image is covered; a page that does not answer gets no screenshot.
+fields, every child frame of a page that rotates, scales or skews a frame (a frame moved by a
+translation alone has its fields covered one by one), and a frame that draws a field to cover with
+a paint effect turno cannot place (a reflection, a filter, a mask, a text shadow or a transform,
+on the field or around it). When the page itself has over 20,000 filled fields, or draws a field
+to cover with such an effect, the whole image is covered; a page that does not answer gets no
+screenshot.
 
 Not covered: a value the page shows anywhere else, such as in a paragraph, an editable element or
 a canvas; a field that appears or moves between the read and the shot; an option a drop-down shows
