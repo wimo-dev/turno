@@ -339,7 +339,7 @@ test("sweep: ci-retry.yml runs it on a schedule and on a dispatch, with the hear
   // The retry job runs only on workflow_run: its condition says so first, then reads only that run.
   assert.equal(
     /\n {4}if: (.*)\n/.exec(retryJob)[1],
-    "github.event_name == 'workflow_run' && (github.event.workflow_run.event == 'push' || " +
+    "github.event_name == 'workflow_run' && github.event.workflow_run.name == 'ci' && (github.event.workflow_run.event == 'push' || " +
       "github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch') && " +
       `github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < ${MAX_ATTEMPTS}`,
   );

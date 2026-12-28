@@ -1,5 +1,7 @@
 name: standalone
 
+# ci-retry.yml retries smoke jobs that GitHub could not assign a runner.
+
 # The standalone turno-browser executables: one file per platform for machines without Node or
 # npm (scripts/standalone-build.mjs). Three jobs, so the one that can write never runs project code:
 #   build    on macOS (the macOS executables are signed ad hoc there), every target from the

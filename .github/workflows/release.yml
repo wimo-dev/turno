@@ -1,5 +1,7 @@
 name: release
 
+# ci-retry.yml retries standalone smoke jobs that GitHub could not assign a runner.
+
 # Several jobs, so the one that can publish never runs project code:
 #   version  with pending changesets, opens or updates the "Version packages" pull request.
 #   approve  then approves that pull request's waiting runs, and no other run.
