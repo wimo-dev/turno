@@ -1,6 +1,6 @@
 "use client";
 
-import { AGENT_OF } from "./data";
+import { AGENT_OF, ARROW_OF } from "./data";
 import { useLanding } from "./state";
 
 /*
@@ -11,6 +11,12 @@ import { useLanding } from "./state";
 export function AgentName() {
   const { identity } = useLanding();
   return <>{AGENT_OF[identity]}</>;
+}
+
+/** The agent's name as its arrow carries it in the page (the short one). */
+export function ArrowName() {
+  const { identity } = useLanding();
+  return <>{ARROW_OF[identity]}</>;
 }
 
 export function IdentityName() {

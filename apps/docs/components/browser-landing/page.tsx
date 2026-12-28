@@ -5,6 +5,7 @@ import { Closing } from "./closing";
 import { Compare } from "./compare";
 import { landingCopy } from "./copy";
 import { fill } from "./fill";
+import { Hands } from "./hands";
 import { Hero } from "./hero";
 import { Install } from "./install";
 import { Measured } from "./measured";
@@ -29,6 +30,7 @@ export function BrowserLanding({ lang }: { lang: string }) {
         platforms={fill(t.hero.platforms, { agents: joinList(BROWSER_AGENTS, t.hero.and) })}
       />
       <Pitch copy={t.pitch} />
+      <Hands copy={t.hands} lang={lang} />
       <Problems copy={t.problems} lang={lang} />
       <Measured copy={t.measured} lang={lang} />
       <Compare copy={t.compare} lang={lang} />

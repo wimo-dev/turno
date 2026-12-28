@@ -2,7 +2,7 @@ import { localePath } from "@/lib/layout.shared";
 import type { StepRow, WatchCopy } from "./copy";
 import { AGENT_OF, IDENTITIES } from "./data";
 import { fill } from "./fill";
-import { AgentName, IdentityName } from "./live-names";
+import { AgentName, ArrowName, IdentityName } from "./live-names";
 import s from "./watch.module.css";
 
 /*
@@ -85,7 +85,7 @@ export function Watch({ copy: t, lang }: { copy: WatchCopy; lang: string }) {
                           <path d="M2 2l5.2 16.5 3.1-6.6 6.9-2.6L2 2Z" fill="var(--a)" stroke="#fff" strokeWidth="1.6" strokeLinejoin="round" />
                         </svg>
                         <span className={s.cursorName}>
-                          <AgentName />
+                          <ArrowName />
                         </span>
                       </span>
                     </span>

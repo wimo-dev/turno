@@ -491,40 +491,189 @@
   flex: none;
   opacity: 0.6;
 }
-.driving {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 30px;
-  padding: 0 12px 0 10px;
-  border-radius: 999px;
-  box-shadow: inset 0 0 0 1px var(--line);
-  color: var(--ink);
-  font: 500 12px/1 var(--sans);
-  white-space: nowrap;
-}
-.live {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ok);
-  animation: glow 1.8s ease-in-out infinite;
-}
-@keyframes glow {
-  50% {
-    opacity: 0.35;
-  }
-}
 .body {
   display: flex;
   height: 384px;
 }
+/* The page. Its top band is the notch's: the page's content starts under it. */
 .pane {
   position: relative;
   flex: 1;
   min-width: 0;
-  padding: 24px 26px;
+  padding: 44px 26px 20px;
   box-sizing: border-box;
+}
+
+/* The notch, as the product draws it: a dark element that hangs from the top edge of the page,
+   sized to what it says, with a rim in the identity's three colors that runs while the agent
+   works. When the step is the person's the orb and the rim turn sun yellow and stand still. */
+.notch {
+  --rim: var(--a);
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  left: 50%;
+  translate: -50% 0;
+  display: block;
+  overflow: hidden;
+  max-width: calc(100% - 24px);
+  border-radius: 0 0 15px 15px;
+  background: #0b0b12;
+  color: #fff;
+  font: 600 12px/1 var(--sans);
+  filter: drop-shadow(0 6px 14px color-mix(in srgb, var(--rim) 50%, transparent));
+  pointer-events: none;
+  animation: notchIn 0.5s cubic-bezier(0.3, 0.8, 0.2, 1) backwards;
+}
+@keyframes notchIn {
+  from {
+    translate: -50% -100%;
+    opacity: 0;
+  }
+}
+.notchRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 16px;
+  padding: 7px 12px 8px 9px;
+  white-space: nowrap;
+}
+.notchRow b {
+  font-weight: 600;
+}
+.notchRow em {
+  overflow: hidden;
+  font-style: normal;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  opacity: 0.62;
+}
+.notchOrb {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.96) 0, rgba(255, 255, 255, 0.5) 13%, transparent 44%),
+    conic-gradient(from 205deg, var(--a2), var(--a) 36%, var(--a3) 70%, var(--a2));
+  transition: background 0.6s ease;
+}
+.notchLock {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.notchCheck {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: #7ce0a3;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.notchRim {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.notchRim::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 200%;
+  background: linear-gradient(90deg, var(--a), var(--a2), var(--a3), var(--a), var(--a2), var(--a3), var(--a));
+  animation: notchRim 3.2s linear infinite;
+}
+@keyframes notchRim {
+  to {
+    transform: translateX(-50%);
+  }
+}
+.notch[data-k="turn"] {
+  --rim: #f5b93a;
+}
+.notch[data-k="turn"] b {
+  color: #f5b93a;
+}
+.notch[data-k="turn"] .notchOrb {
+  background:
+    radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.96) 0, rgba(255, 255, 255, 0.5) 13%, transparent 44%),
+    conic-gradient(from 205deg, #ffd87a, #f5b93a 40%, #f08a24 72%, #ffd87a);
+}
+.notch[data-k="turn"] .notchRim::before {
+  background: #f5b93a;
+  animation: none;
+}
+/* A run that ended: the rim stands still. */
+.notch[data-k="done"] .notchRim::before {
+  animation: none;
+}
+.notchBars {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2.5px;
+  width: 14px;
+}
+.notchBars i {
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--a), var(--a2), var(--a3));
+  transform-origin: left;
+  animation: notchBar 1.1s ease-in-out infinite;
+}
+.notchBars i:nth-child(2) {
+  animation-delay: 0.14s;
+}
+.notchBars i:nth-child(3) {
+  animation-delay: 0.28s;
+}
+@keyframes notchBar {
+  0%,
+  100% {
+    transform: scaleX(0.15);
+    opacity: 0.4;
+  }
+  50% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+.notchDots {
+  display: inline-flex;
+  gap: 3px;
+}
+.notchDots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: notchDot 1.2s ease-in-out infinite;
+}
+.notchDots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.notchDots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes notchDot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.25;
+    transform: none;
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
 }
 
 /* The agent's cursor, with its name; it moves to the next place in 0.9 s. */
@@ -589,11 +738,14 @@
   align-items: center;
   gap: 8px;
 }
+/* The panel's mark is the identity's orb, as in the product's side panel. */
 .stepsMark {
-  width: 16px;
-  height: 13px;
-  border-radius: 4px;
-  background: linear-gradient(135deg, var(--a2), var(--a) 55%, var(--a3));
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.96) 0, rgba(255, 255, 255, 0.5) 13%, transparent 44%),
+    conic-gradient(from 205deg, var(--a2), var(--a) 36%, var(--a3) 70%, var(--a2));
 }
 .stepsTitle {
   font: 500 12.5px/1 var(--sans);
@@ -938,6 +1090,10 @@
 @container (max-width: 760px) {
   .wide {
     display: none !important;
+  }
+  /* The narrow page wraps its rows, so it gets back the band the notch takes at the top. */
+  .body {
+    height: 404px;
   }
   .wm {
     font-size: 19.4cqw;

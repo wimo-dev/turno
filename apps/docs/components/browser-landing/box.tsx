@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import { localePath } from "@/lib/layout.shared";
 import s from "./box.module.css";
 import type { BoxCopy, BoxGroup } from "./copy";
-import { AgentName } from "./live-names";
+import { withFlags } from "./flags";
+import { ArrowName } from "./live-names";
 import { Mark } from "./marks";
 
 /*
@@ -46,7 +47,7 @@ export function Box({ copy: t, lang }: { copy: BoxCopy; lang: string }) {
                   <path d="M2 2l5.2 16.5 3.1-6.6 6.9-2.6L2 2Z" fill="var(--a)" stroke="#fff" strokeWidth="1.6" strokeLinejoin="round" />
                 </svg>
                 <span className={s.cursorName}>
-                  <AgentName />
+                  <ArrowName />
                 </span>
               </span>
             </div>
@@ -172,7 +173,7 @@ function Words({ group, anchor }: { group: BoxGroup; anchor: string }) {
       </h3>
       <ul className={s.items}>
         {group.items.map((item) => (
-          <li key={item}>{item}</li>
+          <li key={item}>{withFlags(item)}</li>
         ))}
       </ul>
     </>

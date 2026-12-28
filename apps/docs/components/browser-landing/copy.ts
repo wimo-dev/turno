@@ -70,11 +70,23 @@ export interface HeroCopy {
   };
   window: {
     otherTabs: [string, string];
-    driving: string;
+    /**
+     * What the notch at the top of the page says, in the product's own words: while the agent
+     * reads, while a sign-in from the vault runs (what it does, and what the agent never sees),
+     * when the last click is the person's, between calls, and once a run has ended (the word, then
+     * its steps and seconds).
+     */
+    notch: {
+      read: string;
+      login: [string, string];
+      turn: string;
+      thinking: string;
+      done: [string, string];
+    };
     steps: string;
     pause: string;
     stepsNote: string;
-    /** The description of the window for screen readers. */
+    /** The description of the window for screen readers; {notch} is what its notch says. */
     figure: string;
   };
   moments: Record<MomentId, MomentCopy>;
@@ -128,6 +140,65 @@ export interface PitchCopy {
   statements: { line: Marked; drawing: string; accent?: boolean }[];
   paragraph: string;
   facts: string[];
+}
+
+/** A panel of "Give your agent hands": its words, its command and the page that says more. */
+export interface HandCopy {
+  kicker: string;
+  title: Marked;
+  body: string;
+  /** Figures under the words, each with what it counts. */
+  facts?: [string, string][];
+  /** The command at the foot of the panel, when the panel has a setting of its own. */
+  cmd?: string;
+  /** A short line over the command that says what it does. */
+  cmdLead?: string;
+  /** Where to read more: a docs path, or an anchor of this page ("#measured"). */
+  link: { text: string; path: string };
+  /** A second page, when a sentence of the panel points somewhere else. */
+  more?: { text: string; path: string };
+  /** The drawing, for screen readers. */
+  figure: string;
+}
+
+/** A line under a panel that says where a figure comes from, with the link to it. */
+export interface SourceCopy {
+  text: string;
+  link: string;
+  path: string;
+}
+
+export interface HandsCopy {
+  title: Marked;
+  lead: string;
+  input: HandCopy & {
+    /** The words drawn: the button, the field and what is typed into it, and the two labels. */
+    drawn: { target: string; field: string; typed: string; overshoot: string; keys: string };
+  };
+  place: HandCopy & {
+    /** One row per identity of the dial, in its order: where it is, how it speaks, what opens it. */
+    drawn: { city: string; zone: string; lang: string; browser: string }[];
+    source: SourceCopy;
+  };
+  captcha: HandCopy & {
+    /** The words on the widget, and the three ways a captcha ends: which, and who answers. */
+    drawn: { widget: string; routes: [string, string][] };
+  };
+  lean: HandCopy & {
+    drawn: {
+      tokens: string;
+      full: string;
+      got: string;
+      /** The long article whole, then what it costs: its table of contents, and each part read. */
+      article: string;
+      articleToc: string;
+      articlePart: string;
+      click: string;
+      before: string;
+      now: string;
+    };
+    sources: SourceCopy[];
+  };
 }
 
 export interface ProblemsCopy {
@@ -356,6 +427,7 @@ export interface LandingCopy {
   meta: { title: string; description: string };
   hero: HeroCopy;
   pitch: PitchCopy;
+  hands: HandsCopy;
   problems: ProblemsCopy;
   measured: MeasuredCopy;
   compare: CompareCopy;
@@ -386,11 +458,18 @@ const en: LandingCopy = {
     },
     window: {
       otherTabs: ["portal.example.com", "docs.example.com"],
-      driving: "{agent} is driving",
+      notch: {
+        read: "Reading the page",
+        login: ["Signing in", "the agent never sees the password"],
+        turn: "The last click is yours",
+        thinking: "Thinking",
+        done: ["Done", "4 steps · 6 s"],
+      },
       steps: "Steps",
       pause: "Pause",
       stepsNote: "What the agent types shows here as a count of characters.",
-      figure: "A Chrome window of the identity {identity} on {url}, driven by {agent}, with its steps listed in the side panel. {say}",
+      figure:
+        "A Chrome window of the identity {identity} on {url}, driven by {agent}. A dark notch hangs from the top edge of its page and says: {notch}. Its steps are listed in the side panel. {say}",
     },
     moments: {
       signed: {
@@ -410,7 +489,7 @@ const en: LandingCopy = {
         tab: "Sign in to GitHub",
         url: "github.com/login",
         ask: "Sign in to GitHub for me",
-        say: "Signed in. I never saw the password.",
+        say: "Signing in. I never see the password.",
         steps: [
           ["browser_navigate", "github.com/login"],
           ["browser_login", 'site "github", from the vault'],
@@ -541,6 +620,95 @@ const en: LandingCopy = {
     paragraph:
       "turno browser is an MCP server on your machine. It drives the Chrome, Brave or Edge you already have, with one signed-in profile per identity. It signs in with your passwords, codes and passkeys without showing them to the model, and leaves the clicks that matter to you.",
     facts: ["Open source, Apache-2.0", "No cloud browser, no telemetry", "No account, no sign-up", "No bill per hour"],
+  },
+  hands: {
+    title: { before: "Give your agent ", em: "hands." },
+    lead: "Reading a page is the easy part. Using one takes hands: a pointer that moves like yours, a place to be, an answer when a page asks if you are human, and pages light enough to act on fast.",
+    input: {
+      kicker: "human-like input",
+      title: { before: "Moves like you.", em: "Types like you." },
+      body: "When it clicks or types on a site, the pointer travels a curve and short text goes in key by key. At its fullest the pointer speeds up and slows down, overshoots on a long move and corrects, and the typing leaves longer gaps between words. It picks the level by itself: fullest on sign-in, payment and checkout pages, lighter on the rest.",
+      facts: [
+        ["4 to 8%", "longer than the straight line, in one arc"],
+        ["40 to 90 ms", "with the button down"],
+        ["80 characters", "key by key outside a plain search box; longer text goes in at once"],
+        ["Chrome's own input", "every event goes through it"],
+      ],
+      cmd: "turno-browser set work --humanize full",
+      cmdLead: "Fullest on every page:",
+      link: { text: "How it moves and types", path: "/docs/browser/actions#human-like-input" },
+      figure:
+        "The path of a pointer to a Submit button: one curve that passes the button a little, then comes back to it. Under it, a line of text typed key by key, with wider gaps between words.",
+      drawn: { target: "Submit", field: "Notes", typed: "ready for review", overshoot: "overshoots, then corrects", keys: "key by key" },
+    },
+    place: {
+      kicker: "stealth",
+      title: { before: "New city. New browser.", em: "Same hands." },
+      body: "Give each identity its own proxy, location, time zone and language, and pick the browser it opens in: Chrome, Brave, Edge or Chromium. Or Camoufox, a third party's build of Firefox, with everything but the location. What you set stays the same from one session to the next.",
+      facts: [
+        ["0 of 31", "Sannysoft tests failed"],
+        ["0%", "headless on CreepJS"],
+        ["16 of 16", "passed on rebrowser"],
+        ["Identical", "JA4 and HTTP/2, to plain Chrome"],
+      ],
+      cmd: "turno-browser set work --timezone Europe/Madrid",
+      cmdLead: "A time zone, for example:",
+      link: { text: "Identities and their settings", path: "/docs/browser/identities#settings-that-do-not-change" },
+      figure:
+        "Three identities, each with its orb, a city, a time zone, a language and a browser: work in Madrid on Chrome, personal in Tokyo on Brave, client in New York on Edge. The arrow of the same agent goes from one to the next.",
+      drawn: [
+        { city: "Madrid", zone: "Europe/Madrid", lang: "es-ES", browser: "Chrome" },
+        { city: "Tokyo", zone: "Asia/Tokyo", lang: "ja-JP", browser: "Brave" },
+        { city: "New York", zone: "America/New_York", lang: "en-US", browser: "Edge" },
+      ],
+      source: {
+        text: "Chrome 157, public detector pages, measured once, headed. A real site can score a visit differently",
+        link: "the fingerprint bench",
+        path: "/docs/browser/benchmarks#fingerprint-and-event-bench",
+      },
+    },
+    captcha: {
+      kicker: "captchas",
+      title: { before: "Verify you are human?", em: "It ticks the box." },
+      body: "With your consent it clicks the Turnstile or hCaptcha checkbox itself, with Chrome's own input. Consent also lets it type one-time codes and make the last click; --last-click true keeps that click yours. With your solver's address and key it answers reCAPTCHA v2, hCaptcha, Turnstile and Friendly Captcha. A block page or a \"verify it's you\" prompt comes to you, in the window.",
+      cmd: "turno-browser set work --consent full --last-click true",
+      cmdLead: "Consent, and the last click stays yours:",
+      link: { text: "Captchas, and what to weigh first", path: "/docs/browser/natural-language-and-captchas#captcha-solving" },
+      more: { text: "What consent changes", path: "/docs/browser/policy#consent" },
+      figure:
+        "A captcha widget that says Verify you are human. The agent's arrow has clicked its checkbox, which shows a check mark. Under it, the three ways a captcha ends: the checkbox clicked, a solver with your key, or you.",
+      drawn: {
+        widget: "Verify you are human",
+        routes: [
+          ["the checkbox", "clicked, with your consent"],
+          ["an image puzzle", "your solver, with your key"],
+          ["a block page", "you, in the window"],
+        ],
+      },
+    },
+    lean: {
+      kicker: "tokens and time",
+      title: { before: "Three pages.", em: "61% fewer tokens." },
+      body: "Hacker News, a GitHub repository and a Wikipedia search come to 36,959 tokens whole and 14,547 as your agent gets them. A long article? 849 tokens for its table of contents, then about 2,200 for each part it reads. And the median click on our bench went from 842 to 419 ms.",
+      link: { text: "More measurements", path: "#measured" },
+      figure:
+        "Two bars for the same three pages: whole, 36,959 tokens; as the agent gets them, 14,547, about two fifths as long. A line says a long article of 128,673 tokens opens as a table of contents of 849, then about 2,200 for each part read. Two more bars for the median click: 842 ms before and 419 ms since 0.11.0, half as long.",
+      drawn: {
+        tokens: "tokens",
+        full: "three pages, whole",
+        got: "what your agent gets",
+        article: "a long article, 128,673 tokens",
+        articleToc: "for its table of contents",
+        articlePart: "then about 2,200 for each part read",
+        click: "median click",
+        before: "before",
+        now: "since 0.11.0",
+      },
+      sources: [
+        { text: "Tokens measured 2026-11-25", link: "how it was measured", path: "/docs/browser/actions#snapshots" },
+        { text: "Click measured 2026-11-30", link: "the post about that wait", path: "/blog/the-wait-after-every-click" },
+      ],
+    },
   },
   problems: {
     title: { before: "Start from ", em: "your problem." },
@@ -839,6 +1007,7 @@ const en: LandingCopy = {
       title: "See it and steer it",
       items: [
         "The agent's cursor, drawn above the page",
+        "A notch that says what the agent is doing, with --presence visual",
         "A color on each identity's window and a light around its page",
         "Live view, pause and hand back",
         "A notification when it needs you",
@@ -853,7 +1022,7 @@ const en: LandingCopy = {
         "Up to 20 actions in one call",
         "Steps that end when the page is done",
         "Actions in plain words",
-        "Captchas, solved with your solver's key or handed to you",
+        "Captchas: the box ticked, solved with your solver's key, or handed to you",
       ],
       cmd: "turno-browser set work --settle 100ms",
     },
@@ -1088,11 +1257,18 @@ const es: LandingCopy = {
     },
     window: {
       otherTabs: ["portal.example.com", "docs.example.com"],
-      driving: "{agent} está manejando",
+      notch: {
+        read: "Leyendo la página",
+        login: ["Iniciando sesión", "el agente nunca ve la contraseña"],
+        turn: "El último clic es tuyo",
+        thinking: "Pensando",
+        done: ["Listo", "4 pasos · 6 s"],
+      },
       steps: "Pasos",
       pause: "Pausar",
       stepsNote: "Lo que escribe el agente aparece aquí como un número de caracteres.",
-      figure: "Una ventana de Chrome de la identidad {identity} en {url}, manejada por {agent}, con sus pasos listados en el panel lateral. {say}",
+      figure:
+        "Una ventana de Chrome de la identidad {identity} en {url}, manejada por {agent}. Una muesca oscura cuelga del borde superior de su página y dice: {notch}. Sus pasos están listados en el panel lateral. {say}",
     },
     moments: {
       signed: {
@@ -1112,7 +1288,7 @@ const es: LandingCopy = {
         tab: "Sign in to GitHub",
         url: "github.com/login",
         ask: "Inicia sesión en GitHub por mí",
-        say: "Sesión iniciada. Nunca vi la contraseña.",
+        say: "Iniciando sesión. Nunca veo la contraseña.",
         steps: [
           ["browser_navigate", "github.com/login"],
           ["browser_login", 'sitio "github", desde la bóveda'],
@@ -1243,6 +1419,95 @@ const es: LandingCopy = {
     paragraph:
       "turno browser es un servidor MCP en tu máquina. Maneja el Chrome, Brave o Edge que ya tienes, con un perfil con sesión iniciada por identidad. Inicia sesión con tus contraseñas, códigos y passkeys sin mostrárselos al modelo, y te deja a ti los clics que importan.",
     facts: ["Código abierto, Apache-2.0", "Sin navegador en la nube, sin telemetría", "Sin cuenta, sin registro", "Sin cobro por hora"],
+  },
+  hands: {
+    title: { before: "Dale ", em: "manos", after: " a tu agente." },
+    lead: "Leer una página es lo fácil. Para usarla hacen falta manos: un puntero que se mueve como el tuyo, un lugar donde estar, una respuesta cuando la página pregunta si eres humano y páginas ligeras para actuar rápido.",
+    input: {
+      kicker: "entrada como la de una persona",
+      title: { before: "Se mueve como tú.", em: "Escribe como tú." },
+      body: "Cuando hace clic o escribe en un sitio, el puntero recorre una curva y un texto corto entra tecla por tecla. Al máximo, el puntero acelera y frena, en un trayecto largo se pasa un poco y corrige, y la escritura deja pausas más largas entre palabras. Elige el nivel por su cuenta: al máximo en páginas de inicio de sesión, pago y compra, más ligero en el resto.",
+      facts: [
+        ["4 a 8%", "más largo que la línea recta, en un solo arco"],
+        ["40 a 90 ms", "con el botón presionado"],
+        ["80 caracteres", "tecla por tecla fuera de un cuadro de búsqueda simple; un texto más largo entra de una vez"],
+        ["La entrada de Chrome", "por ahí pasa cada evento"],
+      ],
+      cmd: "turno-browser set work --humanize full",
+      cmdLead: "Al máximo en todas las páginas:",
+      link: { text: "Cómo se mueve y escribe", path: "/docs/browser/actions#human-like-input" },
+      figure:
+        "El camino de un puntero hasta un botón Enviar: una curva que se pasa un poco del botón y vuelve a él. Debajo, una línea de texto escrita tecla por tecla, con espacios más anchos entre palabras.",
+      drawn: { target: "Enviar", field: "Notas", typed: "listo para revisar", overshoot: "se pasa y corrige", keys: "tecla por tecla" },
+    },
+    place: {
+      kicker: "stealth",
+      title: { before: "Otra ciudad. Otro navegador.", em: "Las mismas manos." },
+      body: "Dale a cada identidad su propio proxy, ubicación, zona horaria e idioma, y elige el navegador en el que abre: Chrome, Brave, Edge o Chromium. O Camoufox, una compilación de Firefox hecha por terceros, con todo menos la ubicación. Lo que configuras se mantiene igual de una sesión a la siguiente.",
+      facts: [
+        ["0 de 31", "pruebas fallidas en Sannysoft"],
+        ["0%", "headless en CreepJS"],
+        ["16 de 16", "superadas en rebrowser"],
+        ["Idénticos", "JA4 y HTTP/2, a los de un Chrome normal"],
+      ],
+      cmd: "turno-browser set work --timezone Europe/Madrid",
+      cmdLead: "Una zona horaria, por ejemplo:",
+      link: { text: "Las identidades y sus ajustes", path: "/docs/browser/identities#settings-that-do-not-change" },
+      figure:
+        "Tres identidades, cada una con su orbe, una ciudad, una zona horaria, un idioma y un navegador: work en Madrid con Chrome, personal en Tokio con Brave, client en Nueva York con Edge. La flecha del mismo agente pasa de una a la siguiente.",
+      drawn: [
+        { city: "Madrid", zone: "Europe/Madrid", lang: "es-ES", browser: "Chrome" },
+        { city: "Tokio", zone: "Asia/Tokyo", lang: "ja-JP", browser: "Brave" },
+        { city: "Nueva York", zone: "America/New_York", lang: "en-US", browser: "Edge" },
+      ],
+      source: {
+        text: "Chrome 157, páginas públicas de detección, medido una vez, con ventana. Un sitio real puede evaluar una visita de otra forma",
+        link: "la medición de huella del navegador",
+        path: "/docs/browser/benchmarks#fingerprint-and-event-bench",
+      },
+    },
+    captcha: {
+      kicker: "captchas",
+      title: { before: "«Verifica que eres humano».", em: "Tu agente marca la casilla." },
+      body: "Con tu consentimiento, tu agente marca él mismo la casilla de Turnstile o hCaptcha, con la entrada propia de Chrome. El consentimiento también le deja escribir códigos de un solo uso y dar el último clic; con --last-click true ese clic sigue siendo tuyo. Con la dirección y la clave de tu solver responde reCAPTCHA v2, hCaptcha, Turnstile y Friendly Captcha. Una página de bloqueo o un aviso de «verifica que eres tú» te llega a ti, en la ventana.",
+      cmd: "turno-browser set work --consent full --last-click true",
+      cmdLead: "Consentimiento, y el último clic sigue siendo tuyo:",
+      link: { text: "Captchas, y qué considerar antes", path: "/docs/browser/natural-language-and-captchas#captcha-solving" },
+      more: { text: "Qué cambia el consentimiento", path: "/docs/browser/policy#consent" },
+      figure:
+        "Un widget de captcha que dice Verifica que eres humano. La flecha del agente hizo clic en su casilla, que muestra una marca. Debajo, las tres formas en que termina un captcha: la casilla marcada, un solver con tu clave, o tú.",
+      drawn: {
+        widget: "Verifica que eres humano",
+        routes: [
+          ["la casilla", "marcada, con tu consentimiento"],
+          ["un reto de imágenes", "tu solver, con tu clave"],
+          ["una página de bloqueo", "tú, en la ventana"],
+        ],
+      },
+    },
+    lean: {
+      kicker: "tokens y tiempo",
+      title: { before: "Tres páginas.", em: "61% menos tokens." },
+      body: "Las páginas de Hacker News, un repositorio de GitHub y una búsqueda en Wikipedia suman 36,959 tokens enteras, y 14,547 como las recibe tu agente. ¿Un artículo largo? 849 tokens por su índice y luego unos 2,200 por cada parte que lee. Y en nuestras mediciones la mediana de un clic pasó de 842 a 419 ms.",
+      link: { text: "Más mediciones", path: "#measured" },
+      figure:
+        "Dos barras para las mismas tres páginas: enteras, 36,959 tokens; como las recibe el agente, 14,547, unas dos quintas partes del largo. Una línea dice que un artículo largo de 128,673 tokens se abre como un índice de 849, y luego unos 2,200 por cada parte leída. Otras dos barras para la mediana de un clic: 842 ms antes y 419 ms desde la 0.11.0, la mitad del largo.",
+      drawn: {
+        tokens: "tokens",
+        full: "tres páginas, enteras",
+        got: "lo que recibe tu agente",
+        article: "un artículo largo, 128,673 tokens",
+        articleToc: "por su índice",
+        articlePart: "luego unos 2,200 por cada parte leída",
+        click: "mediana de un clic",
+        before: "antes",
+        now: "desde la 0.11.0",
+      },
+      sources: [
+        { text: "Tokens medidos el 2026-11-25", link: "cómo se midió", path: "/docs/browser/actions#snapshots" },
+        { text: "Clic medido el 2026-11-30", link: "el artículo sobre esa espera", path: "/blog/the-wait-after-every-click" },
+      ],
+    },
   },
   problems: {
     title: { before: "Empieza por ", em: "tu problema." },
@@ -1544,6 +1809,7 @@ const es: LandingCopy = {
       title: "Míralo y guíalo",
       items: [
         "El cursor del agente, dibujado encima de la página",
+        "Una muesca que dice qué está haciendo el agente, con --presence visual",
         "Un color en la ventana de cada identidad y una luz alrededor de su página",
         "Vista en vivo, pausar y devolver el control",
         "Una notificación cuando te necesita",
@@ -1558,7 +1824,7 @@ const es: LandingCopy = {
         "Hasta 20 acciones en una llamada",
         "Pasos que terminan cuando la página acabó",
         "Acciones en lenguaje natural",
-        "Captchas resueltos con la clave de tu servicio, o que pasan a ti",
+        "Captchas: marca la casilla, los resuelve tu solver con tu clave, o te llegan a ti",
       ],
       cmd: "turno-browser set work --settle 100ms",
     },

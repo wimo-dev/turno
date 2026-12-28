@@ -1,0 +1,899 @@
+/* "Give your agent hands": four panels after the pitch, each a drawing over its words. The
+   drawings loop in CSS and rest, without animation, on the whole drawing (reduced motion). */
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+  padding: 20px 0 80px;
+}
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 760px;
+}
+.title {
+  margin: 0;
+  font: 400 clamp(40px, 5.4cqw, 68px) / 1.02 var(--serif);
+  letter-spacing: -0.02em;
+}
+.title > em {
+  display: inline-block;
+  color: var(--at);
+}
+.lead {
+  margin: 0;
+  color: var(--muted);
+  font-size: 17px;
+}
+
+.bento {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  grid-column: span 6;
+  gap: 18px;
+  min-width: 0;
+  padding: 22px;
+  box-sizing: border-box;
+  border-radius: 26px;
+  background: var(--glass);
+  box-shadow:
+    inset 0 1px 0 var(--sheen),
+    inset 0 0 0 1px var(--line);
+}
+.words {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.kicker {
+  color: var(--at);
+  font: 500 12.5px/1 var(--mono);
+}
+.name {
+  margin: 0;
+  font: 400 clamp(28px, 2.9cqw, 38px) / 1.06 var(--serif);
+  letter-spacing: -0.015em;
+}
+.name > span,
+.name > em {
+  display: block;
+}
+.name > em {
+  color: var(--at);
+}
+.body {
+  margin: 0;
+  max-width: 54ch;
+  color: var(--muted);
+  font-size: 15.5px;
+  line-height: 1.5;
+}
+/* Figures under the words: two to a row, each over what it counts. */
+.facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 20px;
+  margin: 6px 0 2px;
+  padding: 16px 0 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+.facts > li {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+.facts b {
+  font: 400 25px/1.05 var(--serif);
+  letter-spacing: -0.012em;
+}
+.facts span {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+.source {
+  margin: 0;
+  max-width: 62ch;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.source a {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 3px;
+}
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 18px;
+  margin-top: auto;
+}
+/* The command, under the line that says what it does. */
+.run {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  margin: 0;
+}
+.cmdLead {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+/* A command too long for its panel breaks before a flag, and its second line hangs under the
+   first word. */
+.cmd {
+  padding-left: 2ch;
+  color: var(--muted);
+  font: 400 12.5px/1.5 var(--mono);
+  text-indent: -2ch;
+}
+.cmd::before {
+  content: "$ ";
+  opacity: 0.6;
+}
+.cmd > span {
+  display: inline-block;
+  text-indent: 0;
+  white-space: pre;
+}
+/* Links take the landing's own style (shell.module.css). */
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 18px;
+  margin: 0 0 0 auto;
+  text-align: right;
+}
+.link {
+  font: 500 14.5px/1.4 var(--sans);
+}
+
+/* The drawing at the top of a panel. All four are as tall, so the words of a row start level. */
+.fig {
+  position: relative;
+  min-height: 292px;
+  padding: 18px;
+  box-sizing: border-box;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--a) 8%, var(--chip));
+  overflow: hidden;
+}
+
+/* The agent's arrow with its name, as the page shows it. Its tip is at its top left corner. */
+.arrow {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
+.arrow svg {
+  display: block;
+  filter: drop-shadow(0 2px 4px rgba(10, 6, 32, 0.28));
+}
+.arrow path {
+  transition: fill 0.6s ease;
+}
+/* The name hangs under the arrow, so it stays clear of what the tip points at. */
+.arrowName {
+  position: absolute;
+  left: 12px;
+  top: 20px;
+  padding: 4px 8px;
+  border-radius: 4px 10px 10px 10px;
+  background: var(--a);
+  color: #fff;
+  font: 500 11px/1 var(--sans);
+  white-space: nowrap;
+  transition: background 0.6s ease;
+}
+
+/* Input: a line typed key by key, then the pointer's curve to the button. One round is 7 s: the
+   keys go in, the pointer travels, passes the button, comes back and presses, the field clears. */
+.input {
+  display: grid;
+  gap: 18px;
+  align-content: center;
+}
+.move {
+  position: relative;
+  height: 156px;
+}
+.path {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.path path {
+  stroke: color-mix(in srgb, var(--ink) 40%, transparent);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-dasharray: 1 6;
+  vector-effect: non-scaling-stroke;
+}
+/* Past the button and back: a short stroke from the target to where the pointer turned. It is
+   as long at every width and leaves the button on its right, so the arrow at rest never hides it. */
+.overshoot {
+  position: absolute;
+  left: 66.67%;
+  top: 34.67%;
+  width: 44px;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 1px;
+  background: var(--at);
+  transform-origin: 0 50%;
+  rotate: 12deg;
+}
+.overshoot::after {
+  content: "";
+  position: absolute;
+  right: -4px;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--a) 8%, var(--chip));
+  box-shadow: inset 0 0 0 2px var(--at);
+}
+.from {
+  position: absolute;
+  left: 6.67%;
+  top: 78.67%;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ink) 45%, transparent);
+}
+.target {
+  position: absolute;
+  left: 66.67%;
+  top: 34.67%;
+  translate: -76% -62%;
+  padding: 11px 20px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--page);
+  font: 500 13.5px/1 var(--sans);
+  white-space: nowrap;
+}
+.target::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 14px;
+  box-shadow: 0 0 0 2px var(--at);
+  opacity: 0;
+  animation: press 7s linear infinite;
+}
+@keyframes press {
+  0%,
+  64% {
+    opacity: 0;
+    scale: 0.94;
+  }
+  66% {
+    opacity: 1;
+    scale: 1;
+  }
+  74%,
+  100% {
+    opacity: 0;
+    scale: 1.08;
+  }
+}
+/* The legend sits over the overshoot, at the top: no part of the path or of the arrow's name
+   comes that high at any width. */
+.over {
+  position: absolute;
+  right: 0;
+  top: 0;
+  color: var(--muted);
+  font: 400 11px/1.3 var(--mono);
+}
+.over::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  height: 2px;
+  margin-right: 7px;
+  border-radius: 1px;
+  background: var(--at);
+  vertical-align: middle;
+}
+.moveArrow {
+  left: 66.67%;
+  top: 34.67%;
+  animation: glide 7s linear infinite;
+}
+/* The curve of the drawing (M24 118 C84 18 176 8 240 52 in 360 by 150), an eighth at a time,
+   slow at both ends; then past the button to the end of the overshoot, a rest, and back to it. */
+@keyframes glide {
+  0% {
+    left: 6.67%;
+    top: 78.67%;
+    opacity: 0;
+  }
+  5%,
+  34% {
+    left: 6.67%;
+    top: 78.67%;
+    opacity: 1;
+  }
+  38.4% {
+    left: 13.3%;
+    top: 56.4%;
+  }
+  40.8% {
+    left: 20.6%;
+    top: 39.5%;
+  }
+  42.8% {
+    left: 28.3%;
+    top: 27.7%;
+  }
+  44.3% {
+    left: 36.25%;
+    top: 20.7%;
+  }
+  45.9% {
+    left: 44.25%;
+    top: 18.1%;
+  }
+  47.6% {
+    left: 52.1%;
+    top: 19.8%;
+  }
+  49.8% {
+    left: 59.7%;
+    top: 25.4%;
+  }
+  52.9% {
+    left: 66.67%;
+    top: 34.67%;
+  }
+  56%,
+  59% {
+    left: calc(66.67% + 43px);
+    top: calc(34.67% + 9px);
+    animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1);
+  }
+  63%,
+  90% {
+    left: 66.67%;
+    top: 34.67%;
+    opacity: 1;
+  }
+  96%,
+  100% {
+    left: 66.67%;
+    top: 34.67%;
+    opacity: 0;
+  }
+}
+
+/* The field on the left, the rhythm of its keys on the right (under it on a narrow panel). */
+.type {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  align-items: end;
+  gap: 12px 24px;
+  min-width: 0;
+}
+.typeField,
+.rhythm {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.fieldName {
+  color: var(--muted);
+  font: 500 11.5px/1 var(--sans);
+}
+.field {
+  display: flex;
+  align-items: center;
+  height: 42px;
+  padding: 0 13px;
+  border-radius: 10px;
+  background: var(--win);
+  box-shadow:
+    inset 0 0 0 1.5px var(--a),
+    0 0 0 4px color-mix(in srgb, var(--a) 16%, transparent);
+  font: 400 14.5px/1.5 var(--sans);
+  white-space: nowrap;
+  overflow: hidden;
+}
+/* A key takes its place when it is typed (each has its own time, --key-at) and the line clears as
+   one after the press. */
+.typed {
+  display: flex;
+  max-width: 100%;
+  overflow: hidden;
+  animation: clear 7s linear infinite;
+}
+@keyframes clear {
+  0%,
+  68% {
+    max-width: 100%;
+  }
+  68.01%,
+  100% {
+    max-width: 0;
+  }
+}
+.key {
+  flex: none;
+  max-width: 1.4em;
+  overflow: hidden;
+  animation: key 7s linear infinite;
+  animation-delay: calc(var(--key-at) - 7s);
+}
+@keyframes key {
+  0%,
+  66% {
+    max-width: 1.4em;
+  }
+  66.01%,
+  100% {
+    max-width: 0;
+  }
+}
+.caret {
+  flex: none;
+  margin-left: 1px;
+  color: var(--at);
+}
+/* The rhythm of the line: one mark per key, placed at its time. */
+.ticks {
+  position: relative;
+  display: block;
+  height: 12px;
+  margin: 2px 2px 0;
+}
+.tick {
+  position: absolute;
+  left: calc((100% - 2px) * var(--f));
+  bottom: 0;
+  width: 2px;
+  height: 10px;
+  border-radius: 1px;
+  background: var(--at);
+  animation: tick 7s linear infinite;
+  animation-delay: calc(var(--key-at) - 7s);
+}
+@keyframes tick {
+  0% {
+    opacity: 1;
+    height: 12px;
+  }
+  3%,
+  66% {
+    opacity: 1;
+    height: 10px;
+  }
+  66.01%,
+  100% {
+    opacity: 0.2;
+    height: 10px;
+  }
+}
+.tag {
+  color: var(--muted);
+  font: 400 11px/1.3 var(--mono);
+}
+
+/* A place per identity: three rows, each in its own colors, and one arrow that visits them. One
+   round is 6 s, 2 s a row. */
+.place {
+  /* The height of a row, how far the arrow's tip is from the right edge, and how far under the
+     middle of a row: together they put the tip on the row's browser at every width. */
+  --row: 62px;
+  --tip-x: 66px;
+  --tip-y: 8px;
+  display: grid;
+  grid-auto-rows: minmax(var(--row), auto);
+  gap: 8px;
+  align-content: center;
+}
+.where {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "orb top chip"
+    "orb zone chip";
+  align-items: center;
+  gap: 3px 11px;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--win);
+  box-shadow:
+    inset 0 0 0 1px var(--line),
+    0 0 0 0 transparent;
+  animation: here 6s linear infinite;
+  animation-delay: calc(var(--n) * 2s - 6s);
+}
+@keyframes here {
+  0%,
+  26% {
+    box-shadow:
+      inset 0 0 0 1.5px var(--at),
+      0 8px 20px -10px color-mix(in srgb, var(--a) 70%, transparent);
+  }
+  31%,
+  100% {
+    box-shadow:
+      inset 0 0 0 1px var(--line),
+      0 0 0 0 transparent;
+  }
+}
+/* At rest the arrow is on the first row, so that row is the one lit. */
+.where:first-child {
+  box-shadow:
+    inset 0 0 0 1.5px var(--at),
+    0 8px 20px -10px color-mix(in srgb, var(--a) 70%, transparent);
+}
+.whereOrb {
+  grid-area: orb;
+}
+.whereTop {
+  grid-area: top;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  align-self: end;
+  gap: 2px 8px;
+  min-width: 0;
+}
+.city {
+  font: 600 14.5px/1.2 var(--sans);
+  white-space: nowrap;
+}
+.whereId {
+  color: var(--at);
+  font: 500 11px/1.2 var(--mono);
+}
+.zone {
+  grid-area: zone;
+  display: flex;
+  flex-wrap: wrap;
+  align-self: start;
+  gap: 0 9px;
+  min-width: 0;
+  color: var(--muted);
+  font: 400 11px/1.35 var(--mono);
+}
+.zone > :last-child {
+  color: color-mix(in srgb, var(--ink) 72%, transparent);
+}
+.browser {
+  grid-area: chip;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px 5px 6px;
+  border-radius: 999px;
+  background: var(--chip);
+  font: 500 11.5px/1 var(--sans);
+}
+.browser img {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+/* The rows are as tall and centered in the drawing, so the tip is placed from the middle of the
+   drawing and from its right edge, where the browsers line up. */
+.placeArrow {
+  left: calc(100% - var(--tip-x));
+  top: calc(50% + var(--tip-y) - var(--row) - 8px);
+  animation: visit 6s cubic-bezier(0.3, 0, 0.2, 1) infinite;
+}
+.placeArrow .arrowName {
+  left: -14px;
+  top: 21px;
+  border-radius: 10px;
+}
+@keyframes visit {
+  0%,
+  27% {
+    top: calc(50% + var(--tip-y) - var(--row) - 8px);
+  }
+  33.3%,
+  60% {
+    top: calc(50% + var(--tip-y));
+  }
+  66.6%,
+  93% {
+    top: calc(50% + var(--tip-y) + var(--row) + 8px);
+  }
+  100% {
+    top: calc(50% + var(--tip-y) - var(--row) - 8px);
+  }
+}
+
+/* The captcha: a checkbox the arrow comes to and clicks, and the three ways a captcha ends. One
+   round is 6 s. */
+.captcha {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 26px;
+}
+.widget {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(100%, 310px);
+  padding: 15px 16px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  background: var(--win);
+  box-shadow:
+    inset 0 0 0 1px var(--line),
+    0 14px 26px -20px rgba(10, 6, 32, 0.55);
+}
+.checkbox {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--ok) 15%, var(--win));
+  box-shadow: inset 0 0 0 2px var(--ok);
+  animation: box 6s linear infinite;
+}
+@keyframes box {
+  0%,
+  40% {
+    background: var(--win);
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ink) 34%, transparent);
+  }
+  45%,
+  94% {
+    background: color-mix(in srgb, var(--ok) 15%, var(--win));
+    box-shadow: inset 0 0 0 2px var(--ok);
+  }
+  100% {
+    background: var(--win);
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ink) 34%, transparent);
+  }
+}
+.checkbox path {
+  stroke: var(--ok);
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: check 6s linear infinite;
+}
+@keyframes check {
+  0%,
+  42% {
+    stroke-dashoffset: 1;
+    opacity: 1;
+  }
+  52%,
+  94% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+.widgetText {
+  flex: 1;
+  min-width: 0;
+  font: 500 14px/1.25 var(--sans);
+}
+.widgetMark {
+  flex: none;
+  display: grid;
+  gap: 3px;
+  justify-items: end;
+  width: 30px;
+}
+.widgetMark i {
+  height: 3px;
+  width: 100%;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
+}
+.widgetMark i:nth-child(2) {
+  width: 70%;
+}
+.widgetMark i:nth-child(3) {
+  width: 45%;
+}
+/* The tip is placed from the bottom of the widget: on the checkbox, with the name over the
+   widget's bottom edge, under its words however many lines they take. It comes in along that
+   edge from the right, inside the widget, so it never passes over the routes. */
+.captchaArrow {
+  left: 32px;
+  top: calc(100% - 26px);
+  animation: toBox 6s linear infinite;
+}
+.captchaArrow .arrowName {
+  top: 22px;
+}
+@keyframes toBox {
+  0% {
+    left: calc(100% - 96px);
+    opacity: 0;
+  }
+  6% {
+    left: calc(100% - 96px);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.45, 0, 0.15, 1);
+  }
+  36%,
+  94% {
+    left: 32px;
+    opacity: 1;
+  }
+  100% {
+    left: 32px;
+    opacity: 0;
+  }
+}
+.routes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 8px;
+}
+.route {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--win) 70%, transparent);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 12px;
+  line-height: 1.3;
+}
+.route b {
+  font-weight: 600;
+}
+.route span {
+  color: var(--muted);
+}
+.route[data-on] {
+  background: var(--win);
+  box-shadow: inset 0 0 0 1.5px var(--at);
+}
+
+/* Tokens and time: two pairs of bars to the same scale, and the long article between them. The
+   bars grow when the drawing scrolls in (the "time" drawing of landing-motion.ts). */
+.lean {
+  display: grid;
+  align-content: center;
+  gap: 13px;
+}
+.meter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "n v"
+    "t t";
+  align-items: baseline;
+  gap: 6px 12px;
+}
+.meterName {
+  grid-area: n;
+  color: var(--muted);
+  font: 500 12.5px/1.25 var(--sans);
+}
+.meterValue {
+  grid-area: v;
+  color: var(--muted);
+  font: 500 12.5px/1 var(--mono);
+  white-space: nowrap;
+}
+.meter[data-now] .meterName,
+.meter[data-now] .meterValue {
+  color: var(--ink);
+}
+.track {
+  grid-area: t;
+  display: block;
+  height: 10px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  overflow: hidden;
+}
+.track i {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+}
+.track i[data-k="was"] {
+  background: color-mix(in srgb, var(--ink) 32%, transparent);
+}
+.track i[data-k="now"] {
+  background: linear-gradient(90deg, var(--a), var(--a2));
+}
+.article {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 11px 0;
+  border-block: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.3;
+}
+.article b {
+  color: var(--at);
+  font: 400 36px/0.9 var(--serif);
+  letter-spacing: -0.02em;
+}
+
+@container (max-width: 760px) {
+  .bento > * {
+    grid-column: 1 / -1 !important;
+  }
+}
+/* On a phone the name of the pointer's arrow moves left, to stay in the drawing past the button,
+   and a row of places is taller: its time zone and language go under the browser. */
+@container (max-width: 520px) {
+  .section {
+    padding-bottom: 60px;
+  }
+  .card {
+    padding: 18px;
+  }
+  .fig {
+    padding: 14px;
+  }
+  .moveArrow .arrowName {
+    left: -16px;
+    top: 22px;
+    border-radius: 10px;
+  }
+  /* The time zone and the language take the whole row, under the browser. */
+  .where {
+    grid-template-areas:
+      "orb top chip"
+      "orb zone zone";
+  }
+  .place {
+    --row: 78px;
+    --tip-x: 58px;
+    --tip-y: -8px;
+  }
+}
+/* On the narrowest phones the language goes under the time zone in every row, so the rows stay
+   as tall as each other and the arrow's name has room beside them. */
+@container (max-width: 360px) {
+  .place {
+    --row: 90px;
+    --tip-x: 50px;
+  }
+  .zone {
+    flex-direction: column;
+  }
+  .placeArrow .arrowName {
+    left: -16px;
+  }
+}

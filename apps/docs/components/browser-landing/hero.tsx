@@ -5,7 +5,17 @@ import { prefersReducedMotion } from "@/components/brand/ease";
 import { Orb } from "@/components/brand/orb";
 import { AnimatedWordmark } from "@/components/brand/wordmark-motion";
 import type { HeroCopy } from "./copy";
-import { AGENT_OF, CURSOR_AT, IDENTITIES, MOMENTS, type MomentId, STEP_KINDS } from "./data";
+import {
+  AGENT_OF,
+  ARROW_OF,
+  CURSOR_AT,
+  IDENTITIES,
+  MOMENTS,
+  type MomentId,
+  NOTCH_OF,
+  type NotchKind,
+  STEP_KINDS,
+} from "./data";
 import { fill } from "./fill";
 import s from "./hero.module.css";
 import { changeMoment, type HeroParts } from "./hero-motion";
@@ -17,7 +27,8 @@ import { useCopy } from "./use-copy";
 /*
  * The hero: the line, the wordmark, and a browser window in orbit that plays five moments of an
  * agent at work (signed in, the vault, the last click, tabs, replay), with the small windows of
- * the other moments around it, the agent's cursor, its steps and what it says. Under the window:
+ * the other moments around it, the agent's cursor, the notch that hangs from the top of the page
+ * and says what the agent does, its steps and what it says. Under the window:
  * the moments as tabs, the identity dial (its palette colors the whole page), the install command
  * and the docs. The opening plays in CSS (hero.module.css); a change of moment is hero-motion.ts.
  * The moments move on by themselves every 3.9 s until the reader picks one, and wait while the
@@ -152,6 +163,7 @@ export function Hero({ copy: t, docsHref, platforms }: HeroProps) {
   const agent = AGENT_OF[identity];
   const kinds = STEP_KINDS[shown];
   const [cx, cy] = CURSOR_AT[shown];
+  const notch = NOTCH_OF[shown];
 
   return (
     <section
@@ -215,7 +227,15 @@ export function Hero({ copy: t, docsHref, platforms }: HeroProps) {
           ))}
 
           <div ref={win} className={s.win} {...tabs.panel(moment)} tabIndex={0}>
-            <p className="tb-sr">{fill(t.window.figure, { identity, url: now.url, agent, say: now.say })}</p>
+            <p className="tb-sr">
+              {fill(t.window.figure, {
+                identity,
+                url: now.url,
+                agent,
+                say: now.say,
+                notch: notchWords(notch, t.window.notch),
+              })}
+            </p>
 
             <div aria-hidden="true" className={s.tabbar}>
               <span className={s.lights}>
@@ -261,21 +281,19 @@ export function Hero({ copy: t, docsHref, platforms }: HeroProps) {
                 </svg>
                 <span className={s.ellipsis}>{now.url}</span>
               </span>
-              <span className={`${s.driving} ${s.wide}`}>
-                <i className={s.live} />
-                {fill(t.window.driving, { agent })}
-              </span>
             </div>
 
             <div aria-hidden="true" className={s.body}>
               <div className={s.pane}>
                 <Scene moment={shown} scenes={t.scenes} identity={identity} />
-                <div ref={cursor} className={s.cursor} style={{ left: cx, top: cy }}>
+                <Notch key={notch} kind={notch} t={t.window.notch} />
+                {/* Never so far right that the window's edge cuts the arrow's name. */}
+                <div ref={cursor} className={s.cursor} style={{ left: `min(${cx}, calc(100% - 84px))`, top: cy }}>
                   <i className={s.ping} />
                   <svg width="20" height="22" viewBox="0 0 20 22">
                     <path d="M2 2l5.2 16.5 3.1-6.6 6.9-2.6L2 2Z" fill="var(--a)" stroke="#fff" strokeWidth="1.6" strokeLinejoin="round" />
                   </svg>
-                  <span className={s.cursorName}>{agent}</span>
+                  <span className={s.cursorName}>{ARROW_OF[identity]}</span>
                 </div>
               </div>
 
@@ -353,6 +371,70 @@ export function Hero({ copy: t, docsHref, platforms }: HeroProps) {
         {platforms}
       </p>
     </section>
+  );
+}
+
+type NotchCopy = HeroCopy["window"]["notch"];
+
+/** What the notch says in a moment, as one line of text. */
+function notchWords(kind: NotchKind, t: NotchCopy): string {
+  switch (kind) {
+    case "read":
+      return t.read;
+    case "login":
+      return t.login.join(" · ");
+    case "turn":
+      return t.turn;
+    case "thinking":
+      return t.thinking;
+    case "done":
+      return t.done.join(" · ");
+  }
+}
+
+/**
+ * The notch of the agent's presence, as the product draws it: a dark element that hangs from the
+ * top edge of the page, with the identity's orb (a padlock during a sign-in, a sun orb when the
+ * step is the person's, a check mark once a run has ended), what the agent does, and a rim in the
+ * identity's colors.
+ */
+function Notch({ kind, t }: { kind: NotchKind; t: NotchCopy }) {
+  const [main, rest]: [string, string?] =
+    kind === "login" ? t.login : kind === "done" ? t.done : [notchWords(kind, t)];
+  return (
+    <span className={s.notch} data-k={kind}>
+      <span className={s.notchRow}>
+        {kind === "login" ? (
+          <svg className={s.notchLock} viewBox="0 0 14 14" fill="none">
+            <rect x="2.5" y="6" width="9" height="6.5" rx="1.6" fill="currentColor" />
+            <path d="M4.5 6V4.4a2.5 2.5 0 0 1 5 0V6" stroke="currentColor" strokeWidth="1.5" />
+          </svg>
+        ) : kind === "done" ? (
+          <svg className={s.notchCheck} viewBox="0 0 16 16" fill="none">
+            <path d="M3.5 8.5l3 3 6-7" stroke="currentColor" />
+          </svg>
+        ) : (
+          <i className={s.notchOrb} />
+        )}
+        <b>{main}</b>
+        {rest ? <em className={kind === "login" ? s.wide : undefined}>{rest}</em> : null}
+        {kind === "read" ? (
+          <span className={s.notchBars}>
+            <i />
+            <i />
+            <i />
+          </span>
+        ) : null}
+        {kind === "thinking" ? (
+          <span className={s.notchDots}>
+            <i />
+            <i />
+            <i />
+          </span>
+        ) : null}
+      </span>
+      <i className={s.notchRim} />
+    </span>
   );
 }
 
