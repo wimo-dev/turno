@@ -91,7 +91,7 @@ export function Cover({ page, kind, children }: { page: PostPage; kind: CoverKin
               <span className="b-cov-box" />
               <span className="b-cov-box b-cov-box-at" />
               <svg className="b-cov-cursor" width="30" height="30" viewBox="0 0 24 24">
-                <path d="M5 3l14 7.5-6.2 1.7L10.4 19z" fill="#fff" stroke="#15141d" strokeWidth="1.4" strokeLinejoin="round" />
+                <path d="M5 3l14 7.5-6.2 1.7L10.4 19z" fill="#fff" stroke="#0d0d10" strokeWidth="1.4" strokeLinejoin="round" />
               </svg>
             </>
           )}

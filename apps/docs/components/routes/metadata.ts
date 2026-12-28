@@ -37,8 +37,8 @@ export function rootMetadata(lang: string): Metadata {
 /** The browser's own chrome takes the page color of each theme (app/global.css: --page). */
 export const rootViewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#0b0b12" },
+    { media: "(prefers-color-scheme: light)", color: "#f4f4f3" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b0b0e" },
   ],
 };
 

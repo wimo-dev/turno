@@ -5,20 +5,15 @@
  * two machines in box.module.css, which is its own container (`.ship`).
  */
 
-/* Where the landing differs from the docs: a light code block, a lighter glass in light and a
-   deeper one in dark. */
+/* The landing's own radii: a card and a window round less on a narrow shell. */
 .shell {
   container-type: inline-size;
-  --glass: rgba(255, 255, 255, 0.7);
-  --code: #f5f4f9;
-  --codeink: var(--ink);
-  --codemut: var(--muted);
+  --r-card: clamp(22px, 5cqw, 32px);
+  --r-win: clamp(16px, 4cqw, 26px);
 }
+/* On the night page a code block inside a card is a well, darker than the card. */
 :global(.dark) .shell {
-  --glass: rgba(28, 26, 44, 0.62);
-  --code: #14131e;
-  --codeink: #e9eaf2;
-  --codemut: #8a8ea1;
+  --code: #0b0b0e;
 }
 
 .page {
@@ -51,47 +46,6 @@
   scroll-margin-top: calc(var(--tb-header-h) + 24px);
 }
 
-/* The light behind the page: three washes of the identity, the first one drifting (tb-veil).
-   The first one is placed in pixels from the top of the page. A percentage there is a share of
-   the whole page's height, so the wash moved up as the page grew and its lower edge showed as a
-   line across the hero. The warm light ends inside the box, and the violet one is cut only by
-   the box's top and left edges, which stay off the page, so no edge of it can show. */
-.page .veil {
-  inset: -120px -10% auto -10%;
-  height: 1020px;
-  opacity: 1;
-  background:
-    radial-gradient(30% 390px at 60% 371px, color-mix(in srgb, var(--a3) 30%, transparent), transparent 70%),
-    radial-gradient(38% 600px at 18% -139px, color-mix(in srgb, var(--a2) 30%, transparent), transparent 70%);
-}
-/* On a narrow shell 30% of the width is a thin column, so the warm light keeps a width of its own. */
-@container (max-width: 780px) {
-  .page .veil {
-    background:
-      radial-gradient(280px 390px at 60% 371px, color-mix(in srgb, var(--a3) 30%, transparent), transparent 70%),
-      radial-gradient(38% 600px at 18% -139px, color-mix(in srgb, var(--a2) 30%, transparent), transparent 70%);
-  }
-}
-.veil2,
-.veil3 {
-  position: absolute;
-  height: 1500px;
-  pointer-events: none;
-  transition: background 0.6s ease;
-}
-.veil2 {
-  inset: 34% -10% auto -10%;
-  background:
-    radial-gradient(34% 34% at 84% 30%, color-mix(in srgb, var(--a2) 22%, transparent), transparent 70%),
-    radial-gradient(36% 38% at 10% 70%, color-mix(in srgb, var(--a) 20%, transparent), transparent 70%);
-}
-.veil3 {
-  inset: auto -10% 0 -10%;
-  background:
-    radial-gradient(40% 36% at 24% 34%, color-mix(in srgb, var(--a3) 24%, transparent), transparent 70%),
-    radial-gradient(44% 40% at 62% 78%, color-mix(in srgb, var(--a) 26%, transparent), transparent 70%);
-}
-
 /* The site header is in the flow above, so the hero starts 12 px under it. */
 .main {
   position: relative;
@@ -101,7 +55,7 @@
 }
 
 /* On paper every part the scroll reveals is whole: landing-motion.ts hides these with inline
-   opacity, translate and scale until they scroll into view. */
+   opacity, translate, scale and blur until they scroll into view. */
 @media print {
   .page [data-reveal="hd"],
   .page [data-reveal="hd"] em,
@@ -112,6 +66,7 @@
     opacity: 1 !important;
     translate: none !important;
     scale: none !important;
+    filter: none !important;
   }
 }
 

@@ -7,9 +7,9 @@ import { LandingStateProvider, useLanding } from "./state";
 
 /**
  * The frame of the landing: the shared state, the element that carries the identity of the dial
- * (data-id, so the whole page takes its palette), the landing's own tokens, the drifting light
- * behind the page and the main element. Sections are passed as children and may be server
- * components.
+ * (data-id, so the whole page takes its palette), the landing's own tokens and the main element.
+ * The page has no light of its own: the hero brings its own, around its window. Sections are
+ * passed as children and may be server components.
  */
 export function LandingShell({ children }: { children: ReactNode }) {
   return (
@@ -26,9 +26,6 @@ function Frame({ children }: { children: ReactNode }) {
   return (
     <div className={s.shell} data-id={identity}>
       <div ref={root} className={s.page}>
-        <div aria-hidden="true" className={`tb-veil ${s.veil}`} />
-        <div aria-hidden="true" className={s.veil2} />
-        <div aria-hidden="true" className={s.veil3} />
         <main id="top" className={s.main}>
           {children}
         </main>

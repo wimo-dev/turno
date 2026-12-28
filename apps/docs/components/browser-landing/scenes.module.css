@@ -145,7 +145,7 @@
 }
 .tagA {
   background: color-mix(in srgb, var(--a) 13%, var(--win));
-  color: var(--at);
+  color: color-mix(in srgb, var(--at) 88%, var(--ink));
 }
 .tagM {
   background: var(--chip);
@@ -305,6 +305,6 @@
   padding: 3px 8px;
   border-radius: 6px;
   background: color-mix(in srgb, var(--a) 13%, var(--win));
-  color: var(--at);
+  color: color-mix(in srgb, var(--at) 88%, var(--ink));
   font-size: 12px;
 }

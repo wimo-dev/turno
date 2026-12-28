@@ -18,20 +18,35 @@
   --client-a2: #f0457e;
   --client-a3: #ffc94d;
 
-  --page: #fff;
-  --ink: #15141d;
-  --muted: #5f5b6e;
-  --line: rgba(21, 20, 29, 0.1);
-  --chip: rgba(21, 20, 29, 0.05);
+  /* Paper and what sits on it: the page is paper, a card or a window is white on it, a field
+     inside a card takes the soft fill. Ink for titles and text, the reading gray for the rest. */
+  --page: #f4f4f3;
+  --card: #fff;
+  --soft: #efefee;
+  --ink: #0d0d10;
+  --muted: #5f5f68;
+  --line: rgba(13, 13, 16, 0.1);
+  --chip: rgba(13, 13, 16, 0.055);
   --glass: rgba(255, 255, 255, 0.72);
   --sheen: rgba(255, 255, 255, 0.95);
-  --code: #0f1017;
-  --codeink: #e9eaf2;
-  --codemut: #8a8ea1;
+  --code: #0f0f13;
+  --codeink: #ececf1;
+  --codemut: #8f8f99;
   --win: #fff;
-  --bar: #f0eff5;
+  --bar: #f7f7f6;
   --ok: #0f7a45;
   --warn: #9a4a05;
+  /* The one shadow: what lifts a card or a window off the paper. Cards are parted by space and
+     by this, never by a line. */
+  --shadow: 0 1px 2px rgba(15, 15, 25, 0.04), 0 12px 28px -12px rgba(15, 15, 25, 0.1), 0 50px 90px -40px rgba(15, 15, 25, 0.22);
+  /* The same shadow for a small part (a button, a selected tab, a speech bubble): the far layers
+     of --shadow are sized for a window and smear under a 40 px pill. */
+  --shadow-s: 0 1px 2px rgba(15, 15, 25, 0.05), 0 8px 18px -10px rgba(15, 15, 25, 0.18);
+  /* The radii: a window, a card, a code block and a field. A button is fully round. */
+  --r-win: 26px;
+  --r-card: 32px;
+  --r-code: 22px;
+  --r-field: 14px;
   /* The display face: titles, numerals, the wordmark and buttons, in Host Grotesk at 600. */
   --display: var(--font-host-grotesk), "Host Grotesk", "Helvetica Neue", ui-sans-serif, system-ui, sans-serif;
   /* The old name of the display token, kept as an alias so a page or an inline style that still names it draws in the display face. */
@@ -43,18 +58,23 @@
 }
 
 .dark {
-  --page: #0b0b12;
-  --ink: #f2f0fa;
-  --muted: #a5a1b6;
-  --line: rgba(242, 240, 250, 0.12);
-  --chip: rgba(242, 240, 250, 0.07);
-  --glass: rgba(16, 15, 26, 0.72);
+  --page: #0b0b0e;
+  --card: #16161b;
+  --soft: #222229;
+  --ink: #f4f4f3;
+  --muted: #9d9da6;
+  --line: rgba(244, 244, 243, 0.12);
+  --chip: rgba(244, 244, 243, 0.07);
+  --glass: rgba(22, 22, 27, 0.72);
   --sheen: rgba(255, 255, 255, 0.09);
-  --code: #14131e;
-  --win: #16151f;
-  --bar: #201e2c;
+  --code: #16161b;
+  --win: #16161b;
+  --bar: #1d1d23;
   --ok: #49d08a;
   --warn: #f2a94a;
+  /* The same shadow, deeper: on the night page a card is told by its fill first. */
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 28px -12px rgba(0, 0, 0, 0.5), 0 50px 90px -40px rgba(0, 0, 0, 0.7);
+  --shadow-s: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 18px -10px rgba(0, 0, 0, 0.6);
 }
 
 @media (max-width: 899px) {

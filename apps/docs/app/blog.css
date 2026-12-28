@@ -131,14 +131,16 @@
 /* Covers (components/blog/cover.tsx)                                                          */
 /* ------------------------------------------------------------------------------------------ */
 
-/* Dark in both themes: the palette's washes over the code color and a grid of dots that fades. */
+/* Night in both themes: the washes of the post's palette over a night panel and a grid of dots
+   that fades. A cover is where a post shows its number or its drawing, so it keeps a light of
+   its own; the type, the radii and the shadow around it are the site's. */
 .b-cov {
   --b-st-max: 108px;
   --b-mo: 120px;
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  border-radius: 20px;
+  border-radius: 22px;
   background: #0f1017;
   color: #f2f0fa;
   overflow: hidden;
@@ -164,6 +166,11 @@
   background-size: 18px 18px;
   -webkit-mask-image: linear-gradient(180deg, #000, transparent 75%);
   mask-image: linear-gradient(180deg, #000, transparent 75%);
+}
+/* On the night page a shadow does not show and the panel is as dark as what holds it, so a cover
+   is told by its light: a rim of the palette inside its edge, on every side. */
+.dark .b-cov {
+  box-shadow: inset 0 0 24px 1px color-mix(in srgb, var(--a) 62%, transparent);
 }
 
 /* The number fills its column: its width in em (--b-em, set from the value) divides the room. */
@@ -251,13 +258,23 @@
   filter: blur(2px);
 }
 .b-cov-v {
+  position: relative;
+  z-index: 1;
   font: 600 calc(var(--b-mo) * 0.8) / 1 var(--display);
   letter-spacing: -0.05em;
   white-space: nowrap;
 }
-/* With a version over it, only the soft halo of the orb stays. */
+/* With a version over it, only the soft halo of the orb stays. The numeral is drawn over the halo
+   (a filtered box would paint above plain text and tint it), and the halo and its white highlight
+   dim, so the numeral holds 4.5 to 1 where it crosses the orb. */
 .b-cov-art:has(.b-cov-v) > .b-mo:not(.b-mo-halo) {
   display: none;
+}
+.b-cov-art:has(.b-cov-v) > .b-mo-halo {
+  opacity: 0.44;
+  background:
+    radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.46) 0, rgba(255, 255, 255, 0.23) 14%, transparent 46%),
+    conic-gradient(from 205deg, var(--a2), var(--a) 36%, var(--a3) 70%, var(--a2));
 }
 .b-cov-box {
   width: min(46%, 220px);
@@ -316,7 +333,14 @@
   gap: 40px;
   align-items: end;
   padding: 38px 40px 34px;
-  border-radius: 30px;
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow);
+}
+/* The banner of a post lies on the night page itself: the rim, and its light falling under it. */
+.dark .b-cov[data-kind="post"] {
+  box-shadow:
+    inset 0 0 34px color-mix(in srgb, var(--a) 50%, transparent),
+    0 36px 70px -46px color-mix(in srgb, var(--a) 80%, transparent);
 }
 .b-cov[data-kind="post"][data-motif] {
   grid-template-columns: minmax(0, 1fr);
@@ -355,11 +379,9 @@
   align-items: center;
   margin-top: 44px;
   padding: 22px 22px 22px 34px;
-  border-radius: 30px;
-  background: var(--win);
-  box-shadow:
-    0 0 0 1px var(--line),
-    0 44px 80px -54px color-mix(in srgb, var(--a) 85%, transparent);
+  border-radius: var(--r-card);
+  background: var(--card);
+  box-shadow: var(--shadow);
   color: var(--ink);
   text-decoration: none;
   transition: transform 0.35s ease;
@@ -400,6 +422,9 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 20px;
+}
+/* The lists of the blog reset their margins, so the gap over the cards takes their weight. */
+.b-list .b-cards {
   margin-top: 22px;
 }
 .b-cards > li,
@@ -409,11 +434,9 @@
 .b-card {
   display: flex;
   flex-direction: column;
-  border-radius: 24px;
-  background: var(--win);
-  box-shadow:
-    0 0 0 1px var(--line),
-    0 26px 46px -36px rgba(18, 12, 40, 0.5);
+  border-radius: var(--r-win);
+  background: var(--card);
+  box-shadow: var(--shadow);
   color: var(--ink);
   text-decoration: none;
   overflow: hidden;
@@ -423,9 +446,21 @@
 }
 .b-card:hover {
   transform: translateY(-4px);
+  box-shadow: var(--shadow),
+    0 0 0 1.5px var(--at);
+}
+/* At night a card of the list keeps a glow of its palette under it, softer than the cover it
+   holds, which stays the brightest part of the card. */
+.dark .b-feat {
+  box-shadow: 0 44px 80px -54px color-mix(in srgb, var(--a) 85%, transparent);
+}
+.dark .b-card {
+  box-shadow: 0 30px 50px -38px color-mix(in srgb, var(--a) 60%, transparent);
+}
+.dark .b-card:hover {
   box-shadow:
-    0 0 0 1.5px var(--at),
-    0 34px 54px -34px color-mix(in srgb, var(--a) 70%, transparent);
+    0 34px 54px -34px color-mix(in srgb, var(--a) 70%, transparent),
+    0 0 0 1.5px var(--at);
 }
 .b-card > .b-cov {
   order: -1;
@@ -670,11 +705,9 @@
   max-height: calc(100vh - var(--tb-header-h) - 200px);
   padding: 14px;
   overflow-y: auto;
-  border-radius: 18px;
-  background: var(--win);
-  box-shadow:
-    0 0 0 1px var(--line),
-    0 24px 44px -32px rgba(18, 12, 40, 0.5);
+  border-radius: 22px;
+  background: var(--card);
+  box-shadow: var(--shadow);
   scrollbar-width: none;
 }
 .b-thread-head {
@@ -816,6 +849,10 @@
   border-radius: 6px;
   background: var(--chip);
   font: 400 0.86em/1.4 var(--mono);
+}
+/* A link set in code sits on the chip, where the accent alone falls under 4.5 to 1: a little ink goes in. */
+.b-prose a:not(.not-prose *, .b-code *) code {
+  color: color-mix(in srgb, var(--at) 88%, var(--ink));
 }
 
 /* Headings in the display face, with the copy-link control in the gutter on hover or focus. */
@@ -1602,8 +1639,8 @@
     overflow-y: auto;
     padding: 12px 12px 14px;
     border-bottom: 1px solid var(--line);
-    background: var(--page);
-    box-shadow: 0 24px 44px -32px rgba(18, 12, 40, 0.5);
+    background: var(--card);
+    box-shadow: var(--shadow);
   }
   .b-bar-panel .b-thread-item > a {
     min-height: 40px;

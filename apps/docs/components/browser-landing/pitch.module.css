@@ -40,15 +40,20 @@ em.line {
   color: var(--muted);
 }
 
-/* A browser that asks you to sign in. */
+/* A browser that asks you to sign in: a window on the paper, so it takes the fill and the
+   shadow of one. In the dark theme the shadow does not show, and the lighter fill sets it apart. */
 .signedOut {
   display: flex;
   flex-direction: column;
   width: 220px;
   height: 150px;
   border-radius: 14px;
-  box-shadow: inset 0 0 0 1.5px var(--line);
   overflow: hidden;
+  background: var(--win);
+  box-shadow: var(--shadow-s);
+}
+:global(.dark) .signedOut {
+  background: var(--soft);
 }
 .signedOutBar {
   height: 26px;
@@ -80,7 +85,6 @@ em.line {
   height: 104px;
   border-radius: 12px;
   background: var(--win);
-  box-shadow: inset 0 0 0 1.5px var(--line);
   overflow: hidden;
 }
 .cloudBar {

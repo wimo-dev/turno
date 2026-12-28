@@ -1,6 +1,6 @@
 /*
- * The docs pages and their home: three columns on the page color under a drifting light, a display
- * face for titles, round shapes, soft shadows, the accent of the identity for where the reader is, and
+ * The docs pages and their home: three columns on the paper of the page, a display
+ * face for titles, round shapes, one soft shadow, the accent of the identity for where the reader is, and
  * a dark code block. Reading comes first: body text keeps its size, its line length and its
  * contrast, and every muted color reads at 4.5:1 or better on both themes.
  *
@@ -14,9 +14,8 @@
 :root {
   /* The measure of running text: the article column. */
   --d-measure: 760px;
-  /* Shadows: a hairline ring and a soft drop tinted with the ink. */
+  /* The hairline around a picture, which has no fill of its own to part it from the paper. */
   --d-ring: 0 0 0 1px var(--line);
-  --d-drop: 0 24px 44px -32px rgba(18, 12, 40, 0.5);
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -41,17 +40,6 @@
   #nd-docs-layout {
     padding-inline: 28px;
   }
-}
-
-/*
- * The drifting light (tb-veil) sits behind the three columns. Below zero it paints over the page
- * color only (the body's) and under everything else; the layout makes no
- * layer of its own, so the drawer of small screens still opens over the site header.
- */
-#nd-docs-layout > .d-veil {
-  /* From under the header, whatever the page's length (tb-veil's top is a share of the height). */
-  top: calc(var(--tb-header-h) * -1);
-  z-index: -1;
 }
 
 /* The sidebar and the rail fade in once, on load. */
@@ -88,14 +76,12 @@
   background: transparent;
   border: 0;
 }
-/* The drawer on small screens is a panel over the page: the window color and a soft shadow. */
+/* The drawer on small screens is a panel over the page: the window color and the shadow. */
 #nd-sidebar-mobile {
   border: 0;
   border-radius: 20px 0 0 20px;
   background: var(--win);
-  box-shadow:
-    var(--d-ring),
-    0 30px 60px -20px rgba(18, 12, 40, 0.45);
+  box-shadow: var(--shadow);
 }
 
 /* The top of the sidebar: the area box, with the collapse button over its label row. */
@@ -173,10 +159,12 @@
 :is(#nd-sidebar, #nd-sidebar-mobile) [data-radix-scroll-area-viewport] :is(a, button):focus-visible {
   outline-offset: -2px;
 }
-/* Where the reader is: the accent on its tint, after a dot with a ring. */
+/* Where the reader is: the accent on its tint, after a dot with a ring. Text on a tint of its own
+   color is the accent with 12% of ink in it: the plain accent falls under 4.5:1 once the tint is
+   over paper (4.41:1), the mix holds 4.7:1 or more on paper, white and the soft fill. */
 :is(#nd-sidebar, #nd-sidebar-mobile) [data-radix-scroll-area-viewport] a[data-active="true"] {
   background: color-mix(in srgb, var(--a) 10%, transparent);
-  color: var(--at);
+  color: color-mix(in srgb, var(--at) 88%, var(--ink));
   font-weight: 500;
 }
 :is(#nd-sidebar, #nd-sidebar-mobile) [data-radix-scroll-area-viewport] a[data-active="true"]::before {
@@ -240,11 +228,13 @@
   color: var(--ink);
 }
 .d-area[aria-current="true"] {
-  background: var(--win);
+  background: var(--card);
   color: var(--ink);
-  box-shadow:
-    0 1px 3px rgba(18, 12, 40, 0.2),
-    inset 0 0 0 1px var(--line);
+  box-shadow: var(--shadow-s);
+}
+/* At night the card color is darker than the box around the areas: the picked one takes the soft fill. */
+.dark .d-area[aria-current="true"] {
+  background: var(--soft);
 }
 .d-area[aria-current="true"] i {
   background: var(--at);
@@ -261,9 +251,7 @@
   border: 0;
   border-radius: 20px;
   background: var(--win);
-  box-shadow:
-    var(--d-ring),
-    0 40px 80px -30px rgba(18, 12, 40, 0.55);
+  box-shadow: var(--shadow);
   overflow: hidden;
 }
 [role="dialog"]:has([aria-controls="fd-search-list"]) > * {
@@ -424,7 +412,7 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
 }
 .d-action:hover {
   background: color-mix(in srgb, var(--a) 10%, transparent);
-  color: var(--at);
+  color: color-mix(in srgb, var(--at) 88%, var(--ink));
 }
 .d-action:hover svg {
   color: inherit;
@@ -449,11 +437,9 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
   margin: 18px 0 0;
 }
 
-/* h2: the display face over a hairline across the column. */
+/* h2: the display face, parted from what is above it by space alone. */
 #nd-page .prose h2 {
-  margin: 64px 0 0;
-  padding-top: 28px;
-  border-top: 1px solid var(--line);
+  margin: 72px 0 0;
   color: var(--ink);
   font: 600 32px/1.1 var(--display);
   letter-spacing: -0.04em;
@@ -464,8 +450,7 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
 }
 @media (max-width: 767px) {
   #nd-page .prose h2 {
-    margin-top: 52px;
-    padding-top: 22px;
+    margin-top: 56px;
     font-size: 26px;
   }
 }
@@ -532,8 +517,9 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
   color: inherit;
   font: 400 0.88em/1.4 var(--mono);
 }
+/* A link set in code sits on the chip, where the accent alone falls under 4.5 to 1: a little ink goes in. */
 #nd-page .prose a > code {
-  color: inherit;
+  color: color-mix(in srgb, var(--at) 88%, var(--ink));
 }
 
 /* Images: rounded, on a hairline ring. The marks inside a diagram (components/diagrams, which
@@ -557,12 +543,9 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
   --padding-right: 18px;
   margin: 18px 0 0;
   border: 0;
-  border-radius: 16px;
+  border-radius: var(--r-code);
   background: var(--code);
   color: var(--codeink);
-  box-shadow:
-    0 0 0 1px var(--line),
-    0 24px 44px -30px rgba(18, 12, 40, 0.6);
 }
 #nd-page .d-code > div:first-child:has(figcaption) {
   gap: 12px;
@@ -610,10 +593,9 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
   --padding-right: 18px;
   margin: 10px 0 0;
   border: 0;
-  border-radius: 16px;
+  border-radius: var(--r-code);
   background: color-mix(in srgb, var(--a) 4%, var(--chip));
   color: var(--muted);
-  box-shadow: inset 0 0 0 1px var(--line);
 }
 #nd-page .prose > :not(.d-cb, .d-cmd) + .d-out {
   margin-top: 18px;
@@ -639,7 +621,7 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
 }
 #nd-page .d-out .d-cpy:hover {
   background: color-mix(in srgb, var(--a) 10%, transparent);
-  color: var(--at);
+  color: color-mix(in srgb, var(--at) 88%, var(--ink));
 }
 /* Without a title the Copy button floats in the top corner, as Fumadocs places it. */
 #nd-page .d-out > div:first-child:not(:has(figcaption)) {
@@ -655,12 +637,9 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
   position: relative;
   margin: 18px 0 0;
   border: 0;
-  border-radius: 16px;
+  border-radius: var(--r-code);
   background: var(--code);
   color: var(--codeink);
-  box-shadow:
-    0 0 0 1px var(--line),
-    0 24px 44px -30px rgba(18, 12, 40, 0.6);
 }
 #nd-page .d-cmd > [role="tablist"] {
   display: flex;
@@ -733,9 +712,19 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
 #nd-page div[data-orientation="horizontal"]:has(> [role="tablist"]):not(.d-cmd) {
   margin: 18px 0 0;
   border: 0;
-  border-radius: 16px;
+  border-radius: var(--r-code);
   background: var(--win);
-  box-shadow: var(--d-ring), var(--d-drop);
+  box-shadow: var(--shadow);
+}
+/* At night a code block has the color of a card: inside one (a tab's panel, a highlight of a
+   release) it takes the color of the page, so the block still reads as a well. */
+.dark #nd-page div[data-orientation="horizontal"]:has(> [role="tablist"]):not(.d-cmd),
+.dark #nd-page .d-hl {
+  --code: #0b0b0e;
+}
+/* At night a highlight keeps a glow of the identity under it. */
+.dark #nd-page .d-hl {
+  box-shadow: 0 34px 60px -44px color-mix(in srgb, var(--a) 80%, transparent);
 }
 #nd-page div[data-orientation="horizontal"]:not(.d-cmd) > [role="tablist"] {
   gap: 4px;
@@ -755,7 +744,7 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
   color: var(--ink);
 }
 #nd-page div[data-orientation="horizontal"]:not(.d-cmd) > [role="tabpanel"] {
-  border-radius: 0 0 16px 16px;
+  border-radius: 0 0 var(--r-code) var(--r-code);
   background: transparent;
 }
 
@@ -764,15 +753,16 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
 /* ------------------------------------------------------------------------------------------ */
 
 /*
- * Tables: a rounded box on a hairline, the header on the chip color in mono. Fumadocs
- * wraps each table in a box that scrolls sideways; the frame goes on that box, so a wide table
- * (the reference) scrolls inside its own frame and never moves the page.
+ * Tables: a rounded card, the header on the chip color in mono. Fumadocs wraps each table in a
+ * box that scrolls sideways; the card is that box, so a wide table (the reference) scrolls inside
+ * its own card and never moves the page.
  */
 #nd-page .prose div:has(> table) {
   margin: 18px 0 0;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--win) 70%, transparent);
+  border: 0;
+  border-radius: var(--r-code);
+  background: var(--card);
+  box-shadow: var(--shadow);
 }
 #nd-page .prose table {
   width: 100%;
@@ -835,7 +825,7 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
 .d-cards:has(> :nth-child(4):last-child) {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
 }
-/* The card itself is tb-card (app/brand.css): the window color, a ring, a soft drop. */
+/* The card itself is tb-card (app/brand.css): the window color and the shadow. */
 .d-card-title {
   display: flex;
   align-items: baseline;
@@ -931,7 +921,7 @@ a.d-card:focus-visible {
   inset-inline-start: -15px;
   border-radius: 10px;
   background: color-mix(in srgb, var(--a) 11%, var(--page));
-  color: var(--at);
+  color: color-mix(in srgb, var(--at) 88%, var(--ink));
   font: 500 12px/1 var(--mono);
   box-shadow: 0 0 0 4px var(--page);
 }
@@ -977,8 +967,8 @@ a.d-card:focus-visible {
   min-height: 0;
   padding: 14px;
   border-radius: 18px;
-  background: var(--win);
-  box-shadow: var(--d-ring), var(--d-drop);
+  background: var(--card);
+  box-shadow: var(--shadow);
 }
 .d-toc-head {
   display: flex;
@@ -1044,12 +1034,10 @@ a.d-card:focus-visible {
   outline-offset: -2px;
 }
 
-/* Below 1280 px, Fumadocs' popover under the header stands for the rail: glass, as the header. */
+/* Below 1280 px, Fumadocs' popover under the header stands for the rail: on the page color, as the header. */
 [data-toc-popover] > header {
   border-color: var(--line);
-  background: var(--glass);
-  -webkit-backdrop-filter: blur(20px) saturate(1.6);
-  backdrop-filter: blur(20px) saturate(1.6);
+  background: var(--page);
 }
 [data-toc-popover-trigger] {
   color: var(--muted);
@@ -1087,11 +1075,12 @@ a.d-card:focus-visible {
   flex-direction: column;
   gap: 8px;
   padding: 18px 20px;
-  border-radius: 18px;
-  box-shadow: inset 0 0 0 1px var(--line);
+  border-radius: 24px;
+  box-shadow: var(--shadow);
   color: var(--ink);
   text-decoration: none;
   transition: box-shadow 0.25s ease;
+  background: var(--card);
 }
 .d-pager-next {
   align-items: flex-end;
@@ -1108,7 +1097,8 @@ a.d-card:focus-visible {
 }
 .d-pager-link:hover {
   color: var(--ink);
-  box-shadow: inset 0 0 0 1.5px var(--at);
+  box-shadow: var(--shadow),
+    inset 0 0 0 1.5px var(--at);
 }
 .d-pager-link:focus-visible {
   outline-offset: 3px;
@@ -1206,11 +1196,9 @@ a.d-card:focus-visible {
   }
 }
 
-/* Its sections: bigger headings, with no rule, 76 px apart. */
+/* Its sections: bigger headings, 76 px apart. */
 #nd-page[data-home] .prose h2 {
   margin-top: 76px;
-  padding-top: 0;
-  border-top: 0;
   font-size: 36px;
   line-height: 1.06;
 }
@@ -1232,7 +1220,7 @@ a.d-card:focus-visible {
 /* Troubleshooting filter (components/docs/finding-filter.tsx)                                 */
 /* ------------------------------------------------------------------------------------------ */
 
-/* A glass bar that stays under the header, the field a rounded pill like the header's search. */
+/* A bar on the page color that stays under the header, the field a rounded pill like the header's search. */
 .d-filter-bar {
   position: sticky;
   top: var(--fd-docs-row-3, 0px);
@@ -1242,10 +1230,7 @@ a.d-card:focus-visible {
   gap: 10px 16px;
   margin: 36px 0 8px;
   padding: 14px 0;
-  border-bottom: 1px solid var(--line);
-  background: var(--glass);
-  -webkit-backdrop-filter: blur(20px) saturate(1.6);
-  backdrop-filter: blur(20px) saturate(1.6);
+  background: var(--page);
 }
 .d-filter-label {
   color: var(--muted);
@@ -1268,10 +1253,8 @@ a.d-card:focus-visible {
   height: 44px;
   padding: 0 6px 0 16px;
   border-radius: 999px;
-  background: var(--win);
-  box-shadow:
-    var(--d-ring),
-    0 12px 28px -20px rgba(18, 12, 40, 0.45);
+  background: var(--card);
+  box-shadow: var(--shadow-s);
 }
 .d-filter-field:focus-within {
   outline: 2px solid var(--at);
@@ -1313,7 +1296,7 @@ a.d-card:focus-visible {
 }
 .d-filter-clear:hover {
   background: color-mix(in srgb, var(--a) 10%, transparent);
-  color: var(--at);
+  color: color-mix(in srgb, var(--at) 88%, var(--ink));
 }
 .d-filter-none {
   padding: 18px 0;
@@ -1392,6 +1375,23 @@ a.d-card:focus-visible {
   container-type: inline-size;
   padding-bottom: 20px;
 }
+/* At night the number stands on a wash of the identity. The head isolates its own stack, so
+   the wash stays behind its content and over the page. */
+.dark .d-head-release {
+  position: relative;
+  isolation: isolate;
+}
+.dark .d-head-release::before {
+  content: "";
+  position: absolute;
+  inset: -60px 0 -20px;
+  z-index: -1;
+  /* Each wash ends inside the box, so it has no edge, and the box is no wider than the head. */
+  background:
+    radial-gradient(42% 58% at 30% 44%, color-mix(in srgb, var(--a) 28%, transparent), transparent 70%),
+    radial-gradient(36% 46% at 72% 34%, color-mix(in srgb, var(--a2) 18%, transparent), transparent 70%);
+  pointer-events: none;
+}
 .d-crumb a.d-crumb-back {
   margin-left: auto;
   color: var(--ink);
@@ -1466,9 +1466,9 @@ a.d-card:focus-visible {
   gap: 6px;
   height: 100%;
   padding: 16px 18px;
-  border-radius: 18px;
-  background: var(--win);
-  box-shadow: 0 0 0 1px var(--line);
+  border-radius: 24px;
+  background: var(--card);
+  box-shadow: var(--shadow);
   color: var(--ink);
   text-decoration: none;
   transition:
@@ -1477,7 +1477,8 @@ a.d-card:focus-visible {
 }
 .d-gt:hover {
   color: var(--ink);
-  box-shadow: 0 0 0 1.5px var(--at);
+  box-shadow: var(--shadow),
+    0 0 0 1.5px var(--at);
   transform: translateY(-2px);
 }
 .d-gt b {
@@ -1542,14 +1543,15 @@ a.d-card:focus-visible {
 #nd-page[data-release] .prose > ul > li ul > li {
   margin: 4px 0 0;
 }
-/* Changes and fixes are boxes: a ring, the name over its text. */
+/* Changes and fixes are cards, the name over its text. */
 #nd-page[data-release] .prose > h2:is(#changes, #fixes, #security) + ul > li,
 #nd-page[data-release] .prose > h2:is(#changes, #fixes, #security) + p + ul > li {
   margin-top: 14px;
   padding: 20px 22px;
   border: 0;
   border-radius: 18px;
-  box-shadow: inset 0 0 0 1px var(--line);
+  background: var(--card);
+  box-shadow: var(--shadow);
 }
 #nd-page[data-release] .prose > h2:is(#changes, #fixes, #security) + ul > li:first-child,
 #nd-page[data-release] .prose > h2:is(#changes, #fixes, #security) + p + ul > li:first-child {
@@ -1571,11 +1573,9 @@ a.d-card:focus-visible {
 #nd-page .d-hl {
   margin: 22px 0 0;
   padding: 24px 0 0;
-  border-radius: 24px;
-  background: var(--win);
-  box-shadow:
-    0 0 0 1px var(--line),
-    0 34px 60px -44px color-mix(in srgb, var(--a) 80%, transparent);
+  border-radius: var(--r-card);
+  background: var(--card);
+  box-shadow: var(--shadow);
   overflow: hidden;
 }
 #nd-page .prose .d-hl-area {
@@ -1749,15 +1749,18 @@ a.d-card:focus-visible {
   position: relative;
   margin-top: 26px;
   padding: 30px;
-  border-radius: 28px;
+  border-radius: var(--r-card);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+/* At night the card of who made a version keeps its two washes and a glow under it. */
+.dark .d-who {
   background:
     radial-gradient(70% 120% at 0 0, color-mix(in srgb, var(--a) 14%, transparent), transparent 70%),
     radial-gradient(60% 100% at 100% 100%, color-mix(in srgb, var(--a3) 20%, transparent), transparent 70%),
-    var(--win);
-  box-shadow:
-    0 0 0 1px var(--line),
-    0 40px 70px -50px color-mix(in srgb, var(--a) 80%, transparent);
-  overflow: hidden;
+    var(--card);
+  box-shadow: 0 40px 70px -50px color-mix(in srgb, var(--a) 80%, transparent);
 }
 .d-who-people {
   display: grid;
@@ -1900,12 +1903,9 @@ a.d-card:focus-visible {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-  border-radius: 28px;
-  background: var(--win);
-  box-shadow:
-    0 0 0 1px var(--line),
-    0 40px 80px -50px color-mix(in srgb, var(--a) 80%, transparent),
-    0 30px 60px -40px rgba(18, 12, 40, 0.5);
+  border-radius: var(--r-card);
+  background: var(--card);
+  box-shadow: var(--shadow);
   overflow: hidden;
   transition: transform 0.35s ease;
 }
@@ -1931,9 +1931,37 @@ a.d-card:focus-visible {
   padding: 28px 32px 0;
   overflow: hidden;
   container-type: inline-size;
+  background: var(--soft);
+}
+/* In the light theme, the one light of the card: the bloom of the identity, rising behind the number. */
+.d-latest-l::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 150%;
+  aspect-ratio: 18 / 13;
+  translate: -50% -40%;
+  background: var(--bloom);
+  opacity: 0.5;
+  pointer-events: none;
+}
+/* At night the card keeps the light of the identity: the two washes behind the number in place of
+   the bloom, over the soft fill that parts this half from the other, and a glow under the card. */
+.dark .d-latest {
+  box-shadow: 0 40px 80px -50px color-mix(in srgb, var(--a) 80%, transparent);
+}
+.dark .d-latest-l {
   background:
     radial-gradient(90% 90% at 12% 110%, color-mix(in srgb, var(--a) 22%, transparent), transparent 70%),
-    radial-gradient(70% 70% at 96% 0, color-mix(in srgb, var(--a3) 26%, transparent), transparent 70%);
+    radial-gradient(70% 70% at 96% 0, color-mix(in srgb, var(--a3) 26%, transparent), transparent 70%),
+    var(--soft);
+}
+.dark .d-latest-l::before {
+  display: none;
+}
+.d-latest-l > * {
+  position: relative;
 }
 .d-latest-pills {
   display: flex;
@@ -1957,7 +1985,6 @@ a.d-card:focus-visible {
   gap: 18px;
   min-width: 0;
   padding: 32px 34px;
-  border-left: 1px solid var(--line);
 }
 .d-latest-link {
   color: var(--muted);
@@ -1997,8 +2024,6 @@ a.d-card:focus-visible {
   }
   .d-latest-r {
     padding: 22px;
-    border-left: 0;
-    border-top: 1px solid var(--line);
   }
   .d-latest-head {
     font-size: 20px;
@@ -2032,7 +2057,7 @@ a.d-card:focus-visible {
   margin-top: 26px;
   padding: 22px 26px 18px;
   border-radius: 22px;
-  background: color-mix(in srgb, var(--a) 4%, var(--chip));
+  background: var(--soft);
 }
 .d-rhy-head {
   display: flex;
@@ -2265,10 +2290,8 @@ a.d-card:focus-visible {
 }
 .d-rc:hover,
 .d-rc:has(.d-stretch:focus-visible) {
-  background: var(--win);
-  box-shadow:
-    0 0 0 1px var(--line),
-    0 30px 50px -36px color-mix(in srgb, var(--a) 70%, transparent);
+  background: var(--card);
+  box-shadow: var(--shadow);
   transform: translateX(4px);
 }
 .d-rc:has(.d-stretch:focus-visible) {

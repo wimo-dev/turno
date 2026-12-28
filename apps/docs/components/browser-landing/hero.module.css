@@ -78,14 +78,44 @@
   margin-top: clamp(70px, 15.2cqw, 220px);
   perspective: 1800px;
 }
+/* --halo-k is the zoom of the window on a short screen (the queries at the end of the file), so
+   the light keeps its proportion to it. */
 .halo {
   grid-area: 1 / 1;
-  width: min(88%, 900px);
-  height: 86%;
-  border-radius: 50%;
-  background: radial-gradient(closest-side, color-mix(in srgb, var(--a) 46%, transparent), color-mix(in srgb, var(--a2) 22%, transparent) 55%, transparent);
+  position: relative;
+  width: min(100%, calc(820px * var(--halo-k, 1)));
+  height: 100%;
+  pointer-events: none;
+}
+/* The light of the agent at work, in the identity's colors: a rim of it around the window, and
+   the bloom behind it. The window covers the core of the bloom; its edge reaches down to the
+   dial and the buttons, which are painted above it (z-index 2), so it shows around them and
+   never over them. */
+.halo::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-win);
+  background: conic-gradient(from 40deg, var(--a2), var(--a), var(--a3), var(--a), var(--a2));
   filter: blur(34px);
-  transition: background 0.6s ease;
+  opacity: 0.5;
+}
+.halo::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(min(1400px, 140cqw) * var(--halo-k, 1));
+  aspect-ratio: 18 / 13;
+  translate: -50% -46%;
+  background: var(--bloom);
+  opacity: 0.85;
+}
+:global(.dark) .halo::before {
+  opacity: 0.4;
+}
+:global(.dark) .halo::after {
+  opacity: 0.5;
 }
 
 /* The orb behind the window: seen in the opening and while the window is away. */
@@ -135,7 +165,7 @@
   padding: 0 8px 0 20px;
   box-sizing: border-box;
   border-radius: 999px;
-  background: #0c0b14;
+  background: #0d0d10;
   color: #fff;
   font: 400 16px/1.2 var(--sans);
   box-shadow:
@@ -160,7 +190,7 @@
   height: 36px;
   border-radius: 50%;
   background: #fff;
-  color: #0c0b14;
+  color: #0d0d10;
 }
 
 /* The small windows around the main one, one per moment; the one shown in the window hides. */
@@ -211,9 +241,7 @@
 .sw {
   border-radius: 13px;
   background: var(--win);
-  box-shadow:
-    0 0 0 1px var(--line),
-    0 22px 44px -22px rgba(18, 12, 40, 0.5);
+  box-shadow: var(--shadow);
   overflow: hidden;
   /* Each one floats 9 px up or down and leans 1.4 degrees (--fy and --fr, set per window). */
   animation: float calc(3.1s + var(--n) * 0.5s) ease-in-out infinite alternate;
@@ -361,16 +389,11 @@
   position: relative;
   z-index: 2;
   width: min(100%, 820px);
-  border-radius: 18px;
+  border-radius: var(--r-win);
   background: var(--win);
-  box-shadow:
-    0 0 0 1px var(--line),
-    0 2px 4px rgba(18, 12, 40, 0.06),
-    0 28px 56px -22px rgba(18, 12, 40, 0.4),
-    0 70px 130px -46px color-mix(in srgb, var(--a) 78%, transparent);
+  box-shadow: var(--shadow);
   overflow: hidden;
   text-align: left;
-  transition: box-shadow 0.6s ease;
 }
 .tabbar {
   display: flex;
@@ -452,7 +475,7 @@
   padding: 0 11px 0 4px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--a) 13%, var(--win));
-  color: var(--at);
+  color: color-mix(in srgb, var(--at) 88%, var(--ink));
   font: 500 12.5px/1 var(--mono);
   transition:
     background 0.6s ease,
@@ -519,7 +542,7 @@
   overflow: hidden;
   max-width: calc(100% - 24px);
   border-radius: 0 0 15px 15px;
-  background: #0b0b12;
+  background: #0b0b0e;
   color: #fff;
   font: 600 12px/1 var(--sans);
   filter: drop-shadow(0 6px 14px color-mix(in srgb, var(--rim) 50%, transparent));
@@ -835,13 +858,14 @@
   padding: 8px 18px 8px 8px;
   box-sizing: border-box;
   border-radius: 22px 22px 22px 6px;
-  background: var(--glass);
+  background: var(--card);
   font-size: 14.5px;
   line-height: 1.35;
-  box-shadow:
-    0 18px 40px -18px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 var(--sheen),
-    inset 0 0 0 1px var(--line);
+  box-shadow: var(--shadow-s);
+}
+/* At night the window has the color of a card: over it the bubble takes the soft fill. */
+:global(.dark) .bubble {
+  background: var(--soft);
 }
 
 /* The moments and the identity dial. */
@@ -856,10 +880,9 @@
   padding: 8px 10px;
   border-radius: 28px;
   background: var(--glass);
-  box-shadow:
-    0 24px 60px -24px rgba(40, 20, 80, 0.35),
+  box-shadow: var(--shadow),
     inset 0 1px 0 var(--sheen),
-    inset 0 0 0 1px var(--line);
+    inset 0 0 0 1px var(--sheen);
 }
 .moments {
   display: flex;
@@ -922,7 +945,10 @@
 }
 
 /* The install command and the docs. */
+/* Above the bloom of the stage, like the dial. */
 .actions {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -962,12 +988,15 @@
   min-height: 48px;
   padding: 0 20px;
   border-radius: 999px;
-  box-shadow: inset 0 0 0 1px var(--line);
+  box-shadow: var(--shadow-s);
   font: 600 14.5px/1 var(--display);
   letter-spacing: -0.02em;
   text-decoration: none;
+  background: var(--card);
 }
 .platforms {
+  position: relative;
+  z-index: 2;
   margin: 0;
   color: var(--muted);
   font-size: 13px;
@@ -978,10 +1007,24 @@
 .hIn {
   animation: rise 0.9s var(--tb-ease-expo) calc(0.5s + var(--i, 0) * 0.09s) backwards;
 }
+/* Each part comes in out of focus, arrives fast and settles slowly. */
 @keyframes rise {
   from {
     opacity: 0;
     translate: 0 22px;
+    filter: blur(8px);
+  }
+}
+/* The same without the blur, for a narrow screen. */
+@keyframes risePlain {
+  from {
+    opacity: 0;
+    translate: 0 22px;
+  }
+}
+@container (max-width: 760px) {
+  .hIn {
+    animation-name: risePlain;
   }
 }
 .orb {
@@ -1043,7 +1086,9 @@
    gives the room: smaller as a whole (zoom, so the drawing keeps its proportions and its cursor
    its place) and a little higher over the wordmark, whose upper part stays in view. The
    tagline, the wordmark, the moments and the buttons keep their size; the spacing tightens.
-   hero-motion.ts reads the zoom when the window flies to a small window. */
+   hero-motion.ts reads the zoom when the window flies to a small window. The light takes the
+   same factor (--halo-k): the rim stays as wide as the zoomed window, and the bloom shrinks
+   with it. */
 @media (max-height: 959px) {
   @container (min-width: 761px) {
     .hero {
@@ -1053,6 +1098,9 @@
     }
     .win {
       zoom: 0.86;
+    }
+    .halo {
+      --halo-k: 0.86;
     }
     .stage {
       margin-top: min(clamp(70px, 15.2cqw, 220px), 198px);
@@ -1064,6 +1112,9 @@
     .win {
       zoom: 0.74;
     }
+    .halo {
+      --halo-k: 0.74;
+    }
     .stage {
       margin-top: min(clamp(70px, 15.2cqw, 220px), 175px);
     }
@@ -1073,6 +1124,9 @@
   @container (min-width: 761px) {
     .win {
       zoom: 0.6;
+    }
+    .halo {
+      --halo-k: 0.6;
     }
     .stage {
       margin-top: min(clamp(70px, 15.2cqw, 220px), 142px);

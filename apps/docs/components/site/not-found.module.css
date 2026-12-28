@@ -1,7 +1,7 @@
 /*
  * The page for an address that holds nothing (not-found.tsx): the browser landing's language at a
- * smaller size. The drifting light behind, a mono label, the display title with its phrase in the
- * accent, and the four places as glass cards; the two products wear their identity palettes.
+ * smaller size. A mono label, the display title with its phrase in the
+ * accent, and the four places as cards; the two products wear their identity palettes.
  */
 
 .page {
@@ -10,10 +10,6 @@
   flex: 1;
   padding: clamp(56px, 10vh, 120px) clamp(16px, 4vw, 40px) clamp(72px, 12vh, 140px);
   color: var(--ink);
-}
-
-.veil {
-  z-index: 0;
 }
 
 .wrap {
@@ -64,12 +60,9 @@
   gap: 8px;
   min-width: 0;
   padding: 22px 22px 48px;
-  border-radius: 22px;
-  background: var(--glass);
-  box-shadow:
-    inset 0 1px 0 var(--sheen),
-    inset 0 0 0 1px var(--line);
-  backdrop-filter: blur(14px);
+  border-radius: 24px;
+  background: var(--card);
+  box-shadow: var(--shadow);
   color: var(--ink);
   text-decoration: none;
   transition:

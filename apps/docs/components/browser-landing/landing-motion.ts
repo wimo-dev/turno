@@ -57,10 +57,18 @@ function enter(els: Iterable<Element>, from: Values, duration: number, delay: nu
   }
 }
 
-const HD_FROM = { opacity: "0", translate: "0 34px" };
+/* On a narrow screen a part comes in without the blur: a group there is several cards of nearly
+   the height of the screen, all arriving within a second, and the blur is the costly part. Read
+   once, when the script loads, so what hides a part and what brings it in always agree. */
+const PLAIN = typeof window !== "undefined" && window.matchMedia("(max-width: 760px)").matches;
+const outOfFocus = (values: Values, blur: string): Values => (PLAIN ? values : { ...values, filter: blur });
+
+/* What a part comes in from: out of focus and a little low. The expo ease brings it in fast and
+   lets it settle slowly. */
+const HD_FROM = outOfFocus({ opacity: "0", translate: "0 34px" }, "blur(10px)");
 const HD_EM_FROM = { opacity: "0", translate: "-18px 0" };
-const RV_FROM = { opacity: "0", translate: "0 24px" };
-const RVG_FROM = { opacity: "0", translate: "0 40px", scale: "0.97" };
+const RV_FROM = outOfFocus({ opacity: "0", translate: "0 24px" }, "blur(8px)");
+const RVG_FROM = outOfFocus({ opacity: "0", translate: "0 40px", scale: "0.97" }, "blur(8px)");
 
 /** power1.in (quadratic in). */
 const POWER1_IN = "cubic-bezier(0.55, 0.085, 0.68, 0.53)";

@@ -14,11 +14,18 @@
   position: relative;
   margin: 34px 0 0;
   padding: 22px 24px 20px;
-  border-radius: 22px;
-  background: var(--win);
+  border-radius: var(--r-win);
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+/* At night a frame holds a result, so it keeps a light of the post's color: a rim inside its edge,
+   fuller at the top, which parts it from the page without a line, a faint glow around it and a
+   stronger one under it. */
+.dark .b-fig {
   box-shadow:
-    0 0 0 1px var(--line),
-    0 30px 54px -42px color-mix(in srgb, var(--a) 70%, transparent);
+    inset 0 6px 22px 1px color-mix(in srgb, var(--a) 40%, transparent),
+    0 0 80px -30px color-mix(in srgb, var(--a) 30%, transparent),
+    0 34px 60px -40px color-mix(in srgb, var(--a) 80%, transparent);
 }
 .b-prose > :is(.b-figure, .b-compare, .b-bench) {
   margin-block: 34px;
@@ -245,7 +252,7 @@
   border: 0;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.08);
-  color: #e9eaf2;
+  color: var(--codeink);
   font: 500 12.5px/1 var(--sans);
   cursor: pointer;
 }
@@ -356,7 +363,7 @@
 }
 .b-seg-dark .b-seg-item:has(:checked) span {
   background: #fff;
-  color: #15141d;
+  color: #0d0d10;
 }
 .b-seg-dark .b-seg-item:has(:focus-visible) span {
   outline-color: var(--av);
@@ -427,7 +434,7 @@
   padding: 0 10px;
   border-radius: 999px;
   background: rgba(15, 16, 23, 0.74);
-  color: #f2f0fa;
+  color: #f4f4f3;
   font: 500 11.5px/1 var(--mono);
   white-space: nowrap;
 }

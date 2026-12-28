@@ -49,11 +49,9 @@
   gap: 16px;
   padding: 22px;
   box-sizing: border-box;
-  border-radius: 26px;
-  background: var(--glass);
-  box-shadow:
-    inset 0 1px 0 var(--sheen),
-    inset 0 0 0 1px var(--line);
+  border-radius: var(--r-card);
+  background: var(--card);
+  box-shadow: var(--shadow);
 }
 .name {
   margin: 0;
@@ -277,7 +275,7 @@
 .chips > span {
   padding: 7px 10px;
   border-radius: 999px;
-  box-shadow: inset 0 0 0 1px var(--line);
+  background: var(--soft);
 }
 
 /* Your accounts stay yours: cookies with the session ones masked. */
@@ -316,7 +314,7 @@
   padding: 3px 7px;
   border-radius: 5px;
   background: color-mix(in srgb, var(--a) 13%, var(--win));
-  color: var(--at);
+  color: color-mix(in srgb, var(--at) 88%, var(--ink));
 }
 
 /* Move it, script it: a terminal, and a session file going from one machine to another. */
@@ -330,8 +328,8 @@
   display: grid;
   gap: 10px;
   padding: 16px 18px 20px;
-  border-radius: 16px;
-  background: #0c0b14;
+  border-radius: var(--r-code);
+  background: var(--code);
   color: #e9e6f5;
   font: 400 12.5px/1.5 var(--mono);
   box-shadow: 0 24px 50px -28px rgba(0, 0, 0, 0.7);

@@ -6,8 +6,8 @@
      it as turno-browser-social-preview.png beside this file. Do not export a larger one: a device
      scale of 2 gives a 2560x1280 PNG that goes over the 1 MB limit of a repository's social preview.
      The idea is the landing's hero in small: a browser window of the identity work, already
-     signed in, with the orb (the agent, its dial and its cursor) in front of it. Around it, the dark
-     page with the washes of the work palette, the wordmark with the globe o, the landing's line
+     signed in, with the orb (the agent, its dial and its cursor) in front of it. Around it, the paper
+     of the light page with the light of the work palette behind the window, the wordmark with the globe o, the landing's line
      and one line from its copy (apps/docs/components/browser-landing/copy.ts). The orb and the
      window follow app/brand.css (tb-orb, tb-dial) and browser-landing/hero.module.css.
      Everything important stays at least 60 px from the edges, where platforms crop.
@@ -18,17 +18,13 @@
 <style>
   @font-face{font-family:"Host Grotesk";src:url("../../apps/docs/app/og/_fonts/HostGrotesk-SemiBold.ttf") format("truetype");font-weight:600;font-style:normal;font-display:block}
   :root{
-    --page:#0b0b12;--ink:#f2f0fa;--muted:#a5a1b6;--line:rgba(242,240,250,.12);--chip:rgba(242,240,250,.07);
-    --win:#16151f;--bar:#201e2c;--ok:#49d08a;
-    --a:#2457f5;--a2:#8b6cf7;--a3:#ffbe7a;--at:#96aefa;
+    --page:#f4f4f3;--ink:#0d0d10;--muted:#5f5f68;--line:rgba(13,13,16,.1);--chip:rgba(13,13,16,.055);
+    --win:#fff;--bar:#f7f7f6;--ok:#0f7a45;
+    --shadow:0 1px 2px rgba(15,15,25,.04),0 12px 28px -12px rgba(15,15,25,.1),0 50px 90px -40px rgba(15,15,25,.22);
+    --a:#2457f5;--a2:#8b6cf7;--a3:#ffbe7a;--at:#2457f5;
     --display:"Host Grotesk","Helvetica Neue",Helvetica,Arial,sans-serif;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace}
   html,body{margin:0;width:1280px;height:640px;overflow:hidden;background:var(--page);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
   body{position:relative}
-  .wash{position:absolute;inset:0}
-  .w1{background:radial-gradient(circle at 78% 30%,rgba(36,87,245,.34) 0%,rgba(36,87,245,0) 44%)}
-  .w2{background:radial-gradient(circle at 10% 96%,rgba(139,108,247,.26) 0%,rgba(139,108,247,0) 42%)}
-  .w3{background:radial-gradient(circle at 90% 98%,rgba(255,190,122,.2) 0%,rgba(255,190,122,0) 36%)}
-
   /* The text column. */
   .text{position:absolute;left:72px;top:60px;bottom:56px;width:540px;display:flex;flex-direction:column;justify-content:space-between}
   /* The wordmark as app/brand.css places it (tb-wm): the globe stands in for the o. */
@@ -38,15 +34,17 @@
   h1{margin:0;font:600 60px/1.04 var(--display);letter-spacing:-.05em}
   h1 em{font-style:normal;color:var(--at)}
   .lead{margin:24px 0 0;color:var(--muted);font-size:27px;line-height:1.3}
-  .foot{padding-top:20px;border-top:1px solid var(--line);color:var(--muted);font:400 22px/1.2 var(--mono)}
+  .foot{color:var(--muted);font:400 22px/1.2 var(--mono)}
 
-  /* The stage: a halo, the window and the orb in front of it. */
-  .halo{position:absolute;left:660px;top:90px;width:600px;height:460px;border-radius:50%;background:radial-gradient(closest-side,rgba(36,87,245,.42),rgba(139,108,247,.18) 55%,transparent);filter:blur(30px)}
-  .win{position:absolute;left:700px;top:150px;width:520px;height:316px;border-radius:18px;background:var(--win);overflow:hidden;box-shadow:0 0 0 1px var(--line),0 30px 80px rgba(4,3,12,.6)}
+  /* The stage: the light of the identity, the window and the orb in front of it. The light is three
+     blobs of the palette behind the window, where the agent works; the text column stays on paper. */
+  .halo{position:absolute;left:560px;top:20px;width:800px;height:640px;filter:blur(20px);opacity:.9;
+    background:radial-gradient(closest-side at 62% 58%,rgba(36,87,245,.62),transparent),radial-gradient(closest-side at 34% 64%,rgba(255,190,122,.7),transparent 82%),radial-gradient(closest-side at 54% 78%,rgba(139,108,247,.6),transparent 70%)}
+  .win{position:absolute;left:700px;top:150px;width:520px;height:316px;border-radius:18px;background:var(--win);overflow:hidden;box-shadow:var(--shadow)}
   /* The windows of the other identities, stacked behind: only their tab bars show. */
-  .back{transform-origin:50% 0;box-shadow:0 0 0 1px var(--line),0 18px 50px rgba(4,3,12,.5)}
-  .b1{top:112px;transform:scale(.93);opacity:.8;filter:brightness(.8)}
-  .b2{top:74px;transform:scale(.86);opacity:.55;filter:brightness(.7)}
+  .back{transform-origin:50% 0}
+  .b1{top:112px;transform:scale(.93);opacity:.9}
+  .b2{top:74px;transform:scale(.86);opacity:.75}
   .client{--a:#c8381d;--a2:#f0457e;--a3:#ffc94d}
   .personal{--a:#0b7a5e;--a2:#2ea8c9;--a3:#d9e86a}
   .tabbar{display:flex;align-items:flex-end;gap:6px;height:48px;padding:0 14px;background:var(--bar)}
@@ -55,10 +53,10 @@
   .lights i:nth-child(2){background:#febc2e}
   .lights i:nth-child(3){background:#28c840}
   .tab{display:inline-flex;align-items:center;gap:9px;height:36px;padding:0 14px;border-radius:12px 12px 0 0;background:var(--win);color:var(--ink);font:400 16px/1 var(--sans)}
-  .tab s{display:block;width:120px;height:10px;border-radius:5px;background:rgba(242,240,250,.14)}
-  .tab i{width:14px;height:14px;border-radius:4px;background:rgba(242,240,250,.28)}
+  .tab s{display:block;width:120px;height:10px;border-radius:5px;background:rgba(13,13,16,.1)}
+  .tab i{width:14px;height:14px;border-radius:4px;background:rgba(13,13,16,.2)}
   .grow{flex-grow:1}
-  .chip{align-self:center;display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 14px 0 5px;border-radius:999px;background:color-mix(in srgb,var(--a) 22%,var(--win));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--a) 45%,transparent);color:var(--ink);font:500 17px/1 var(--sans)}
+  .chip{align-self:center;display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 14px 0 5px;border-radius:999px;background:color-mix(in srgb,var(--a) 10%,var(--win));color:var(--ink);font:500 17px/1 var(--sans)}
   .chip i{width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg,var(--a2),var(--a) 60%,var(--a3))}
   .urlbar{display:flex;align-items:center;gap:10px;height:46px;padding:0 18px;border-bottom:1px solid var(--line);color:var(--muted);font:400 16px/1 var(--sans)}
   .url{display:inline-flex;align-items:center;gap:9px;flex-grow:1;height:30px;padding:0 14px;border-radius:999px;background:var(--chip)}
@@ -69,18 +67,16 @@
   .acct span{display:inline-flex;align-items:center;gap:8px;margin-top:6px;color:var(--ok);font:400 16px/1 var(--mono)}
   .acct span::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ok)}
   .bars{margin-top:26px;display:grid;gap:12px}
-  .bars i{display:block;height:12px;border-radius:6px;background:rgba(242,240,250,.08)}
+  .bars i{display:block;height:12px;border-radius:6px;background:rgba(13,13,16,.07)}
 
   /* The orb (tb-orb, tb-orb-l in app/brand.css) with its dial and the agent's cursor. */
   .orb{position:absolute;left:654px;top:340px;width:200px;height:200px;border-radius:50%;display:grid;place-items:center;
     background:radial-gradient(circle at 30% 24%,rgba(255,255,255,.96) 0,rgba(255,255,255,.5) 13%,transparent 44%),conic-gradient(from 205deg,var(--a2),var(--a) 36%,var(--a3) 70%,var(--a2));
-    box-shadow:0 0 90px 10px color-mix(in srgb,var(--a) 50%,transparent),inset 0 -19px 40px color-mix(in srgb,var(--a) 70%,#0a0620),inset 0 10px 26px rgba(255,255,255,.55)}
+    box-shadow:0 24px 50px -18px color-mix(in srgb,var(--a) 55%,transparent),inset 0 -19px 40px color-mix(in srgb,var(--a) 70%,#0a0620),inset 0 10px 26px rgba(255,255,255,.55)}
   .dial{position:absolute;inset:-17px;border-radius:50%;background:repeating-conic-gradient(var(--ink) 0 1.1deg,transparent 1.1deg 12deg);
     -webkit-mask:radial-gradient(closest-side,transparent calc(100% - 7px),#000 calc(100% - 6px));mask:radial-gradient(closest-side,transparent calc(100% - 7px),#000 calc(100% - 6px));opacity:.42}
   .cursor{position:relative;width:27%;height:auto;filter:drop-shadow(0 7px 10px rgba(10,6,32,.45))}
 </style></head><body>
-<div class="wash w1"></div><div class="wash w2"></div><div class="wash w3"></div>
-
 <div class="halo"></div>
 <div class="win back b2 personal" aria-hidden="true">
   <div class="tabbar">

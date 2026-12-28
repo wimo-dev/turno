@@ -197,7 +197,7 @@ export function Hero({ copy: t, docsHref, platforms }: HeroProps) {
             <Orb size="l" />
           </span>
 
-          <div ref={ask} aria-hidden="true" className={`${s.glass} ${s.ask}`}>
+          <div ref={ask} aria-hidden="true" className={s.ask}>
             <span className={s.askWho}>{t.you}</span>
             <span className={s.askText}>{now.ask}</span>
             <span className={s.askSend}>
@@ -326,7 +326,7 @@ export function Hero({ copy: t, docsHref, platforms }: HeroProps) {
             </div>
           </div>
 
-          <div ref={bubble} className={`${s.glass} ${s.bubble}`}>
+          <div ref={bubble} className={s.bubble}>
             <Orb size="s" />
             <span aria-live={taken ? "polite" : "off"}>{now.say}</span>
           </div>
