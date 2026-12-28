@@ -252,7 +252,13 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
  * disabled feature needs is refused while the policy names it, and the domain check does not go
  * with attach mode (the user's own tabs) or read mode.
  */
-export function policyProblems(p: unknown, engine: string, settings: Record<string, unknown>, out: string[]): void {
+export function policyProblems(
+  p: unknown,
+  engine: string,
+  settings: Record<string, unknown>,
+  out: string[],
+  cdp = false,
+): void {
   if (p === undefined) return;
   if (!isObject(p)) {
     out.push('policy must be an object, like { "allowedDomains": ["example.com"], "disabled": ["captcha"] }');
@@ -284,7 +290,7 @@ export function policyProblems(p: unknown, engine: string, settings: Record<stri
     if (!Array.isArray(p.disabled)) out.push(`policy.disabled must be a list of ${FEATURE_NAMES.join(", ")}`);
     else
       for (const f of p.disabled) {
-        if (f !== "cdp" && !(FEATURE_NAMES as unknown[]).includes(f)) {
+        if (!(cdp && f === "cdp") && !(FEATURE_NAMES as unknown[]).includes(f)) {
           out.push(`policy.disabled: unknown feature "${String(f)}" (one of ${FEATURE_NAMES.join(", ")})`);
           continue;
         }

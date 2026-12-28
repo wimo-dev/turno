@@ -1004,9 +1004,10 @@ export function browserCli(host: BrowserCliHost, deps: CliDeps, env: NodeJS.Proc
     command: {
       ...command,
       run: async (args, io) => {
+        if (shortDo(args, subs)) return browserDo(c, args, io);
         if ((args[0] === "cdp" || (args[0] === "set" && hasCdpSetting(args.slice(1)))) && !cdpEnabled(io.env))
           return dispatch(c, args[0], args.slice(1), io);
-        return shortDo(args, subs) ? browserDo(c, args, io) : command.run(args, io);
+        return command.run(args, io);
       },
     },
     subs,

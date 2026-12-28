@@ -21,11 +21,11 @@ import {
   vaultTransferProblem,
 } from "./vault.js";
 import {
-  IDENTITY_FORMAT_VERSION,
   type IdentitySettings,
   SYSTEM_MEDIA,
   type SettingsPatch,
   chromeEnv,
+  identityFormatVersion,
   keychainArgs,
   launchSettings,
   patchProblems,
@@ -429,10 +429,12 @@ export function planSettings(
   exported: Record<string, unknown>,
   current: IdentitySettings | undefined,
   options: { takePolicy?: boolean } = {},
+  env: NodeJS.ProcessEnv = process.env,
 ): SettingsPlan {
   const version = exported.version;
-  if (typeof version === "number" && version > IDENTITY_FORMAT_VERSION) {
-    const why = `identity.json is format ${version}, from a newer turno-browser (this one reads up to ${IDENTITY_FORMAT_VERSION}); update turno-browser and import again`;
+  const maxVersion = identityFormatVersion(env);
+  if (typeof version === "number" && version > maxVersion) {
+    const why = `identity.json is format ${version}, from a newer turno-browser (this one reads up to ${maxVersion}); update turno-browser and import again`;
     const keys = Object.keys(exported).filter((k) => !OWN_KEYS.has(k));
     return { patch: {}, changes: [], risky: [], leftOut: keys.map((key) => ({ key, why })) };
   }
@@ -464,9 +466,9 @@ export function planSettings(
   // One value this turno-browser refuses leaves out only that key: add them one by one.
   const patch: Record<string, unknown> = {};
   const whole = Object.fromEntries(wanted);
-  if (patchProblems(current, whole as SettingsPatch).length) {
+  if (patchProblems(current, whole as SettingsPatch, env).length) {
     for (const [key, value] of wanted) {
-      const problems = patchProblems(current, { ...patch, [key]: value } as SettingsPatch);
+      const problems = patchProblems(current, { ...patch, [key]: value } as SettingsPatch, env);
       if (problems.length) leftOut.push({ key, why: `this turno-browser refuses it: ${problems.join("; ")}` });
       else patch[key] = value;
     }
@@ -491,7 +493,7 @@ export function importSettingsPlan(
   env: NodeJS.ProcessEnv = process.env,
   options: { takePolicy?: boolean } = {},
 ): SettingsPlan {
-  return planSettings(exported, readIdentitySettings(id, env), options);
+  return planSettings(exported, readIdentitySettings(id, env), options, env);
 }
 
 /**

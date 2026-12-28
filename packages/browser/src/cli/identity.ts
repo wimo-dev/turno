@@ -1575,7 +1575,6 @@ export async function set(c: Ctx, id: string, args: string[], io: Io): Promise<n
   refuseAgentProxy(p, io.env);
   const storePassword = await proxyLine(c, id, p, io);
   const patch = settingsPatch(p, current);
-  if (patch.policy?.disabled?.includes("cdp") && !current?.policy?.disabled?.includes("cdp")) requireCdp(io.env);
   const cdp = str(p, "cdp");
   if (cdp !== undefined) {
     const proposed = patch.policy === undefined ? current : patch.policy ? { policy: patch.policy } : undefined;

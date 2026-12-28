@@ -1,10 +1,11 @@
+import { writeFileSync } from "node:fs";
 import { Server } from "node:net";
 import { expect, it, vi } from "vitest";
 import { main } from "../../src/cli/main.js";
 import { addIdentity } from "../../src/identities.js";
 import { serveEndpointControl } from "../../src/cdp-state.js";
 import { acquireRuntimeLock } from "../../src/runtime-lock.js";
-import { readIdentitySettings } from "../../src/settings.js";
+import { identitySettingsPath, patchProblems, readIdentitySettings } from "../../src/settings.js";
 import { sandbox } from "../helpers/sandbox.js";
 import { fakeIo } from "./helpers.js";
 
@@ -20,6 +21,13 @@ it("refuses both CDP entry points and opens no listener with the option off", as
       const io = fakeIo(sb.env);
       expect(await main(args, io)).not.toBe(0);
       expect(io.errors.join("\n")).toContain("CDP endpoints are off. Set TURNO_BROWSER_EXPERIMENTAL_CDP=1.");
+      const json = fakeIo(sb.env);
+      expect(await main([...args, "--json"], json)).toBe(2);
+      expect(json.lines).toEqual([]);
+      expect(JSON.parse(json.errors.join("\n"))).toMatchObject({
+        schemaVersion: 1,
+        error: { exitCode: 2, message: "CDP endpoints are off. Set TURNO_BROWSER_EXPERIMENTAL_CDP=1." },
+      });
     }
     const help = fakeIo(sb.env);
     expect(await main(["--help"], help)).toBe(0);
@@ -28,6 +36,47 @@ it("refuses both CDP entry points and opens no listener with the option off", as
     expect(listen).not.toHaveBeenCalled();
   } finally {
     listen.mockRestore();
+    sb.cleanup();
+  }
+});
+
+it("uses the identity short form when the CDP command is off", async () => {
+  const sb = sandbox();
+  try {
+    addIdentity("cdp", sb.env);
+    const short = fakeIo(sb.env);
+    const long = fakeIo(sb.env);
+    expect(await main(["cdp", "snapshot", "--help"], short)).toBe(0);
+    expect(await main(["do", "cdp", "snapshot", "--help"], long)).toBe(0);
+    expect(short.lines).toEqual(long.lines);
+    expect(short.errors).toEqual([]);
+  } finally {
+    sb.cleanup();
+  }
+});
+
+it("reads the CDP format and policy only when enabled", () => {
+  const sb = sandbox();
+  try {
+    const enabled = { ...sb.env, TURNO_BROWSER_EXPERIMENTAL_CDP: "1" };
+    addIdentity("work", sb.env);
+    const settings = readIdentitySettings("work", sb.env);
+    const path = identitySettingsPath("work", sb.env);
+    writeFileSync(path, JSON.stringify({ ...settings, version: 21 }));
+    expect(() => readIdentitySettings("work", sb.env)).toThrow(/is format 21.*reads up to 20/);
+    expect(readIdentitySettings("work", enabled)?.version).toBe(21);
+
+    const policy = { disabled: ["cdp" as const] };
+    writeFileSync(path, JSON.stringify({ ...settings, version: 20, policy }));
+    expect(() => readIdentitySettings("work", sb.env)).toThrow(/unknown feature "cdp"/);
+    expect(readIdentitySettings("work", enabled)?.policy).toEqual(policy);
+    expect(patchProblems(settings, { policy }, sb.env).join()).toContain('unknown feature "cdp"');
+    expect(patchProblems(settings, { policy }, enabled)).toEqual([]);
+
+    writeFileSync(path, JSON.stringify({ ...settings, version: 20, cdp: false }));
+    expect(() => readIdentitySettings("work", sb.env)).toThrow(/unknown key "cdp"/);
+    expect(readIdentitySettings("work", enabled)?.cdp).toBe(false);
+  } finally {
     sb.cleanup();
   }
 });

@@ -19,6 +19,7 @@ import {
   withoutAsk,
   wrap,
 } from "turno-core/cli";
+import { cdpEnabled } from "../cdp-gate.js";
 import { enableCompileCache } from "../compile-cache.js";
 import { isValidIdentityId } from "../ids.js";
 import { PACKAGE_VERSION } from "../runtime-stats.js";
@@ -287,7 +288,7 @@ export async function main(args: string[], io: Io = defaultIo()): Promise<number
     if (
       head !== undefined &&
       head !== "help" &&
-      head !== "cdp" &&
+      (head !== "cdp" || !cdpEnabled(io.env)) &&
       tail[0] !== undefined &&
       !SUBCOMMANDS.includes(head) &&
       isValidIdentityId(head)
