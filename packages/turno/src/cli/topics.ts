@@ -61,6 +61,9 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         "system (default): the Keychain, the Secret Service or DPAPI; command:<absolute path>: a secret helper of yours keeps the keychain: items and the browser vault instead (servers and containers); turno mcp daemon start writes it into the gateway's service, so run it again after a change",
       ],
       ["TURNO_BROWSER_IDLE", "turno-browser closes Chrome after this long without a tool call (default: 15m)"],
+      ["TURNO_BROWSER_ONLY_CHANGED", "on: run flows with changed replay inputs in a flow suite (default: off)"],
+      ["TURNO_BROWSER_DETECT_FLAKY", "on: retry a failing flow once in a flow suite (default: off)"],
+      ["TURNO_BROWSER_ALLOW_FLAKY", "on: allow a flaky flow result in a flow suite (default: off)"],
       [
         "TURNO_BROWSER_MAX_BROWSERS",
         "most browsers turno-browser runs at once; more wait in turn (default: `turno browser host set`, or no limit)",
