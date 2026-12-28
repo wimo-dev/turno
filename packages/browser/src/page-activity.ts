@@ -117,6 +117,8 @@ interface Watch {
   sent: ActivityReport;
   /** How many of `sent` were handed out. */
   sentHanded: number;
+  /** Per read under way: the frames detached since it began, whose reports it drops. */
+  reading: Set<Set<string>>;
 }
 
 /** Reads the person's input on a page, listening in every frame (see the top of the file). */
@@ -189,6 +191,7 @@ export class PageActivity {
       counted: new Map(),
       sent: { last: 0, count: 0 },
       sentHanded: 0,
+      reading: new Set(),
     };
     watch.top = listen(watch, page.context().newCDPSession(page));
     this.watches.set(page, watch);
@@ -265,14 +268,17 @@ export class PageActivity {
       page.once("dialog", onDialog);
     });
     const within = <T>(work: Promise<T>) => Promise.race([work.catch(() => undefined), deadline]);
+    // A frame detached while the read runs may have answered already: its report is dropped.
+    const gone = new Set<string>();
+    watch.reading.add(gone);
     try {
       const sessions = [watch.top, ...watch.frames.values()];
-      const reports = await Promise.all(
+      const answered = await Promise.all(
         sessions.map(async (opening) => {
           const cdp = await within(opening);
-          if (!cdp) return [];
+          if (!cdp) return undefined;
           const tree = await within(cdp.send("Page.getFrameTree"));
-          if (!tree) return [];
+          if (!tree) return undefined;
           const nodes: FrameNode[] = [];
           const walk = (node: FrameNode) => {
             nodes.push(node);
@@ -280,11 +286,23 @@ export class PageActivity {
           };
           walk(tree.frameTree);
           const read = await Promise.all(nodes.map((node) => within(readFrame(cdp, node.frame))));
-          return read.filter((r): r is FrameReport => r !== undefined);
+          const listed = new Set(nodes.map((node) => node.frame.id));
+          return { cdp, listed, reports: read.filter((r): r is FrameReport => r !== undefined) };
         }),
       );
-      return dialog ? undefined : reports.flat();
+      if (dialog) return undefined;
+      const reports: FrameReport[] = [];
+      for (const session of answered) {
+        if (!session) continue;
+        // Only frames in the session's frame tree now are kept: a detach that came before the
+        // read began, or while it ran, leaves no entry behind.
+        for (const [id, entry] of watch.counted)
+          if (entry.cdp === session.cdp && (!session.listed.has(id) || gone.has(id))) watch.counted.delete(id);
+        for (const r of session.reports) if (!gone.has(r.frame)) reports.push(r);
+      }
+      return reports;
     } finally {
+      watch.reading.delete(gone);
       clearTimeout(timer);
       if (onDialog) page.off("dialog", onDialog);
     }
@@ -315,7 +333,10 @@ async function listen(watch: Watch, opening: Promise<CDPSession>, rethrow = fals
       if (Number.isFinite(at)) watch.sent.last = Math.max(watch.sent.last, at);
     });
     cdp.on("Page.frameNavigated", ({ frame }) => void bind(cdp, frame.id).catch(() => {}));
-    cdp.on("Page.frameDetached", ({ frameId }) => watch.counted.delete(frameId));
+    cdp.on("Page.frameDetached", ({ frameId }) => {
+      watch.counted.delete(frameId);
+      for (const gone of watch.reading) gone.add(frameId);
+    });
     await cdp.send("Page.enable");
     await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: SOURCE, worldName: WORLD, runImmediately: true });
     const { frameTree } = await cdp.send("Page.getFrameTree");
