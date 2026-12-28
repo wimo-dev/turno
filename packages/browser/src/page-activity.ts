@@ -122,7 +122,16 @@ interface Watch {
    * The read under way on each session: a session that stops answering has one, which the next
    * reads wait on instead of sending it more requests.
    */
-  pending: Map<CDPSession, Promise<void>>;
+  pending: Map<CDPSession, SessionRead>;
+}
+
+/**
+ * A read of one session under way. It settles once, and then calls the reads waiting on it: a read
+ * that stops waiting (`READ_MS`, a dialog) takes itself out, so a session that never answers holds
+ * no more than this, however many reads came.
+ */
+interface SessionRead {
+  waiters: Set<() => void>;
 }
 
 /** Reads the person's input on a page, listening in every frame (see the top of the file). */
@@ -244,10 +253,21 @@ export class PageActivity {
     // A dialog that opens while the read runs ends it: the page answers nothing until then.
     let onDialog: (() => void) | undefined;
     let dialog = false;
+    /** This read's places in the sessions' waiters, taken out when it ends. */
+    const waiting: { read: SessionRead; resume: () => void }[] = [];
+    let over = false;
+    const end = () => {
+      over = true;
+      for (const w of waiting) w.resume();
+    };
     const deadline = new Promise<undefined>((resolve) => {
-      timer = setTimeout(() => resolve(undefined), READ_MS);
+      timer = setTimeout(() => {
+        end();
+        resolve(undefined);
+      }, READ_MS);
       onDialog = () => {
         dialog = true;
+        end();
         resolve(undefined);
       };
       page.once("dialog", onDialog);
@@ -258,11 +278,20 @@ export class PageActivity {
       await Promise.all(
         sessions.map(async (opening) => {
           const cdp = await within(opening);
-          if (cdp) await within(readSession(watch, cdp));
+          if (!cdp || over) return;
+          const read = readSession(watch, cdp);
+          // A place in the session's waiters, not a reaction on its promise: a session that
+          // never answers gets nothing more from each read than this place, taken out below.
+          await new Promise<void>((resume) => {
+            waiting.push({ read, resume });
+            read.waiters.add(resume);
+            if (over) resume();
+          });
         }),
       );
       return !dialog;
     } finally {
+      for (const w of waiting) w.read.waiters.delete(w.resume);
       clearTimeout(timer);
       if (onDialog) page.off("dialog", onDialog);
     }
@@ -321,10 +350,12 @@ async function bind(cdp: CDPSession, frameId: string): Promise<number> {
  * under way on a session, it is the one returned: a session that stops answering gets no more
  * requests (one frame tree and one evaluate per document at most), however many reads wait on it.
  */
-function readSession(watch: Watch, cdp: CDPSession): Promise<void> {
+function readSession(watch: Watch, cdp: CDPSession): SessionRead {
   const pending = watch.pending.get(cdp);
   if (pending) return pending;
-  const reading = (async () => {
+  const read: SessionRead = { waiters: new Set() };
+  watch.pending.set(cdp, read);
+  void (async () => {
     const { frameTree } = await cdp.send("Page.getFrameTree");
     const ids: string[] = [];
     const walk = (node: FrameNode) => {
@@ -333,9 +364,14 @@ function readSession(watch: Watch, cdp: CDPSession): Promise<void> {
     };
     walk(frameTree);
     await Promise.all(ids.map((id) => take(watch, cdp, id).catch(() => {})));
-  })().finally(() => watch.pending.delete(cdp));
-  watch.pending.set(cdp, reading);
-  return reading;
+  })()
+    .catch(() => {})
+    .then(() => {
+      watch.pending.delete(cdp);
+      for (const resume of read.waiters) resume();
+      read.waiters.clear();
+    });
+  return read;
 }
 
 /** Adds inputs to the tab's total. */

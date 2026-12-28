@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { createContext, runInContext } from "node:vm";
 import type { Page } from "patchright-core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PageActivity } from "../src/page-activity.js";
 
 /**
@@ -289,4 +289,30 @@ describe("page activity on the host", () => {
     expect(page.top.inFlight).toBe(1);
     expect(kept(activity, page).pending).toBe(1);
   }, 10_000);
+
+  it("adds nothing to a silent session's read for each of 1000 reads", async () => {
+    const page = new FakePage(new FakeCdp("top"));
+    const activity = new PageActivity();
+    await activity.arm(page as unknown as Page);
+    page.top.hung = true;
+    const pending = (
+      activity as unknown as { watches: WeakMap<object, { pending: Map<unknown, unknown> }> }
+    ).watches.get(page)!.pending;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let first: unknown;
+      for (let i = 0; i < 1000; i++) {
+        const read = activity.since(page as unknown as Page, 0);
+        await vi.advanceTimersByTimeAsync(750);
+        expect(await read).toBeUndefined();
+        first ??= [...pending.values()][0];
+        // The same read of the session, and no read waiting on it once each has stopped.
+        expect([...pending.values()]).toEqual([first]);
+        expect((first as { waiters: Set<unknown> }).waiters.size).toBe(0);
+      }
+      expect(page.top.inFlight).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 60_000);
 });
