@@ -138,6 +138,7 @@ const card = { since: 0, timer: 0 };
 function now(iconName, title, detail, tone, running, ask) {
   const el = $("now");
   setTone(el, tone || "muted");
+  document.body.dataset.tone = tone || "muted";
   el.classList.toggle("ask", !!ask);
   el.classList.toggle("bad", tone === "bad");
   $("now-acts").hidden = !ask;
@@ -295,6 +296,7 @@ function stepLines(s) {
       s.stuck ? "stuck" : bad ? "error" : handed ? "human" : kind,
       bad ? "bad" : s.outcome === "not-run" || handed ? "human" : toneOf(kind),
     );
+    li.classList.toggle("quiet", kind === "read" || kind === "locate");
     const what = span("what", handed ? "" : actionOf(s.tool) + (s.target ? " " : ""));
     if (handed) {
       const [before, after] = (s.target ? S.handedLine : S.handedPlain).split("{what}");
@@ -625,20 +627,29 @@ function teachLine(v, review) {
   if (v.chars !== undefined && !(v.param && v.param.locked)) what.append(span("meta", fill(TT.chars, { n: v.chars })));
   if (v.param && v.param.locked) what.append(span("meta", TT.locked));
   else if (v.param && review) {
-    const pick = document.createElement("select");
-    pick.setAttribute("aria-label", v.target || v.param.name);
+    const pick = document.createElement("fieldset");
+    pick.className = "value-options";
+    const legend = document.createElement("legend");
+    legend.className = "sr";
+    legend.textContent = v.target || v.param.name;
+    pick.append(legend);
     for (const [value, text] of [
       ["param", TT.param],
       ["fixed", TT.fixed],
       ["sensitive", TT.sensitive],
     ]) {
-      const o = document.createElement("option");
-      o.value = value;
-      o.textContent = text;
-      pick.append(o);
+      const label = document.createElement("label");
+      const input = document.createElement("input");
+      input.type = "radio";
+      input.name = `value-${v.id}`;
+      input.value = value;
+      input.checked = (edit.value || "param") === value;
+      input.onchange = () => {
+        if (input.checked) edits.set(v.id, { ...edits.get(v.id), value });
+      };
+      label.append(input, span("", text));
+      pick.append(label);
     }
-    pick.value = edit.value || "param";
-    pick.onchange = () => edits.set(v.id, { ...edits.get(v.id), value: pick.value });
     what.append(pick);
   }
   li.append(ic, what);
@@ -676,6 +687,7 @@ function showTeach() {
     $("take").hidden = true;
     pill("", "type", true);
   } else if (teachShown) pill(S.idle, "muted", false);
+  document.body.classList.toggle("teaching", busy);
   teachShown = busy;
 }
 let shown = "";

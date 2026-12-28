@@ -58,6 +58,7 @@ for (const dir of readdirSync(join(root, "packages"))) {
     // A subpath pattern ("./cli/*") names no one file.
     .filter((f) => typeof f === "string" && !f.includes("*"))
     .map((f) => f.replace(/^\.\//, ""));
+  if (pkg.name === "turno-browser") need.push("extension/Geist-Variable.woff2", "extension/Geist-LICENSE.txt");
   for (const f of need)
     if (!has.has(f)) fail(pkg.name, `${f} is referenced by package.json but not packed (did the build run?)`);
   for (const f of files) if (FORBIDDEN.some((re) => re.test(f))) fail(pkg.name, `${f} should not be published`);

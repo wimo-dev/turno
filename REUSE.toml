@@ -114,3 +114,9 @@ path = "apps/docs/public/contributors/**"
 precedence = "override"
 SPDX-FileCopyrightText = "The contributor named in each file, or the picture's author"
 SPDX-License-Identifier = "LicenseRef-Contributor-Pictures"
+
+[[annotations]]
+path = ["packages/browser/extension/Geist-Variable.woff2", "packages/browser/extension/Geist-LICENSE.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "2023 Vercel, in collaboration with basement.studio"
+SPDX-License-Identifier = "OFL-1.1"
