@@ -5,11 +5,17 @@ import { htmlPages } from "./helpers/html-pages.js";
 import { xvfbMissing } from "./helpers/xvfb.js";
 
 const reason = chromeUnavailable() ?? xvfbMissing();
-const pages = await htmlPages();
-afterAll(() => pages.close());
-const url = pages.url(`<title>Work</title><h1>Ready</h1><input id="field">
+let url: string;
+let other: string;
+beforeAll(async () => {
+  if (reason) return;
+  const pages = await htmlPages();
+  url = pages.url(`<title>Work</title><h1>Ready</h1><input id="field">
 <button id="popup" onclick="window.open('about:blank')">Open</button>
 <input id="upload" type="file"><button id="dialog" onclick="confirm('Continue?')">Ask</button>`);
+  other = pages.url("<title>Other</title>");
+  return () => pages.close();
+});
 const stable = { visible: "visible", minimized: false, foreign: [] };
 
 for (const mode of ["own", "attach"] as const) {
@@ -18,9 +24,13 @@ for (const mode of ["own", "attach"] as const) {
     afterAll(async () => {
       await close?.();
     });
-    const checks = new Map<string, unknown>();
+    const checks = new Map<string, { visible: string; foreground: number }>();
+    const extraVisibility = new Map<string, string>();
+    let requested: boolean;
+    let grouped: boolean;
+    let hidden: unknown;
     const actions: [string, Record<string, unknown>][] = [
-      ["navigate", { url }],
+      ["navigate", {}],
       ["fill_form", { fields: [{ name: "Field", type: "textbox", target: "#field", value: "hello" }] }],
       ["type", { target: "#field", text: "world" }],
       ["press_key", { key: "End" }],
@@ -43,7 +53,7 @@ for (const mode of ["own", "attach"] as const) {
       ["click", { target: "#dialog" }],
       ["handle_dialog", { accept: true }],
       ["click", { target: "#popup" }],
-      ["tabs", { action: "new", url }],
+      ["tabs", { action: "new" }],
     ];
     const label = (name: string, args: Record<string, unknown>) =>
       [name, args.target ?? args.action].filter(Boolean).join(" ");
@@ -78,7 +88,8 @@ for (const mode of ["own", "attach"] as const) {
         await observer.focus();
         await extra?.focus();
         const count = context.pages().length;
-        const text = await s.ok("browser_" + name, args);
+        const callArgs = name === "navigate" || args.action === "new" ? { ...args, url } : args;
+        const text = await s.ok("browser_" + name, callArgs);
         if (name === "click" && args.target === "#popup")
           expect(context.pages().length, text.slice(0, 100)).toBeGreaterThan(count);
         // A known visibility failure must never hide a foreign activation or minimization.
@@ -87,7 +98,7 @@ for (const mode of ["own", "attach"] as const) {
         if (extra) {
           const secondWindow = await extra.state();
           expect(secondWindow).toMatchObject({ foreign: [], minimized: false });
-          checks.set("extra " + label(name, args), secondWindow);
+          extraVisibility.set(label(name, args), secondWindow.visible);
         }
         checks.set(label(name, args), { ...state, foreground: record.events.foreground });
       }
@@ -96,10 +107,10 @@ for (const mode of ["own", "attach"] as const) {
         await observer.focus();
         expect(await agent.visible()).toBe("hidden");
         const result = await s.call("browser_type", { target: "#field", text: "hidden" });
-        const requested = /browser_request_human|Person step still open/.test(result.text);
+        requested =
+          !result.error && /^### Person step still open\nStep s\w+ \(browser_request_human\)/.test(result.text);
         if (!requested) expect(result.error).toBe(false);
-        checks.set("request", requested);
-        checks.set("hidden", await observer.state());
+        hidden = await observer.state();
         // The target list has no group IDs. Read the browser's tab search model after the last action.
         const search = await context.newCDPSession(await context.newPage());
         await search.send("Page.navigate", { url: "chrome://tab-search.top-chrome/" });
@@ -119,31 +130,35 @@ for (const mode of ["own", "attach"] as const) {
           },
           { timeout: 5000 },
         );
-        checks.set("group", groups[0] !== null && groups[0] === groups[1]);
+        grouped = groups[0] !== null && groups[0] === groups[1];
       }
     }, 90000);
     for (const [name, args] of [...actions, ["tabs", { action: "select" }] as const]) {
       const key = label(name, args);
       if (mode === "own")
         // A new tab opens in the last active window.
-        (key === "tabs new" ? it.fails : it)(`own: ${key} leaves the second window active`, () =>
-          expect(checks.get("extra " + key)).toEqual(stable),
+        (key === "tabs new" ? it.fails : it)(`own: ${key} keeps the second window's tab visible`, () =>
+          expect(extraVisibility.get(key)).toBe("visible"),
         );
-      // Popups and new tabs open in front, and select explicitly brings its target forward.
-      const check = name === "tabs" || key === "click #popup" ? it.fails : it;
-      check(`${mode}: ${key} keeps the person's tab active`, () => {
-        expect(checks.get(key)).toEqual({ ...stable, foreground: 0 });
+      const hidesTab = key === "click #popup" || key === "tabs select" || (key === "tabs new" && mode === "attach");
+      (hidesTab ? it.fails : it)(`${mode}: ${key} keeps the person's tab visible`, () => {
+        expect(checks.get(key)!.visible).toBe("visible");
+      });
+      (key === "tabs new" ? it.fails : it)(`${mode}: ${key} sends no foreground target creation`, () => {
+        expect(checks.get(key)!.foreground).toBe(0);
       });
     }
     if (mode === "attach") {
       // Attached tabs are tracked by the host but have no tab group.
-      it.fails("attach: work tabs share their own group", () => expect(checks.get("group")).toBe(true));
+      it.fails("attach: work tabs share their own group", () => expect(grouped).toBe(true));
       // The initial tab is created without a background option.
       it.fails("attach: opens the initial tab in the background", () =>
-        expect(checks.get("startup")).toEqual({ ...stable, foreground: 0 }));
+        expect(checks.get("startup")!.foreground).toBe(0));
+      it.fails("attach: opening the initial tab keeps the person's tab visible", () =>
+        expect(checks.get("startup")!.visible).toBe("visible"));
       // The host types in the hidden tab without requesting a person.
-      it.fails("attach: hidden work requests a person", () => expect(checks.get("request")).toBe(true));
-      it("attach: hidden work leaves the person active", () => expect(checks.get("hidden")).toEqual(stable));
+      it.fails("attach: hidden work requests a person", () => expect(requested).toBe(true));
+      it("attach: hidden work leaves the person active", () => expect(hidden).toEqual(stable));
     }
   });
 }
@@ -158,7 +173,6 @@ describe.skipIf(!!reason)("sharing: tabs", () => {
       close = fn;
     });
     await s.ok("browser_navigate", { url });
-    const other = pages.url("<title>Other</title>");
     await s.ok("browser_navigate", { url: other }, second);
     const a = await s.record.observe(s.context.pages().find((p) => p.url() === new URL(url).href)!);
     const b = s.context.pages().find((p) => p.url() === new URL(other).href)!;
