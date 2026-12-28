@@ -6,6 +6,7 @@ import { BrowserDrawnCursor } from "../src/agent-cursor-cdp.js";
 import type { OverlayCommand } from "../src/agent-cursor-overlay.js";
 import { AgentCursor, type AgentCursorOptions, presenceCursorOptions, presenceDraws } from "../src/agent-cursor.js";
 import { extractTuning } from "../src/argv.js";
+import { setDetails } from "../src/cli/identity.js";
 import { takeGlobals } from "../src/cli/main.js";
 import {
   CURSOR_DEPRECATED,
@@ -18,7 +19,7 @@ import {
 } from "../src/presence.js";
 import { IDENTITY_FORMAT_VERSION, readIdentitySettings, writeIdentitySettings } from "../src/settings.js";
 import { resolveTuning } from "../src/tuning.js";
-import { cli, fakeIo, real } from "./cli/helpers.js";
+import { cli, ctx, fakeIo, real } from "./cli/helpers.js";
 import { driveSession, recordingPage } from "./helpers/presence-drive.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
@@ -254,6 +255,18 @@ describe("presence on the command line", () => {
     const stored = readIdentitySettings("site", sb.env);
     expect(stored?.presence).toBeUndefined();
     expect(stored?.cursor).toBeUndefined();
+  });
+
+  it("documents and clears presence with an empty value", async () => {
+    writeIdentitySettings("site", { presence: "visual", cursor: "on" }, sb.env);
+    expect(setDetails(ctx(api).names)).toMatch(/--presence[\s\S]*?an empty value removes it/);
+    expect(await cli(api).run("set", ["site", "--presence", ""], fakeIo(sb.env))).toBe(0);
+    const stored = readIdentitySettings("site", sb.env);
+    expect(stored?.presence).toBeUndefined();
+    expect(stored?.cursor).toBeUndefined();
+    const shown = fakeIo(sb.env);
+    await cli(api).run("show", ["site"], shown);
+    expect(shown.lines.join("\n")).toMatch(/presence\s+.*\(off\)/);
   });
 
   it("show resolves an old cursor to its level", async () => {
