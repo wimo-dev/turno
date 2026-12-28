@@ -17,8 +17,8 @@
  * at the edge. No `@property` (ignored in a shadow tree, and visible to the page on the document).
  * With reduced motion it stands still.
  *
- * When an action arrives, a short line of light runs in reading order over the blocks in view
- * before its target and lands on it (`stroke`); what comes after the target is never drawn.
+ * When an action arrives, a short line of light follows the last three blocks on the pointer path
+ * and lands on the target (`stroke`).
  * It animates opacity and transform alone.
  */
 
@@ -60,7 +60,7 @@ export type OverlayCommand =
    * The stroke that searches down to `box`, over `ms` (`strokeOver`). Reduced motion skips it, and
    * so does a document other than `doc` (the page loaded another one since the box was read).
    */
-  | { op: "stroke"; from?: { x: number; y: number }; key: string; box: OverlayBox; ms: number; doc?: number }
+  | { op: "stroke"; path?: { x: number; y: number }[]; key: string; box: OverlayBox; ms: number; doc?: number }
   | { op: "ripple"; trail?: OverlayBox; key: string; x: number; y: number }
   | { op: "typing"; key: string; box: OverlayBox | null }
   /** `failed`: the call that ended failed (the Chrome-drawn cursor shows its box in red a moment). */
@@ -402,7 +402,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
   const inputPending = () =>
     (navigator as unknown as { scheduling?: { isInputPending?: () => boolean } }).scheduling?.isInputPending?.() ===
     true;
-  const strokeOver = (key: string, to: OverlayBox, ms: number, from?: { x: number; y: number }) => {
+  const strokeOver = (key: string, to: OverlayBox, ms: number, path?: { x: number; y: number }[]) => {
     const t0 = performance.now();
     const seq = parts.strokes; // a newer stroke of the same session supersedes this one
     const vw = window.innerWidth;
@@ -516,27 +516,37 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
         for (let up = b.e.parentElement; up; up = up.parentElement) if (all.has(up)) return false;
         return true;
       });
-      // Project onto the approach to the target. Prefer boxes crossing the path,
-      // then those closest to the landing point. A first move enters from above.
-      const tx = to.x + to.width / 2,
-        ty = to.y + to.height / 2;
-      const dx = (from?.x ?? tx) - tx,
-        dy = (from?.y ?? 0) - ty;
-      const length = Math.hypot(dx, dy) || 1;
-      const before = blocks
-        .filter((b) => b.e !== at && !at?.contains(b.e))
-        .map((b) => {
-          const x = b.x + b.w / 2 - tx,
-            y = b.y + b.h / 2 - ty;
-          const along = (x * dx + y * dy) / length;
-          const gap = Math.max(0, (Math.abs(x * dy - y * dx) - (b.w * Math.abs(dy) + b.h * Math.abs(dx)) / 2) / length);
-          return { b, along, gap };
-        })
-        .filter((p) => p.along > 0 && p.along <= length)
-        .sort((a, b) => a.gap - b.gap || a.along - b.along)
-        .slice(0, 3)
-        .sort((a, b) => b.along - a.along)
-        .map((p) => p.b);
+      // A first glide has no previous position. Enter from above the target.
+      const x = to.x + to.width / 2;
+      const points = path ?? [
+        { x, y: 0 },
+        { x, y: to.y + to.height / 2 },
+      ];
+      // Walk backwards until three distinct blocks have been crossed. Clip each
+      // segment against the box on both axes to order hits within one step.
+      const before: Block[] = [];
+      for (let i = points.length - 1; i > 0 && before.length < 3; i--) {
+        const a = points[i]!,
+          b = points[i - 1]!;
+        const dx = b.x - a.x,
+          dy = b.y - a.y;
+        const hits: { block: Block; enter: number }[] = [];
+        for (const block of blocks) {
+          if (block.e === at || at?.contains(block.e) || before.includes(block)) continue;
+          const left = block.x - a.x,
+            right = left + block.w,
+            top = block.y - a.y,
+            bottom = top + block.h;
+          if ((!dx && (left > 0 || right < 0)) || (!dy && (top > 0 || bottom < 0))) continue;
+          const enter = Math.max(0, dx ? (dx > 0 ? left : right) / dx : 0, dy ? (dy > 0 ? top : bottom) / dy : 0);
+          const exit = Math.min(1, dx ? (dx > 0 ? right : left) / dx : 1, dy ? (dy > 0 ? bottom : top) / dy : 1);
+          if (enter <= exit) hits.push({ block, enter });
+        }
+        for (const hit of hits.sort((a, b) => a.enter - b.enter)) {
+          before.unshift(hit.block);
+          if (before.length === 3) break;
+        }
+      }
       const list = [...before, { x: to.x, y: to.y, w: to.width, h: to.height }];
       const boxes = list.map(({ x, y }) => ({ x, y }));
       parts.stroke = { inView: blocks.length, drawn: before.length, looked, skipped, findMs: work, longest, ms, boxes };
@@ -720,7 +730,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
         if (parts.reduced || cmd.ms <= 0 || (cmd.doc !== undefined && cmd.doc !== performance.timeOrigin)) break;
         parts.strokes++;
         parts.latest.set(cmd.key, parts.strokes);
-        strokeOver(cmd.key, cmd.box, cmd.ms, cmd.from);
+        strokeOver(cmd.key, cmd.box, cmd.ms, cmd.path);
         break;
       }
       case "ripple": {
