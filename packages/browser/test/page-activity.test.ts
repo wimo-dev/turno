@@ -63,7 +63,16 @@ class FakeCdp extends EventEmitter {
     this.docs.set(frame, new Doc(this.source));
   }
 
+  /** The session stops answering: requests sent from now on never get a reply. */
+  hung = false;
+  /** Requests sent and not answered. */
+  inFlight = 0;
+
   async send(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+    if (this.hung) {
+      this.inFlight++;
+      return new Promise(() => {});
+    }
     if (method === "Page.getFrameTree") {
       const frameTree = structuredClone(this.tree);
       const after = this.afterTree;
@@ -141,7 +150,11 @@ class FakePage extends EventEmitter {
 /** All the host keeps for a tab. */
 function kept(activity: PageActivity, page: FakePage) {
   const watch = (activity as unknown as { watches: WeakMap<object, Record<string, unknown>> }).watches.get(page)!;
-  return { keys: Object.keys(watch).sort(), sessions: (watch.frames as Map<unknown, unknown>).size };
+  return {
+    keys: Object.keys(watch).sort(),
+    sessions: (watch.frames as Map<unknown, unknown>).size,
+    pending: (watch.pending as Map<unknown, unknown>).size,
+  };
 }
 
 describe("page activity on the host", () => {
@@ -165,7 +178,11 @@ describe("page activity on the host", () => {
       await tick();
       page.top.release("top");
       expect((await read)?.count).toBe(1);
-      expect(kept(activity, page)).toEqual({ keys: ["frames", "handed", "top", "total"], sessions: 0 });
+      expect(kept(activity, page)).toEqual({
+        keys: ["frames", "handed", "pending", "top", "total"],
+        sessions: 0,
+        pending: 0,
+      });
     }
     expect(await activity.since(page as unknown as Page, 0)).toBeUndefined();
   });
@@ -174,7 +191,8 @@ describe("page activity on the host", () => {
     const page = new FakePage(new FakeCdp("top"));
     const activity = new PageActivity();
     await activity.arm(page as unknown as Page);
-    // Read A holds on the top frame; a local frame with an input appears; read B runs through.
+    // Read A holds on the top frame; a local frame with an input appears; read B waits on the
+    // same session's read, which no longer holds anything once released.
     page.top.held.add("top");
     const a = activity.since(page as unknown as Page, 0);
     while (!page.top.waiting.has("top")) await tick();
@@ -183,13 +201,13 @@ describe("page activity on the host", () => {
     page.top.input("local");
     const b = await activity.since(page as unknown as Page, 0);
     page.top.release("top");
+    await tick();
     const counts = [
       (await a)?.count ?? 0,
       b?.count ?? 0,
       (await activity.since(page as unknown as Page, 0))?.count ?? 0,
     ];
     expect(counts.reduce((x, y) => x + y)).toBe(1);
-    expect(counts[1]).toBe(1);
   });
 
   it("counts once an input in a new top document that came between the tree and its world", async () => {
@@ -205,7 +223,11 @@ describe("page activity on the host", () => {
     };
     expect((await activity.since(page as unknown as Page, 0))?.count).toBe(1);
     expect(await activity.since(page as unknown as Page, 0)).toBeUndefined();
-    expect(kept(activity, page)).toEqual({ keys: ["frames", "handed", "top", "total"], sessions: 0 });
+    expect(kept(activity, page)).toEqual({
+      keys: ["frames", "handed", "pending", "top", "total"],
+      sessions: 0,
+      pending: 0,
+    });
   });
 
   it("takes an answer that comes after the read stopped waiting, for the next read", async () => {
@@ -221,4 +243,50 @@ describe("page activity on the host", () => {
     await tick();
     expect((await activity.since(page as unknown as Page, 0))?.count).toBe(1);
   });
+
+  it("leaves the person's input sent while arm reads for the next read", async () => {
+    const page = new FakePage(new FakeCdp("top"));
+    const activity = new PageActivity();
+    await activity.arm(page as unknown as Page);
+    // The call ends; arm's read waits on the top frame; the person clicks 520 ms after the end.
+    const end = Date.now();
+    page.top.held.add("top");
+    const arming = activity.arm(page as unknown as Page);
+    while (!page.top.waiting.has("top")) await tick();
+    page.top.emit("Runtime.bindingCalled", { name: "__turnoActivityInput", payload: String(end + 520) });
+    page.top.release("top");
+    await arming;
+    expect(await activity.since(page as unknown as Page, end + 400)).toEqual({ at: end + 520, count: 1 });
+  });
+
+  it("leaves an answer that lands while arm reads for the next read, judged by when the person acted", async () => {
+    const page = new FakePage(new FakeCdp("top"));
+    const activity = new PageActivity();
+    await activity.arm(page as unknown as Page);
+    const end = Date.now();
+    await new Promise((r) => setTimeout(r, 5));
+    // The person acts in a document with no binding yet; the read of it answers after 750 ms,
+    // while the next arm runs.
+    page.top.input("top");
+    page.top.held.add("top");
+    expect(await activity.since(page as unknown as Page, end)).toBeUndefined();
+    const arming = activity.arm(page as unknown as Page);
+    await tick();
+    page.top.release("top");
+    await arming;
+    const seen = await activity.since(page as unknown as Page, end);
+    expect(seen?.count).toBe(1);
+    expect(seen!.at).toBeGreaterThan(end);
+    expect(await activity.since(page as unknown as Page, end)).toBeUndefined();
+  });
+
+  it("sends a session that stops answering one request, however many reads wait on it", async () => {
+    const page = new FakePage(new FakeCdp("top"));
+    const activity = new PageActivity();
+    await activity.arm(page as unknown as Page);
+    page.top.hung = true;
+    for (let i = 0; i < 5; i++) expect(await activity.since(page as unknown as Page, 0)).toBeUndefined();
+    expect(page.top.inFlight).toBe(1);
+    expect(kept(activity, page).pending).toBe(1);
+  }, 10_000);
 });

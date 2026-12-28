@@ -118,6 +118,11 @@ interface Watch {
   total: ActivityReport;
   /** How many of `total` were handed out. */
   handed: number;
+  /**
+   * The read under way on each session: a session that stops answering has one, which the next
+   * reads wait on instead of sending it more requests.
+   */
+  pending: Map<CDPSession, Promise<void>>;
 }
 
 /** Reads the person's input on a page, listening in every frame (see the top of the file). */
@@ -141,11 +146,15 @@ export class PageActivity {
    * person's.
    */
   async arm(page: Page | undefined): Promise<void> {
-    if (!page) return;
-    if (!(await this.read(page))) return;
-    const watch = this.watches.get(page);
-    // A session sends an input before it answers the read that follows: the call's own are in.
+    if (!page || page.isClosed()) return;
+    // What the tab counted up to now is handed out at once, before anything is awaited: an input
+    // that comes in while this read runs, sent or taken from a document, is the person's and is
+    // left for the next `since`. Input of the call that comes in late is older than the call's
+    // end, and `since` only counts what came after the time it is given.
+    // A page that shows a dialog gets no new session until it is answered.
+    const watch = this.blocked(page) ? this.watches.get(page) : this.watch(page);
     if (watch) watch.handed = watch.total.count;
+    await this.read(page);
   }
 
   /**
@@ -171,6 +180,7 @@ export class PageActivity {
       frames: new Map(),
       total: { last: 0, count: 0 },
       handed: 0,
+      pending: new Map(),
     };
     watch.top = listen(watch, page.context().newCDPSession(page));
     this.watches.set(page, watch);
@@ -248,16 +258,7 @@ export class PageActivity {
       await Promise.all(
         sessions.map(async (opening) => {
           const cdp = await within(opening);
-          if (!cdp) return;
-          const tree = await within(cdp.send("Page.getFrameTree"));
-          if (!tree) return;
-          const ids: string[] = [];
-          const walk = (node: FrameNode) => {
-            ids.push(node.frame.id);
-            for (const child of node.childFrames ?? []) walk(child);
-          };
-          walk(tree.frameTree);
-          await Promise.all(ids.map((id) => within(take(watch, cdp, id))));
+          if (cdp) await within(readSession(watch, cdp));
         }),
       );
       return !dialog;
@@ -313,6 +314,28 @@ async function bind(cdp: CDPSession, frameId: string): Promise<number> {
   const { executionContextId } = await cdp.send("Page.createIsolatedWorld", { frameId, worldName: WORLD });
   await cdp.send("Runtime.addBinding", { name: BINDING, executionContextId });
   return executionContextId;
+}
+
+/**
+ * Takes every document's own count on one session into the tab's total. While one such read is
+ * under way on a session, it is the one returned: a session that stops answering gets no more
+ * requests (one frame tree and one evaluate per document at most), however many reads wait on it.
+ */
+function readSession(watch: Watch, cdp: CDPSession): Promise<void> {
+  const pending = watch.pending.get(cdp);
+  if (pending) return pending;
+  const reading = (async () => {
+    const { frameTree } = await cdp.send("Page.getFrameTree");
+    const ids: string[] = [];
+    const walk = (node: FrameNode) => {
+      ids.push(node.frame.id);
+      for (const child of node.childFrames ?? []) walk(child);
+    };
+    walk(frameTree);
+    await Promise.all(ids.map((id) => take(watch, cdp, id).catch(() => {})));
+  })().finally(() => watch.pending.delete(cdp));
+  watch.pending.set(cdp, reading);
+  return reading;
 }
 
 /** Adds inputs to the tab's total. */
