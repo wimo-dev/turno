@@ -40,3 +40,20 @@ test("requires the runner annotation", () => {
   const api = (path) => (path.includes("/annotations") ? [] : [{ jobs: [smoke] }]);
   assert.ok(decideStandalone({ repo, run, attempt: 1, api }).skip);
 });
+
+test("a failed job beside the cut smoke: no rerun", () => {
+  const api = (path) =>
+    path.includes("/annotations")
+      ? [{ message: "The job was not acquired by Runner of type hosted even after multiple attempts" }]
+      : [{ jobs: [smoke] }, { jobs: [{ id: 43, name: "ci passed", conclusion: "failure", steps: [{}] }] }];
+  assert.ok(decideStandalone({ repo, run, attempt: 1, api }).skip);
+});
+
+test("only cut smokes: rerun", () => {
+  const other = { ...smoke, id: 44, name: "smoke (linux-x64)" };
+  const api = (path) =>
+    path.includes("/annotations")
+      ? [{ message: "The job was not acquired by Runner of type hosted even after multiple attempts" }]
+      : [{ jobs: [smoke] }, { jobs: [other, { name: "upload to the release", conclusion: "skipped" }] }];
+  assert.deepEqual(decideStandalone({ repo, run, attempt: 1, api }), { rerun: [smoke.name, other.name] });
+});

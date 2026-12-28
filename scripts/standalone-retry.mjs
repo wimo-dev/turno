@@ -14,16 +14,21 @@ export function decideStandalone({ repo, run, attempt, api }) {
   const jobs = api(`repos/${repo}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`, true).flatMap(
     (page) => page.jobs,
   );
-  const cuts = runnerCuts({ repo, run, api });
+  const failed = jobs.filter((job) => ["failure", "cancelled", "timed_out"].includes(job.conclusion));
   if (
-    !cuts.length ||
-    cuts.some(
-      (name) =>
-        !/(^| \/ )smoke \((darwin-arm64|darwin-x64|linux-x64|win-x64)\)$/.test(name) ||
-        !jobs.some((job) => job.name === name && job.conclusion === "cancelled"),
+    !failed.length ||
+    failed.some(
+      (job) =>
+        !/(^| \/ )smoke \((darwin-arm64|darwin-x64|linux-x64|win-x64)\)$/.test(job.name) ||
+        job.conclusion !== "cancelled" ||
+        !Array.isArray(job.steps) ||
+        job.steps.length !== 0,
     )
   )
-    return { skip: "no eligible standalone smoke jobs" };
+    return { skip: "another job failed or was cancelled after starting" };
+  const cuts = runnerCuts({ repo, run, api });
+  if (cuts.length !== failed.length || failed.some((job) => !cuts.includes(job.name)))
+    return { skip: "a cancelled smoke job has no runner annotation" };
   return { rerun: cuts };
 }
 
