@@ -1,3 +1,4 @@
+import { isCompact } from "../compact-output.js";
 import {
   type Command,
   DRY_RUN,
@@ -118,7 +119,9 @@ async function bench(c: Ctx, args: string[], io: Io): Promise<number> {
     urls,
     detectors: !onlyUrls,
     env: io.env,
-    onProgress: (m) => io.err(paint(io, m, "2")),
+    onProgress: (m) => {
+      if (!isCompact(io)) io.err(paint(io, m, "2"));
+    },
   });
   if (bool(p, "json")) {
     emit(io, p, BENCH_JSON, report);
@@ -139,6 +142,11 @@ function identities(c: Ctx, args: string[], io: Io): number {
       IDENTITIES_JSON,
       list.map((i) => ({ id: i.id, inUse: i.inUse, dir: tildify(i.dir, io.env) })),
     );
+    return 0;
+  }
+  if (isCompact(io)) {
+    if (!list.length) io.out("No identities");
+    for (const i of list) io.out(`${i.id} ${i.inUse ? "busy" : "idle"}`);
     return 0;
   }
   if (!list.length) {

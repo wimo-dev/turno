@@ -48,6 +48,7 @@ const FLAG_VALUES: Record<string, readonly string[] | "identity" | "file"> = {
   "--identity": "identity",
   "--engine": ["chrome", "lightpanda", "camoufox"],
   "--out": "file",
+  "--compact-output": ["auto", "on", "off"],
   "--color": ["auto", "always", "never"],
   "--agent": [...SETUP_AGENTS, "none"],
   "--presence": PRESENCE_LEVELS,
@@ -57,7 +58,7 @@ const FLAG_VALUES: Record<string, readonly string[] | "identity" | "file"> = {
   "--window-color": ["on", "off"],
 };
 
-const GLOBAL_FLAGS = ["--help", "--version", "--no-input", "--color"];
+const GLOBAL_FLAGS = ["--help", "--version", "--no-input", "--color", "--compact-output"];
 
 function identities(env: NodeJS.ProcessEnv): string[] {
   try {
@@ -72,8 +73,8 @@ function commandIndex(words: readonly string[]): number {
   let i = 0;
   while (i < words.length) {
     const w = words[i]!;
-    if (w === "--color") i += 2;
-    else if (w === "--no-input" || w.startsWith("--color=")) i += 1;
+    if (w === "--color" || w === "--compact-output") i += 2;
+    else if (w === "--no-input" || w.startsWith("--color=") || w.startsWith("--compact-output=")) i += 1;
     else break;
   }
   return i;

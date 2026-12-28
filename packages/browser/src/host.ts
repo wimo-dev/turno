@@ -339,6 +339,7 @@ import type { TurnoNote } from "./notes.js";
 export const SERVER_INFO = { name: "turno-browser", version: PACKAGE_VERSION };
 
 export interface HostOptions {
+  compact?: boolean;
   config: McpConfig;
   cliOptions: Record<string, unknown>;
   /** Turno tools of this host (default: `TURNO_TOOLS`). */
@@ -6169,6 +6170,7 @@ function liveServerFor(
   if (!policy.enabled) return undefined;
   const log = (line: string) => process.stderr.write(`turno-browser-mcp: ${line}\n`);
   const server = new LiveServer({
+    compact: options.compact ?? false,
     identity,
     policy,
     guard,
@@ -6487,6 +6489,7 @@ export function mcpOptionWarnings(
 export async function runHost(
   args: string[],
   options: {
+    compact?: boolean;
     identity?: IdentityRef;
     tuning?: TuningFlags;
     engineFlags?: EngineFlags;
@@ -6511,6 +6514,7 @@ export async function runHost(
   const { utils, core, version } = upstream();
   const { identity, tuning, engineFlags, live, nearest, changeWaits, browserFlag, strictCaptures, captureCover } =
     options;
+  const { identity, tuning, engineFlags, live, nearest, changeWaits, browserFlag, compact } = options;
   const serveWith = options.serve;
   const Command = utils.program.constructor;
   const program = new Command().version(`Version ${version}`).name("Playwright MCP");
@@ -6532,6 +6536,7 @@ export async function runHost(
     }))
       process.stderr.write(`turno-browser-mcp: ${warning}\n`);
     const host = createHost({
+      compact: compact ?? false,
       config,
       cliOptions: options,
       ...(identity ? { identity } : {}),

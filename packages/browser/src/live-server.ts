@@ -118,6 +118,7 @@ export interface LiveStatus {
 }
 
 export interface LiveServerOptions {
+  compact?: boolean;
   identity: IdentityRef;
   policy: LivePolicy;
   guard: VaultGuard;
@@ -353,9 +354,10 @@ export class LiveServer implements BrowserWatch {
       for (const v of [...this.viewers, ...this.panels]) v.write(": ping\n\n");
     }, 15_000);
     this.heartbeat.unref();
-    this.o.log?.(
-      `live view on http://127.0.0.1:${this.port} for "${this.o.identity.id}"; open it with: ${names().browser} live ${this.o.identity.id}`,
-    );
+    if (!this.o.compact)
+      this.o.log?.(
+        `live view on http://127.0.0.1:${this.port} for "${this.o.identity.id}"; open it with: ${names().browser} live ${this.o.identity.id}`,
+      );
   }
 
   private cleanupFiles(): void {

@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { type BuiltArgv, buildArgv, extractVerifyFlows } from "../argv.js";
 import { CURSOR_DEPRECATED } from "../presence.js";
 import { type BackgroundFlags, extractBackground, serveBackground, sharingOf } from "../background.js";
+import { takeCompact } from "../compact-output.js";
 import { extractConnect, runConnect } from "../connect.js";
 import { engineChoice } from "../engine.js";
 import { lightpandaCookieJar, sweepOrphanLightpandas } from "../engine-lightpanda.js";
@@ -234,13 +235,30 @@ Examples:
   turno-browser-mcp --identity work --virtual-display
   turno-browser-mcp --connect work --headless
 
+  --compact-output auto|on|off
+                           short plain text, auto in agent sessions
+                           (TURNO_BROWSER_COMPACT, default off)
+
 Every other flag is a Playwright MCP flag:
 `;
 
 // Started by turno: its messages name commands the way turno types them.
 useNames(namesFor(process.env));
 
+let compact: boolean;
+try {
+  const parsed = takeCompact(process.argv.slice(2), process.env);
+  compact = parsed.compact;
+  process.argv.splice(2, process.argv.length - 2, ...parsed.argv);
+} catch (error) {
+  process.stderr.write(`turno-browser-mcp: ${(error as Error).message}\n`);
+  process.exit(2);
+}
 const help = process.argv.includes("--help") || process.argv.includes("-h");
+if (help && compact) {
+  process.stdout.write("turno-browser-mcp [--identity <id>] [flags]\n--compact-output off --help for full usage\n");
+  process.exit(0);
+}
 if (help) process.stdout.write(`${HELP}\n`);
 
 let connect: string | undefined;
@@ -382,6 +400,7 @@ if (!captureCover && !help) process.stderr.write(`${COVER_OFF_LINE}\n`);
 if (identity && !background.background && !help) watchStdinCalls(identity.id, identity.env);
 await runHost(built.args, {
   browserFlag: process.argv.slice(2).some((arg) => arg === "--browser" || arg.startsWith("--browser=")),
+  compact,
   ...(identity ? { identity } : {}),
   ...(built.tuning ? { tuning: built.tuning } : {}),
   ...(built.engineFlags ? { engineFlags: built.engineFlags } : {}),

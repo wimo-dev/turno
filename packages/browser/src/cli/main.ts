@@ -19,6 +19,7 @@ import {
   withoutAsk,
   wrap,
 } from "turno-core/cli";
+import { compactIo, isCompact, takeCompact } from "../compact-output.js";
 import { enableCompileCache } from "../compile-cache.js";
 import { isValidIdentityId } from "../ids.js";
 import { PACKAGE_VERSION } from "../runtime-stats.js";
@@ -56,6 +57,12 @@ export function version(): string {
 
 /** The main help: every command by section, drawn the way turno draws its own. */
 export function renderHelp(io: Io, cli: BrowserCli): string[] {
+  if (isCompact(io))
+    return [
+      "turno-browser <command> [flags]",
+      ...SECTIONS.map((section) => section.commands.join(" ")),
+      "--compact-output off --help for full usage",
+    ];
   const s = style(io);
   const width = Math.min(s.width, 100);
   const out: string[] = [];
@@ -96,6 +103,7 @@ export function renderHelp(io: Io, cli: BrowserCli): string[] {
       ["--dry-run", "say what a command that writes would do, and do nothing"],
       ["--no-input", "never ask a question (also TURNO_NO_INPUT=1)"],
       ["--orphan-guard on|off", "clean up Chrome if this process dies (also TURNO_BROWSER_ORPHAN_GUARD=on)"],
+      ["--compact-output auto|on|off", "short plain text, auto in agent sessions (TURNO_BROWSER_COMPACT, default off)"],
       ["--color auto|always|never", "colors in the output (also NO_COLOR, TURNO_COLOR)"],
       ["--version", `the ${PROGRAM} version`],
     ]),
@@ -225,12 +233,14 @@ async function loadCli(): Promise<BrowserCli> {
 export async function main(args: string[], io: Io = defaultIo()): Promise<number> {
   let picked: ReturnType<typeof takeGlobals>;
   try {
-    picked = takeGlobals(args);
+    const { argv, compact } = takeCompact(args, io.env);
+    picked = takeGlobals(argv);
+    if (compact) io = compactIo(io);
   } catch (err) {
     io.err(`${PROGRAM}: ${(err as Error).message}`);
     return Exit.usage;
   }
-  if (picked.color) io = { ...io, color: picked.color };
+  if (picked.color && !isCompact(io)) io = { ...io, color: picked.color };
   // --no-input is TURNO_NO_INPUT=1, as in turno.
   if (picked.noInput) io = { ...withoutAsk(io), env: { ...io.env, TURNO_NO_INPUT: "1" } };
   else if (io.ask && noInputReason(io.env)) io = withoutAsk(io);

@@ -1,3 +1,4 @@
+import { isCompact } from "../compact-output.js";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -1096,12 +1097,16 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
         : s.muted("on (screenshots cover secret fields; --capture-cover off in the server's args turns it off)"),
     ]);
   io.out(s.bold(`browser:${id}`));
-  const width = Math.max(...rows.map(([k]) => k.length));
-  for (const [k, v] of rows) io.out(s.kv(k, v, width));
-  io.out(s.muted("defaults (not in identity.json; decided at every launch):"));
-  for (const line of defaultLines(effective, undefined, settings?.consent ? [...SAID_APART, "consent"] : SAID_APART))
-    io.out(`  ${personOnly(line, id)}`);
-  if (!settings?.windowColor) io.out(`  ${personOnly("window color: off (default)", id)}`);
+  if (isCompact(io)) {
+    for (const [k, v] of rows) io.out(wrap(k ? `${k}: ${v}` : v, 72).join("\n"));
+  } else {
+    const width = Math.max(...rows.map(([k]) => k.length));
+    for (const [k, v] of rows) io.out(s.kv(k, v, width));
+    io.out(s.muted("defaults (not in identity.json; decided at every launch):"));
+    for (const line of defaultLines(effective, undefined, settings?.consent ? [...SAID_APART, "consent"] : SAID_APART))
+      io.out(`  ${personOnly(line, id)}`);
+    if (!settings?.windowColor) io.out(`  ${personOnly("window color: off (default)", id)}`);
+  }
   const proxy = proxyInUse(settings, effective, io.env);
   for (const problem of exitProblems(id, settings, effective, proxy?.server, io.env)) io.out(s.note("warn", problem));
   for (const problem of problems) io.out(s.note("err", `identity.json ${problem}`));
@@ -1696,6 +1701,17 @@ export async function doctor(c: Ctx, args: string[], io: Io): Promise<number> {
     return exit;
   }
   const s = style(io);
+  if (isCompact(io)) {
+    for (const f of report.fixed) io.out(wrap(`fixed: ${f}`, 72).join("\n"));
+    for (const check of report.checks) {
+      if (check.level !== "warn" && check.level !== "fail") continue;
+      io.out(wrap(`${check.level} ${check.area}: ${check.text}`, 72).join("\n"));
+      const fix = check.fix ?? check.manual;
+      if (fix) io.out(wrap(`fix: ${fix}`, 72).join("\n"));
+    }
+    io.out(`ok=${n("ok")} warn=${n("warn")} fail=${n("fail")} skip=${n("info")}`);
+    return exit;
+  }
   for (const f of report.fixed) io.out(s.check("ok", `fixed: ${f}`));
   if (report.fixed.length) io.out("");
   const ICON = { ok: "ok", warn: "warn", fail: "err", info: "skip" } as const;
