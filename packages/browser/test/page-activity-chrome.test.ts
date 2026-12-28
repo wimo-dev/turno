@@ -68,11 +68,13 @@ describe.skipIf(reason)(`page activity with a real Chrome${reason ? ` (skipped: 
     // Handed out once.
     expect(await activity.since(page, after)).toBeUndefined();
 
-    // Nothing in the page's own world shows the listeners or their state.
-    const visible = await page.evaluate("Object.keys(window).filter((k) => /turno/i.test(k))", undefined, {
-      isolatedContext: false,
-    });
-    expect(visible).toEqual([]);
+    // Nothing in the page's own world shows the listeners, their state or their binding.
+    const visible = await page.evaluate(
+      "[typeof window.__turnoActivityInput, typeof window.__turnoActivity, ...Object.keys(window).filter((k) => /turno/i.test(k))]",
+      undefined,
+      { isolatedContext: false },
+    );
+    expect(visible).toEqual(["undefined", "undefined"]);
     await page.close();
   });
 
@@ -103,8 +105,12 @@ describe.skipIf(reason)(`page activity with a real Chrome${reason ? ` (skipped: 
     };
     beforeAll(async () => {
       // Two sites: the page on 127.0.0.1, its frame on localhost (a target of its own in Chrome).
-      cross = createServer((_req, res) => {
+      cross = createServer((req, res) => {
         res.setHeader("content-type", "text/html");
+        if (req.url === "/link")
+          return void res.end(
+            '<body style="margin:0"><a href="/two" style="display:block;width:300px;height:150px">next</a></body>',
+          );
         res.end('<body style="margin:0"><button id="in" style="width:300px;height:150px">inside</button></body>');
       });
       crossUrl = await listen(cross, "localhost");
@@ -221,6 +227,68 @@ describe.skipIf(reason)(`page activity with a real Chrome${reason ? ` (skipped: 
       await page.mouse.click(50, 40);
       await activity.arm(page);
       const after = Date.now();
+      await pause(300);
+      expect(await activity.since(page, after)).toBeUndefined();
+      await page.close();
+    });
+
+    it("shows a frame's own scripts nothing of the listeners or their binding", async () => {
+      const { page } = await framed();
+      const activity = new PageActivity();
+      await activity.arm(page);
+      const probe =
+        "[typeof window['__turnoActivityInput'], typeof window['__turnoActivity'], ...Object.keys(window).filter((k) => /turno/i.test(k))]";
+      for (const frame of page.frames())
+        expect(await frame.evaluate(probe, undefined, { isolatedContext: false })).toEqual(["undefined", "undefined"]);
+      await page.close();
+    });
+
+    it("counts the person's click on a link that makes its frame of another site navigate", async () => {
+      const { page, person } = await framed();
+      const linked = page.waitForEvent("framenavigated", (f) => f.url() === `${crossUrl}/link`);
+      await page.evaluate(`document.getElementById('cross').src = '${crossUrl}/link'`, undefined, {
+        isolatedContext: false,
+      });
+      const frame = await linked;
+      await frame.waitForLoadState("load");
+      // Painted, as a person sees it: a click before that is routed to the page around it.
+      await frame.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))");
+      await pause(150);
+      const activity = new PageActivity();
+      await activity.arm(page);
+      const after = Date.now();
+      const moved = page.waitForEvent("framenavigated", (f) => f.url() === `${crossUrl}/two`);
+      await click(person, 50, 200);
+      await (await moved).waitForLoadState("load");
+      expect(await collect(activity, page, after, 1)).toBe(1);
+      await page.close();
+    });
+
+    it("counts the person's click in a frame the page removes right after it", async () => {
+      const { page, person } = await framed();
+      const activity = new PageActivity();
+      await activity.arm(page);
+      const after = Date.now();
+      const detached = page.waitForEvent("framedetached", (f) => f.url() === `${crossUrl}/one`);
+      await click(person, 50, 200);
+      await page.evaluate("document.getElementById('cross').remove()", undefined, { isolatedContext: false });
+      await detached;
+      expect(await collect(activity, page, after, 1)).toBe(1);
+      await page.close();
+    });
+
+    it("counts no input for a frame the page removes with no input in it", async () => {
+      const { page } = await framed();
+      const activity = new PageActivity();
+      await activity.arm(page);
+      const after = Date.now();
+      await page.evaluate(
+        "document.getElementById('cross').remove(); document.getElementById('same').remove()",
+        undefined,
+        {
+          isolatedContext: false,
+        },
+      );
       await pause(300);
       expect(await activity.since(page, after)).toBeUndefined();
       await page.close();

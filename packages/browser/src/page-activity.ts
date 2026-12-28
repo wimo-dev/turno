@@ -16,17 +16,28 @@ import type { CDPSession, Frame, Page } from "patchright-core";
  * its own in Chrome), made as the frame commits its first document. On each one the listeners are
  * registered for every new document (`Page.addScriptToEvaluateOnNewDocument`), and run at once in
  * the documents already there, so a frame that appears between two calls is listened to before
- * anyone can click in it. A read sums the frames. A new document in a frame counts from zero.
+ * anyone can click in it.
+ *
+ * Each input is sent out of the page as it happens, through a protocol binding added to the
+ * listeners' world of each document as it commits (`Runtime.addBinding` with its
+ * `executionContextId`): a click that makes its frame navigate, or that the page answers by
+ * removing the frame, still counts, though the document it happened in is gone by the next read.
+ * Until a document has the binding (a few ms after it commits), its listeners count in the
+ * document instead, and a read sums those counts over the frames; a new document there starts
+ * from zero. An input is either sent or counted, never both.
  *
  * What is not seen: input while a call runs; input in a frame whose session could not be made
- * (the frame counts as no input, and the failure is logged once); input in a frame whose read does
- * not answer within `READ_MS`; input in Chrome's own controls (the address bar, the tabs). Focus
- * that a page script moves, into a frame or anywhere else, is no input: it fires none of these
- * events.
+ * (the frame counts as no input, and the failure is logged once); input counted in a document
+ * (before its binding) that is gone, or does not answer within `READ_MS`, by the next read; input
+ * in Chrome's own controls (the address bar, the tabs). Focus that a page script moves, into a
+ * frame or anywhere else, is no input: it fires none of these events. A frame the page removes
+ * with no input in it counts as no input.
  *
- * The listeners run in an isolated world of their own (`Page.createIsolatedWorld` on these
- * sessions), which shares the DOM with the page but none of its JavaScript: the page's own scripts
- * cannot see or remove them, and nothing is added to the DOM. `Runtime.enable` is never sent.
+ * The listeners and the binding live in an isolated world of their own (`Page.createIsolatedWorld`
+ * on these sessions), which shares the DOM with the page but none of its JavaScript: the page's
+ * own scripts cannot see, call or remove them, and nothing is added to the DOM.
+ * `Runtime.enable` is never sent: the binding's calls reach these sessions without it (measured on
+ * Chrome; a binding added by context name instead of id is not installed without it).
  */
 
 /** What one document reports: the latest trusted input (epoch ms, 0 when none) and how many. */
@@ -35,17 +46,31 @@ interface ActivityReport {
   count: number;
 }
 
-/** Adds the listeners once per document and reports. Runs in the page; it must stay self-contained. */
+/**
+ * Adds the listeners once per document and reports what it counted itself. Runs in the page; it
+ * must stay self-contained (its binding's name is `BINDING`'s).
+ */
 function pageActivity(): ActivityReport {
   const KEY = "__turnoActivity";
-  const w = window as unknown as Record<string, ActivityReport | undefined>;
-  const existing = w[KEY];
+  const SEND = "__turnoActivityInput";
+  const w = window as unknown as Record<string, unknown>;
+  const existing = w[KEY] as ActivityReport | undefined;
   if (existing) return { last: existing.last, count: existing.count };
   const state: ActivityReport = { last: 0, count: 0 };
   w[KEY] = state;
   const note = (e: Event) => {
     if (!e.isTrusted) return;
-    state.last = Date.now();
+    const at = Date.now();
+    const send = w[SEND];
+    if (typeof send === "function") {
+      try {
+        send(String(at));
+        return;
+      } catch {
+        // The binding went with its context: counted here instead.
+      }
+    }
+    state.last = at;
     state.count++;
   };
   const options = { capture: true, passive: true } as const;
@@ -58,6 +83,9 @@ const SOURCE = `(${pageActivity.toString()})()`;
 /** The isolated world the listeners run in, on the sessions made here. */
 const WORLD = "turno-activity";
 
+/** The binding each input is sent through, in that world only. */
+const BINDING = "__turnoActivityInput";
+
 /**
  * Longest a read may take, all frames together. A page that shows a dialog (alert, confirm,
  * prompt) runs no script, this one included, until someone answers it: an unbounded read would
@@ -69,6 +97,7 @@ const READ_MS = 750;
 interface FrameReport extends ActivityReport {
   frame: string;
   loader: string;
+  cdp: CDPSession;
 }
 
 interface FrameNode {
@@ -82,8 +111,12 @@ interface Watch {
   top: Promise<CDPSession | undefined>;
   /** The session of each frame of another site, by the frame that is its target's root. */
   frames: Map<Frame, Promise<CDPSession | undefined>>;
-  /** Per frame (CDP frame id): its document and the count already handed out. */
-  counted: Map<string, { loader: string; count: number }>;
+  /** Per frame (CDP frame id): its document, the count already handed out, and its session. */
+  counted: Map<string, { loader: string; count: number; cdp: CDPSession }>;
+  /** The inputs the binding sent, in every frame: how many and the latest (epoch ms). */
+  sent: ActivityReport;
+  /** How many of `sent` were handed out. */
+  sentHanded: number;
 }
 
 /** Reads the person's input on a page, listening in every frame (see the top of the file). */
@@ -111,7 +144,9 @@ export class PageActivity {
     const reports = await this.report(page);
     const watch = this.watches.get(page);
     if (!reports || !watch) return;
-    for (const r of reports) watch.counted.set(r.frame, { loader: r.loader, count: r.count });
+    for (const r of reports) watch.counted.set(r.frame, { loader: r.loader, count: r.count, cdp: r.cdp });
+    // A session sends an input before it answers the read that follows: the call's own are in.
+    watch.sentHanded = watch.sent.count;
   }
 
   /**
@@ -129,11 +164,17 @@ export class PageActivity {
       const seen = watch.counted.get(r.frame);
       // A new document starts counting from zero.
       const base = seen && seen.loader === r.loader && r.count >= seen.count ? seen.count : 0;
-      watch.counted.set(r.frame, { loader: r.loader, count: r.count });
+      watch.counted.set(r.frame, { loader: r.loader, count: r.count, cdp: r.cdp });
       const fresh = r.count - base;
       if (fresh <= 0 || r.last <= after) continue;
       count += fresh;
       at = Math.max(at, r.last);
+    }
+    const sent = watch.sent.count - watch.sentHanded;
+    watch.sentHanded = watch.sent.count;
+    if (sent > 0 && watch.sent.last > after) {
+      count += sent;
+      at = Math.max(at, watch.sent.last);
     }
     return count > 0 ? { at, count } : undefined;
   }
@@ -142,7 +183,14 @@ export class PageActivity {
   private watch(page: Page): Watch {
     const existing = this.watches.get(page);
     if (existing) return existing;
-    const watch: Watch = { top: listen(page.context().newCDPSession(page)), frames: new Map(), counted: new Map() };
+    const watch: Watch = {
+      top: Promise.resolve(undefined),
+      frames: new Map(),
+      counted: new Map(),
+      sent: { last: 0, count: 0 },
+      sentHanded: 0,
+    };
+    watch.top = listen(watch, page.context().newCDPSession(page));
     this.watches.set(page, watch);
     void watch.top.then((cdp) => {
       if (!cdp) this.log("the person's input in this tab cannot be seen: its session failed");
@@ -154,7 +202,14 @@ export class PageActivity {
     // painted yet. Do not count a window blur into a frame instead: a page script that moves the
     // focus there fires the same blur (#975).
     page.on("framenavigated", (frame) => this.watchFrame(page, watch, frame));
-    page.on("framedetached", (frame) => watch.frames.delete(frame));
+    page.on("framedetached", (frame) => {
+      const gone = watch.frames.get(frame);
+      watch.frames.delete(frame);
+      // The counts of the frames its session listened to go with it.
+      void gone?.then((cdp) => {
+        for (const [id, entry] of watch.counted) if (entry.cdp === cdp) watch.counted.delete(id);
+      });
+    });
     for (const frame of page.frames()) this.watchFrame(page, watch, frame);
     return watch;
   }
@@ -175,14 +230,14 @@ export class PageActivity {
       )
         return old;
       try {
-        return await listen(page.context().newCDPSession(frame), true);
+        return await listen(watch, page.context().newCDPSession(frame), true);
       } catch (error) {
         const message = (error as Error).message;
         // A frame inside its parent's target has none of its own: the parent's listeners cover it.
         // A frame that went away meanwhile has nothing to listen to.
         if (!/separate CDP session|detached|closed/i.test(message) && !this.logged.has(frame)) {
           this.logged.add(frame);
-          this.log(`the person's input in a frame of ${frame.url()} cannot be seen: ${message}`);
+          this.log(`the person's input in a frame of ${originOf(frame.url())} cannot be seen: ${message}`);
         }
         return undefined;
       }
@@ -236,12 +291,41 @@ export class PageActivity {
   }
 }
 
-/** Registers the listeners for every new document of the session's target and runs them in the current ones. */
-async function listen(opening: Promise<CDPSession>, rethrow = false): Promise<CDPSession | undefined> {
+/** A frame's origin for the log: never its path or query. */
+function originOf(url: string): string {
+  try {
+    const origin = new URL(url).origin;
+    return origin === "null" ? "an opaque origin" : origin;
+  } catch {
+    return "an unknown origin";
+  }
+}
+
+/**
+ * Registers the listeners for every new document of the session's target, runs them in the
+ * current ones, and adds the binding to each document as it commits.
+ */
+async function listen(watch: Watch, opening: Promise<CDPSession>, rethrow = false): Promise<CDPSession | undefined> {
   try {
     const cdp = await opening;
+    cdp.on("Runtime.bindingCalled", ({ name, payload }) => {
+      if (name !== BINDING) return;
+      const at = Number(payload);
+      watch.sent.count++;
+      if (Number.isFinite(at)) watch.sent.last = Math.max(watch.sent.last, at);
+    });
+    cdp.on("Page.frameNavigated", ({ frame }) => void bind(cdp, frame.id).catch(() => {}));
+    cdp.on("Page.frameDetached", ({ frameId }) => watch.counted.delete(frameId));
     await cdp.send("Page.enable");
     await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: SOURCE, worldName: WORLD, runImmediately: true });
+    const { frameTree } = await cdp.send("Page.getFrameTree");
+    const ids: string[] = [];
+    const walk = (node: FrameNode) => {
+      ids.push(node.frame.id);
+      for (const child of node.childFrames ?? []) walk(child);
+    };
+    walk(frameTree);
+    await Promise.all(ids.map((id) => bind(cdp, id).catch(() => {})));
     return cdp;
   } catch (error) {
     if (rethrow) throw error;
@@ -249,9 +333,16 @@ async function listen(opening: Promise<CDPSession>, rethrow = false): Promise<CD
   }
 }
 
-/** One frame's counts, from the listeners' world (made there if the document has none yet). */
+/** Adds the binding to the listeners' world of a frame's current document; returns that world. */
+async function bind(cdp: CDPSession, frameId: string): Promise<number> {
+  const { executionContextId } = await cdp.send("Page.createIsolatedWorld", { frameId, worldName: WORLD });
+  await cdp.send("Runtime.addBinding", { name: BINDING, executionContextId });
+  return executionContextId;
+}
+
+/** One frame's counts, from the listeners' world (made there, with its binding, if the document has none yet). */
 async function readFrame(cdp: CDPSession, frame: { id: string; loaderId: string }): Promise<FrameReport | undefined> {
-  const { executionContextId } = await cdp.send("Page.createIsolatedWorld", { frameId: frame.id, worldName: WORLD });
+  const executionContextId = await bind(cdp, frame.id);
   const { result } = await cdp.send("Runtime.evaluate", {
     contextId: executionContextId,
     expression: SOURCE,
@@ -259,5 +350,5 @@ async function readFrame(cdp: CDPSession, frame: { id: string; loaderId: string 
   });
   const value = result.value as ActivityReport | undefined;
   if (!value || typeof value.count !== "number" || typeof value.last !== "number") return undefined;
-  return { frame: frame.id, loader: frame.loaderId, last: value.last, count: value.count };
+  return { frame: frame.id, loader: frame.loaderId, last: value.last, count: value.count, cdp };
 }
