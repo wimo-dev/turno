@@ -46,13 +46,15 @@ Run it without Playwright debug logging when it uses vault values or sensitive p
 Run the saved named flows of an identity in sequence, or name the flows to run.
 
 ```sh
-turno-browser flows run --identity work --headless
+turno-browser flows run --identity work --only-changed --headless
 turno-browser flows run --identity work sign-in --only-changed --detect-flaky --json
 ```
 
-Each suite run records a hash of the flow file and the identity's `identity.json`, along
-with the result. `--only-changed` skips a flow when both inputs match its last recorded run.
-A skipped flow keeps its previous result for the suite exit code.
+`--only-changed` records the result and a hash of the flow file, nested flows, the identity's
+`identity.json` and the metadata of referenced vault entries. It skips a flow when those inputs
+match its last recorded run. A skipped flow keeps its previous result for the suite exit code.
+If an input changes during replay, the suite reports the flow as changed during run and exits
+with code 1. That run leaves the previous result in place.
 
 `--detect-flaky` retries a failed flow once from its first step. If the retry passes, the
 suite reports that flow as flaky. Failed flows exit with code 1. Flaky flows also exit with

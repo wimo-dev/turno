@@ -66,7 +66,7 @@ it.skipIf(chromeUnavailable())(
       return { code: result.code, ...JSON.parse(result.stdout) };
     };
 
-    expect(await suite()).toMatchObject({
+    expect(await suite("--only-changed")).toMatchObject({
       code: 1,
       passed: 1,
       failed: 1,

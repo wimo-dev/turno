@@ -46,7 +46,7 @@ export const FLOWS_JSON = jsonOutput([
   "todos",
   "dryRun",
 ]);
-const FLOW_SUITE_JSON = jsonOutput(["identity", "passed", "failed", "flaky", "skipped", "flows"]);
+const FLOW_SUITE_JSON = jsonOutput(["identity", "passed", "failed", "flaky", "skipped", "changed", "flows"]);
 /** `replay --json`. */
 export const REPLAY_JSON = jsonOutput(["identity", "flow", "ok", "report"]);
 /** `traces <id> --json`: one element per recording. */
@@ -125,7 +125,13 @@ function stepLine(step: Flow["steps"][number]): string {
 }
 
 export async function flows(c: Ctx, args: string[], io: Io): Promise<number> {
-  if (args[0] === "run" && args.some((arg) => arg === "--identity" || arg.startsWith("--identity=")))
+  if (
+    args[0] === "run" &&
+    (args.includes("--only-changed") ||
+      args.includes("--detect-flaky") ||
+      io.env.TURNO_BROWSER_ONLY_CHANGED === "on" ||
+      io.env.TURNO_BROWSER_DETECT_FLAKY === "on")
+  )
     return runSuite(c, args.slice(1), io);
   const mod = c.api;
   const p = parseFlags(args, FLOWS_FLAGS, 2);
@@ -226,7 +232,7 @@ const SUITE_FLAGS: FlagSpec = {
 
 type SuiteResult =
   | { name: string; status: "skipped"; previous: FlowRunStatus; attempts: 0 }
-  | { name: string; status: FlowRunStatus; attempts: number; reports: string[]; recorded: boolean };
+  | { name: string; status: FlowRunStatus | "changed"; attempts: number; reports: string[]; recorded: boolean };
 
 async function runSuite(c: Ctx, args: string[], io: Io): Promise<number> {
   const mod = c.api;
@@ -269,11 +275,12 @@ async function runSuite(c: Ctx, args: string[], io: Io): Promise<number> {
     }
     const first = await attempt(name);
     const retry = !first.ok && detectFlaky && flowRunHash(id, name, io.env) === hash ? await attempt(name) : undefined;
-    const recorded = flowRunHash(id, name, io.env) === hash;
-    const status = first.ok ? "passed" : retry?.ok && recorded ? "flaky" : "failed";
-    if (recorded) recordFlowRun(id, name, io.env, { hash, status });
-    const reports = retry ? [first.text, retry.text] : [first.text];
-    results.push({ name, status, attempts: reports.length, reports, recorded });
+    const sameInput = flowRunHash(id, name, io.env) === hash;
+    const status = !sameInput ? "changed" : first.ok ? "passed" : retry?.ok ? "flaky" : "failed";
+    const recorded = onlyChanged && status !== "changed";
+    if (onlyChanged && status !== "changed") recordFlowRun(id, name, io.env, { hash, status });
+    const reports = status === "changed" ? [] : retry ? [first.text, retry.text] : [first.text];
+    results.push({ name, status, attempts: retry ? 2 : 1, reports, recorded });
   }
 
   const count = (status: SuiteResult["status"]) => results.filter((result) => result.status === status).length;
@@ -282,23 +289,25 @@ async function runSuite(c: Ctx, args: string[], io: Io): Promise<number> {
     failed: count("failed"),
     flaky: count("flaky"),
     skipped: count("skipped"),
+    changed: count("changed"),
   };
   if (bool(p, "json")) emit(io, p, FLOW_SUITE_JSON, { identity: `browser:${id}`, ...summary, flows: results });
   else {
     for (const result of results) {
       if (result.status === "skipped") io.out(`${result.name} skipped (last run ${result.previous})`);
       else {
-        io.out(`${result.name} ${result.status} (${result.attempts} attempts)`);
-        if (!result.recorded)
-          io.out("  Flow or identity settings changed during replay. Run it again to record the result.");
+        const status = result.status === "changed" ? "changed during run" : result.status;
+        io.out(`${result.name} ${status} (${result.attempts} attempts)`);
         if (result.status !== "passed") for (const report of result.reports) io.err(report);
       }
     }
-    io.out(`${summary.passed} passed, ${summary.failed} failed, ${summary.flaky} flaky, ${summary.skipped} skipped`);
+    io.out(
+      `${summary.passed} passed, ${summary.failed} failed, ${summary.flaky} flaky, ${summary.skipped} skipped, ${summary.changed} changed during run`,
+    );
   }
   const failed = results.some((result) => {
     const status = result.status === "skipped" ? result.previous : result.status;
-    return status === "failed" || (status === "flaky" && !allowFlaky);
+    return status === "failed" || status === "changed" || (status === "flaky" && !allowFlaky);
   });
   return failed ? Exit.failure : Exit.ok;
 }

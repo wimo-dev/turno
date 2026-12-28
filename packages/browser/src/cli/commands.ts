@@ -804,10 +804,11 @@ Off by default. Set --flow-export on or TURNO_BROWSER_FLOW_EXPORT=on. The export
 and marks steps that need a manual translation with TODO comments.
 With --json, an export reports file, todos and dryRun.
 
-Run named flows with ${b} flows run --identity <id> [<flow> ...] [--headless] [--json].
-With no names, runs saved named flows. Add --only-changed to select flows whose file or
-identity.json changed since the last suite run. Add --detect-flaky to retry a failed flow
-once and report it as flaky if the retry passes. A flaky result exits 1 unless --allow-flaky
+Run a suite with ${b} flows run --identity <id> --only-changed [<flow> ...] [--headless] [--json].
+Use --only-changed, --detect-flaky or both. With no names, runs saved named flows.
+--only-changed records results and selects flows with changed files, identity settings or
+referenced vault entries. --detect-flaky retries a failed flow
+once and reports it as flaky if the retry passes. A flaky result exits 1 unless --allow-flaky
 is set. These flags are off by default and can also be set with TURNO_BROWSER_ONLY_CHANGED=on,
 TURNO_BROWSER_DETECT_FLAKY=on and TURNO_BROWSER_ALLOW_FLAKY=on.`,
       flags: [
