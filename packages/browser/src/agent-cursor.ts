@@ -76,7 +76,7 @@ export function resolveCursor(mode: CursorMode | undefined, ctx: CursorContext):
 export const CURSOR_COLORS = ["#2b59ff", "#e8590c", "#2f9e44", "#ae3ec9", "#d6336c", "#0c8599"] as const;
 
 /** The longest glide to a target: long enough to follow, short enough to cost little. */
-export const MAX_GLIDE_MS = 420;
+export const MAX_GLIDE_MS = 300;
 
 export interface Point {
   x: number;
@@ -85,7 +85,7 @@ export interface Point {
 
 /** A stroke that searches down to `box` over `ms` (`agent-cursor-overlay.ts`), in document `doc`. */
 export interface Seek {
-  path?: Point[];
+  from?: Point;
   box: OverlayBox;
   ms: number;
   doc?: number;
@@ -94,10 +94,10 @@ export interface Seek {
 /** How long the arrow takes from `from` to `to`: a short base plus the distance, capped. */
 export function glideMs(from: Point | undefined, to: Point, max: number = MAX_GLIDE_MS): number {
   if (max <= 0) return 0;
-  if (!from) return Math.min(max, 220);
+  if (!from) return Math.min(max, 160);
   const d = Math.hypot(to.x - from.x, to.y - from.y);
   if (d < 2) return 0;
-  return Math.round(Math.min(max, 140 + d * 0.35));
+  return Math.round(Math.min(max, 100 + d * 0.25));
 }
 
 /**
@@ -681,7 +681,7 @@ export class AgentCursor {
     const ms = this.glideFor(page, to);
     const from = this.pointOf(page);
     const stroke: OverlayCommand[] =
-      seek && ms > 0 ? [{ op: "stroke", key, ...seek, ...(from ? { path: [from, to] } : {}) }] : [];
+      seek && ms > 0 ? [{ op: "stroke", key, ...seek, from: from ?? { x: -40, y: -40 } }] : [];
     // Sent from the last place (the batch's prelude puts the arrow there), then remembered.
     await this.send(page, [{ op: "move", key, x: to.x, y: to.y, ms }, ...stroke], key);
     this.remember(page, key, to);
@@ -983,10 +983,10 @@ export class CursorInput {
           this.moved.add(page);
           const plan = pointerPlans.get(wrapped);
           pointerPlans.delete(wrapped);
-          const ms = plan ? c.strokeFor(page, plan.ms, true) : 0;
+          const ms = plan ? c.strokeFor(page, 0, true) : 0;
           if (plan) this.started.delete(page);
           if (ms) this.started.add(page);
-          detach(c.track(page, { x, y }, plan && ms ? { ...plan, ms: Math.max(ms, plan.ms) } : undefined));
+          detach(c.track(page, { x, y }, plan && ms ? { ...plan, ms } : undefined));
         } else await c.glideTo(page, { x, y });
         await mouse.move(x, y, options);
       },

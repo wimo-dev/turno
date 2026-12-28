@@ -126,46 +126,51 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
   const slicesOf = (page: Page) =>
     page.evaluate(() => (window as unknown as { __slices: { steps: number; looks: number }[] }).__slices);
 
-  it("lights every crossed block in path order regardless of document order", async () => {
+  it("crosses only blocks on the long diagonal in segment order", async () => {
+    const blocks = [
+      [560, 420],
+      [80, 400],
+      [160, 120],
+      [370, 120],
+      [400, 300],
+      [640, 60],
+    ];
     const { page, box } = await rows(
-      rowsOf(
-        '<blockquote class="b" style="top:560px">last</blockquote><blockquote class="b" style="top:455px">first</blockquote>',
-      ),
+      blocks
+        .map(
+          ([x, y]) =>
+            `<blockquote style="position:absolute;margin:0;left:${x}px;top:${y}px;width:50px;height:26px">row</blockquote>`,
+        )
+        .join("") +
+        '<button id="target" style="position:absolute;left:700px;top:520px;width:40px;height:40px">Go</button>',
     );
-    await send(page, [
-      {
-        op: "stroke",
-        key: "s1",
-        box,
-        ms: 2000,
-        path: [
-          { x: 260, y: 599 },
-          { x: 260, y: 435 },
-        ],
-      },
-    ]);
+    await send(page, [{ op: "stroke", key: "s1", box, ms: 400, from: { x: 0, y: 0 } }]);
     await expect
       .poll(async () => (await overlay(page)).stroke?.boxes)
       .toEqual([
-        { x: 20, y: 560 },
-        { x: 20, y: 520 },
-        { x: 20, y: 480 },
-        { x: 20, y: 455 },
-        { x: box.x, y: box.y },
+        { x: 160, y: 120 },
+        { x: 400, y: 300 },
+        { x: 560, y: 420 },
+        { x: 700, y: 520 },
       ]);
     await page.close();
   });
 
-  it("bounds the full sweep at 1200 ms and skips oversized blocks", async () => {
+  it("bounds the full sweep at 400 ms and skips blocks over one sixth of the viewport", async () => {
     const { page, box } = await rows(
-      rowsOf('<blockquote class="b" style="width:790px;height:340px;top:10px">large</blockquote>'),
+      rowsOf('<blockquote class="b" style="width:500px;height:161px;top:10px">large</blockquote>'),
     );
     await send(page, [{ op: "stroke", key: "s1", box, ms: 4000 }]);
     await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(10);
     const end = await page.evaluate<number>(
       `Math.max(...${TRACE}.getAnimations({subtree:true}).map(a=>a.effect.getComputedTiming().endTime))`,
     );
-    expect(Math.round(end)).toBeLessThanOrEqual(1200);
+    expect(Math.round(end)).toBe(400);
+    const durations = await page.evaluate<number[]>(
+      `${TRACE}.getAnimations({subtree:true}).map(a=>a.effect.getTiming().duration)`,
+    );
+    expect(Math.min(...durations)).toBeGreaterThanOrEqual(70);
+    expect(Math.max(...durations)).toBeLessThanOrEqual(200);
     await page.close();
   });
 
@@ -177,12 +182,12 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
     ]);
     expect(
       await page.evaluate(`(()=>{const c=${GLOBAL}.cursors.get("s1"),slot=c.pill.firstElementChild,mark=slot.firstElementChild
-    return [slot.offsetWidth,slot.offsetHeight,mark.offsetWidth,mark.offsetHeight,mark.textContent,c.pill.lastChild.textContent,c.label,c.name,c.color,c.pill.querySelector("img"),getComputedStyle(c.pill).alignItems]})()`),
-    ).toEqual([16, 16, 14, 14, "T", "Terminal", "Terminal", "Terminal", "#123456", null, "center"]);
+    return [slot.offsetWidth,slot.offsetHeight,mark.offsetWidth,mark.offsetHeight,getComputedStyle(mark).color,mark.textContent,c.pill.lastChild.textContent,c.label,c.name,c.color,c.pill.querySelector("img"),getComputedStyle(c.pill).alignItems]})()`),
+    ).toEqual([16, 16, 13, 13, "rgb(18, 52, 86)", "T", "Terminal", "Terminal", "Terminal", "#123456", null, "center"]);
     await page.close();
   });
 
-  it("stops at the path origin and leaves a 600 ms target trail after the click", async () => {
+  it("stops at the path origin and leaves a 380 ms target trail after the click", async () => {
     const { page, box } = await rows();
     await send(page, [
       {
@@ -190,10 +195,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
         key: "s1",
         box,
         ms: 360,
-        path: [
-          { x: 260, y: 360 },
-          { x: 260, y: 435 },
-        ],
+        from: { x: 260, y: 360 },
       },
     ]);
     await expect
@@ -203,12 +205,12 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
         { x: 200, y: 420 },
       ]);
     expect(await page.evaluate(`${TRACE}.getAnimations({subtree:true}).map(a=>a.effect.getTiming().duration)`)).toEqual(
-      [120, 120, 120, 120],
+      [200, 200, 200, 200],
     );
     await send(page, [{ op: "ripple", key: "s1", x: 260, y: 435, trail: box }]);
     expect(await page.evaluate(`${TRACE}.lastElementChild.querySelector("b").getAnimations().length`)).toBe(0);
     const tail = `${GLOBAL}.shell.querySelector(":scope > .seg")`;
-    expect(await page.evaluate(`${tail}.getAnimations()[0].effect.getTiming().duration`)).toBe(600);
+    expect(await page.evaluate(`${tail}.getAnimations()[0].effect.getTiming().duration`)).toBe(380);
     await expect.poll(() => page.evaluate(`!!${tail}`)).toBe(false);
     await page.close();
   });
@@ -377,13 +379,13 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
     await page.close();
   });
 
-  it("draws a line found late for 120 ms at least, and an older search never replaces a newer stroke", async () => {
+  it("draws a line found late for 70 ms at least, and an older search never replaces a newer stroke", async () => {
     const { page, box } = await rows();
     await slow(page, 5);
     await send(page, [{ op: "stroke", key: "s1", box, ms: 300 }]);
     await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(10);
     const end = `${TRACE}.getAnimations({ subtree: true }).map((a) => a.effect.getComputedTiming().endTime)`;
-    expect(Math.max(...(await page.evaluate<number[]>(end)))).toBeGreaterThanOrEqual(120);
+    expect(Math.max(...(await page.evaluate<number[]>(end)))).toBeGreaterThanOrEqual(70);
     // The target's search looks at sixteen slow blocks; the button's, ahead of 1,500 empty elements, at none.
     const top = `<button id="top" style="position: absolute; left: 500px; top: 10px; width: 100px; height: 30px">Top</button>`;
     const two = await rows(top + "<b></b>".repeat(1500) + ROWS);
@@ -406,11 +408,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
         key: "s2",
         box: first,
         ms: 2000,
-        path: [
-          { x: 260, y: 590 },
-          { x: 260, y: 25 },
-          { x: 550, y: 25 },
-        ],
+        from: { x: 260, y: 590 },
       },
     ]);
     await expect.poll(() => both.page.evaluate(TRACES)).toBe(2);

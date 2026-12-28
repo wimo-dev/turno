@@ -56,6 +56,7 @@ describe("the glide and the geometry", () => {
     expect(near).toBeGreaterThan(0);
     expect(far).toBeGreaterThan(near);
     expect(far).toBeLessThanOrEqual(MAX_GLIDE_MS);
+    expect(far).toBeLessThan(420);
     expect(glideMs(from, { x: 100.5, y: 100 })).toBe(0);
     expect(glideMs(undefined, { x: 10, y: 10 })).toBeGreaterThan(0);
     expect(glideMs(from, { x: 900, y: 900 }, 0)).toBe(0);
@@ -756,7 +757,7 @@ describe("the stroke that searches down to the target", () => {
     const wait = stroked.waits[0]!;
     expect(wait).toBeGreaterThan(0);
     const ms = Math.max(360, wait);
-    expect(strokes(stroked.ops)).toEqual([{ op: "stroke", key: "s1", box, ms }]);
+    expect(strokes(stroked.ops)).toEqual([{ op: "stroke", key: "s1", box, ms, from: { x: -40, y: -40 } }]);
     // It rides in the glide's batch, so it starts with the glide while the host waits.
     const glide = stroked.batches.find((b) => strokes(b).length > 0);
     expect(glide).toContainEqual({ op: "move", key: "s1", x: 160, y: 120, ms: wait });
