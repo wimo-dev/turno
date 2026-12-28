@@ -51,6 +51,7 @@ import { parseDuration } from "./units.js";
 export interface BuiltArgv {
   /** Arguments for the MCP program (without node and script path). */
   args: string[];
+  warnings?: string[];
   identity?: string;
   /** Profile dir passed to the program, when we chose it. */
   userDataDir?: string;
@@ -115,19 +116,19 @@ function flagValues(args: string[], flag: string): string[] {
 }
 
 function guardHttp(args: string[], identity: string | undefined, allowed: boolean): void {
-  const http = hasFlag(args, "--port") || hasFlag(args, "--host");
+  const http = ["--port", "--host"].filter((flag) => hasFlag(args, flag));
   if (allowed && identity === undefined) throw new Error(`${ALLOW_HTTP_IDENTITY} applies only with --identity`);
-  if (identity === undefined || !http) return;
+  if (identity === undefined || !http.length) return;
   if (!allowed) {
     throw new Error(
-      `--identity with --port or --host would serve a signed-in browser over HTTP to any local process; ` +
-        `use stdio through mcpd, or pass ${ALLOW_HTTP_IDENTITY} to accept that (it binds to 127.0.0.1 only)`,
+      `--identity with ${http.join(" and ")} would serve a signed-in browser over HTTP to any local process. ` +
+        `Use stdio through mcpd, or pass ${ALLOW_HTTP_IDENTITY} to accept that (it binds to 127.0.0.1 only)`,
     );
   }
   const hosts = flagValues(args, "--host");
   const host = hosts[hosts.length - 1];
   if (host !== undefined && !LOOPBACK.has(host.toLowerCase())) {
-    throw new Error(`an identity is only served on a loopback address (127.0.0.1, localhost, ::1), not ${host}`);
+    throw new Error(`--host with --identity needs a loopback address (127.0.0.1, localhost, ::1), got ${host}`);
   }
   if (flagValues(args, "--allowed-hosts").some((v) => v.split(",").some((h) => h.trim() === "*"))) {
     throw new Error("an identity is never served with --allowed-hosts '*' (the Host check stops DNS rebinding)");
@@ -404,8 +405,9 @@ export function buildArgv(rawArgs: string[], options: BuildOptions = {}): BuiltA
   }
   // Read mode without an identity starts a fresh Lightpanda with no cookie jar for every session,
   // so it keeps nothing already: `--isolated` asks for what it does and is taken out.
-  if (engineFlags?.engine === "lightpanda" && identity === undefined) {
+  if (engineFlags?.engine === "lightpanda" && identity === undefined && hasFlag(args, "--isolated")) {
     for (let i = args.length - 1; i >= 0; i--) if (hasFlag([args[i]!], "--isolated")) args.splice(i, 1);
+    out.warnings = ["--isolated has no effect with --engine lightpanda: each session already starts fresh."];
   }
   if (otherEngine) {
     const clash = ["--isolated", "--user-data-dir", ...EXTERNAL_BROWSER].find((f) => hasFlag(args, f));

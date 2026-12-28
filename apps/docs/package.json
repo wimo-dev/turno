@@ -11,8 +11,8 @@
     "prebuild": "node scripts/copy-assets.mjs",
     "build": "next build",
     "start": "next start",
-    "generate": "node scripts/generate.mjs",
-    "generate:check": "node scripts/generate.mjs --check",
+    "generate": "node scripts/generate.mjs && node ../../scripts/mcp-compatibility.mjs",
+    "generate:check": "node scripts/generate.mjs --check && node ../../scripts/mcp-compatibility.mjs --check",
     "links": "node scripts/check-links.mjs",
     "typecheck": "next typegen && tsc --noEmit"
   },

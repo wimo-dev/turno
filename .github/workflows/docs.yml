@@ -12,6 +12,7 @@ on:
       - "docs/**"
       - "packages/*/src/**"
       - "packages/*/package.json"
+      - "scripts/mcp-compatibility.mjs"
       - "pnpm-lock.yaml"
       - ".github/workflows/docs.yml"
   pull_request:
@@ -53,7 +54,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ -n "$BASE" ] &&
             git fetch --no-tags --depth=1 origin "$BASE" && changed=$(git diff --no-renames --name-only "$BASE" HEAD); then
             inputs='docs/|packages/[^/]+/src/|packages/[^/]+/package\.json$|pnpm-lock\.yaml$|\.github/workflows/docs\.yml$'
-            echo "$changed" | grep -qE "^(apps/docs/|apps/cli-site/content/|$inputs)" || docs=false
+            echo "$changed" | grep -qE "^(apps/docs/|apps/cli-site/content/|scripts/mcp-compatibility\.mjs$|$inputs)" || docs=false
             echo "$changed" | grep -qE "^(apps/cli-site/|apps/docs/content/|$inputs)" || cli=false
           fi
           echo "docs=$docs" >> "$GITHUB_OUTPUT"

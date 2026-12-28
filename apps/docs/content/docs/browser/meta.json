@@ -25,6 +25,7 @@
     "what-leaves-your-machine",
     "---Reference---",
     "reference/cli",
+    "reference/mcp-compatibility",
     "library",
     "troubleshooting",
     "benchmarks",

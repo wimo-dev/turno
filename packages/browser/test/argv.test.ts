@@ -171,9 +171,15 @@ describe("buildArgv", () => {
 
   it("never serves an identity on a public address or with the host check off", () => {
     const opt = ["--identity", "client", "--port", "8931", "--allow-http-identity"];
-    expect(() => buildArgv([...opt, "--host", "0.0.0.0"], { env: sb.env })).toThrow(/loopback/);
+    expect(() => buildArgv([...opt, "--host", "0.0.0.0"], { env: sb.env })).toThrow(/--host.*loopback/);
     expect(() => buildArgv([...opt, "--host=192.168.1.5"], { env: sb.env })).toThrow(/loopback/);
     expect(() => buildArgv([...opt, "--allowed-hosts", "*"], { env: sb.env })).toThrow(/allowed-hosts/);
+  });
+
+  it("names the redundant profile flag in Lightpanda read mode", () => {
+    const built = buildArgv(["--engine", "lightpanda", "--isolated"], { env: sb.env, makeTempDir: fakeTemp });
+    expect(built.args).not.toContain("--isolated");
+    expect(built.warnings).toEqual([expect.stringContaining("--isolated")]);
   });
 
   it("keeps --port without an identity (temporary profile, nothing signed in)", () => {

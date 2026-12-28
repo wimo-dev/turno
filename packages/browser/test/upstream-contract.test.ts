@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TUNING_FLAGS, buildArgv } from "../src/argv.js";
 import { UNSAFE_SWIFTSHADER } from "../src/chrome-features.js";
 import { createEngine } from "../src/engine.js";
+import { mcpOptionWarnings } from "../src/host.js";
 import { chromeEnv } from "../src/settings.js";
 import { chromeUnavailable } from "./helpers/chrome.js";
 import { LATER_CHANGE } from "../src/click-follow.js";
@@ -67,6 +68,19 @@ interface McpTools {
 }
 const tools = (createRequire(import.meta.url)(bundlePath) as { tools: McpTools }).tools;
 const lib = () => upstream().tools;
+
+it("names ignored MCP options in startup warnings", () => {
+  const options = { bind: "work", ignoreRoots: true, allowedHosts: ["localhost"] };
+  expect(mcpOptionWarnings(options)).toEqual([
+    expect.stringContaining("--bind"),
+    expect.stringContaining("--ignore-roots"),
+  ]);
+  expect(mcpOptionWarnings(options, { background: true })).toContainEqual(expect.stringContaining("--allowed-hosts"));
+  expect(mcpOptionWarnings({ sandbox: false }, { engine: "attach" })).toEqual([
+    expect.stringContaining("--no-sandbox"),
+  ]);
+  expect(mcpOptionWarnings({}, { background: true })).toEqual([]);
+});
 
 /** The tools a default `turno-browser-mcp` serves, in the order it lists them. */
 /** The turno tools, listed after the stock ones. */

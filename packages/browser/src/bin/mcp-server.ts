@@ -252,6 +252,7 @@ try {
   process.exit(2);
 }
 if (built.tuning?.cursor !== undefined) process.stderr.write(`turno-browser-mcp: ${CURSOR_DEPRECATED}\n`);
+for (const warning of built.warnings ?? []) process.stderr.write(`turno-browser-mcp: ${warning}\n`);
 
 if (built.identity !== undefined && built.userDataDir) mkdirSync(built.userDataDir, { recursive: true, mode: 0o700 });
 if (built.tempDir) {
@@ -351,6 +352,7 @@ const identity = built.identity !== undefined ? { id: built.identity, env: proce
 // `status` shows when the identity last served a call; the background server counts its own.
 if (identity && !background.background && !help) watchStdinCalls(identity.id, identity.env);
 await runHost(built.args, {
+  browserFlag: process.argv.slice(2).some((arg) => arg === "--browser" || arg.startsWith("--browser=")),
   ...(identity ? { identity } : {}),
   ...(built.tuning ? { tuning: built.tuning } : {}),
   ...(built.engineFlags ? { engineFlags: built.engineFlags } : {}),

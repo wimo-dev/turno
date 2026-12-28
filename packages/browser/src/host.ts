@@ -5834,7 +5834,10 @@ function defaultCaps(
 }
 
 /** The engine the flags and identity.json pick as the server starts (`chrome` when they do not resolve). */
-function startEngine(settings: IdentitySettings | undefined, options: HostOptions): string {
+function startEngine(
+  settings: IdentitySettings | undefined,
+  options: Pick<HostOptions, "engineFlags" | "engine">,
+): string {
   try {
     const kind = engineChoice(options.engineFlags ?? options.engine?.flags ?? {}, settings).kind;
     return kind === "default" ? "chrome" : kind;
@@ -6313,6 +6316,32 @@ export async function serve(host: Host, transport?: Transport): Promise<Server |
   return server;
 }
 
+/** Accepted upstream options whose effect the host replaces. */
+export function mcpOptionWarnings(
+  options: Record<string, unknown>,
+  { background, engine, browserFlag }: { background?: boolean; engine?: string; browserFlag?: boolean } = {},
+): string[] {
+  const warnings: string[] = [];
+  if (options.bind) warnings.push("--bind has no effect: turno chooses its browser binding and name from the session.");
+  if (options.ignoreRoots)
+    warnings.push("--ignore-roots has no effect: turno uses the workspace roots the client supplies.");
+  if (background && options.allowedHosts)
+    warnings.push("--allowed-hosts has no effect with --background: turno chooses the background server address.");
+  const engineFlag = engine === "attach" ? "--attach" : `--engine ${engine}`;
+  if (engine === "attach" || engine === "camoufox" || engine === "lightpanda") {
+    if (browserFlag) warnings.push(`--browser has no effect on browser launch with ${engineFlag}.`);
+    for (const [key, flag] of [
+      ["executablePath", "--executable-path"],
+      ["sandbox", options.sandbox === false ? "--no-sandbox" : "--sandbox"],
+    ] as const) {
+      if (options[key] !== undefined) warnings.push(`${flag} has no effect on browser launch with ${engineFlag}.`);
+    }
+  }
+  if (options.headless && (engine === "attach" || engine === "lightpanda"))
+    warnings.push(`--headless has no effect on browser launch with ${engineFlag}.`);
+  return warnings;
+}
+
 /**
  * Parses the Playwright MCP flags with upstream's definitions and serves them with turno's
  * host. Mirrors the action of upstream's program: exit watchdog, `--vision`, `tracing`, config.
@@ -6323,6 +6352,8 @@ export async function runHost(
     identity?: IdentityRef;
     tuning?: TuningFlags;
     engineFlags?: EngineFlags;
+    /** Whether the user supplied `--browser` before turno supplied its default. */
+    browserFlag?: boolean;
     live?: LiveFlags;
     /** `--nearest`, resolved with `TURNO_BROWSER_NEAREST` (`nearestSetting`). */
     nearest?: boolean;
@@ -6336,7 +6367,7 @@ export async function runHost(
   } = {},
 ): Promise<void> {
   const { utils, core, version } = upstream();
-  const { identity, tuning, engineFlags, live, nearest, changeWaits } = options;
+  const { identity, tuning, engineFlags, live, nearest, changeWaits, browserFlag } = options;
   const serveWith = options.serve;
   const Command = utils.program.constructor;
   const program = new Command().version(`Version ${version}`).name("Playwright MCP");
@@ -6350,6 +6381,13 @@ export async function runHost(
     }
     if ((options.caps as string[] | undefined)?.includes("tracing")) (options.caps as string[]).push("devtools");
     const config = await upstream().tools.resolveCLIConfigForMCP(options);
+    const engine = startEngine(startSettings(identity), engineFlags ? { engineFlags } : {});
+    for (const warning of mcpOptionWarnings(options, {
+      background: serveWith !== undefined,
+      browserFlag: browserFlag === true,
+      engine,
+    }))
+      process.stderr.write(`turno-browser-mcp: ${warning}\n`);
     const host = createHost({
       config,
       cliOptions: options,
