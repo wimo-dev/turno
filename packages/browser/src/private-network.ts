@@ -63,11 +63,13 @@ function normalizedHost(host: string): string {
     .replace(/\.$/, "");
 }
 
+const HOST_NAME = /^[a-z0-9_][a-z0-9_.-]*$/;
+
 /** Chrome sends literals in the SOCKS name field as well as in address fields. */
 export function socksHost(word: string): string {
   const host = normalizedHost(word);
   if (isIP(host) === 6) return normalizedHost(new URL(`http://[${host}]`).hostname);
-  if (/^[a-z0-9][a-z0-9.-]*$/.test(host)) return host;
+  if (HOST_NAME.test(host)) return host;
   throw new Error("Invalid SOCKS hostname");
 }
 
@@ -81,7 +83,7 @@ export function localTarget(value: string): { host: string; port: number } {
   if (!match || port < 1 || port > 65535) throw new Error("--allow-local expects host:port or [IPv6]:port");
   try {
     const host = normalizedHost(new URL(`http://${match[1]}`).hostname);
-    if (host && (isIP(host) || /^[a-z0-9][a-z0-9.-]*$/.test(host))) return { host, port };
+    if (host && (isIP(host) || HOST_NAME.test(host))) return { host, port };
   } catch {
     /* report the expected form */
   }

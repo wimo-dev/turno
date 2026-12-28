@@ -148,6 +148,9 @@ Network:
                            the proxy. Chrome launched by this server only. Speculative DNS
                            and WebRTC or UDP outside the proxy are outside this check.
                            Chrome disables QUIC and limits direct WebRTC UDP while enabled.
+                           The local SOCKS listener takes no authentication. It relays only
+                           to public addresses already reachable by local processes or to
+                           permitted loopback destinations.
                            Off by default. Also TURNO_BROWSER_BLOCK_PRIVATE=on.
   --allow-local <host:port> allow an exact destination that resolves only to loopback.
                            Repeat for each destination. The server's own listeners are allowed.

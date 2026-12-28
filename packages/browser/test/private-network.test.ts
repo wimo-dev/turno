@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   type PrivateNetwork,
+  localTarget,
   resolvePrivateDestination,
   socksHost,
   withPrivateNetwork,
@@ -83,5 +84,16 @@ it.each(["fd00::1", "::1", "[::ffff:10.0.0.1]", "10.0.0.1"])(
 it("accepts the explicitly allowed loopback literal in a SOCKS name", async () => {
   await expect(resolvePrivateDestination(socksHost("[0:0:0:0:0:0:0:1]"), true)).resolves.toEqual({
     answers: [{ address: "::1", family: 6 }],
+  });
+});
+
+it("resolves host labels with underscores and accepts them in a loopback entry", async () => {
+  const host = socksHost("_service.mixed_name.example.test");
+  const resolve = vi.fn(async () => [{ address: "127.0.0.1", family: 4 }]);
+  await expect(resolvePrivateDestination(host, false, resolve)).resolves.toEqual({ blocked: true });
+  expect(resolve).toHaveBeenCalledExactlyOnceWith("_service.mixed_name.example.test");
+  expect(localTarget("_service.mixed_name.example.test:8080")).toEqual({
+    host: "_service.mixed_name.example.test",
+    port: 8080,
   });
 });
