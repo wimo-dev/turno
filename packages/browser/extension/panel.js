@@ -392,7 +392,16 @@ function render(s) {
   if (s.paused && !run.human && !teaching) $("now-t").textContent = text;
   else if (s.stuck && !run.human) {
     pill(S.looksStuck, "bad", false);
-    now("stuck", S.looksStuck, text, "bad", false);
+    // The heading already says it looks stuck: the card shows only the reason, the part of the
+    // sentence from {action} on ("Click Continue failed 3 times in a row.").
+    const reason = T.stuck.slice(Math.max(0, T.stuck.indexOf("{action}")));
+    now(
+      "stuck",
+      S.looksStuck,
+      fill(reason, { action: stepText(s.stuck.tool, s.stuck.target), n: s.stuck.count }),
+      "bad",
+      false,
+    );
   }
   if (!s.paused && !s.stuck && teach.phase !== "teaching" && teach.phase !== "review") {
     if (run.open) pill(S.kinds[run.open.kind] || S.kinds.other, toneOf(run.open.kind), true);
