@@ -1,7 +1,13 @@
 import type { ElementHandle, Frame, Page } from "patchright-core";
 import type { ScriptCount } from "./agent-code.js";
 import { type OpenDialog, WITHHELD_DIALOG_MESSAGE } from "./call-watchdog.js";
-import { type StepCommand, type StepReport, type StepView, humanStepOverlay } from "./human-step-overlay.js";
+import {
+  type StepCommand,
+  type StepReport,
+  type StepView,
+  humanStepOverlay,
+  humanStepWait,
+} from "./human-step-overlay.js";
 import { describeChanges, formatPause } from "./live.js";
 import type { HumanCue, HumanCueKind } from "./live-effects.js";
 import { names } from "./names.js";
@@ -38,6 +44,12 @@ import type { BrowserWatch } from "./watch.js";
  *   new instruction with what the person did for the old one, and changing the banner would
  *   change what the person reads while they act. The refusal names the open step and how to
  *   wait for it.
+ * - With change waits on (`--change-waits on`, `changeWaitsSetting`), the step does not read the
+ *   page every 150 ms: it waits for the page's own report of a change (a trusted click or field,
+ *   Done, and with `until.selector` any DOM change), a navigation, a URL change, the end of the
+ *   pause or the call, and reads once a second besides. Each wake adds to a version, page side and
+ *   host side, and the wait returns at once when the version moved since the last read: a change
+ *   that lands between the read and the wait is never missed.
  */
 
 export const HUMAN_STEP_TOOL = "browser_request_human";
@@ -48,6 +60,8 @@ const MIN_STEP_TIMEOUT_MS = 1_000;
 const MAX_INSTRUCTION = 500;
 /** How often the banner is checked (and drawn again on a new document). */
 const POLL_MS = 150;
+/** With change waits on: how often the banner is read when nothing woke the step. */
+export const CHANGE_FALLBACK_MS = 1_000;
 /** How long the step waits for calls already running to finish before it shows the banner. */
 const DRAIN_MS = 15_000;
 /** How often a client that asked for progress hears that the step still waits. */
@@ -297,6 +311,22 @@ export class StepBanner {
     }
   }
 
+  /** The latest document's key and version, with change waits on: what `changed` waits from. */
+  cursor(): { doc: string; since: number } | undefined {
+    const r = this.latest;
+    return r?.doc && r.version !== undefined ? { doc: r.doc, since: r.version } : undefined;
+  }
+
+  /**
+   * Resolves true once the page reports a change since `cursor` (at once when it already did), false
+   * after `ms` or when the page does not answer (a new document, a dialog, a closed tab).
+   */
+  async changed(cursor: { doc: string; since: number }, ms: number): Promise<boolean> {
+    if (this.page.isClosed()) return false;
+    const fn = humanStepWait as unknown as (arg: unknown) => Promise<boolean>;
+    return await this.page.evaluate(fn, { ...cursor, ms }).catch(() => false);
+  }
+
   /** What the person did over every document of the step. */
   totals(): { done: boolean; clicks: number; fields: number; sensitive: boolean; targetClicked: boolean } {
     let clicks = 0;
@@ -402,6 +432,10 @@ export interface StepDeps {
   /** The page of `page`'s tab family that shows dialogs now (a dialog holds every script of the family). */
   dialogs?(page: Page): ShownDialogs | undefined;
   pollMs?: number;
+  /** Change waits (`--change-waits on`): wait for a change instead of reading every `pollMs`. */
+  changes?: boolean;
+  /** With change waits: how often the banner is read when nothing woke the step (`CHANGE_FALLBACK_MS`). */
+  changeFallbackMs?: number;
   drainMs?: number;
   now?: () => number;
 }
@@ -528,10 +562,22 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
     instruction: params.instruction,
     hint: [deps.banner?.hint ?? (params.done ? strings.hintDone : strings.hintAuto), notice].filter(Boolean).join(" "),
     done: params.done ? strings.done : null,
+    ...(deps.changes ? { wake: { dom: params.selector !== undefined } } : {}),
   };
   const banner = new StepBanner(page, view, target);
   let wake: (() => void) | undefined;
-  const kick = () => wake?.();
+  /** Host side wakes so far: one that comes while the step is not waiting is not lost. */
+  let kicks = 0;
+  const kick = () => {
+    kicks++;
+    wake?.();
+  };
+  const changes = deps.changes === true;
+  // A URL change without a new document (history.pushState): the url and url-changed ends.
+  const onNavigated = (frame: Frame) => {
+    if (frame === page.mainFrame()) kick();
+  };
+  if (changes) page.on("framenavigated", onNavigated);
   // A navigation starts while the old document still answers: read it once more first.
   const onRequest = (request: { isNavigationRequest(): boolean; frame(): Frame }) => {
     if (request.isNavigationRequest() && request.frame() === page.mainFrame()) kick();
@@ -551,7 +597,11 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
   const interrupted = new Promise<void>((r) => {
     interrupt = r;
   });
-  if (mine !== undefined) void watch.gate.whenEnded(mine).then(interrupt);
+  if (mine !== undefined)
+    void watch.gate.whenEnded(mine).then(() => {
+      interrupt();
+      if (changes) kick();
+    });
   page.on("close", interrupt);
   deps.signal?.addEventListener("abort", interrupt);
   const expiry = setTimeout(interrupt, Math.max(0, deadline - now()));
@@ -590,8 +640,9 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
     await toFront(page, deps.window);
     await read(true);
     let told = began;
-    const pollMs = deps.pollMs ?? POLL_MS;
+    const pollMs = changes ? (deps.changeFallbackMs ?? CHANGE_FALLBACK_MS) : (deps.pollMs ?? POLL_MS);
     for (;;) {
+      const seen = kicks;
       await read();
       const paused = watch.gate.paused;
       if (page.isClosed()) ended = "closed";
@@ -622,12 +673,20 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
         told = now();
         deps.progress(told - began, `Waiting for the person (${formatPause(told - began)})`);
       }
+      // Something woke the step while it read and checked: check again before waiting.
+      if (changes && kicks !== seen) continue;
+      const cursor = changes && !held ? banner.cursor() : undefined;
+      const ms = Math.max(0, Math.min(pollMs, deadline - now()));
       await new Promise<void>((r) => {
-        const timer = setTimeout(r, Math.max(0, Math.min(pollMs, deadline - now())));
+        const timer = setTimeout(r, ms);
         wake = () => {
           clearTimeout(timer);
           r();
         };
+        if (cursor)
+          void banner.changed(cursor, ms).then((moved) => {
+            if (moved) wake?.();
+          });
       });
       wake = undefined;
     }
@@ -638,6 +697,7 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
     throw error;
   } finally {
     page.off("request", onRequest);
+    page.off("framenavigated", onNavigated);
     page.off("domcontentloaded", kick);
     page.off("close", kick);
     deps.signal?.removeEventListener("abort", kick);

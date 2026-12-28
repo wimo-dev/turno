@@ -141,3 +141,13 @@ export class StepTable<R> {
     return { kind: "ended", result };
   }
 }
+
+/**
+ * Change waits (`--change-waits on`, else `TURNO_BROWSER_CHANGE_WAITS=on`): a person step waits
+ * for a change the page reports instead of reading it every 150 ms (`human-step.ts`). Off by
+ * default; the flag wins over the environment.
+ */
+export function changeWaitsSetting(flag: string | undefined, env: NodeJS.ProcessEnv = process.env): boolean {
+  const value = (flag ?? env.TURNO_BROWSER_CHANGE_WAITS ?? "").trim().toLowerCase();
+  return value === "on" || value === "true" || value === "1";
+}

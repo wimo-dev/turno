@@ -8,6 +8,7 @@ import { engineChoice } from "../engine.js";
 import { lightpandaCookieJar, sweepOrphanLightpandas } from "../engine-lightpanda.js";
 import { runHost } from "../host.js";
 import { nearestSetting } from "../nearest.js";
+import { changeWaitsSetting } from "../step-wait.js";
 import { watchStdinCalls } from "../last-used.js";
 import { installShutdownGuard, sweepOrphan } from "../lifecycle.js";
 import { namesFor, useNames } from "../names.js";
@@ -73,6 +74,8 @@ Playwright MCP flags --browser and --executable-path win over identity.json for 
                            whole page with full: true)
   TURNO_BROWSER_NEAREST=on
                            the same as --nearest on (the flag wins)
+  TURNO_BROWSER_CHANGE_WAITS=on
+                           the same as --change-waits on (the flag wins)
   TURNO_BROWSER_PAGE_SCRIPTS=on
                            also list browser_evaluate_page, which runs a function in the
                            page's own context (its globals and functions), where
@@ -125,6 +128,13 @@ Results:
                            page now with a similar role and name, each with its ref. Costs one
                            page snapshot of at most 500 ms on that error only; names come from
                            the snapshot, never what a field holds (default: off)
+
+Person steps:
+  --change-waits <on|off>  on: a person step (browser_request_human, a passkey prompt) waits
+                           for a change the page reports (a click, a changed field, Done, a
+                           navigation; with until.selector, any change to the page's DOM)
+                           instead of reading the page every 150 ms, and still reads it once a
+                           second (default: off)
 
 Engines (these flags win over the identity's identity.json; all off by default):
   --engine lightpanda      read mode: Lightpanda instead of Chrome, for reading pages
@@ -344,6 +354,7 @@ await runHost(built.args, {
   ...(built.engineFlags ? { engineFlags: built.engineFlags } : {}),
   ...(built.live ? { live: built.live } : {}),
   nearest: nearestSetting(built.nearest, identity?.env ?? process.env),
+  changeWaits: changeWaitsSetting(built.changeWaits, identity?.env ?? process.env),
   ...(background.background && identity
     ? {
         serve: async (host) => {

@@ -63,6 +63,7 @@ import { type ServerView, megabytes, serverViews } from "../runtime-stats.js";
 import { nearestSetting } from "../nearest.js";
 import { serverDriverPatches } from "../driver-patches/report.js";
 import type { ServedIdentity } from "../doctor.js";
+import { changeWaitsSetting } from "../step-wait.js";
 
 /** `show --json` (`turno identity show browser:<id> --json` in turno). */
 export const SHOW_JSON = jsonOutput([
@@ -82,6 +83,7 @@ export const SHOW_JSON = jsonOutput([
   "servers",
   "nearest",
   "driverPatches",
+  "changeWaits",
 ]);
 /** `set --json`: what changed, or would. */
 export const SET_JSON = jsonOutput(["id", "settingsFile", "dryRun", "changes", "settings"]);
@@ -831,6 +833,8 @@ export function serverLine(s: ServerView): string {
   }
   if (Array.isArray(s.on) && s.on.includes("nearest"))
     parts.push("nearest elements listed under a not-found error (--nearest on)");
+  if (Array.isArray(s.on) && s.on.includes("change-waits"))
+    parts.push("person steps wait for changes (--change-waits on)");
   if (s.memory)
     parts.push(
       `${megabytes(s.memory.totalBytes)} ${s.memory.metric.toUpperCase()} in ${s.memory.processes} process${
@@ -878,6 +882,7 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
   const served = c.host.servers?.(io.env).filter((v) => v.identity === id);
   const nearestOn = served?.filter((v) => nearestSetting(v.nearest, {})).map((v) => v.name);
   const patches = driverPatchesOf(served);
+  const changeWaitsOn = served?.filter((v) => changeWaitsSetting(v.changeWaits, {})).map((v) => v.name);
   if (bool(p, "json")) {
     emit(io, p, SHOW_JSON, {
       id: `browser:${id}`,
@@ -898,6 +903,7 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
       servers,
       nearest: nearestOn ? { on: nearestOn.length > 0, servers: nearestOn } : null,
       driverPatches: patches ?? null,
+      changeWaits: changeWaitsOn ? { on: changeWaitsOn.length > 0, servers: changeWaitsOn } : null,
     });
     return Exit.ok;
   }
@@ -1055,6 +1061,13 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
       patches.length
         ? patches.map((d) => `${d.id} on in ${d.servers.map((n) => `[server.${n}]`).join(", ")}`).join("; ")
         : s.muted("none on (each is off by default; turno-browser-mcp --help lists them)"),
+    ]);
+  if (changeWaitsOn)
+    rows.push([
+      "change waits",
+      changeWaitsOn.length
+        ? `on in ${changeWaitsOn.map((n) => `[server.${n}]`).join(", ")}: person steps wait for changes the page reports`
+        : s.muted("off (--change-waits on in the server's args: person steps wait for changes, not a 150 ms poll)"),
     ]);
   io.out(s.bold(`browser:${id}`));
   const width = Math.max(...rows.map(([k]) => k.length));

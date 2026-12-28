@@ -650,6 +650,19 @@ describe("browser doctor: mcp.toml against the identity's sharing", () => {
     expect(await said([{ ...shared(), nearest: "off" }])).toBeUndefined();
     expect(await said([shared()])).toBeUndefined();
   });
+
+  it("says when a server has person steps wait for changes", async () => {
+    addIdentity("work", sb.env);
+    const said = async (servers: (ReturnType<typeof shared> & { changeWaits?: string })[]) =>
+      find((await doctor({ servers })).checks, "identity work", /change-waits/);
+    expect(await said([{ ...shared({ scope: "session" }), changeWaits: "on" }])).toEqual({
+      area: "identity work",
+      level: "info",
+      text: "[server.browser-work] in mcp.toml has person steps wait for changes the page reports instead of a 150 ms poll (--change-waits on)",
+    });
+    expect(await said([{ ...shared(), changeWaits: "off" }])).toBeUndefined();
+    expect(await said([shared()])).toBeUndefined();
+  });
 });
 
 /** A secret store in memory: lookups only, as the doctor makes them. */

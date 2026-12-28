@@ -270,6 +270,11 @@ or a text message, a second factor, accepting terms or giving consent. For those
 - With a headless Chrome there is no window: the step needs the live view open
   (`turno-browser live <id>`), and the agent is told to ask you for it when it is not. Read mode
   and Camoufox do not have the tool.
+- By default the step reads the page every 150 ms to see what you did. A server started with
+  `--change-waits on` (or `TURNO_BROWSER_CHANGE_WAITS=on`) waits instead for a change the page
+  reports: a click, a changed field, Done, a navigation, and with `until.selector` any change to
+  the page's DOM. It still reads the page once a second. It is off by default; when a server has
+  it on, `turno browser doctor` and `turno browser show <id>` say so.
 
 ### Passkeys
 

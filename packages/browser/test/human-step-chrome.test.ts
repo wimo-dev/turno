@@ -5,7 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { type Browser, type Page, chromium } from "patchright-core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
-import { type StepReport, type StepView, humanStepOverlay } from "../src/human-step-overlay.js";
+import { type StepReport, type StepView, humanStepOverlay, humanStepWait } from "../src/human-step-overlay.js";
 import { StepBanner } from "../src/human-step.js";
 import { addIdentity } from "../src/identities.js";
 import { liveLink, liveStatus } from "../src/live-client.js";
@@ -171,6 +171,62 @@ describe.skipIf(reason)(`the person step's banner on a real Chrome${reason ? ` (
     expect(banner.totals()).toMatchObject({ targetClicked: true, clicks: 2 });
     await banner.remove();
     expect(await inPage(page, `document.querySelector("turno-human-target, turno-human-step")`)).toBe(null);
+  });
+
+  /** The page side's wait (`--change-waits on`): true on a change since `since`, false after `ms`. */
+  const changed = (page: Page, doc: string, since: number, ms: number) =>
+    page.evaluate(humanStepWait as unknown as (a: unknown) => Promise<boolean>, { doc, since, ms });
+
+  it("with change waits, never misses a DOM change between the read and the wait (100 of 100)", async () => {
+    const page = await browser.newPage();
+    onTestFinished(() => page.close());
+    await page.goto(`${web.url}/terms`);
+    const v: StepView = { ...view("w1", null), wake: { dom: true } };
+    for (let i = 0; i < 100; i++) {
+      const r = await report(page, v);
+      expect(r.version).toBeTypeOf("number");
+      // The page changes after the read, before the wait starts.
+      await inPage(page, `document.body.append(Object.assign(document.createElement("p"), { textContent: "${i}" }))`);
+      const started = Date.now();
+      expect(await changed(page, r.doc, r.version!, 5_000)).toBe(true);
+      expect(Date.now() - started).toBeLessThan(1_000);
+    }
+    // A wait out wakes on the next change.
+    const r = await report(page, v);
+    const waiting = changed(page, r.doc, r.version!, 10_000);
+    await new Promise((res) => setTimeout(res, 100));
+    await inPage(page, `document.getElementById("accept").style.display = "none"`);
+    expect(await waiting).toBe(true);
+    await page.evaluate(humanStepOverlay as unknown as (a: unknown) => StepReport, { cmd: { op: "remove" } });
+  });
+
+  it("with change waits, the banner's own reads do not count, and without dom only the person's input does", async () => {
+    const page = await browser.newPage();
+    onTestFinished(() => page.close());
+    await page.goto(`${web.url}/terms`);
+    const dom: StepView = { ...view("w2", null), wake: { dom: true } };
+    let r = await report(page, dom);
+    // Reads set the host's styles again: no change, or the step would read in a loop.
+    for (let i = 0; i < 3; i++) await report(page, dom);
+    await new Promise((res) => setTimeout(res, 50));
+    expect(await changed(page, r.doc, r.version!, 300)).toBe(false);
+    // A page that takes the banner out is a change: the next read puts it back.
+    await inPage(page, `document.querySelector("turno-human-step").remove()`);
+    expect(await changed(page, r.doc, r.version!, 2_000)).toBe(true);
+    r = await report(page, dom);
+    expect(r.shown).toBe(true);
+    await page.evaluate(humanStepOverlay as unknown as (a: unknown) => StepReport, { cmd: { op: "remove" } });
+
+    const events: StepView = { ...view("w3", null), wake: { dom: false } };
+    r = await report(page, events);
+    await inPage(page, `document.body.append(document.createElement("p"))`);
+    expect(await changed(page, r.doc, r.version!, 300)).toBe(false);
+    const waiting = changed(page, r.doc, r.version!, 10_000);
+    await page.mouse.click(500, 400);
+    expect(await waiting).toBe(true);
+    // Without change waits the page keeps no version.
+    await page.evaluate(humanStepOverlay as unknown as (a: unknown) => StepReport, { cmd: { op: "remove" } });
+    expect((await report(page, view("w4", null))).version).toBeUndefined();
   });
 });
 
@@ -389,6 +445,40 @@ describe.skipIf(reason)(`browser_request_human with a real Chrome${reason ? ` (s
     expect(read.error).toBe(true);
     expect(read.text).toContain("browser_evaluate is refused on this page");
     expect(read.text).not.toContain(PASSWORD);
+  });
+
+  it("with --change-waits on, ends on a selector the person's click shows and on a resume", async () => {
+    const web = await site();
+    onTestFinished(() => web.close());
+    addIdentity("waits", sb.env);
+    const client = await start("waits", ["--live", "--change-waits", "on"]);
+    const view = await openView("waits");
+
+    await call(client, "browser_navigate", { url: `${web.url}/terms` });
+    const accept = call(client, "browser_request_human", {
+      instruction: "Read the terms and press Accept if you agree.",
+      until: { selector: "#accepted", done: false },
+    });
+    await stepStarted("waits");
+    await view.input({ type: "click", x: 250, y: 160 });
+    const accepted = await accept;
+    expect(accepted.error, accepted.text).toBe(false);
+    expect(accepted.text).toContain("#accepted is visible");
+
+    await call(client, "browser_navigate", { url: `${web.url}/a` });
+    const toB = call(client, "browser_request_human", { instruction: "Go to B.", until: { urlChanges: true } });
+    await stepStarted("waits");
+    await view.input({ type: "click", x: 300, y: 300 });
+    const went = await toB;
+    expect(went.error, went.text).toBe(false);
+    expect(went.text).toContain("/b");
+
+    const step = call(client, "browser_request_human", { instruction: "Look at the page." });
+    await stepStarted("waits");
+    await view.resume();
+    const out = await step;
+    expect(out.error, out.text).toBe(false);
+    expect(out.text).toContain("the person resumed the agent");
   });
 
   it("ends when the person resumes while an alert is open on the step's tab, and says the alert is there", async () => {

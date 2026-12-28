@@ -66,6 +66,8 @@ export interface BuiltArgv {
   live?: LiveFlags;
   /** `--nearest`, when given: candidates under a "not found" error (`nearest.ts`). */
   nearest?: "on" | "off";
+  /** `--change-waits`, when given: a person step waits for changes (`step-wait.ts`). */
+  changeWaits?: "on" | "off";
   /** `--virtual-display`: start an Xvfb of the server's own where there is no display (`virtual-display.ts`). */
   virtualDisplay?: boolean;
 }
@@ -288,22 +290,22 @@ function extractLive(args: string[]): { live?: LiveFlags; rest: string[] } {
   return out.live !== undefined || out.waitMs !== undefined ? { live: out, rest } : { rest };
 }
 
-/** Removes `--nearest <on|off>` from args and returns its value, checked (`nearest.ts`). */
-function extractNearest(args: string[]): { nearest?: "on" | "off"; rest: string[] } {
+/** Removes `<flag> <on|off>` from args and returns its last value, checked (`--nearest`, `--change-waits`). */
+function extractOnOff(args: string[], flag: string): { value?: "on" | "off"; rest: string[] } {
   const rest: string[] = [];
-  let nearest: "on" | "off" | undefined;
+  let value: "on" | "off" | undefined;
   for (let i = 0; i < args.length; i++) {
-    const given = valueAt(args, i, "--nearest");
+    const given = valueAt(args, i, flag);
     if (!given) {
       rest.push(args[i]!);
       continue;
     }
     if (given.value !== "on" && given.value !== "off")
-      throw new Error(`--nearest must be "on" or "off", not "${given.value}"`);
-    nearest = given.value;
+      throw new Error(`${flag} must be "on" or "off", not "${given.value}"`);
+    value = given.value;
     i += given.used - 1;
   }
-  return nearest ? { nearest, rest } : { rest };
+  return value ? { value, rest } : { rest };
 }
 
 /** Removes `--identity <id>` / `--identity=<id>` from args and returns the id. */
@@ -368,7 +370,8 @@ export function buildArgv(rawArgs: string[], options: BuildOptions = {}): BuiltA
   const { tuning, rest: afterTuning } = extractTuning(afterIdentity);
   const { engineFlags, rest: afterEngine } = extractEngine(afterTuning);
   const { live, rest: afterLive } = extractLive(afterEngine);
-  const { nearest, rest } = extractNearest(afterLive);
+  const { value: nearest, rest: afterNearest } = extractOnOff(afterLive, "--nearest");
+  const { value: changeWaits, rest } = extractOnOff(afterNearest, "--change-waits");
   // The live view's control socket and live.json belong to the identity's state folder.
   if (live && identity === undefined) throw new Error("--live and --live-wait apply only with --identity");
   const allowHttp = rest.includes(ALLOW_HTTP_IDENTITY);
@@ -383,6 +386,7 @@ export function buildArgv(rawArgs: string[], options: BuildOptions = {}): BuiltA
     ...(engineFlags ? { engineFlags } : {}),
     ...(live ? { live } : {}),
     ...(nearest ? { nearest } : {}),
+    ...(changeWaits ? { changeWaits } : {}),
     ...(virtualDisplay ? { virtualDisplay } : {}),
   };
   const otherEngine =

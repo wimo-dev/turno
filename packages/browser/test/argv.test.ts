@@ -64,6 +64,17 @@ describe("buildArgv", () => {
     );
   });
 
+  it("takes --change-waits out for the host and checks its value", () => {
+    const b = buildArgv(["--change-waits", "on", "--headless"], { env: sb.env, makeTempDir: fakeTemp });
+    expect(b.changeWaits).toBe("on");
+    expect(b.args.some((a) => a.startsWith("--change-waits") || a === "on")).toBe(false);
+    expect(buildArgv(["--change-waits=off"], { env: sb.env, makeTempDir: fakeTemp }).changeWaits).toBe("off");
+    expect(buildArgv([], { env: sb.env, makeTempDir: fakeTemp }).changeWaits).toBeUndefined();
+    expect(() => buildArgv(["--change-waits", "yes"], { env: sb.env, makeTempDir: fakeTemp })).toThrow(
+      '--change-waits must be "on" or "off", not "yes"',
+    );
+  });
+
   it("uses the identity dir under the data dir", () => {
     const b = buildArgv(["--identity", "client"], { env: sb.env, makeTempDir: fakeTemp });
     const dir = join(sb.home, ".local", "share", "turno", "browser", "identities", "client");

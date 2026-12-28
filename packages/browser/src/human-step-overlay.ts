@@ -14,7 +14,13 @@
  *   the person pressed or clicked it, from trusted events only.
  *
  * A new document has neither part: the host evaluates the banner again on each poll, which
- * builds it on the new document. A trusted event is one the browser made from input: the
+ * builds it on the new document.
+ *
+ * With change waits on (`StepView.wake`), the banner's document also keeps a version: every
+ * trusted click, changed field and Done, every change to `<html>`'s children (the banner's host
+ * removed) and, when the step waits for a selector, every DOM change, adds one to it.
+ * `humanStepWait` resolves once the version differs from the one the host last read, at once when
+ * it already does: a change that lands between the host's read and its wait is never missed. A trusted event is one the browser made from input: the
  * person's own mouse and keys, or the live view's (CDP input). The agent's calls are held while
  * the step lasts, so no agent input reaches the page then.
  */
@@ -29,6 +35,11 @@ export interface StepView {
   hint: string;
   /** The Done button's label, or null for no button. */
   done: string | null;
+  /**
+   * Change waits (`--change-waits on`): the document keeps a version for `humanStepWait`; `dom`
+   * also counts every DOM change (the step waits for a selector). Absent: nothing is counted.
+   */
+  wake?: { dom: boolean };
 }
 
 export type StepCommand = { op: "banner"; view: StepView } | { op: "target"; step: string } | { op: "remove" };
@@ -51,6 +62,8 @@ export interface StepReport {
   doneBox: { x: number; y: number; width: number; height: number } | null;
   /** The target's part, in the frame it was evaluated in. */
   target?: { connected: boolean; pressed: boolean; clicked: boolean };
+  /** The document's version, with change waits on (`humanStepWait`). */
+  version?: number;
 }
 
 /** Applies one command in this frame and reports. Runs in the page. */
@@ -68,6 +81,10 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
     fields: number;
     seen: WeakSet<EventTarget>;
     sensitive: boolean;
+    /** Adds one to the version, with change waits on (a no-op without). */
+    bump: (soon?: boolean) => void;
+    version: number;
+    waiters: Set<() => void>;
     off: () => void;
   };
   type Target = {
@@ -205,14 +222,35 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
       fields: 0,
       seen: new WeakSet(),
       sensitive: false,
+      bump: () => {},
+      version: 0,
+      waiters: new Set(),
       off: () => {},
     };
+    // Change waits: a change adds one to the version and wakes the host's wait. DOM changes come in
+    // bursts: they are counted once per 16 ms, so the host reads at most once a frame.
+    let soonTimer: ReturnType<typeof setTimeout> | undefined;
+    const wakeAll = () => {
+      banner.version++;
+      for (const w of [...banner.waiters]) w();
+    };
+    if (view.wake)
+      banner.bump = (soon = false) => {
+        if (!soon) return wakeAll();
+        soonTimer ??= setTimeout(() => {
+          soonTimer = undefined;
+          wakeAll();
+        }, 16);
+      };
     if (view.done !== null) {
       const button = el("button", "", view.done);
       button.setAttribute("type", "button");
       // Only the browser's own input counts: a click a script dispatches is not trusted.
       button.addEventListener("click", (e) => {
-        if (e.isTrusted) banner.done = true;
+        if (e.isTrusted) {
+          banner.done = true;
+          banner.bump();
+        }
       });
       card.append(button);
       banner.button = button;
@@ -221,10 +259,12 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
     const onClick = (e: Event) => {
       if (!e.isTrusted || e.composedPath().includes(host)) return;
       banner.clicks++;
+      banner.bump();
     };
     const onField = (e: Event) => {
       const node = firstOf(e);
       if (!e.isTrusted || !isEditable(node)) return;
+      banner.bump();
       if (isSensitive(node)) banner.sensitive = true;
       if (banner.seen.has(node)) return;
       banner.seen.add(node);
@@ -233,10 +273,37 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
     window.addEventListener("click", onClick, true);
     window.addEventListener("input", onField, true);
     window.addEventListener("change", onField, true);
+    // `<html>`'s children (the host taken out), and with `dom` every change, or the end of a CSS
+    // transition or animation, which can show an element without a DOM change.
+    // The step's own parts do not count: the banner's styles set again on each read, a host put back.
+    const ours = (n: Node) => n.nodeName === "TURNO-HUMAN-STEP" || n.nodeName === "TURNO-HUMAN-TARGET";
+    const counts = (r: MutationRecord) =>
+      r.type === "childList" ? r.removedNodes.length > 0 || [...r.addedNodes].some((n) => !ours(n)) : !ours(r.target);
+    const observer = view.wake
+      ? new MutationObserver((records) => {
+          if (records.some(counts)) banner.bump(true);
+        })
+      : undefined;
+    observer?.observe(
+      document.documentElement,
+      view.wake?.dom ? { childList: true, subtree: true, attributes: true, characterData: true } : { childList: true },
+    );
+    const onShown = () => banner.bump(true);
+    if (view.wake?.dom) {
+      window.addEventListener("transitionend", onShown, true);
+      window.addEventListener("animationend", onShown, true);
+    }
     banner.off = () => {
       window.removeEventListener("click", onClick, true);
       window.removeEventListener("input", onField, true);
       window.removeEventListener("change", onField, true);
+      window.removeEventListener("transitionend", onShown, true);
+      window.removeEventListener("animationend", onShown, true);
+      observer?.disconnect();
+      if (soonTimer !== undefined) clearTimeout(soonTimer);
+      banner.bump = () => {};
+      // A wait still out ends: its banner is gone.
+      wakeAll();
     };
     document.documentElement.append(host);
     return banner;
@@ -340,5 +407,28 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
     sensitive: b?.sensitive ?? false,
     doneBox: r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null,
     ...(t ? { target: { connected: t.el.isConnected, pressed: t.pressed, clicked: t.clicked } } : {}),
+    ...(b?.bump && cmd.op === "banner" && cmd.view.wake ? { version: b.version } : {}),
   };
+}
+
+/**
+ * Waits in the page (the banner's world) until the banner's document `doc` has a version other
+ * than `since`, at most `ms`: true on a change (at once when the version already differs, or the
+ * banner of `doc` is gone), false when `ms` passed. Runs in the page; self-contained.
+ */
+export function humanStepWait(arg: { doc: string; since: number; ms: number }): Promise<boolean> {
+  type Banner = { doc: Document; key: string; version: number; waiters: Set<() => void> };
+  const state = (window as unknown as Record<string, { banner?: Banner } | undefined>).__turnoHumanStep;
+  const b = state?.banner;
+  if (!b || b.doc !== document || b.key !== arg.doc || b.version !== arg.since) return Promise.resolve(true);
+  return new Promise<boolean>((resolve) => {
+    const end = (changed: boolean) => {
+      clearTimeout(timer);
+      b.waiters.delete(wake);
+      resolve(changed);
+    };
+    const wake = () => end(true);
+    const timer = setTimeout(() => end(false), arg.ms);
+    b.waiters.add(wake);
+  });
 }

@@ -1,0 +1,6 @@
+---
+"turno-browser": minor
+"turno-cli": patch
+---
+
+turno-browser-mcp takes `--change-waits on` (or `TURNO_BROWSER_CHANGE_WAITS=on`). It is off by default. With it on, a person step (`browser_request_human`, or a page's passkey prompt) waits for a change the page reports instead of reading the page every 150 ms: a click, a changed field or Done in the page, a navigation or a URL change, the end of the pause or of the call, and with `until.selector`, any change to the page's DOM. It still reads the page once a second. A change that lands while the step reads the page wakes the next wait at once, so none is missed. When a server has it on, `turno browser doctor` and `turno browser show <id>` say so.

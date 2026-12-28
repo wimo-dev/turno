@@ -98,6 +98,10 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         "on: turno-browser finds the masked cookie, storage and URL values in a result in one pass of its text instead of one per value; the text it writes is the same (default: off)",
       ],
       [
+        "TURNO_BROWSER_CHANGE_WAITS",
+        "on: a person step (browser_request_human, a passkey prompt) waits for a change the page reports instead of reading the page every 150 ms, and still reads it once a second (default: off; turno-browser-mcp --change-waits wins)",
+      ],
+      [
         "TURNO_BROWSER_PAGE_SCRIPTS",
         "on: turno-browser also lists browser_evaluate_page, which runs a function in the page's own context, where its globals and functions are (default: off; an identity with consent lists it too)",
       ],
