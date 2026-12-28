@@ -1099,7 +1099,7 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
   io.out(s.bold(`browser:${id}`));
   const compact = isCompact(io);
   const width = Math.max(...rows.map(([k]) => k.length));
-  for (const [k, v] of rows) io.out(compact ? wrap(k ? `${k}: ${v}` : v, 72).join("\n") : s.kv(k, v, width));
+  for (const [k, v] of rows) io.out(compact ? wrap(k ? `${k} ${v}` : v, 72).join("\n") : s.kv(k, v, width));
   io.out(s.muted("defaults (not in identity.json; decided at every launch):"));
   const indent = compact ? "" : "  ";
   for (const line of defaultLines(effective, undefined, settings?.consent ? [...SAID_APART, "consent"] : SAID_APART))
