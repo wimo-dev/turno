@@ -44,6 +44,18 @@ describe("identity.json location", () => {
     });
     expect(launchSettings(undefined, [], "Europe/Madrid")).toEqual({ args: [] });
   });
+
+  it("rejects format 21 on an identity that does not select WebKit", () => {
+    const settings = writeIdentitySettings("work", { engine: "chrome" }, sb.env, T0);
+    writeFileSync(identitySettingsPath("work", sb.env), JSON.stringify({ ...settings, version: 21 }));
+    expect(() => readIdentitySettings("work", sb.env)).toThrow(/is format 21.*reads up to 20/);
+  });
+
+  it("reads and writes WebKit with the existing identity formats", () => {
+    const settings = writeIdentitySettings("work", { engine: "webkit", windowColor: true }, sb.env, T0);
+    expect(settings.version).toBe(20);
+    expect(readIdentitySettings("work", sb.env)).toEqual(settings);
+  });
 });
 
 describe("writeIdentitySettings", () => {
