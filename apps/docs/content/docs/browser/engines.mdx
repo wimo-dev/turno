@@ -339,7 +339,7 @@ Use the exact version that doctor reports for your installed turno-browser.
 webkit_cache="${XDG_CACHE_HOME:-$HOME/.cache}/turno/webkit"
 npm install --prefix "$webkit_cache" --ignore-scripts playwright-core@1.66.1
 node "$webkit_cache/node_modules/playwright-core/cli.js" install webkit
-TURNO_BROWSER_WEBKIT=on turno-browser doctor
+TURNO_BROWSER_WEBKIT=on turno-browser doctor --no-launch
 ```
 
 On Linux, the driver's `install-deps --dry-run webkit` lists any system packages it requires.

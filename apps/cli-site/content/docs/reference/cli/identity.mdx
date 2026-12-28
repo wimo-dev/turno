@@ -32,17 +32,17 @@ Usage:
       [--side-panel true|false] [--keep-session-cookies true|false]
       [--permissions <name>=grant@<site>|deny|ask|default,...] [--sharing
       session|tabs] [--tab-lock-wait <duration>] [--tab-lock-release <duration>]
-      [--tab-lock-ended keep|close] [--engine chrome|lightpanda] [--attach
-      auto|<dir>|<url>] [--record-flows true|false] [--record-traces true|false]
-      [--record-screenshots true|false] [--record-max-size <size>] [--no-record]
-      [--act] [--act-sampling true|false] [--act-provider chat-completions]
-      [--act-endpoint <url>] [--act-model <name>] [--act-key keychain:<item>]
-      [--act-max-steps <n>] [--act-max-tokens <n>] [--act-timeout <duration>]
-      [--no-act] [--captcha-provider task-api] [--captcha-endpoint <url>]
-      [--captcha-key keychain:<item>] [--captcha-timeout <duration>]
-      [--no-captcha] [--live true|false|auto] [--live-wait <duration>]
-      [--no-live] [--user-agent coherent|auto|off] [--proxy
-      [<scheme>://]<user>@<host>:<port>|-] [--proxy-server <url>|off]
+      [--tab-lock-ended keep|close] [--engine chrome|lightpanda|webkit]
+      [--attach auto|<dir>|<url>] [--record-flows true|false] [--record-traces
+      true|false] [--record-screenshots true|false] [--record-max-size <size>]
+      [--no-record] [--act] [--act-sampling true|false] [--act-provider
+      chat-completions] [--act-endpoint <url>] [--act-model <name>] [--act-key
+      keychain:<item>] [--act-max-steps <n>] [--act-max-tokens <n>]
+      [--act-timeout <duration>] [--no-act] [--captcha-provider task-api]
+      [--captcha-endpoint <url>] [--captcha-key keychain:<item>]
+      [--captcha-timeout <duration>] [--no-captcha] [--live true|false|auto]
+      [--live-wait <duration>] [--no-live] [--user-agent coherent|auto|off]
+      [--proxy [<scheme>://]<user>@<host>:<port>|-] [--proxy-server <url>|off]
       [--proxy-username <name|keychain:item>] [--proxy-password keychain:<item>]
       [--no-proxy] [--component-updates proxy|off] [--policy-file <file>]
       [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit
@@ -145,17 +145,17 @@ Usage:
       [--side-panel true|false] [--keep-session-cookies true|false]
       [--permissions <name>=grant@<site>|deny|ask|default,...] [--sharing
       session|tabs] [--tab-lock-wait <duration>] [--tab-lock-release <duration>]
-      [--tab-lock-ended keep|close] [--engine chrome|lightpanda] [--attach
-      auto|<dir>|<url>] [--record-flows true|false] [--record-traces true|false]
-      [--record-screenshots true|false] [--record-max-size <size>] [--no-record]
-      [--act] [--act-sampling true|false] [--act-provider chat-completions]
-      [--act-endpoint <url>] [--act-model <name>] [--act-key keychain:<item>]
-      [--act-max-steps <n>] [--act-max-tokens <n>] [--act-timeout <duration>]
-      [--no-act] [--captcha-provider task-api] [--captcha-endpoint <url>]
-      [--captcha-key keychain:<item>] [--captcha-timeout <duration>]
-      [--no-captcha] [--live true|false|auto] [--live-wait <duration>]
-      [--no-live] [--user-agent coherent|auto|off] [--proxy
-      [<scheme>://]<user>@<host>:<port>|-] [--proxy-server <url>|off]
+      [--tab-lock-ended keep|close] [--engine chrome|lightpanda|webkit]
+      [--attach auto|<dir>|<url>] [--record-flows true|false] [--record-traces
+      true|false] [--record-screenshots true|false] [--record-max-size <size>]
+      [--no-record] [--act] [--act-sampling true|false] [--act-provider
+      chat-completions] [--act-endpoint <url>] [--act-model <name>] [--act-key
+      keychain:<item>] [--act-max-steps <n>] [--act-max-tokens <n>]
+      [--act-timeout <duration>] [--no-act] [--captcha-provider task-api]
+      [--captcha-endpoint <url>] [--captcha-key keychain:<item>]
+      [--captcha-timeout <duration>] [--no-captcha] [--live true|false|auto]
+      [--live-wait <duration>] [--no-live] [--user-agent coherent|auto|off]
+      [--proxy [<scheme>://]<user>@<host>:<port>|-] [--proxy-server <url>|off]
       [--proxy-username <name|keychain:item>] [--proxy-password keychain:<item>]
       [--no-proxy] [--component-updates proxy|off] [--policy-file <file>]
       [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit
@@ -271,6 +271,8 @@ Which engine runs this identity (all off by default):
   --engine camoufox               Camoufox (a Firefox build) with its own profile; needs
                                   Camoufox and playwright-core (turno browser doctor says how); no
                                   captcha solving, and no picture in the live view
+  --engine webkit                 WebKit with an ephemeral context; start the server with
+                                  --isolated. Requires an external driver and browser
   --attach auto|<dir>|<url>       use the Chrome you have open instead of the identity's own:
                                   "auto" is your default Chrome profile, after you turn on
                                   chrome://inspect/#remote-debugging; Chrome asks you to allow

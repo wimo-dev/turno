@@ -46,6 +46,7 @@ With turno installed, `turno browser doctor` runs the same checks. It exits with
 | [An identity's browser is not installed](/docs/browser/troubleshooting/identity-browser-missing) | `browser: <browser label> (<from>) is not installed, so this identity's browser does not start` | failure |
 | [A newer browser last opened the identity's profile](/docs/browser/troubleshooting/profile-newer) | `the profile was last opened by version <last>, newer than <label> <version>: an older browser can refuse a profile whose data a newer one upgraded` | warning |
 | [Lightpanda is not installed, and an identity uses read mode](/docs/browser/troubleshooting/lightpanda-not-found) | `Lightpanda not found, and read mode needs it for <users>` | failure |
+| [WebKit is not ready](/docs/browser/troubleshooting/webkit-not-ready) | `WebKit is not ready: <problem>` | failure |
 | [Camoufox is not installed, and an identity uses it](/docs/browser/troubleshooting/camoufox-not-found) | `Camoufox not found, and the camoufox engine needs it for <who>` | failure |
 | [playwright-core is missing for Camoufox](/docs/browser/troubleshooting/playwright-core-missing) | `playwright-core not found, and Camoufox runs on stock Playwright (patchright-core drives Chromium only): needed for <who>` | failure |
 | [playwright-core has the wrong version for Camoufox](/docs/browser/troubleshooting/playwright-core-wrong-version) | `playwright-core <version> at <dir> is not the version patchright-core is built on, so Camoufox cannot run on it` | warning or failure |

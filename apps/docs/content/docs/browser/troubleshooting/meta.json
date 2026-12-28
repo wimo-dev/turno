@@ -28,6 +28,7 @@
     "identity-browser-missing",
     "profile-newer",
     "lightpanda-not-found",
+    "webkit-not-ready",
     "camoufox-not-found",
     "playwright-core-missing",
     "playwright-core-wrong-version",
