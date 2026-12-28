@@ -19,5 +19,12 @@
     "tracking": "https://github.com/wimo-dev/turno-browser/issues/665",
     "pr": null,
     "added": "2026-12-28"
+  },
+  {
+    "file": "packages/turno/test/mcpd.test.ts",
+    "name": "descriptions > refreshes through POST /refresh/<server> without a restart",
+    "tracking": "https://github.com/wimo-dev/turno-browser/issues/1025",
+    "pr": null,
+    "added": "2026-12-28"
   }
 ]
