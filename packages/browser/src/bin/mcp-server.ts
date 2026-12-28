@@ -46,7 +46,7 @@ chrome-for-testing or a path; turno-browser set <id> --browser), else Google Chr
 Playwright MCP flags --browser and --executable-path win over identity.json for this server.
 
   --compact-output auto|on|off
-                           short plain text, auto in agent sessions
+                           short plain text, auto for agents outside a terminal
                            (TURNO_BROWSER_COMPACT, default off)
   --identity <id>          use the identity's saved profile (every agent session at once, each
                            in its own tabs, unless the identity's "sharing" is "session" or it
@@ -246,7 +246,7 @@ useNames(namesFor(process.env));
 
 let compact: boolean;
 try {
-  const parsed = takeCompact(process.argv.slice(2), process.env);
+  const parsed = takeCompact(process.argv.slice(2), process.env, Boolean(process.stdout.isTTY));
   compact = parsed.compact;
   process.argv.splice(2, process.argv.length - 2, ...parsed.argv);
 } catch (error) {
@@ -254,11 +254,15 @@ try {
   process.exit(2);
 }
 const help = process.argv.includes("--help") || process.argv.includes("-h");
-if (help && compact) {
-  process.stdout.write("turno-browser-mcp [--identity <id>] [flags]\n--compact-output off --help for full usage\n");
-  process.exit(0);
+if (help) {
+  const text = compact
+    ? HELP.split("\n")
+        .map((line) => line.trim().replace(/ +/g, " "))
+        .filter(Boolean)
+        .join("\n")
+    : HELP;
+  process.stdout.write(`${text}\n`);
 }
-if (help) process.stdout.write(`${HELP}\n`);
 
 let connect: string | undefined;
 let connectArgs: string[] = [];

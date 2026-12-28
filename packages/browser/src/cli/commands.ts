@@ -119,9 +119,7 @@ async function bench(c: Ctx, args: string[], io: Io): Promise<number> {
     urls,
     detectors: !onlyUrls,
     env: io.env,
-    onProgress: (m) => {
-      if (!isCompact(io)) io.err(paint(io, m, "2"));
-    },
+    onProgress: (m) => io.err(paint(io, m, "2")),
   });
   if (bool(p, "json")) {
     emit(io, p, BENCH_JSON, report);
@@ -144,11 +142,6 @@ function identities(c: Ctx, args: string[], io: Io): number {
     );
     return 0;
   }
-  if (isCompact(io)) {
-    if (!list.length) io.out("No identities");
-    for (const i of list) io.out(`${i.id} ${i.inUse ? "busy" : "idle"}`);
-    return 0;
-  }
   if (!list.length) {
     io.out(`No browser identities yet. Create one with \`${c.names.identity("add", "<id>")}\`.`);
     return 0;
@@ -156,7 +149,8 @@ function identities(c: Ctx, args: string[], io: Io): number {
   const width = Math.max(...list.map((i) => i.id.length));
   for (const i of list) {
     const state = i.inUse ? paint(io, "in use    ", "33") : paint(io, "not in use", "32");
-    io.out(`${i.id.padEnd(width)}  ${state}  ${tildify(i.dir, io.env)}`);
+    const dir = tildify(i.dir, io.env);
+    io.out(isCompact(io) ? `${i.id} ${state.trim()} ${dir}` : `${i.id.padEnd(width)}  ${state}  ${dir}`);
   }
   return 0;
 }

@@ -354,10 +354,12 @@ export class LiveServer implements BrowserWatch {
       for (const v of [...this.viewers, ...this.panels]) v.write(": ping\n\n");
     }, 15_000);
     this.heartbeat.unref();
-    if (!this.o.compact)
-      this.o.log?.(
-        `live view on http://127.0.0.1:${this.port} for "${this.o.identity.id}"; open it with: ${names().browser} live ${this.o.identity.id}`,
-      );
+    const action = `${names().browser} live ${this.o.identity.id}`;
+    this.o.log?.(
+      this.o.compact
+        ? `live view: ${action}`
+        : `live view on http://127.0.0.1:${this.port} for "${this.o.identity.id}"; open it with: ${action}`,
+    );
   }
 
   private cleanupFiles(): void {

@@ -1097,16 +1097,14 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
         : s.muted("on (screenshots cover secret fields; --capture-cover off in the server's args turns it off)"),
     ]);
   io.out(s.bold(`browser:${id}`));
-  if (isCompact(io)) {
-    for (const [k, v] of rows) io.out(wrap(k ? `${k}: ${v}` : v, 72).join("\n"));
-  } else {
-    const width = Math.max(...rows.map(([k]) => k.length));
-    for (const [k, v] of rows) io.out(s.kv(k, v, width));
-    io.out(s.muted("defaults (not in identity.json; decided at every launch):"));
-    for (const line of defaultLines(effective, undefined, settings?.consent ? [...SAID_APART, "consent"] : SAID_APART))
-      io.out(`  ${personOnly(line, id)}`);
-    if (!settings?.windowColor) io.out(`  ${personOnly("window color: off (default)", id)}`);
-  }
+  const compact = isCompact(io);
+  const width = Math.max(...rows.map(([k]) => k.length));
+  for (const [k, v] of rows) io.out(compact ? wrap(k ? `${k}: ${v}` : v, 72).join("\n") : s.kv(k, v, width));
+  io.out(s.muted("defaults (not in identity.json; decided at every launch):"));
+  const indent = compact ? "" : "  ";
+  for (const line of defaultLines(effective, undefined, settings?.consent ? [...SAID_APART, "consent"] : SAID_APART))
+    io.out(compact ? wrap(personOnly(line, id), 72).join("\n") : `${indent}${personOnly(line, id)}`);
+  if (!settings?.windowColor) io.out(`${indent}${personOnly("window color: off (default)", id)}`);
   const proxy = proxyInUse(settings, effective, io.env);
   for (const problem of exitProblems(id, settings, effective, proxy?.server, io.env)) io.out(s.note("warn", problem));
   for (const problem of problems) io.out(s.note("err", `identity.json ${problem}`));
@@ -1701,25 +1699,15 @@ export async function doctor(c: Ctx, args: string[], io: Io): Promise<number> {
     return exit;
   }
   const s = style(io);
-  if (isCompact(io)) {
-    for (const f of report.fixed) io.out(wrap(`fixed: ${f}`, 72).join("\n"));
-    for (const check of report.checks) {
-      if (check.level !== "warn" && check.level !== "fail") continue;
-      io.out(wrap(`${check.level} ${check.area}: ${check.text}`, 72).join("\n"));
-      const fix = check.fix ?? check.manual;
-      if (fix) io.out(wrap(`fix: ${fix}`, 72).join("\n"));
-    }
-    io.out(`ok=${n("ok")} warn=${n("warn")} fail=${n("fail")} skip=${n("info")}`);
-    return exit;
-  }
+  const compact = isCompact(io);
   for (const f of report.fixed) io.out(s.check("ok", `fixed: ${f}`));
-  if (report.fixed.length) io.out("");
+  if (!compact && report.fixed.length) io.out("");
   const ICON = { ok: "ok", warn: "warn", fail: "err", info: "skip" } as const;
   let first = true;
   for (const [title, has] of SECTIONS) {
     const rows = report.checks.filter((c) => has(c.area));
     if (!rows.length) continue;
-    if (!first) io.out("");
+    if (!compact && !first) io.out("");
     first = false;
     io.out(s.header(title));
     let area = "";
@@ -1727,11 +1715,12 @@ export async function doctor(c: Ctx, args: string[], io: Io): Promise<number> {
       if (c.area.startsWith("identity ") && c.area !== area)
         io.out(`  ${s.bold(`browser:${c.area.slice("identity ".length)}`)}`);
       area = c.area;
-      const indent = c.area.startsWith("identity ") ? 4 : 2;
+      const indent = compact ? 0 : c.area.startsWith("identity ") ? 4 : 2;
       const text = c.level === "fail" ? s.err(c.text) : c.level === "info" ? s.muted(c.text) : c.text;
-      io.out(s.note(ICON[c.level], text, indent));
+      const note = s.note(ICON[c.level], text, indent);
+      io.out(compact ? wrap(note, 72).join("\n") : note);
       if (c.level === "ok") continue;
-      const under = " ".repeat(indent + 2);
+      const under = compact ? "" : " ".repeat(indent + 2);
       const label = c.level === "info" ? "optional:" : "fix:";
       if (c.fix)
         io.out(
@@ -1743,7 +1732,7 @@ export async function doctor(c: Ctx, args: string[], io: Io): Promise<number> {
       else if (c.manual) io.out(s.wrap(`${under}${s.muted("manual:")} `, c.manual));
     }
   }
-  io.out("");
+  if (!compact) io.out("");
   io.out(
     [
       `${n("ok")} ok`,

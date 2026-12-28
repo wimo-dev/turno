@@ -97,7 +97,7 @@ export function complete(words: readonly string[], subs: Record<string, Sub>, en
   const own = at < before.length - 1 ? subs[before[at]!]?.values?.[prev] : undefined;
   if (own) return match(own);
   const value = FLAG_VALUES[prev];
-  if (value && before.length > 1) {
+  if (value && (before.length > 1 || prev === "--compact-output")) {
     if (value === "file") return [":file"];
     return match(value === "identity" ? identities(env) : value);
   }

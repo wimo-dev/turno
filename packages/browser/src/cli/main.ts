@@ -57,19 +57,15 @@ export function version(): string {
 
 /** The main help: every command by section, drawn the way turno draws its own. */
 export function renderHelp(io: Io, cli: BrowserCli): string[] {
-  if (isCompact(io))
-    return [
-      "turno-browser <command> [flags]",
-      ...SECTIONS.map((section) => section.commands.join(" ")),
-      "--compact-output off --help for full usage",
-    ];
   const s = style(io);
   const width = Math.min(s.width, 100);
   const out: string[] = [];
-  const tagline = `${PROGRAM}: a browser your agents use with your accounts. It stays light on your machine, and the model never sees your passwords.`;
-  const first = wrap(tagline, width);
-  out.push(s.color ? `${s.bold(s.accent(PROGRAM))}${s.bold(first[0]!.slice(PROGRAM.length))}` : first[0]!);
-  for (const l of first.slice(1)) out.push(s.bold(l));
+  if (!isCompact(io)) {
+    const tagline = `${PROGRAM}: a browser your agents use with your accounts. It stays light on your machine, and the model never sees your passwords.`;
+    const first = wrap(tagline, width);
+    out.push(s.color ? `${s.bold(s.accent(PROGRAM))}${s.bold(first[0]!.slice(PROGRAM.length))}` : first[0]!);
+    for (const l of first.slice(1)) out.push(s.bold(l));
+  }
   if (cli.subs.init)
     out.push(
       "",
@@ -103,13 +99,21 @@ export function renderHelp(io: Io, cli: BrowserCli): string[] {
       ["--dry-run", "say what a command that writes would do, and do nothing"],
       ["--no-input", "never ask a question (also TURNO_NO_INPUT=1)"],
       ["--orphan-guard on|off", "clean up Chrome if this process dies (also TURNO_BROWSER_ORPHAN_GUARD=on)"],
-      ["--compact-output auto|on|off", "short plain text, auto in agent sessions (TURNO_BROWSER_COMPACT, default off)"],
+      [
+        "--compact-output auto|on|off",
+        "short plain text, auto for agents outside a terminal (TURNO_BROWSER_COMPACT, default off)",
+      ],
       ["--color auto|always|never", "colors in the output (also NO_COLOR, TURNO_COLOR)"],
       ["--version", `the ${PROGRAM} version`],
     ]),
   );
   out.push("", s.muted(`${PROGRAM} help <command> prints the same as ${PROGRAM} <command> --help.`));
-  return out;
+  return isCompact(io)
+    ? out
+        .flatMap((block) => block.split("\n"))
+        .filter(Boolean)
+        .map((line) => line.trim().replace(/ +/g, " "))
+    : out;
 }
 
 /**
@@ -233,7 +237,7 @@ async function loadCli(): Promise<BrowserCli> {
 export async function main(args: string[], io: Io = defaultIo()): Promise<number> {
   let picked: ReturnType<typeof takeGlobals>;
   try {
-    const { argv, compact } = takeCompact(args, io.env);
+    const { argv, compact } = takeCompact(args, io.env, io.isTty);
     picked = takeGlobals(argv);
     if (compact) io = compactIo(io);
   } catch (err) {

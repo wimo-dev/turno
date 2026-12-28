@@ -1,6 +1,6 @@
-import { type Io, noInputReason } from "turno-core/cli";
+import { AGENT_SESSION_VARIABLES, type Io } from "turno-core/cli";
 
-export function takeCompact(args: readonly string[], env: NodeJS.ProcessEnv) {
+export function takeCompact(args: readonly string[], env: NodeJS.ProcessEnv, tty = false) {
   const argv: string[] = [];
   let mode = env.TURNO_BROWSER_COMPACT ?? "off";
   let source = "TURNO_BROWSER_COMPACT";
@@ -18,7 +18,14 @@ export function takeCompact(args: readonly string[], env: NodeJS.ProcessEnv) {
   }
   if (!["auto", "on", "off"].includes(mode)) throw new Error(`${source} needs auto, on or off`);
   // Prompt overrides do not mark an agent session.
-  const compact = mode === "on" || (mode === "auto" && !!noInputReason({ ...env, TURNO_NO_INPUT: "" }));
+  const compact =
+    mode === "on" ||
+    (mode === "auto" &&
+      !tty &&
+      AGENT_SESSION_VARIABLES.some((name) => {
+        const value = env[name];
+        return !!value && value !== "0" && value.toLowerCase() !== "false";
+      }));
   return { argv, compact };
 }
 

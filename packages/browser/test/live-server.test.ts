@@ -129,13 +129,16 @@ describe("the live view server", () => {
 
   it.each([true, false])("controls the startup banner with compact=%s", async (compact) => {
     let banners = 0;
+    let actions = 0;
     await startServer(undefined, {
       compact,
       log: (line) => {
         if (line.startsWith("live view on ")) banners++;
+        if (line.includes(" live work")) actions++;
       },
     });
     expect(banners).toBe(compact ? 0 : 1);
+    expect(actions).toBe(1);
   });
 
   it("listens on 127.0.0.1 and a private socket, and live.json holds no secret", async () => {
