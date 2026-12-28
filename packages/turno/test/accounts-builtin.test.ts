@@ -458,46 +458,51 @@ describe("accounts builtin through mcpd", () => {
     expect(runs).toHaveLength(0);
   });
 
-  it("runs a stateless write only after the client returns an accepted confirmation", async () => {
-    await gw.close();
-    await manager.stopAll();
-    await boot(true);
-    const caps = { elicitation: { form: {} } };
-    const first = await modernWrite(caps);
-    expect(first.result).toMatchObject({
-      resultType: "input_required",
-      inputRequests: {
-        input: {
-          method: "elicitation/create",
-          params: { mode: "form", requestedSchema: { required: ["confirm"] } },
+  it.each(["decline", "cancel"] as const)(
+    "refuses a stateless write on %s and accepts a later confirmation",
+    async (action) => {
+      await gw.close();
+      await manager.stopAll();
+      await boot(true);
+      const caps = { elicitation: { form: {} } };
+      const first = await modernWrite(caps);
+      expect(first.result).toMatchObject({
+        resultType: "input_required",
+        inputRequests: {
+          input: {
+            method: "elicitation/create",
+            params: { mode: "form", requestedSchema: { required: ["confirm"] } },
+          },
         },
-      },
-    });
-    expect(runs).toHaveLength(0);
-    const denied = await modernWrite(
-      caps,
-      {
-        requestState: first.result.requestState,
-        inputResponses: { input: { action: "decline" } },
-      },
-      2,
-    );
-    expect(denied.result.isError).toBe(true);
-    expect(runs).toHaveLength(0);
+      });
+      expect(runs).toHaveLength(0);
+      const denied = await modernWrite(
+        caps,
+        {
+          requestState: first.result.requestState,
+          inputResponses: { input: { action } },
+        },
+        2,
+      );
+      expect(denied.result.isError).toBe(true);
+      expect(denied.result.resultType).toBe("complete");
+      expect(denied.result.content[0]?.text).toContain(`the user chose ${action}`);
+      expect(runs).toHaveLength(0);
 
-    const next = await modernWrite(caps);
-    const accepted = await modernWrite(
-      caps,
-      {
-        requestState: next.result.requestState,
-        inputResponses: { input: { action: "accept", content: { confirm: true } } },
-      },
-      2,
-    );
-    expect(accepted).toMatchObject({ id: 2, result: { resultType: "complete" } });
-    expect(accepted.result.isError).not.toBe(true);
-    expect(runs).toHaveLength(1);
-  });
+      const next = await modernWrite(caps);
+      const accepted = await modernWrite(
+        caps,
+        {
+          requestState: next.result.requestState,
+          inputResponses: { input: { action: "accept", content: { confirm: true } } },
+        },
+        2,
+      );
+      expect(accepted).toMatchObject({ id: 2, result: { resultType: "complete" } });
+      expect(accepted.result.isError).not.toBe(true);
+      expect(runs).toHaveLength(1);
+    },
+  );
 
   it("refuses writes when the client does not support elicitation", async () => {
     const c = await connect({ profile: "personal" });
