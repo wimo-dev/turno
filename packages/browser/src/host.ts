@@ -1161,6 +1161,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
    * The opener is kept because Chrome may stop reporting it once the opener closes.
    */
   private readonly created = new Map<string, { opener: string; at: number; closed?: boolean }>();
+  private readonly vaultClickNotes = new Set<string>();
   /** Pages of a Chromium browser, whose protocol says whether a popup still reaches its opener. */
   private readonly chromiumPages = new WeakSet<Page>();
   /** Called each time a page opens a dialog (the call watchdog listens while a call runs). */
@@ -2677,6 +2678,14 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       // not allow) still says how the passkey prompt went.
       const notes = (await this.current?.catch(() => undefined))?.passkeys?.takeNotes() ?? [];
       result = withPasskeyNotes(result, notes, json);
+      if (this.vaultClickNotes.delete(session ?? DIRECT_SESSION))
+        result = withTrailer(
+          result,
+          "Hint",
+          "this page asks for a passkey: call browser_login with method passkey",
+          "hint",
+          json,
+        );
       const framesNote = this.takeSilentFramesNote(await this.currentPageOf(session ?? DIRECT_SESSION));
       if (framesNote) result = withTrailer(result, "Frames", framesNote, "frames", json);
       if (this.exitNote) {
@@ -3321,14 +3330,6 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         let result: ToolResult;
         try {
           result = await this.callAny(name, args, signal, session, sample, progress);
-          if (clickWatch && (await clickWatch.wait()))
-            result = withTrailer(
-              result,
-              "Hint",
-              "this page asks for a passkey: call browser_login with method passkey",
-              "hint",
-              json,
-            );
         } finally {
           clickWatch?.close();
           disarm?.();
@@ -3435,7 +3436,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
    * leaves the page (the next document starts unwrapped). Returns what ends the action, or
    * undefined when nothing was wrapped.
    */
-  private async watchVaultClick(key: string): Promise<{ wait(): Promise<boolean>; close(): void } | undefined> {
+  private async watchVaultClick(key: string): Promise<{ close(): void } | undefined> {
     const identity = this.host.identity;
     const page = await this.currentPageOf(key);
     const running = await this.current?.catch(() => undefined);
@@ -3465,16 +3466,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       }
     }
     if (!rps.size) return undefined;
-    let found = false;
-    let wake: (() => void) | undefined;
     const probe = createPasskeyProbe(
       (report) => {
         if (report.op === "get" && report.phase === "start" && report.cancelledByVaultClick) {
-          found = true;
-          wake?.();
+          this.vaultClickNotes.add(key);
         }
       },
-      0,
+      3000,
       undefined,
       (frame) => {
         try {
@@ -3491,17 +3489,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         return false;
       }
     });
-    return {
-      wait: async () => {
-        if (!found)
-          await new Promise<void>((resolve) => {
-            wake = resolve;
-            setTimeout(resolve, 3000);
-          });
-        return found;
-      },
-      close: disarm,
-    };
+    return { close: disarm };
   }
 
   private async armPasskeys(name: string, key: string): Promise<(() => void) | string | undefined> {
