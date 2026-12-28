@@ -16,8 +16,10 @@ import {
   withoutOptional,
 } from "./lib/configs.mjs";
 import { LIMITS, gate, rerunTasks } from "./gate.mjs";
+import { cadenceOf, quantile, sweepSteps } from "./lib/cadence.mjs";
+import { countPasses } from "./lib/passes.mjs";
 import { compareDetector, publicDetectorsAllowed } from "./lib/public.mjs";
-import { runProcesses } from "./lib/server.mjs";
+import { cpuTotals, parseStat, readProcStats, runProcesses, splitTrace } from "./lib/server.mjs";
 import { bootstrapMedian, estimateTokens, median, paired, schedule } from "./lib/stats.mjs";
 import { TASKS, parseTabs, pickTasks, refOf } from "./lib/tasks.mjs";
 
@@ -347,4 +349,182 @@ test("the gate fails a tool whose per-call median is 15% and 20 ms slower, and i
     failures({ browser_click: { medianMs: 100 } }, { browser_click: tool(100) }),
     /per-tool medians: browser_click of npm is not a number of calls and a median/,
   );
+});
+
+test("splitTrace takes the CPU section out of a measured result and keeps the timing", () => {
+  const res = {
+    content: [
+      { type: "text", text: "### Result\nok" },
+      {
+        type: "text",
+        text: "### CPU\n- the tab: script 12 ms, layout 3 ms, style 1 ms\n- long tasks: none\n- its renderer process, every tab in it: main thread busy 40 ms, JS heap +0.1 MB",
+      },
+    ],
+    _meta: { timing: { guard: 0.4, action: 20.1, resultTokens: 9 } },
+  };
+  const out = splitTrace(res);
+  assert.deepEqual(out.result.content, [{ type: "text", text: "### Result\nok" }]);
+  assert.deepEqual(out.timing, { guard: 0.4, action: 20.1, resultTokens: 9 });
+  assert.deepEqual(out.cpu, { scriptMs: 12, layoutMs: 3, styleMs: 1, busyMs: 40 });
+  // Not measured: the result as it came, no timing.
+  const plain = { content: [{ type: "text", text: "### Result\nok" }] };
+  assert.deepEqual(splitTrace(plain), { result: plain });
+  // A CPU section that says it measured nothing leaves no numbers.
+  const unmeasured = splitTrace({
+    content: [{ type: "text", text: "### CPU\n- not measured: the page did not answer" }],
+    _meta: { timing: { action: 1 } },
+  });
+  assert.equal(unmeasured.cpu, undefined);
+  assert.equal(unmeasured.cpuMissing, "the page did not answer");
+  assert.deepEqual(unmeasured.result.content, []);
+  // The section joined to the text before it is still found and taken out.
+  const joined = splitTrace({
+    content: [
+      {
+        type: "text",
+        text: "### Result\nok\n### CPU\n- the tab: script 2 ms, layout 1 ms, style 0 ms\n- its renderer process, every tab in it: main thread busy 9 ms, JS heap +0.0 MB",
+      },
+    ],
+    _meta: { timing: { action: 1 } },
+  });
+  assert.deepEqual(joined.cpu, { scriptMs: 2, layoutMs: 1, styleMs: 0, busyMs: 9 });
+  assert.deepEqual(joined.result.content, [{ type: "text", text: "### Result\nok" }]);
+  // A page's own "### CPU" text before the server's section stays in the result.
+  const page = "### Result\n### CPU\n- the tab: script 99 ms, layout 0 ms, style 0 ms";
+  const two = splitTrace({
+    content: [
+      { type: "text", text: page },
+      { type: "text", text: "### CPU\n- the tab: script 2 ms, layout 0 ms, style 0 ms\n- long tasks: none" },
+    ],
+    _meta: { timing: { action: 1 } },
+  });
+  assert.equal(two.cpu.scriptMs, 2);
+  assert.deepEqual(two.result.content, [{ type: "text", text: page }]);
+  // A measured result with no section at all says so.
+  assert.equal(
+    splitTrace({ content: [{ type: "text", text: "ok" }], _meta: { timing: { action: 1 } } }).cpuMissing,
+    "no CPU section",
+  );
+});
+
+test("parseStat reads pid, ppid and CPU ticks after the last parenthesis of the command", () => {
+  // Fields after ")": state ppid pgrp session tty tpgid flags minflt cminflt majflt cmajflt utime stime cutime cstime ...
+  const line = "4242 (a (b) c) S 7 4242 4242 0 -1 4194304 10 0 0 0 120 30 500 25 20 0 9 0 100 0 0";
+  assert.deepEqual(parseStat(line), { pid: 4242, ppid: 7, utime: 120, stime: 30, cutime: 500, cstime: 25 });
+  assert.equal(parseStat("garbage"), undefined);
+});
+
+test("cpuTotals counts a process that ends between two readings once, through its parent", () => {
+  const row = (pid, ppid, utime, stime = 0, cutime = 0, cstime = 0) => ({ pid, ppid, utime, stime, cutime, cstime });
+  // Server 10, Chrome 20 below it, a renderer 21 with 500 ticks; an unrelated process 99.
+  const before = cpuTotals([row(10, 1, 100, 10), row(20, 10, 50), row(21, 20, 500), row(99, 1, 7000)], 10);
+  assert.deepEqual(before, { server: 110, browser: 550, tree: "10:0,20:0,21:0" });
+  // The renderer used 20 more ticks, then ended and Chrome reaped it: 520 now in Chrome's cutime.
+  const after = cpuTotals([row(10, 1, 103, 10), row(20, 10, 55, 0, 520), row(99, 1, 9000)], 10);
+  assert.deepEqual(after, { server: 113, browser: 575, tree: "10:0,20:520" });
+  // The reap changed the tree, so a reading that compares two passes can tell one pass missed it.
+  assert.notEqual(after.tree, before.tree);
+  assert.equal(after.browser - before.browser, 25);
+  // The server's own reaped children are the browser's; another process found by HOME counts too.
+  const extra = cpuTotals([row(10, 1, 5, 0, 40, 2), row(30, 1, 8)], 10, [30, 10]);
+  assert.deepEqual([extra.server, extra.browser], [5, 50]);
+  // No server, no reading.
+  assert.equal(cpuTotals([row(20, 10, 50)], 10), undefined);
+});
+
+test("readProcStats reads this process on Linux and nothing elsewhere", () => {
+  const rows = readProcStats();
+  if (process.platform !== "linux") {
+    assert.equal(rows, undefined);
+    return;
+  }
+  const me = rows.find((r) => r.pid === process.pid);
+  assert.ok(me && me.ppid > 0 && me.utime + me.stime >= 0);
+});
+
+test("cadenceOf reads the spacing, rate and coalesced samples of pointer moves inside bursts", () => {
+  const mv = (t, coalesced, type = "pointermove") => ({ type, t, trusted: true, coalesced });
+  const events = [
+    mv(0, 1),
+    mv(16, 2),
+    mv(32, 3),
+    mv(32, undefined, "pointerrawupdate"),
+    { type: "mousemove", t: 32, trusted: true },
+    // A second movement after a pause; the gap between the bursts is not a spacing.
+    mv(500, 0),
+    mv(508, 1),
+    { type: "pointermove", t: 516, trusted: false, coalesced: 5 },
+  ];
+  const c = cadenceOf(events);
+  assert.equal(c.moves, 5);
+  assert.equal(c.bursts, 2);
+  assert.equal(c.rawUpdates, 1);
+  assert.equal(c.mouseMoves, 1);
+  assert.deepEqual(c.interval, { n: 3, p10: 8, median: 16, p90: 16 });
+  assert.equal(c.perSecond, 63);
+  assert.deepEqual(c.coalesced, { none: 1, one: 2, many: 2, mean: 1.4 });
+  assert.ok(Number.isNaN(cadenceOf([]).perSecond));
+  assert.equal(quantile([3, 1, 2], 0.5), 2);
+});
+
+test("sweepSteps splits a sweep's events at its marker moves, and leaves out a step whose marker is missing", () => {
+  const e = (type, t, x = 100, y = 640) => ({ type, t, trusted: true, x, y });
+  const mark = (t, n) => [
+    e("pointerrawupdate", t, 2, 2 + n),
+    e("pointermove", t, 2, 2 + n),
+    e("mousemove", t, 2, 2 + n),
+  ];
+  const events = [
+    ...mark(0, 0),
+    e("pointermove", 110),
+    e("pointerrawupdate", 111),
+    // A long pause inside a step does not split it.
+    e("pointermove", 400),
+    ...mark(900, 1),
+    e("pointermove", 1010),
+    ...mark(1500, 2),
+  ];
+  const { steps, closed } = sweepSteps(events, 2);
+  assert.equal(closed, true);
+  assert.deepEqual(
+    steps.map((s) => s.map((x) => x.t)),
+    [[110, 111, 400], [1010]],
+  );
+  // The closing marker never came: the last step has no end, and the sweep is not closed.
+  const open = sweepSteps(events.slice(0, -3), 2);
+  assert.equal(open.closed, false);
+  assert.equal(open.steps[1], undefined);
+  assert.equal(open.steps[0].length, 3);
+});
+
+test("cadenceOf takes the median spacing of an even count as the mean of the middle two", () => {
+  const mv = (t) => ({ type: "pointermove", t, trusted: true, coalesced: 1 });
+  const c = cadenceOf([mv(0), mv(8), mv(24)]);
+  assert.equal(c.interval.median, 12);
+  assert.equal(c.perSecond, 83);
+});
+
+test("countPasses counts one walk per search of a large string, nested calls and matchAll once", () => {
+  const big = `${"a".repeat(1000)}<b>${"c".repeat(1000)}`;
+  const small = "abc";
+  const counter = countPasses(1000);
+  try {
+    big.lastIndexOf(">");
+    // matchAll walks through exec when its iterator is read: one walk, counted there.
+    [...big.matchAll(/<b>/g)];
+    // replace with a regular expression runs exec inside: one walk, counted as replace.
+    big.replace(/c+/, "x");
+    small.indexOf("b");
+    // A search from a position inside the string is local: the next ">" after a match.
+    big.indexOf(">", 1000);
+    // A position at the end the search starts from is still a walk from that end.
+    big.indexOf(">", 0);
+    big.lastIndexOf("<", big.length);
+    JSON.parse(JSON.stringify(big));
+  } finally {
+    const passes = counter.stop();
+    assert.deepEqual(passes, { total: 6, lastIndexOf: 2, regexp: 1, replace: 1, indexOf: 1, "JSON.parse": 1 });
+  }
+  // The methods are put back.
+  assert.equal(String.prototype.lastIndexOf.name, "lastIndexOf");
 });

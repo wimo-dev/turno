@@ -43,7 +43,8 @@ const RECORDER = String.raw`(() => {
       const path = e.composedPath();
       const el = path.find((n) => n instanceof Element && n.matches(ACTIONABLE)) || path[0];
       if (!(el instanceof Element)) return;
-      queue.push({ type, t: Date.now(), ts: e.timeStamp, trusted: e.isTrusted, tag: el.tagName.toLowerCase(), names: names(el), page: location.host + location.pathname });
+      // vis and focus: whether the page was shown and had the window's focus when the event came.
+      queue.push({ type, t: Date.now(), ts: e.timeStamp, trusted: e.isTrusted, tag: el.tagName.toLowerCase(), names: names(el), page: location.host + location.pathname, vis: document.visibilityState, focus: document.hasFocus() });
       // Sent at once, from the capturing listener: a click that submits a form or follows a
       // link unloads the page right after, and a later send would be lost with it.
       flush();

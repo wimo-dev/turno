@@ -105,3 +105,22 @@ export function clickTimings(steps, events, requests = []) {
   }
   return out;
 }
+
+/**
+ * The page's state at each action call whose input reached it, a call that then failed
+ * included, from its first input event: `vis` is
+ * `document.visibilityState` ("visible" or "hidden") and `focus` whether the page had the
+ * window's focus. Counts by state over a run, as `{ "visible/focused": 4, "hidden/unfocused": 1 }`;
+ * an event from a recorder that does not send the state counts as "unknown".
+ */
+export function actionVisibility(steps, events) {
+  const out = {};
+  for (const [i, s] of steps.entries()) {
+    if (!LANDING[s.tool]) continue;
+    const first = eventsOf(steps, i, events).find((e) => LANDING[s.tool].includes(e.type));
+    if (!first) continue;
+    const key = first.vis === undefined ? "unknown" : `${first.vis}/${first.focus ? "focused" : "unfocused"}`;
+    out[key] = (out[key] ?? 0) + 1;
+  }
+  return out;
+}

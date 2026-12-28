@@ -17,6 +17,8 @@ import { dirname, isAbsolute, resolve } from "node:path";
  * @property {string} [bin] another build's `dist/bin/mcp.js` (a before and after of an update)
  * @property {boolean} [headed] run headed (true) or headless (false) whatever the run's flag says
  * @property {string} [needs] the capability the configuration needs, shown when the server lacks it
+ * @property {boolean} [trace] the evaluation suite asks the server for each call's phases and CPU
+ *   (`_meta.metrics`), as `--trace` does for every configuration
  * @property {Record<string, "pass" | "warn" | "info">} [expect] fingerprint checks that must reach
  *   at least this status with this configuration (a check below it fails the bench)
  */
@@ -25,6 +27,16 @@ import { dirname, isAbsolute, resolve } from "node:path";
 export const BUILTIN = [
   { name: "default", description: "the server as installed, no identity.json keys" },
   { name: "headed", description: "a visible Chrome window (the default outside tests)", headed: true },
+  {
+    name: "traced",
+    description: "the default, each call measured (_meta.metrics): against default, what measuring costs",
+    trace: true,
+  },
+  {
+    name: "lean",
+    description: "cursor off, live view off, no recorded screenshots or flows: only the call's own action",
+    identity: { cursor: "off", live: { enabled: false }, record: { screenshots: false, flows: false } },
+  },
   {
     name: "cursor-in-page",
     description: 'identity.json "cursor": "on": the agent cursor drawn as elements in the page',
@@ -130,7 +142,7 @@ export const BUILTIN = [
 ];
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
-const KEYS = new Set(["name", "description", "args", "identity", "env", "bin", "headed", "needs", "expect"]);
+const KEYS = new Set(["name", "description", "args", "identity", "env", "bin", "headed", "needs", "expect", "trace"]);
 
 /** Problems with one configuration entry, empty when it is valid. */
 export function configProblems(c) {
@@ -147,6 +159,7 @@ export function configProblems(c) {
   if (c.env && Object.values(c.env).some((v) => typeof v !== "string")) out.push("env values must be strings");
   if (c.bin !== undefined && typeof c.bin !== "string") out.push("bin must be a path");
   if (c.headed !== undefined && typeof c.headed !== "boolean") out.push("headed must be true or false");
+  if (c.trace !== undefined && typeof c.trace !== "boolean") out.push("trace must be true or false");
   return out;
 }
 

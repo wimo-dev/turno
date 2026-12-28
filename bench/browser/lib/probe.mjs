@@ -87,7 +87,8 @@ const PROBE_SCRIPT = String.raw`
   const types = ['pointermove', 'pointerrawupdate', 'pointerdown', 'pointerup', 'pointerover', 'mousemove', 'mousedown', 'mouseup', 'click', 'keydown', 'keyup', 'input', 'focusin', 'wheel', 'focus', 'blur', 'visibilitychange'];
   for (const type of types) {
     (type === 'visibilitychange' ? document : window).addEventListener(type, (e) => {
-      if (report.events.length >= 5000) return;
+      // A full record counts what it leaves out, so a reader knows it is partial.
+      if (report.events.length >= 5000) { report.dropped = (report.dropped || 0) + 1; schedule(); return; }
       if ((type === 'focus' || type === 'blur') && e.target !== window) return;
       const target = e.target && e.target.id ? e.target.id : (e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '');
       const ev = { type, t: t(e), trusted: e.isTrusted, target };

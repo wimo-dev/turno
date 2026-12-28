@@ -3,8 +3,8 @@
 // HOME is read or written: the environment is built from scratch (PATH and TMPDIR only), and
 // cleanup signals only processes whose command line names the throwaway HOME.
 
-import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { execFile, execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -132,11 +132,219 @@ function shortArgs(args) {
   return JSON.parse(cut);
 }
 
+/** What the server answers when it cannot measure a call, before running it (host.ts, cpu-metrics.ts). */
+const UNMEASURED = /there is no tab to measure yet|CPU metrics need Chrome/;
+
+/**
+ * A measured result split in two: the result as an unmeasured call returns it (the `### CPU`
+ * section the server appends taken out) with `timing` from `_meta.timing`, and the CPU numbers
+ * that section held, in ms, or `cpuMissing`, why it holds none. `timing` is undefined when the
+ * result was not measured.
+ */
+export function splitTrace(res) {
+  const timing = res?._meta?.timing;
+  if (!timing) return { result: res };
+  // The server adds the section as its own last part, but a part can reach the client joined
+  // with the ones before it, so it is looked for in every text part, as `do --metrics` does. A
+  // page's own text could hold a "### CPU" heading too: the section taken is the last one, in the
+  // form the server writes it (cpu-metrics.ts), its first line the tab's or why it was not measured.
+  const SECTION = /(^|\n)### CPU\n- (?:the tab: |not measured: )[\s\S]*?(?=\n### |$)/g;
+  let section;
+  const content = [...(res.content ?? [])];
+  for (let i = content.length - 1; i >= 0 && section === undefined; i--) {
+    const part = content[i];
+    if (part?.type !== "text") continue;
+    const m = [...part.text.matchAll(SECTION)].at(-1);
+    if (!m) continue;
+    section = m[0];
+    const rest = part.text.slice(0, m.index) + part.text.slice(m.index + m[0].length);
+    if (rest.trim()) content[i] = { ...part, text: rest };
+    else content.splice(i, 1);
+  }
+  let cpu;
+  let cpuMissing;
+  if (section !== undefined) {
+    const num = (re) => {
+      const m = re.exec(section);
+      return m ? Number(m[1]) : undefined;
+    };
+    const parsed = {
+      scriptMs: num(/script (\d+) ms/),
+      layoutMs: num(/layout (\d+) ms/),
+      styleMs: num(/style (\d+) ms/),
+      busyMs: num(/main thread busy (-?\d+) ms/),
+    };
+    if (Object.values(parsed).some((v) => v !== undefined)) cpu = parsed;
+    else cpuMissing = /- not measured: (.*)/.exec(section)?.[1] ?? "no CPU numbers";
+  } else cpuMissing = "no CPU section";
+  return { result: { ...res, content }, timing, ...(cpu ? { cpu } : {}), ...(cpuMissing ? { cpuMissing } : {}) };
+}
+
+let ticksPerSecond;
+/** The kernel's clock ticks per second, which /proc counts CPU in (`getconf CLK_TCK`); 0 when unknown. */
+function clockTicks() {
+  if (ticksPerSecond === undefined) {
+    try {
+      const n = Number(execFileSync("getconf", ["CLK_TCK"], { encoding: "utf8", timeout: 5000 }).trim());
+      ticksPerSecond = Number.isFinite(n) && n > 0 ? n : 0;
+    } catch {
+      ticksPerSecond = 0;
+    }
+  }
+  return ticksPerSecond;
+}
+
+/**
+ * One /proc/<pid>/stat line: the pid, the parent's pid and the CPU in clock ticks: the process's
+ * own (utime, stime: every thread it has run, ended ones included) and that of the children it
+ * has reaped (cutime, cstime). The command, in parentheses, may itself hold spaces and
+ * parentheses, so the fields are read after the last ")": state is the 1st there, ppid the 2nd,
+ * utime to cstime the 12th to 15th.
+ */
+export function parseStat(line) {
+  const close = line.lastIndexOf(")");
+  const pid = Number.parseInt(line, 10);
+  if (close < 0 || !Number.isInteger(pid)) return undefined;
+  const f = line.slice(close + 2).split(" ");
+  const row = {
+    pid,
+    ppid: Number(f[1]),
+    utime: Number(f[11]),
+    stime: Number(f[12]),
+    cutime: Number(f[13]),
+    cstime: Number(f[14]),
+  };
+  return Object.values(row).every(Number.isFinite) ? row : undefined;
+}
+
+/** Every process's stat line, parsed (Linux); undefined elsewhere or when /proc cannot be read. */
+export function readProcStats() {
+  if (process.platform !== "linux") return undefined;
+  let names;
+  try {
+    names = readdirSync("/proc");
+  } catch {
+    return undefined;
+  }
+  const rows = [];
+  for (const name of names) {
+    if (!/^\d+$/.test(name)) continue;
+    try {
+      const row = parseStat(readFileSync(`/proc/${name}/stat`, "utf8"));
+      if (row) rows.push(row);
+    } catch {
+      /* the process ended */
+    }
+  }
+  return rows;
+}
+
+/** The server's row and the rows of every process below it, then of `extra` ones not below it. */
+function treeOf(rows, rootPid, extra) {
+  const byPid = new Map(rows.map((r) => [r.pid, r]));
+  const root = byPid.get(rootPid);
+  if (!root) return undefined;
+  const children = new Map();
+  for (const r of rows) children.set(r.ppid, [...(children.get(r.ppid) ?? []), r]);
+  const seen = new Set([rootPid]);
+  const below = [];
+  const add = (r) => {
+    if (seen.has(r.pid)) return;
+    seen.add(r.pid);
+    below.push(r);
+    for (const c of children.get(r.pid) ?? []) add(c);
+  };
+  for (const c of children.get(rootPid) ?? []) add(c);
+  for (const pid of extra) if (byPid.has(pid)) add(byPid.get(pid));
+  return { root, below };
+}
+
+/**
+ * The CPU of a run at one moment, in clock ticks: `server`, the server process's own, and
+ * `browser`, every process below it with the children each has reaped, plus the children the
+ * server itself reaped, plus `extra` processes (and theirs) that are not below it. Totals, not
+ * per process: a process that ends between two readings moves into its parent's reaped count, so
+ * the difference of two totals counts it once. `tree` names the processes and their reaped
+ * counts, so two readings with the same `tree` saw the same processes reap nothing in between.
+ * Undefined when the server is not in `rows`.
+ */
+export function cpuTotals(rows, rootPid, extra = []) {
+  const t = treeOf(rows, rootPid, extra);
+  if (!t) return undefined;
+  let browser = t.root.cutime + t.root.cstime;
+  for (const r of t.below) browser += r.utime + r.stime + r.cutime + r.cstime;
+  const tree = [t.root, ...t.below]
+    .map((r) => `${r.pid}:${r.cutime + r.cstime}`)
+    .sort()
+    .join(",");
+  return { server: t.root.utime + t.root.stime, browser, tree };
+}
+
+/**
+ * One reading of a run's CPU that no process ended in: /proc is read one process at a time, so
+ * a child reaped between reading its parent and reading it would be missing from both. Two
+ * passes in a row with the same processes and reaped counts mean neither pass missed one; up to
+ * five tries. Undefined when the server cannot be read or the passes never agree.
+ */
+function steadyTotals(rootPid, extra) {
+  let last;
+  for (let i = 0; i < 6; i++) {
+    const rows = readProcStats();
+    const now = rows ? cpuTotals(rows, rootPid, extra) : undefined;
+    if (!now) return undefined;
+    if (last && last.tree === now.tree) return now;
+    last = now;
+  }
+  return undefined;
+}
+
+/**
+ * Samples the CPU of a run: the server process alone, and its browser (everything below the
+ * server, and processes naming the run's HOME found when the sampler starts). Each reading is
+ * taken at once from /proc, so the caller reads at the edges of what it times. `stop()` returns
+ * `{ serverMs, browserMs }` spent since the start, `{ missing: <why> }` when a reading failed, or
+ * undefined off Linux.
+ */
+export async function cpuSampler(rootPid, home) {
+  if (process.platform !== "linux") return { stop: () => undefined };
+  const ticks = clockTicks();
+  if (!ticks) return { stop: () => ({ missing: "the kernel's clock ticks per second could not be read" }) };
+  const listed = await ps(true);
+  if (listed === undefined) return { stop: () => ({ missing: "the process list could not be read" }) };
+  const extra = runProcesses(listed, -1, home).map((p) => p.pid);
+  const msPerTick = 1000 / ticks;
+  const before = steadyTotals(rootPid, extra);
+  return {
+    stop() {
+      const after = steadyTotals(rootPid, extra);
+      if (!before || !after)
+        return { missing: `the server's processes could not be read steadily at the ${before ? "end" : "start"}` };
+      const serverMs = Math.round((after.server - before.server) * msPerTick);
+      const browserMs = Math.round((after.browser - before.browser) * msPerTick);
+      // A browser process that left the tree (its parent ended first) takes its time with it.
+      if (browserMs < 0) return { serverMs, missing: "a browser process left the server's tree during the run" };
+      return { serverMs, browserMs };
+    },
+  };
+}
+
 /** Every tool call of one run: what the model would have sent and read. */
 export class Agent {
-  constructor(client, adapter = PLAYWRIGHT_ADAPTER) {
+  /**
+   * @param {object} [adapter] how the Agent reads this server's tools (PLAYWRIGHT_ADAPTER by default)
+   * @param {object} [options]
+   * @param {boolean} [options.trace] ask the server for each call's phases (`_meta.metrics`):
+   *   the step gets `timing` (guard, paceHold, action, settle, observe, serialize, in ms) and
+   *   `cpu` (the tab's script, layout and style time, and its renderer's busy main thread). The
+   *   CPU section the server appends is taken out of the result before it is counted or handed on.
+   * @param {number} [options.thinkMs] a pause before each call, as a model takes to answer; it is
+   *   not part of the call's time, so what runs after a call (the recording) leaves the call path
+   */
+  constructor(client, adapter = PLAYWRIGHT_ADAPTER, { trace = false, thinkMs = 0 } = {}) {
     this.client = client;
     this.adapter = adapter;
+    this.trace = trace;
+    this.thinkMs = thinkMs;
     this.steps = [];
     this.refs = new Map();
   }
@@ -174,15 +382,29 @@ export class Agent {
    */
   async call(tool, args = {}) {
     const action = this.intents(tool, args);
+    if (this.thinkMs > 0) await new Promise((r) => setTimeout(r, this.thinkMs));
     const start = Date.now();
     const t0 = performance.now();
-    let res;
-    try {
-      res = await this.client.callTool({ name: tool, arguments: args }, undefined, { timeout: 90_000 });
-    } catch (err) {
-      res = { isError: true, content: [{ type: "text", text: String(err?.message ?? err) }] };
+    const send = async (a) => {
+      try {
+        return await this.client.callTool({ name: tool, arguments: a }, undefined, { timeout: 90_000 });
+      } catch (err) {
+        return { isError: true, content: [{ type: "text", text: String(err?.message ?? err) }] };
+      }
+    };
+    let res = await send(this.trace ? { ...args, _meta: { ...(args._meta ?? {}), metrics: true } } : args);
+    let traced = this.trace ? splitTrace(res) : undefined;
+    // A measured call refused before it ran (no tab yet, a browser without the Performance
+    // domain) runs again unmeasured; an action that ran and failed comes back with its timing.
+    let untraced;
+    if (traced && !traced.timing && res.isError && UNMEASURED.test(textOf(res))) {
+      untraced = UNMEASURED.exec(textOf(res))[0];
+      res = await send(args);
+      traced = undefined;
     }
-    const ms = Math.round(performance.now() - t0);
+    if (traced?.timing) res = traced.result;
+    // Tenths of a ms, as the server times its phases: sums and differences keep their digits.
+    const ms = Math.round((performance.now() - t0) * 10) / 10;
     const text = textOf(res);
     for (const [ref, info] of this.adapter.refsOf(text)) this.refs.set(ref, info);
     const step = {
@@ -202,6 +424,10 @@ export class Agent {
             ...(action.kinds ? { kinds: action.kinds, count: action.count } : {}),
           }
         : {}),
+      ...(traced?.timing ? { timing: traced.timing } : {}),
+      ...(traced?.cpu ? { cpu: traced.cpu } : {}),
+      ...(traced?.cpuMissing ? { cpuMissing: traced.cpuMissing } : {}),
+      ...(untraced ? { untraced } : {}),
     };
     this.steps.push(step);
     return { text, error: step.error, content: res.content ?? [] };
@@ -228,10 +454,14 @@ export class Agent {
   }
 }
 
-export function ps() {
+/** The process list (pid, ppid, RSS, command); "" when ps fails or takes over 10 s, undefined then when `strict`. */
+export function ps(strict = false) {
   return new Promise((resolveOut) => {
-    execFile("ps", ["-A", "-ww", "-o", "pid=,ppid=,rss=,command="], { maxBuffer: 64 * 1024 * 1024 }, (err, out) =>
-      resolveOut(err ? "" : out),
+    execFile(
+      "ps",
+      ["-A", "-ww", "-o", "pid=,ppid=,rss=,command="],
+      { maxBuffer: 64 * 1024 * 1024, timeout: 10_000, killSignal: "SIGKILL" },
+      (err, out) => resolveOut(err ? (strict ? undefined : "") : out),
     );
   });
 }
@@ -402,7 +632,7 @@ export async function startServer(config, { headed = false } = {}) {
     home,
     bin,
     pid: transport.pid,
-    agent: (adapter) => new Agent(client, adapter),
+    agent: ({ adapter = PLAYWRIGHT_ADAPTER, ...options } = {}) => new Agent(client, adapter, options),
     stderrTail: () => stderr,
     async stop() {
       if (stopped) return;

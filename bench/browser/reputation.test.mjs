@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { auditActions, clickTimings } from "./lib/audit.mjs";
+import { actionVisibility, auditActions, clickTimings } from "./lib/audit.mjs";
 import { compareMode, eventMetrics, summarizeRebrowser } from "./lib/reputation.mjs";
 import { SOURCES, verified } from "./lib/sources.mjs";
 
@@ -52,6 +52,25 @@ test("a click's time splits at the press and the click event, and says whether i
     { beforeMs: 80, inputMs: 2.4, afterMs: 538, requests: true },
   ]);
   assert.equal(clickTimings(steps, events, [])[0].requests, false);
+});
+
+test("each action call whose input reached the page counts once, failed ones included, by the page's visibility and focus at its first event", () => {
+  const steps = [
+    click("A", 0, 100),
+    click("B", 100, 200),
+    { ...click("C", 200, 300), error: true },
+    click("D", 300, 400),
+    click("E", 400, 500),
+  ];
+  const events = [
+    { ...ev("pointerdown", 10, "A"), vis: "visible", focus: true },
+    { ...ev("click", 11, "A"), vis: "hidden", focus: false },
+    { ...ev("pointerdown", 110, "B"), vis: "hidden", focus: false },
+    { ...ev("pointerdown", 210, "C"), vis: "visible", focus: true },
+    ev("pointerdown", 310, "D"),
+  ];
+  // A and C (it failed after its input arrived) visible and focused, B hidden, D from an old recorder, E nothing.
+  assert.deepEqual(actionVisibility(steps, events), { "visible/focused": 2, "hidden/unfocused": 1, unknown: 1 });
 });
 
 test("event metrics count clicks with no pointer movement before them, raw and coalesced moves, focus", () => {

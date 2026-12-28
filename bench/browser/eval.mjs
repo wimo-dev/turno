@@ -24,6 +24,13 @@
 //                         "Model-driven runs" below
 //   --model <id>          the model a driver uses (claude-code: claude-haiku-5-5 by default,
 //                         codex: gpt-5.6-luna)
+//   --trace               measure every call (`_meta.metrics`): where the server spent each
+//                         call (guard, pace, action, settle, observe, serialize, the rest), the
+//                         CPU of the server process and of its Chrome (Linux), and the tab's
+//                         busy main thread; see "Traces" below
+//   --think <ms>          a pause before each call, as a model takes to answer; it is left out
+//                         of the call times, so what a call does after its result (the recording's
+//                         screenshot) leaves the call path, as it does in real use
 //
 // Every run starts the built turno-browser-mcp on a throwaway identity in a throwaway HOME and
 // a fresh fixture site, launches Chrome before measuring (a browser_evaluate that reads the
@@ -36,6 +43,18 @@
 // input events (before the press, the press, after the click event: the settle wait). Exit code 1
 // when any run failed or errored; configurations the server does not support are skipped and
 // reported.
+//
+// Traces: with --trace (or a configuration with "trace": true, like `traced`) each run also
+// reports `callMs` (the time spent in calls, pauses left out), `phases` (the sum over its calls
+// of each phase the server timed, and `other`: call time no phase covers, the MCP transport and
+// measuring itself; `untracedMs` and `coverage`: the calls sent again unmeasured), `cpu`
+// (`serverMs`, the server process, and `browserMs`, its Chrome; read from /proc at the edges of
+// the wall clock, so Linux only; `missing` says why a reading failed) and `rendererBusyMs` (the
+// main thread of the tab's renderer process, every tab in it). The summary
+// gives, per task, the server's share: its CPU over the task's wall time, median and range over
+// the rounds. `--a default --b traced` measures what measuring costs. In a model-driven run the
+// model's share is the wall time minus the call time; that needs a model account. Every run
+// also counts its actions by the page's visibility and focus at the action (`visibility`).
 //
 // Model-driven runs: --driver loads an ES module whose default export is
 // `{ name, defaultModel?, available?(), async run({ goal, startUrl, agent, tools, model, report }) }`.
@@ -55,11 +74,19 @@ import { cpus, totalmem } from "node:os";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { auditActions, clickTimings } from "./lib/audit.mjs";
+import { actionVisibility, auditActions, clickTimings } from "./lib/audit.mjs";
 import { isHeaded, knownConfigs, readConfigsFile, resolveConfig, taskConfig } from "./lib/configs.mjs";
 import { startSite } from "./lib/fixtures.mjs";
 import { runInfo } from "./lib/run-info.mjs";
-import { DEFAULT_BIN, UnsupportedConfig, buildVersions, memorySampler, startServer, warmUp } from "./lib/server.mjs";
+import {
+  DEFAULT_BIN,
+  UnsupportedConfig,
+  buildVersions,
+  cpuSampler,
+  memorySampler,
+  startServer,
+  warmUp,
+} from "./lib/server.mjs";
 import { median, paired, schedule } from "./lib/stats.mjs";
 import { TASKS, pickTasks } from "./lib/tasks.mjs";
 
@@ -77,6 +104,8 @@ const { values } = parseArgs({
     seed: { type: "string", default: "1" },
     driver: { type: "string" },
     model: { type: "string" },
+    trace: { type: "boolean", default: false },
+    think: { type: "string", default: "0" },
     list: { type: "boolean", default: false },
   },
 });
@@ -108,6 +137,9 @@ if (values.list) {
   process.exit(0);
 }
 
+const thinkMs = Number(values.think);
+if (!Number.isInteger(thinkMs) || thinkMs < 0 || thinkMs > 60_000)
+  fail("--think must be a whole number of ms from 0 to 60000");
 const rounds = Number(values.rounds ?? (values.smoke ? 1 : 3));
 if (!Number.isInteger(rounds) || rounds < 1 || rounds > 100) fail("--rounds must be a whole number from 1 to 100");
 if (configs.length === 2 && configs[0].name === configs[1].name) {
@@ -153,6 +185,55 @@ function drivenConfig(config) {
   return { ...config, identity: { ...config.identity, policy: { ...policy, disabled } } };
 }
 
+/** The phases the server times for a call (`timing.ts`), in the order it goes through them. */
+const PHASES = ["guard", "paceHold", "action", "settle", "observe", "serialize"];
+
+/**
+ * Where a traced run's call time went: the sum of each phase over its calls, and `other`, the
+ * call time no phase covers. Undefined when no call came back with its timing.
+ */
+/**
+ * Reasons in the steps, counted: why traced calls came back without CPU numbers (`cpuMissing`)
+ * and why calls were sent again unmeasured (`untraced`), like `{ cpuMissing: { <why>: n } }`.
+ */
+function reasonsOf(steps) {
+  const out = {};
+  for (const key of ["cpuMissing", "untraced"])
+    for (const s of steps)
+      if (s[key]) {
+        out[key] ??= {};
+        out[key][s[key]] = (out[key][s[key]] ?? 0) + 1;
+      }
+  return out;
+}
+
+/**
+ * Where a traced run's calls spent their time, summed over the calls that came back measured:
+ * each phase, `other` (their time outside the phases), how many were measured (`traced`), the
+ * time of the calls that were not (`untracedMs`) and the measured share of all call time
+ * (`coverage`). Undefined when the run was not traced.
+ */
+function phasesOf(steps, tracing) {
+  if (!tracing) return undefined;
+  const traced = steps.filter((s) => s.timing);
+  const out = Object.fromEntries(PHASES.map((p) => [p, 0]));
+  let covered = 0;
+  for (const s of traced) {
+    for (const p of PHASES) {
+      out[p] += s.timing[p] ?? 0;
+      covered += s.timing[p] ?? 0;
+    }
+  }
+  const tracedMs = traced.reduce((n, s) => n + s.ms, 0);
+  const allMs = steps.reduce((n, s) => n + s.ms, 0);
+  out.other = tracedMs - covered;
+  out.untracedMs = allMs - tracedMs;
+  for (const k of Object.keys(out)) out[k] = Math.round(out[k] * 10) / 10;
+  out.traced = traced.length;
+  out.coverage = allMs > 0 ? Math.round((tracedMs / allMs) * 1000) / 1000 : 0;
+  return out;
+}
+
 /** Calls of a run by tool, like `{ browser_click: 3, browser_snapshot: 1 }`. */
 function toolCounts(steps) {
   const out = {};
@@ -179,9 +260,11 @@ async function runOne({ task, config, round }) {
       return { ...base, status: "error", detail: err.message };
     }
     const sampler = memorySampler(server.pid, server.home);
-    const agent = server.agent();
+    const tracing = values.trace || config.trace === true;
+    const agent = server.agent({ trace: tracing, thinkMs });
     const ctx = { agent, site };
     const tools = driver ? (await server.client.listTools()).tools : undefined;
+    const cpuMeter = await cpuSampler(server.pid, server.home);
     const t0 = performance.now();
     let failure;
     let usage;
@@ -202,6 +285,7 @@ async function runOne({ task, config, round }) {
       failure = String(err?.message ?? err);
     }
     const wallMs = Math.round(performance.now() - t0);
+    const cpu = await cpuMeter.stop();
     const check = failure
       ? { ok: false, detail: failure }
       : await task.check(ctx).catch((err) => ({ ok: false, detail: String(err?.message ?? err) }));
@@ -210,11 +294,25 @@ async function runOne({ task, config, round }) {
     await new Promise((r) => setTimeout(r, 200));
     const audit = auditActions(agent.steps, site.actions);
     const count = (o) => audit.filter((a) => a.outcome === o).length;
+    const phases = phasesOf(agent.steps, tracing);
+    // The renderer's busy time is a total only when every measured call brought its number.
+    const measuredSteps = agent.steps.filter((s) => s.timing);
+    const busy = measuredSteps.filter((s) => Number.isFinite(s.cpu?.busyMs));
+    const busyMs = busy.reduce((n, s) => n + s.cpu.busyMs, 0);
     return {
       ...base,
       status: check.ok ? "ok" : "failed",
       ...(check.detail ? { detail: check.detail } : {}),
       wallMs,
+      callMs: Math.round(agent.steps.reduce((n, s) => n + s.ms, 0) * 10) / 10,
+      ...(phases ? { phases } : {}),
+      ...(cpu ? { cpu } : {}),
+      // The tab's renderer process's busy main thread: every tab in that process (cpu-metrics.ts).
+      ...(busy.length && busy.length === measuredSteps.length ? { rendererBusyMs: busyMs } : {}),
+      ...(busy.length && busy.length < measuredSteps.length
+        ? { rendererBusyPartial: { ms: busyMs, calls: busy.length, of: measuredSteps.length } }
+        : {}),
+      ...reasonsOf(agent.steps),
       ...agent.summary(),
       peakMiB,
       browser,
@@ -225,6 +323,7 @@ async function runOne({ task, config, round }) {
       toolsCalled: toolCounts(agent.steps),
       ...(usage ? { model: usage } : {}),
       clicks: clickTimings(agent.steps, site.actions, site.requests),
+      visibility: actionVisibility(agent.steps, site.actions),
       steps: agent.steps,
     };
   } finally {
@@ -341,13 +440,66 @@ function totalsPairs(metric) {
   return out;
 }
 
+/**
+ * A configuration's traced runs of one task (or of every task): medians of the call time, each
+ * phase, the CPU of the server and of its Chrome and the tab's busy main thread, and the server's
+ * share (its CPU over the task's wall time, and over the time spent in calls) as a median with the
+ * lowest and highest run. Undefined when no run was traced.
+ */
+function traceCell(config, task) {
+  const runs = results.filter(
+    (r) => r.config === config && (task === undefined || r.task === task) && measured(r) && r.phases,
+  );
+  if (!runs.length) return undefined;
+  const spread = (list) => {
+    const v = list.filter(Number.isFinite);
+    return v.length ? { median: median(v), min: Math.min(...v), max: Math.max(...v), n: v.length } : undefined;
+  };
+  const share = (r, over) => (Number.isFinite(r.cpu?.serverMs) && r[over] > 0 ? r.cpu.serverMs / r[over] : Number.NaN);
+  // Phases only from runs with a measured call: a run with none has no phases, not zero ones.
+  const timed = runs.filter((r) => r.phases.traced > 0);
+  return {
+    runs: runs.length,
+    wallMs: median(runs.map((r) => r.wallMs)),
+    callMs: median(runs.map((r) => r.callMs)),
+    phaseRuns: timed.length,
+    phases: Object.fromEntries([...PHASES, "other"].map((p) => [p, median(timed.map((r) => r.phases[p]))])),
+    serverCpuMs: median(runs.map((r) => r.cpu?.serverMs)),
+    browserCpuMs: median(runs.map((r) => r.cpu?.browserMs)),
+    // From the runs whose every measured call brought the renderer's number.
+    rendererBusyMs: median(runs.map((r) => r.rendererBusyMs)),
+    rendererRuns: runs.filter((r) => Number.isFinite(r.rendererBusyMs)).length,
+    untracedMs: median(runs.map((r) => r.phases.untracedMs)),
+    coverage: spread(runs.map((r) => r.phases.coverage)),
+    serverShareOfWall: spread(runs.map((r) => share(r, "wallMs"))),
+    serverShareOfCalls: spread(runs.map((r) => share(r, "callMs"))),
+  };
+}
+
+/** Actions of a configuration's runs by the page's visibility and focus at the action. */
+function visibilityTotals(config) {
+  const out = {};
+  for (const r of results.filter((x) => x.config === config && measured(x)))
+    for (const [k, n] of Object.entries(r.visibility ?? {})) out[k] = (out[k] ?? 0) + n;
+  return out;
+}
+
 const seed = Number(values.seed);
 const summary = {
   cells: Object.fromEntries(
     tasks.map((t) => [t.id, Object.fromEntries(configs.map((c) => [c.name, cell(t.id, c.name)]))]),
   ),
   configs: Object.fromEntries(configs.map((c) => [c.name, configTotals(c.name)])),
+  visibility: Object.fromEntries(configs.map((c) => [c.name, visibilityTotals(c.name)])),
 };
+if (results.some((r) => r.phases)) {
+  summary.trace = Object.fromEntries(
+    [...tasks.map((t) => t.id), "all"].map((id) => [
+      id,
+      Object.fromEntries(configs.map((c) => [c.name, traceCell(c.name, id === "all" ? undefined : id) ?? null])),
+    ]),
+  );
+}
 if (configs.length === 2) {
   summary.paired = {};
   for (const t of tasks) {
@@ -374,6 +526,8 @@ const report = {
   browser: firstBrowser,
   headed: values.headed,
   rounds,
+  thinkMs,
+  traced: values.trace || configs.some((c) => c.trace === true),
   driver: driver?.name ?? "scripted",
   ...(driver ? { model } : {}),
   tasks: tasks.map((t) => ({ id: t.id, title: t.title })),
@@ -490,6 +644,87 @@ if (values.json) {
       }
     }
     console.log(table(crow));
+  }
+  if (summary.trace) {
+    console.log(
+      `\nWhere the calls spent their time, medians in ms over the traced runs${thinkMs ? ` (a ${thinkMs} ms pause before each call, left out)` : ""}; SERVER and CHROME are CPU; SHARE is the server's CPU over the task's wall time, median (lowest to highest run):\n`,
+    );
+    const pct = (x) => (Number.isFinite(x) ? `${(x * 100).toFixed(1)}%` : "-");
+    const trow = [
+      [
+        "TASK",
+        "CONFIG",
+        "WALL",
+        "CALLS",
+        "GUARD",
+        "PACE",
+        "ACTION",
+        "SETTLE",
+        "OBSERVE",
+        "SERIALIZE",
+        "OTHER",
+        "SERVER",
+        "CHROME",
+        "RENDERER",
+        "TRACED",
+        "SHARE",
+      ],
+    ];
+    const short = [];
+    for (const id of [...tasks.map((t) => t.id), "all"]) {
+      let first = true;
+      for (const c of configs) {
+        const x = summary.trace[id][c.name];
+        if (!x) continue;
+        const s = x.serverShareOfWall;
+        trow.push([
+          first ? id : "",
+          c.name,
+          fmt(x.wallMs),
+          fmt(x.callMs),
+          ...[...PHASES, "other"].map((p) => fmt(x.phases[p])),
+          fmt(x.serverCpuMs),
+          fmt(x.browserCpuMs),
+          fmt(x.rendererBusyMs),
+          x.coverage ? pct(x.coverage.median) : "-",
+          s ? `${pct(s.median)} (${pct(s.min)} to ${pct(s.max)})` : "-",
+        ]);
+        first = false;
+        if (x.phaseRuns < x.runs)
+          short.push(`  ${id} ${c.name}: phases from ${x.phaseRuns} of ${x.runs} runs, the rest had no measured call`);
+        if (x.rendererRuns < x.runs)
+          short.push(
+            `  ${id} ${c.name}: RENDERER from ${x.rendererRuns} of ${x.runs} runs, the rest had calls without the renderer's number`,
+          );
+      }
+    }
+    console.log(table(trow));
+    for (const line of short) console.log(line);
+    console.log(
+      "  RENDERER: the busy main thread of the tab's renderer process, every tab in it. TRACED: the share of call time in calls that came back measured.",
+    );
+    const counted = {};
+    const note = (what, why, n) => {
+      counted[what] ??= {};
+      counted[what][why] = (counted[what][why] ?? 0) + n;
+    };
+    for (const r of results) {
+      for (const [why, n] of Object.entries(r.cpuMissing ?? {})) note("calls with no CPU numbers", why, n);
+      for (const [why, n] of Object.entries(r.untraced ?? {})) note("calls sent again unmeasured", why, n);
+      if (r.cpu?.missing) note("runs with no process CPU", r.cpu.missing, 1);
+    }
+    for (const [what, reasons] of Object.entries(counted))
+      for (const [why, n] of Object.entries(reasons)) console.log(`  ${what}: ${n}, ${why}`);
+  }
+  const vis = Object.entries(summary.visibility).filter(([, v]) => Object.keys(v).length);
+  if (vis.length) {
+    console.log("\nActions by the page's visibility and focus when they reached it:\n");
+    for (const [name, v] of vis)
+      console.log(
+        `  ${name}: ${Object.entries(v)
+          .map(([k, n]) => `${k} ${n}`)
+          .join(", ")}`,
+      );
   }
   if (driver) {
     console.log(`\n${driver.name} on ${model}, per task (medians): success, seconds, dollars, steps\n`);
