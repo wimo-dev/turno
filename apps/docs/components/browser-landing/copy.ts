@@ -839,6 +839,7 @@ const en: LandingCopy = {
       title: "See it and steer it",
       items: [
         "The agent's cursor, drawn above the page",
+        "A color on each identity's window and a light around its page",
         "Live view, pause and hand back",
         "A notification when it needs you",
         "In Spanish for a Spanish identity",
@@ -1543,6 +1544,7 @@ const es: LandingCopy = {
       title: "Míralo y guíalo",
       items: [
         "El cursor del agente, dibujado encima de la página",
+        "Un color en la ventana de cada identidad y una luz alrededor de su página",
         "Vista en vivo, pausar y devolver el control",
         "Una notificación cuando te necesita",
         "En español para una identidad en español",
