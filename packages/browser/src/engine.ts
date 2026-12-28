@@ -9,6 +9,7 @@ import { type AttachTarget, createAttachEngine, parseAttachTarget } from "./engi
 import { camoufoxProfileDir, createCamoufoxEngine } from "./engine-camoufox.js";
 import { capsEngineClash } from "./defaults.js";
 import { createLightpandaEngine } from "./engine-lightpanda.js";
+import { WEBKIT_ATTACH, createWebKitEngine, webkitOptIn } from "./engine-webkit.js";
 import { type ProfileChrome, findProfileChrome, startedChromePid, waitForEndingChrome } from "./lifecycle.js";
 import { chromeProxy, chromeUserAgent, pinUserAgent, verifyCoherence } from "./network-chrome.js";
 import { type ResolvedProxy, componentUpdatesEngineClash, networkEngineClash } from "./network.js";
@@ -72,7 +73,7 @@ import type { ExitProxy } from "./exit-geo.js";
  * `LaunchedBrowser`.
  */
 
-export type EngineId = "chrome" | "upstream" | "lightpanda" | "attach" | "camoufox";
+export type EngineId = "chrome" | "upstream" | "lightpanda" | "attach" | "camoufox" | "webkit";
 
 export interface LaunchedBrowser {
   engine: EngineId;
@@ -649,7 +650,7 @@ export function selectEngine(config: McpConfig, fallback: Engine): Engine {
 
 /** The `turno-browser-mcp` flags that pick an engine; each wins over identity.json. */
 export interface EngineFlags {
-  engine?: "chrome" | "lightpanda" | "camoufox";
+  engine?: "chrome" | "lightpanda" | "camoufox" | "webkit";
   /** An attach target (`parseAttachTarget`). */
   attach?: string;
   /** `--browser` or `--executable-path` was given: identity.json `browser` is not applied. */
@@ -661,6 +662,7 @@ export type EngineChoice =
   | { kind: "default" }
   | { kind: "lightpanda" }
   | { kind: "camoufox" }
+  | { kind: "webkit" }
   | { kind: "attach"; target: AttachTarget };
 
 /**
@@ -670,11 +672,14 @@ export type EngineChoice =
 export function engineChoice(
   flags: EngineFlags,
   settings: Pick<IdentitySettings, "engine" | "attach"> | undefined,
+  env: NodeJS.ProcessEnv = process.env,
 ): EngineChoice {
   const fromFlags = flags.engine !== undefined || flags.attach !== undefined;
-  const engine = fromFlags ? flags.engine : settings?.engine;
+  const engine =
+    (fromFlags ? flags.engine : settings?.engine) ?? (!fromFlags && webkitOptIn(env) ? "webkit" : undefined);
   const attach = fromFlags ? flags.attach : settings?.attach;
   if (attach !== undefined) {
+    if (engine === "webkit") throw new Error(WEBKIT_ATTACH);
     if (engine === "lightpanda" || engine === "camoufox")
       throw new Error(`attach and the ${engine} engine do not go together: pick one`);
     const target = parseAttachTarget(attach);
@@ -682,6 +687,7 @@ export function engineChoice(
     return { kind: "attach", target };
   }
   if (engine === "lightpanda") return { kind: "lightpanda" };
+  if (engine === "webkit") return { kind: "webkit" };
   return engine === "camoufox" ? { kind: "camoufox" } : { kind: "default" };
 }
 
@@ -756,11 +762,13 @@ export function createEngine(
   const base = selectEngine(config, fallback ?? createUpstreamEngine());
   const lightpanda = createLightpandaEngine();
   const camoufox = createCamoufoxEngine();
+  const webkit = createWebKitEngine();
   const choose = (identity?: IdentityRef): Engine => {
     const settings = identity ? readIdentitySettings(identity.id, identity.env) : undefined;
-    const choice = engineChoice(flags, settings);
+    const choice = engineChoice(flags, settings, identity?.env);
     if (choice.kind === "lightpanda") return lightpanda;
     if (choice.kind === "camoufox") return camoufox;
+    if (choice.kind === "webkit") return webkit;
     if (choice.kind === "attach") return createAttachEngine(choice.target);
     return base;
   };
@@ -783,6 +791,17 @@ export function createEngine(
           throw new Error("--block-private needs a Chrome instance launched by this server");
         if (settings?.proxy) throw new Error("--block-private cannot be combined with an identity proxy");
         request = { ...request, config: withPrivateNetwork(request.config, privateNetwork) };
+      }
+      if (engine.id === "webkit") {
+        if (
+          settings?.policy?.allowedDomains ||
+          request.config.network?.allowedOrigins ||
+          request.config.network?.blockedOrigins
+        )
+          throw new Error("The WebKit engine does not support domain policies.");
+        if (settings?.pace) throw new Error("The WebKit engine does not support identity pacing.");
+        if (settings?.proxy || request.config.browser.launchOptions.proxy)
+          throw new Error("The WebKit engine does not support a configured proxy.");
       }
       const record = settings?.record;
       // A flag can pick an engine that identity.json's other keys do not go with: refused here,

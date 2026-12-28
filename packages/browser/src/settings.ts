@@ -235,7 +235,7 @@ export const CURSOR_MODES = ["auto", "on", "off"] as const;
 export type CursorMode = (typeof CURSOR_MODES)[number];
 
 /** The values of `engine`: `"chrome"` (the default), read mode, and Camoufox (format 11). */
-const ENGINE_VALUES = ["chrome", "lightpanda", "camoufox"] as const;
+const ENGINE_VALUES = ["chrome", "lightpanda", "camoufox", "webkit"] as const;
 
 /** What turno-browser records for an identity (`recorder.ts`, `recordings.ts`); defaults in `defaults.ts`. */
 export interface RecordSettings {
@@ -569,7 +569,7 @@ function browserProblems(v: Record<string, unknown>, out: string[], enabling: Se
   if (v.browser !== undefined) {
     const problem = browserProblem(v.browser);
     if (problem) out.push(problem);
-    else if (v.engine === "camoufox" || v.engine === "lightpanda")
+    else if (v.engine === "camoufox" || v.engine === "lightpanda" || v.engine === "webkit")
       out.push(
         `browser does not go with engine "${v.engine}": it picks the Chromium-based browser of the chrome engine`,
       );
@@ -659,7 +659,12 @@ function engineOf(v: Record<string, unknown>): string {
 /** Problems with the format 6 keys (and the format 11 `"camoufox"` engine). */
 function engineProblems(v: Record<string, unknown>, out: string[]): void {
   if (v.engine !== undefined && !(ENGINE_VALUES as readonly unknown[]).includes(v.engine))
-    out.push('engine must be "chrome" (the default), "lightpanda" (read mode) or "camoufox"');
+    out.push('engine must be "chrome" (the default), "lightpanda" (read mode), "camoufox" or "webkit"');
+  if (v.engine === "webkit") {
+    if (v.attach !== undefined) out.push("The WebKit engine does not support attach.");
+    if (isObject(v.live) && v.live.enabled === true) out.push("The WebKit engine does not support live view or teach.");
+    if (v.sidePanel === true) out.push("The WebKit engine does not support the side panel.");
+  }
   if (v.engine === "camoufox" && v.keychain === "system")
     out.push('keychain does not go with engine "camoufox": it sets how Chrome encrypts its cookies');
   if (v.keepSessionCookies === true && v.attach !== undefined)

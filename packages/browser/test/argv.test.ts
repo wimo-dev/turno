@@ -13,6 +13,7 @@ import {
 } from "../src/argv.js";
 import { extractBackground } from "../src/background.js";
 import { takeGlobals } from "../src/cli/main.js";
+import { writeIdentitySettings } from "../src/settings.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 let sb: Sandbox;
@@ -124,6 +125,30 @@ describe("the argument separator", () => {
 });
 
 describe("buildArgv", () => {
+  it("selects an ephemeral WebKit context by flag, identity or environment", () => {
+    const options = { env: sb.env, makeTempDir: fakeTemp };
+    expect(buildArgv([], options).engineFlags).toBeUndefined();
+    const flag = buildArgv(["--engine", "webkit"], options);
+    expect(flag.engineFlags?.engine).toBe("webkit");
+    expect(flag.args).toContain("--isolated");
+    expect(flag.userDataDir).toBeUndefined();
+    writeIdentitySettings("work", { engine: "webkit" }, sb.env);
+    expect(() => buildArgv(["--identity", "work"], options)).toThrow(/WebKit.*persistent profile/);
+    const identity = buildArgv(["--identity", "work", "--isolated"], options);
+    expect(identity.engineFlags?.engine).toBe("webkit");
+    expect(identity.userDataDir).toBeUndefined();
+    sb.env.TURNO_BROWSER_WEBKIT = "on";
+    expect(buildArgv([], options).engineFlags?.engine).toBe("webkit");
+    expect(buildArgv(["--engine", "chrome"], options).engineFlags?.engine).toBe("chrome");
+  });
+
+  it.each(["--attach=auto", "--user-data-dir=/tmp/profile", "--live"])(
+    "refuses %s before WebKit can launch",
+    (flag) => {
+      expect(() => buildArgv(["--engine=webkit", flag], { env: sb.env, makeTempDir: fakeTemp })).toThrow(/WebKit/);
+    },
+  );
+
   it("adds the chrome channel and a temporary profile without an identity", () => {
     const b = buildArgv([], { env: sb.env, makeTempDir: fakeTemp });
     expect(b.args).toEqual([

@@ -197,7 +197,10 @@ Engines (these flags win over the identity's identity.json; all off by default):
   --engine camoufox        Camoufox (a Firefox build) instead of Chrome, with its own profile;
                            off by default. Needs Camoufox and
                            playwright-core (turno-browser doctor says how); never downloaded
-  --engine chrome          the default; turns off an identity's read, Camoufox or attach mode
+  --engine webkit          WebKit with an ephemeral context; external driver and browser required
+                           (turno-browser doctor checks them). Use --isolated with an identity.
+                           TURNO_BROWSER_WEBKIT=on selects it when no engine is specified
+  --engine chrome          the default; turns off an identity's other engine or attach mode
   --attach <target>        connect to a Chrome you already have open instead of launching
                            one: "auto" (your default Chrome profile, after you turn on remote
                            debugging at chrome://inspect/#remote-debugging), a Chrome user

@@ -27,6 +27,7 @@ import { SAID_APART, defaultLines } from "./defaults.js";
 import { effectiveSettings, exitFindings, proxyInUse } from "./effective.js";
 import { identityDir, isValidIdentityId } from "./ids.js";
 import { defaultChromeUserDataDir, parseAttachTarget, readAttachEndpoint } from "./engine-attach.js";
+import { webkitDoctor, webkitInstallHint, webkitOptIn } from "./engine-webkit.js";
 import { CODE_HELPER_VAR, codeHelper } from "./code-helper.js";
 import {
   type LightpandaInfo,
@@ -899,7 +900,13 @@ function launchOf(b: DetectedBrowser): BrowserLaunch {
 function browserRows(id: string, env: NodeJS.ProcessEnv, installed: readonly DetectedBrowser[]): DoctorCheck[] {
   const area = `identity ${id}`;
   const { settings, problems } = checkIdentitySettings(id, env);
-  if (problems.length || settings?.engine === "lightpanda" || settings?.engine === "camoufox") return [];
+  if (
+    problems.length ||
+    settings?.engine === "lightpanda" ||
+    settings?.engine === "camoufox" ||
+    settings?.engine === "webkit"
+  )
+    return [];
   if (settings?.attach !== undefined) return [];
   const choice = settings?.browser ?? "chrome";
   const from = settings?.browser === undefined ? "the default" : "identity.json browser";
@@ -1041,6 +1048,12 @@ function engineChecks(opts: DoctorOptions, env: NodeJS.ProcessEnv, ids: string[]
       ...install,
     });
   out.push(...camoufoxChecks(opts, env, ids, platform));
+  if (webkitOptIn(env) || ids.some((id) => checkIdentitySettings(id, env).settings?.engine === "webkit")) {
+    const problem = webkitDoctor(env);
+    if (problem)
+      out.push({ area, level: "fail", text: `WebKit is not ready: ${problem}`, manual: webkitInstallHint() });
+    else out.push({ area, level: "ok", text: "WebKit and its required system libraries are present." });
+  }
   const stray = strayLightpandas((opts.procTable ?? readProcTable)());
   if (stray.length)
     out.push({

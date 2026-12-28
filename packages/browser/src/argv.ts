@@ -7,6 +7,7 @@ import { DRIVER_PATCH_SETTINGS } from "./driver-patches/settings.js";
 import { HUMANIZE_LEVELS, type HumanizeLevel } from "./humanize.js";
 import { assertIdentityId, identityDir } from "./identities.js";
 import type { EngineFlags } from "./engine.js";
+import { WEBKIT_ATTACH, WEBKIT_LIVE, WEBKIT_PANEL, WEBKIT_PROFILE, webkitOptIn } from "./engine-webkit.js";
 import type { LiveFlags } from "./live.js";
 import {
   CURSOR_MODES,
@@ -15,6 +16,7 @@ import {
   MIN_LIVE_WAIT_MS,
   RESOURCE_MODES,
   type ResourceMode,
+  checkIdentitySettings,
 } from "./settings.js";
 import { parseAttachTarget } from "./engine-attach.js";
 import { PRESENCE_LEVELS, type PresenceLevel } from "./presence.js";
@@ -262,8 +264,15 @@ export function extractEngine(rawArgs: string[]): { engineFlags?: EngineFlags; r
     const engine = valueAt(args, i, "--engine");
     const attach = engine ? undefined : valueAt(args, i, "--attach");
     if (engine) {
-      if (engine.value !== "chrome" && engine.value !== "lightpanda" && engine.value !== "camoufox")
-        throw new Error(`--engine must be "chrome", "lightpanda" (read mode) or "camoufox", not "${engine.value}"`);
+      if (
+        engine.value !== "chrome" &&
+        engine.value !== "lightpanda" &&
+        engine.value !== "camoufox" &&
+        engine.value !== "webkit"
+      )
+        throw new Error(
+          `--engine must be "chrome", "lightpanda" (read mode), "camoufox" or "webkit", not "${engine.value}"`,
+        );
       out.engine = engine.value;
       i += engine.used - 1;
     } else if (attach) {
@@ -276,6 +285,7 @@ export function extractEngine(rawArgs: string[]): { engineFlags?: EngineFlags; r
   if ((out.engine === "lightpanda" || out.engine === "camoufox") && out.attach !== undefined)
     throw new Error(`--attach and --engine ${out.engine} do not go together: pick one`);
   rest.push(...suffix);
+  if (out.engine === "webkit" && out.attach !== undefined) throw new Error(WEBKIT_ATTACH);
   return out.engine !== undefined || out.attach !== undefined ? { engineFlags: out, rest } : { rest };
 }
 
@@ -446,7 +456,13 @@ export function buildArgv(rawArgs: string[], options: BuildOptions = {}): BuiltA
   const { blockPrivate, rest: afterPrivateNetwork } = extractPrivateNetwork(afterCaptureCover, env);
   const { value: fastActions, rest: afterFastActions } = extractOnOff(afterPrivateNetwork, "--fast-actions");
   const { value: relay, rest } = extractOnOff(afterFastActions, "--relay");
+  const settings = identity === undefined ? undefined : checkIdentitySettings(identity, env).settings;
+  const webkit = engineFlags
+    ? engineFlags.engine === "webkit"
+    : settings?.engine === "webkit" || (settings?.engine === undefined && webkitOptIn(env));
   // The live view's control socket and live.json belong to the identity's state folder.
+  if (webkit && (live || settings?.live?.enabled)) throw new Error(WEBKIT_LIVE);
+  if (webkit && settings?.sidePanel === true) throw new Error(WEBKIT_PANEL);
   if (live && identity === undefined) throw new Error("--live and --live-wait apply only with --identity");
   const [flags, suffix] = splitArgs(rest);
   const allowHttp = flags.includes(ALLOW_HTTP_IDENTITY);
@@ -455,10 +471,24 @@ export function buildArgv(rawArgs: string[], options: BuildOptions = {}): BuiltA
   const args = flags.filter((a) => a !== ALLOW_HTTP_IDENTITY && a !== VIRTUAL_DISPLAY);
   guardHttp(args, identity, allowHttp);
   const external = hasAny(args, EXTERNAL_BROWSER);
+  if (webkit) {
+    if (settings?.attach || external || env.PLAYWRIGHT_MCP_CDP_ENDPOINT || env.PLAYWRIGHT_MCP_EXTENSION)
+      throw new Error(WEBKIT_ATTACH);
+    if (
+      hasFlag(args, "--user-data-dir") ||
+      env.PLAYWRIGHT_MCP_USER_DATA_DIR ||
+      (identity && !hasFlag(args, "--isolated"))
+    )
+      throw new Error(WEBKIT_PROFILE);
+    if (hasFlag(args, "--browser") || hasFlag(args, "--executable-path"))
+      throw new Error("The WebKit engine uses its own browser executable.");
+    if (!hasFlag(args, "--isolated")) args.push("--isolated");
+    args.push("--browser", "webkit");
+  }
   const out: BuiltArgv = {
     args,
     ...(tuning ? { tuning } : {}),
-    ...(engineFlags ? { engineFlags } : {}),
+    ...(webkit ? { engineFlags: { engine: "webkit" } } : engineFlags ? { engineFlags } : {}),
     ...(live ? { live } : {}),
     ...(nearest ? { nearest } : {}),
     ...(changeWaits ? { changeWaits } : {}),
@@ -472,7 +502,9 @@ export function buildArgv(rawArgs: string[], options: BuildOptions = {}): BuiltA
   const otherEngine =
     engineFlags?.engine === "lightpanda" || engineFlags?.engine === "camoufox" || engineFlags?.attach !== undefined;
   if (identity !== undefined) {
-    const clash = ["--user-data-dir", "--isolated", ...EXTERNAL_BROWSER].find((f) => hasFlag(args, f));
+    const clash = ["--user-data-dir", ...(webkit ? [] : ["--isolated"]), ...EXTERNAL_BROWSER].find((f) =>
+      hasFlag(args, f),
+    );
     if (clash === "--isolated")
       throw new Error(
         "--identity cannot be combined with --isolated: an identity keeps its cookies and profile between sessions. Leave out --identity for a session that keeps nothing",

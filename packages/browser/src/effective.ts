@@ -37,7 +37,7 @@ export function effectiveSettings(id: string, options: EffectiveOptions = {}): E
   }
   let engine = "chrome";
   try {
-    const kind = engineChoice({}, settings).kind;
+    const kind = engineChoice({}, settings, env).kind;
     engine = kind === "default" ? "chrome" : kind;
   } catch {
     /* an engine setting that does not resolve: reported by show and doctor */

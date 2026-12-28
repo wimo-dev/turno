@@ -189,6 +189,14 @@ export const DOCTOR_CHECKS = [
     fix: "Install Lightpanda with the command doctor prints (on macOS, brew install lightpanda-io/browser/lightpanda; on Linux, a curl of Lightpanda's nightly binary into ~/.local/bin), or run turno browser set <id> --engine chrome.",
   },
   {
+    id: "browser-webkit-not-ready",
+    source: BROWSER,
+    match: "WebKit is not ready:",
+    title: "WebKit is not ready",
+    why: "The WebKit engine needs an external driver, browser binary and system libraries.",
+    fix: "Follow the WebKit installation instructions, then run doctor again.",
+  },
+  {
     id: "browser-camoufox-not-found",
     source: BROWSER,
     match: "and the camoufox engine needs it for",

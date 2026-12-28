@@ -51,6 +51,34 @@ async function connect(cfg: McpConfig, engine: Engine, identity?: { id: string; 
 const text = (res: unknown) => ((res as { content: { text?: string }[] }).content ?? []).map((c) => c.text).join("\n");
 
 describe("engine refusals in the host", () => {
+  it("lists WebKit's supported tools and refuses other routes before resolving the driver", async () => {
+    const cfg = await config();
+    const engine = createEngine(cfg, { engine: "webkit" });
+    const client = await connect(cfg, engine);
+    try {
+      const names = new Set((await client.listTools()).tools.map((tool) => tool.name));
+      for (const tool of ["navigate", "snapshot", "click", "type", "read", "take_screenshot"])
+        expect(names.has(`browser_${tool}`)).toBe(true);
+      for (const tool of [
+        "browser_route_rewrite",
+        "browser_start_tracing",
+        "browser_login",
+        "browser_passkey_register",
+        "browser_request_human",
+      ]) {
+        expect(names.has(tool)).toBe(false);
+        const result = await client.callTool({ name: tool, arguments: {} });
+        expect(result.isError).toBe(true);
+        expect(text(result)).toContain("WebKit");
+      }
+      await expect(
+        engine.launch({ config: cfg, title: "test", clientInfo: { cwd: sb.home, clientName: "test" }, cliOptions: {} }),
+      ).rejects.toThrow(/WebKit.*persistent profile/);
+    } finally {
+      await client.close();
+    }
+  });
+
   it("refuses a stock tool before the browser launches", async () => {
     const engine = refusingEngine("browser_take_screenshot");
     const client = await connect(await config(), engine);

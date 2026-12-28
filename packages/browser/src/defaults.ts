@@ -139,9 +139,10 @@ const unavailable = <T>(value: T, because: string): Effective<T> => ({
 });
 
 /** Engines that run a profile of turno's (attach drives the user's own Chrome, read mode keeps no page). */
-const profileEngine = (engine: string) => engine !== "attach" && engine !== "lightpanda";
+const profileEngine = (engine: string) => engine !== "attach" && engine !== "lightpanda" && engine !== "webkit";
 
 function live(s: IdentitySettings | undefined, ctx: DefaultsContext, f: DefaultsFlags): Effective<boolean> {
+  if (ctx.engine === "webkit") return auto(false, "the WebKit engine has no live view");
   if (f.live !== undefined) return flag(f.live);
   const enabled = s?.live?.enabled;
   if (typeof enabled === "boolean") return file(enabled);
@@ -224,7 +225,7 @@ function health(s: IdentitySettings | undefined, ctx: DefaultsContext): Effectiv
 function record(s: IdentitySettings | undefined, ctx: DefaultsContext): EffectiveSettings["record"] {
   const r = s?.record;
   const none = !ctx.identity ? "no identity" : undefined;
-  const flows = r?.flows !== undefined ? file(r.flows) : none ? auto(false, none) : byDefault(true);
+  const flows = r?.flows !== undefined ? file(r.flows) : none ? auto(false, none) : byDefault(ctx.engine !== "webkit");
   // Attach mode could screenshot the user's own tabs; read mode renders nothing.
   const noPixels = !profileEngine(ctx.engine) ? `engine ${ctx.engine}` : undefined;
   const screenshots =

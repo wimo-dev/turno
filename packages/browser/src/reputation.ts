@@ -45,6 +45,7 @@ const ENGINES: Record<EngineId, true> = {
   lightpanda: true,
   attach: true,
   camoufox: true,
+  webkit: true,
 };
 
 /**

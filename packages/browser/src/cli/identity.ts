@@ -1007,6 +1007,7 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
       ]);
     if (settings.engine === "lightpanda") rows.push(["engine", "Lightpanda (read mode)"]);
     if (settings.engine === "camoufox") rows.push(["engine", "Camoufox (its own Firefox profile)"]);
+    if (settings.engine === "webkit") rows.push(["engine", "WebKit (ephemeral context)"]);
     if (settings.userAgent === "coherent")
       rows.push(["user agent", "the installed Chrome's own, checked at every launch (coherent)"]);
     if (settings.userAgent === "auto") rows.push(["user agent", "coherent in a headless Chrome (auto)"]);
@@ -1135,7 +1136,7 @@ export const SET_SYNOPSIS =
   "[--timezone <zone>] [--locale <tag>] [--languages <tag,...>] [--region <CC>] [--health-url <url>] [--health-text <text>] [--health-selector <css>] [--health off] [--no-health] " +
   "[--tabs-max <n>] [--tabs-popups close|keep] [--tabs-park <duration>] [--tabs-close <duration>] [--no-tabs] [--background-throttling true|false] [--settle <duration>] [--resources normal|low|auto] " +
   "[--block-trackers true|false] [--block-types image,media,font] [--block-patterns <host|glob>,...] [--no-block] [--cache] [--cache-max-size <size>] [--no-cache] [--humanize auto|off|light|full|adaptive] [--presence auto|visual|balanced|fast|off] [--color <palette>] [--notify true|false] [--last-click true|false] [--side-panel true|false] [--keep-session-cookies true|false] [--permissions <name>=grant@<site>|deny|ask|default,...] [--sharing session|tabs] [--tab-lock-wait <duration>] [--tab-lock-release <duration>] [--tab-lock-ended keep|close] " +
-  "[--engine chrome|lightpanda] [--attach auto|<dir>|<url>] [--record-flows true|false] [--record-traces true|false] [--record-screenshots true|false] [--record-max-size <size>] [--no-record] " +
+  "[--engine chrome|lightpanda|camoufox|webkit] [--attach auto|<dir>|<url>] [--record-flows true|false] [--record-traces true|false] [--record-screenshots true|false] [--record-max-size <size>] [--no-record] " +
   "[--act] [--act-sampling true|false] [--act-provider chat-completions] [--act-endpoint <url>] [--act-model <name>] [--act-key keychain:<item>] [--act-max-steps <n>] [--act-max-tokens <n>] [--act-timeout <duration>] [--no-act] " +
   "[--captcha-provider task-api] [--captcha-endpoint <url>] [--captcha-key keychain:<item>] [--captcha-timeout <duration>] [--no-captcha] [--live true|false|auto] [--live-wait <duration>] [--no-live] " +
   "[--user-agent coherent|auto|off] [--proxy [<scheme>://]<user>@<host>:<port>|-] [--proxy-server <url>|off] [--proxy-username <name|keychain:item>] [--proxy-password keychain:<item>] [--no-proxy] [--component-updates proxy|off] " +
@@ -1251,6 +1252,8 @@ Which engine runs this identity (all off by default):
   --engine camoufox               Camoufox (a Firefox build) with its own profile; needs
                                   Camoufox and playwright-core (${b} doctor says how); no
                                   captcha solving, and no picture in the live view
+  --engine webkit                 WebKit with an ephemeral context; start the server with
+                                  --isolated. Requires an external driver and browser
   --attach auto|<dir>|<url>       use the Chrome you have open instead of the identity's own:
                                   "auto" is your default Chrome profile, after you turn on
                                   chrome://inspect/#remote-debugging; Chrome asks you to allow
