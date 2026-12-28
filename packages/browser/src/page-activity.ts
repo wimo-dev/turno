@@ -147,7 +147,12 @@ export class PageActivity {
     void watch.top.then((cdp) => {
       if (!cdp) this.log("the person's input in this tab cannot be seen: its session failed");
     });
-    // A frame of another site gets its session as it commits a document, before anyone can click in it.
+    // A frame of another site gets its session as it commits a document: measured on the devbox,
+    // its listeners run 6 to 13 ms after the commit, and in the document already there. Nothing
+    // holds the frame until then, since patchright exposes neither its utility-world init scripts
+    // nor the child sessions it holds new targets on; a person cannot click a frame that has not
+    // painted yet. Do not count a window blur into a frame instead: a page script that moves the
+    // focus there fires the same blur (#975).
     page.on("framenavigated", (frame) => this.watchFrame(page, watch, frame));
     page.on("framedetached", (frame) => watch.frames.delete(frame));
     for (const frame of page.frames()) this.watchFrame(page, watch, frame);
