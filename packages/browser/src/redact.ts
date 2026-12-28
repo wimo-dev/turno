@@ -95,10 +95,17 @@ function escapeRegExp(v: string): string {
   return v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/** The text with each UTF-16 code unit that lacks its pair replaced by U+FFFD. */
+export function wellFormed(value: string): string {
+  return value.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD");
+}
+
 /** The forms a value takes in page text, request bodies and JSON. */
 export function variantsOf(value: string): string[] {
   const out = new Set([value]);
-  const uri = encodeURIComponent(value);
+  // A UTF-16 code unit without its pair has no percent form: encodeURIComponent throws on it, and
+  // a browser or URLSearchParams writes U+FFFD in its place. The percent forms follow them.
+  const uri = encodeURIComponent(wellFormed(value));
   out.add(uri);
   out.add(uri.replace(/%20/g, "+"));
   // URLSearchParams also escapes these, which encodeURIComponent leaves.

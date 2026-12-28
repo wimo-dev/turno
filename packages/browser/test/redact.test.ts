@@ -4,7 +4,7 @@ import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
 import { recordingReason } from "../src/login-tool.js";
 import type { Page } from "patchright-core";
-import { Redactor, VaultGuard, redactStream, variantsOf } from "../src/redact.js";
+import { Redactor, VaultGuard, redactStream, variantsOf, wellFormed } from "../src/redact.js";
 
 describe("the vault redactor", () => {
   it("hides a value as typed and as pages and tools encode it", () => {
@@ -22,6 +22,23 @@ describe("the vault redactor", () => {
     const out = r.text(text);
     for (const v of variantsOf(value)) expect(out).not.toContain(v);
     expect(out.match(/\[vault: github password\]/g)?.length).toBe(5);
+  });
+
+  it("masks a value that holds a UTF-16 code unit without its pair, in every form", () => {
+    const value = "Zq8Lw3\uD800Vn5Rt2Yp7K";
+    expect(() => variantsOf(value)).not.toThrow();
+    expect(wellFormed("a\uD800b\uDC00c\uD83D\uDE00")).toBe("a\uFFFDb\uFFFDc\uD83D\uDE00");
+    // The percent forms carry U+FFFD, as a browser writes them.
+    expect(variantsOf(value)).toContain(encodeURIComponent(wellFormed(value)));
+    const r = new Redactor();
+    r.add(value, "app token");
+    const out = r.text(
+      [value, JSON.stringify({ t: value }), `GET /?t=${encodeURIComponent(wellFormed(value))}`].join("\n"),
+    );
+    expect(out).not.toContain("Zq8Lw3");
+    const s = new Redactor();
+    expect(() => s.maskStream([value], "[masked]")).not.toThrow();
+    expect(s.text(`stored: ${value}`)).not.toContain("Zq8Lw3");
   });
 
   it("masks a credential parameter that starts with a vault value, and keeps a stand-in whole", () => {
