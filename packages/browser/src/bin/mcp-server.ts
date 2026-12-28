@@ -125,9 +125,9 @@ Input (wins over the identity's identity.json):
 
 Process lifetime:
   --orphan-guard <on|off>  clean up launched Chrome if the server dies (Linux and macOS),
-                           and limit core dumps for Chrome on both and the server on Linux.
-                           Off by default. Also TURNO_BROWSER_ORPHAN_GUARD=on. Linux needs
-                           prlimit. Windows beta uses the existing process cleanup.
+                           and limit Chrome core dumps on both. On Linux, prlimit also sets
+                           the server limit when available. Off by default. Also
+                           TURNO_BROWSER_ORPHAN_GUARD=on. Windows beta uses the existing cleanup.
 
 Results:
   --verify-flows <on|off>  on: check read-only steps once when a named or taught flow is

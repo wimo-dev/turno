@@ -295,8 +295,6 @@ function isEntry(): boolean {
 }
 
 export async function startCli(args: string[]): Promise<number> {
-  // Before the first command module loads, so it and everything it imports come from the cache.
-  enableCompileCache();
   const separator = args.indexOf("--");
   const ownArgs = separator < 0 ? args : args.slice(0, separator);
   if (
@@ -319,6 +317,8 @@ export async function startCli(args: string[]): Promise<number> {
 }
 
 if (isEntry()) {
+  // Before the first command module loads, so it and everything it imports come from the cache.
+  enableCompileCache();
   startCli(process.argv.slice(2)).then(
     (code) => {
       process.exitCode = code;

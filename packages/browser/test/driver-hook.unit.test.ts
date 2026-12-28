@@ -259,6 +259,9 @@ describe("where the hook goes", () => {
   it("runs in the CLI before main", () => {
     const main = readFileSync(join(here, "..", "src", "cli", "main.ts"), "utf8");
     const block = main.slice(main.indexOf("export async function startCli("));
+    const entry = block.indexOf("if (isEntry()) {");
+    expect(block.indexOf("enableCompileCache();")).toBeGreaterThan(entry);
+    expect(block.indexOf("enableCompileCache();")).toBeLessThan(block.indexOf("startCli(process.argv.slice(2))"));
     expect(block.indexOf("installDriverHook(")).toBeGreaterThan(-1);
     expect(block.indexOf("installDriverHook(")).toBeLessThan(block.indexOf("return main(args)"));
     expect(

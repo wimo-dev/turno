@@ -46,5 +46,7 @@ export function limitServerCoreDumps(env: NodeJS.ProcessEnv): void {
     stdio: "ignore",
     timeout: 5_000,
   });
-  if (result.status !== 0) throw new Error("prlimit could not set the core limit for --orphan-guard");
+  if (result.status === 0) return;
+  const reason = (result.error as NodeJS.ErrnoException | undefined)?.code ?? result.signal ?? `exit ${result.status}`;
+  process.stderr.write(`--orphan-guard: prlimit failed (${reason}). The server core limit was not set.\n`);
 }
