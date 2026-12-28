@@ -121,6 +121,7 @@ export class CdpMux {
   /** Sessions a client owned and left, with that client, until Chrome confirms they ended. */
   private readonly left = new Map<string, Client>();
   private readonly pending = new Map<number, { resolve(r: CdpMessage): void }>();
+  private readonly timedOutAttaches = new Set<number>();
   private readonly clients = new Set<Client>();
   private nextId = FIRST_OWN_ID;
   private closed = false;
@@ -141,6 +142,7 @@ export class CdpMux {
       for (const client of [...this.clients]) this.drop(client, "chrome_closed");
       for (const p of this.pending.values()) p.resolve({ error: { code: -32000, message: "the pipe closed" } });
       this.pending.clear();
+      this.timedOutAttaches.clear();
       this.left.clear();
       onclose?.(reason);
     };
@@ -209,8 +211,22 @@ export class CdpMux {
     if (this.closed) return Promise.resolve({ error: { code: -32000, message: "the pipe closed" } });
     const id = this.nextId--;
     return new Promise((resolve) => {
-      this.pending.set(id, { resolve });
-      this.send({ id, method, ...(params ? { params } : {}) });
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        if (method === "Target.attachToBrowserTarget") this.timedOutAttaches.add(id);
+        resolve({ error: { code: -32000, message: "Chrome did not answer." } });
+      }, 2_000).unref();
+      const finish = (reply: CdpMessage) => {
+        clearTimeout(timer);
+        resolve(reply);
+      };
+      this.pending.set(id, { resolve: finish });
+      try {
+        this.send({ id, method, ...(params ? { params } : {}) });
+      } catch {
+        this.pending.delete(id);
+        finish({ error: { code: -32000, message: "Chrome is unavailable." } });
+      }
     });
   }
 
@@ -262,6 +278,12 @@ export class CdpMux {
         own.resolve(message);
         return;
       }
+      if (this.timedOutAttaches.delete(message.id)) {
+        const sessionId = message.result?.sessionId;
+        if (!message.error && typeof sessionId === "string")
+          void this.request("Target.detachFromTarget", { sessionId });
+      }
+      if (message.id <= FIRST_OWN_ID) return;
     }
     if (message.sessionId !== undefined) {
       const client = this.owners.get(message.sessionId);

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type CdpMessage, CdpMux, type CdpTransport } from "../src/cdp-mux.js";
 
 /** A pipe transport with Patchright's connection on it, and Chrome played by the test. */
@@ -31,6 +31,31 @@ async function attached(f: ReturnType<typeof fake>, mux: CdpMux) {
 }
 
 describe("cdp-mux", () => {
+  it("detaches a browser session once when Chrome confirms after the attach timed out", async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fake();
+      const mux = CdpMux.install(f.transport);
+      const attaching = mux.attach(vi.fn(), vi.fn());
+      const rejected = expect(attaching).rejects.toThrow("Chrome did not answer.");
+      const reply = { id: f.sent[0]?.id, result: { sessionId: "late" } };
+      setTimeout(() => f.chrome(reply), 2_100);
+      await vi.advanceTimersByTimeAsync(2_000);
+      await rejected;
+      expect(f.sent).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(100);
+      f.chrome(reply);
+      expect(f.sent).toEqual([
+        { id: expect.any(Number), method: "Target.attachToBrowserTarget" },
+        { id: expect.any(Number), method: "Target.detachFromTarget", params: { sessionId: "late" } },
+      ]);
+      expect(mux.clientCount).toBe(0);
+      expect(f.patchright).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("opens a browser session with an id Patchright never uses, and keeps its reply from Patchright", async () => {
     const f = fake();
     const mux = CdpMux.install(f.transport);
