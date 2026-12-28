@@ -28,6 +28,10 @@ adds checks to the role queries of its injected script, following roleSelectorEn
 roleUtils.ts and pseudoContent.ts of Flashwright (commit
 af826c536d4b4cb6447242da65164506e9d1acfd). The file's license notices are not changed.
 
+With --stable-refs on, turno-browser modifies, in memory as it loads, the same file:
+packages/browser/src/driver-patches/stable-refs.ts changes how its injected script gives and
+finds snapshot refs. The file's license notices are not changed.
+
 Third-party npm dependencies are installed from the registry with their own
 licenses; THIRD_PARTY_NOTICES.md lists them.
 

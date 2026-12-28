@@ -88,6 +88,7 @@ driver, in memory, as turno-browser's own programs load it: `turno-browser-mcp` 
 | Patch | Turn it on | What it changes |
 |---|---|---|
 | `role-prefilter` | `--role-prefilter on`, or `TURNO_BROWSER_ROLE_PREFILTER=on` | role queries with a name (`getByRole`, `role=` selectors) skip the elements whose names cannot match before computing those names |
+| `stable-refs` | `--stable-refs on`, or `TURNO_BROWSER_STABLE_REFS=on` | a snapshot element keeps its ref while it stays in its document, also when its name changes, and a ref from an earlier snapshot still finds its element |
 
 ```sh
 # one server
@@ -108,6 +109,22 @@ get the full lookup, since a closed shadow tree's style sheets cannot be read. A
 extension can add such text with a style sheet of its own, which the page does not list (a
 `<style>` element it puts in the page is listed): a query whose name includes text added that
 way can miss the element. That is why it stays off until you turn it on.
+
+Without `stable-refs`, an element keeps its ref from one snapshot to the next only while its role
+and name stay the same: a counter or a button whose text changes gets a new ref, and only the
+refs of the last snapshot work, so after a snapshot of part of the page a ref read earlier finds
+nothing. With it, an element keeps its ref for as long as it is in its document, and a ref from
+any earlier snapshot of that document finds it; a new role still gives it a new ref, and the ref
+of an element that left the page, or moved into another document, finds nothing. A frame's
+numbers also go on from one page to the next (a reload, a navigation of the page or of a frame),
+where the driver would start again from `e1`: a ref from an earlier page never finds an element
+of the page that replaced it. That holds within a tab while the server runs: each tab numbers its
+own refs, and a server that starts again, also one that attaches to a browser still running,
+numbers from `e1` again. The changes after an action are
+smaller, since a renamed element is one changed line instead of a removed and an added one. A
+ref names the element, not what it says: a button that said Follow and now says Unfollow has the
+same ref, so read the snapshot after an action before acting on that element again. That is why
+it stays off until you turn it on.
 
 ## Read mode (Lightpanda)
 

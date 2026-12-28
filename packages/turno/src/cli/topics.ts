@@ -94,6 +94,10 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         'a JSON object of parameters for a flow exported as a Playwright test, read when the test runs; a sensitive one takes a store reference such as {"pin":"keychain:work-pin"}',
       ],
       [
+        "TURNO_BROWSER_STABLE_REFS",
+        "on: a snapshot element keeps its ref while it stays in its document, also when its name changes, and a ref from an earlier snapshot still finds its element; a new role gives a new ref, and within a tab, while the server runs, a frame never gives a ref twice (default: off; turno-browser-mcp --stable-refs wins)",
+      ],
+      [
         "TURNO_BROWSER_PAGE_SCRIPTS",
         "on: turno-browser also lists browser_evaluate_page, which runs a function in the page's own context, where its globals and functions are (default: off; an identity with consent lists it too)",
       ],
