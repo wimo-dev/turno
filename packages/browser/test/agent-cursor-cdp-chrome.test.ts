@@ -60,6 +60,7 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
     const cursor = new BrowserDrawnCursor({
       title: "claude-code",
       light: true,
+      notch: true,
       palette: ["#0B7A5E", "#2EA8C9", "#8FD66A"],
     });
     const plain = await page.screenshot();
@@ -75,7 +76,8 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
         only: p.shell.classList.contains("only"),
         on: p.shell.classList.contains("on"),
         colors: [1, 2, 3].map((i) => p.halo.style.getPropertyValue(`--l${i}`)),
-        badge: getComputedStyle(p.badge).display,
+        badge: p.notch.words,
+        orb: p.notch.solo,
         arrows: getComputedStyle(p.layer).display,
       };
     });
@@ -84,7 +86,8 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
       only: true,
       on: true,
       colors: ["#0B7A5E", "#2EA8C9", "#8FD66A"],
-      badge: "none",
+      badge: "",
+      orb: true,
       arrows: "none",
     });
     const hidden = await cursor.hiddenDuring(page, () => page.screenshot());
@@ -99,6 +102,7 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
     const cursor = new BrowserDrawnCursor({
       title: "claude-code",
       light: true,
+      notch: true,
       palette: ["#0B7A5E", "#2EA8C9", "#8FD66A"],
     });
     const read = () =>
@@ -106,7 +110,7 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
         const p = (window as unknown as Record<string, any>).__turnoAgentCursor;
         await Promise.all(p.halo.getAnimations().map((a: Animation) => a.finished));
         return {
-          badge: getComputedStyle(p.badge).display === "none" ? "" : p.badgeText.textContent,
+          badge: p.notch.solo ? "" : p.notch.words,
           colors: [1, 2, 3].map((i) => p.halo.style.getPropertyValue(`--l${i}`)),
           shown: getComputedStyle(p.halo).opacity,
           turning: p.turn?.playState === "running",
@@ -114,25 +118,25 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
       });
     // A step waits for the person on a page the agent has not worked in yet: it gets the light.
     await cursor.setPaused([page], true, { kind: "step", page });
-    expect(await read()).toEqual({ badge: "your turn", colors: Array(3).fill("#F5B93A"), shown: "1", turning: false });
+    expect(await read()).toEqual({ badge: "Your turn", colors: Array(3).fill("#F5B93A"), shown: "1", turning: false });
     await cursor.setPaused([page], false);
-    // The person takes the controls: a faint sun, still, and the badge says so.
+    // The person takes the controls: a faint sun, still, and the notch says so.
     await cursor.setPaused([page], true);
     expect(await read()).toEqual({
-      badge: "you have the controls",
+      badge: "You have the controls · The agent waits until you hand it back.",
       colors: Array(3).fill("#F5B93A"),
       shown: "0.45",
       turning: false,
     });
     await cursor.setPaused([page], false);
-    // With reduced motion the step's light arrives with no flash: the still sun and the badge.
+    // With reduced motion the step's light arrives with no flash: the still sun and the notch.
     await page.emulateMedia({ reducedMotion: "reduce" });
     await cursor.setPaused([page], true, { kind: "step", page });
     const still = await page.evaluate(() => {
       const p = (window as unknown as Record<string, any>).__turnoAgentCursor;
-      return { animations: p.halo.getAnimations().length, badge: p.badgeText.textContent };
+      return { animations: p.halo.getAnimations().length, badge: p.notch.words };
     });
-    expect(still).toEqual({ animations: 0, badge: "your turn" });
+    expect(still).toEqual({ animations: 0, badge: "Your turn" });
     await cursor.setPaused([page], false);
     await page.close();
   });
@@ -143,13 +147,14 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
     const cursor = new BrowserDrawnCursor({
       title: "claude-code",
       light: true,
+      notch: true,
       palette: ["#0B7A5E", "#2EA8C9", "#8FD66A"],
     });
     const read = () =>
       page.evaluate(() => {
         const p = (window as unknown as Record<string, any>).__turnoAgentCursor;
         return {
-          badge: getComputedStyle(p.badge).display === "none" ? "" : p.badgeText.textContent,
+          badge: p.notch.solo ? "" : p.notch.words,
           colors: [1, 2, 3].map((i) => p.halo.style.getPropertyValue(`--l${i}`)),
           pulse: p.halo
             .getAnimations()
@@ -162,18 +167,18 @@ describe.skipIf(reason)(`the browser-drawn cursor with a real Chrome${reason ? `
     await cursor.end(page, "s1");
     await cursor.setStuck("s1");
     expect(await read()).toEqual({
-      badge: "looks stuck",
+      badge: "Looks stuck",
       colors: Array(3).fill("#D23C3C"),
       pulse: ["breathe"],
       turning: false,
     });
-    // A call of that session works: the light goes back to the agent's, and the badge away.
+    // A call of that session works: the light goes back to the agent's, and the notch back to the bare orb.
     await cursor.setStuck(undefined);
     expect((await read()).badge).toBe("");
-    // With reduced motion the red edge stands still, and the badge stays.
+    // With reduced motion the red edge stands still, and the notch stays.
     await page.emulateMedia({ reducedMotion: "reduce" });
     await cursor.setStuck("s1");
-    expect(await read()).toEqual({ badge: "looks stuck", colors: Array(3).fill("#D23C3C"), pulse: [], turning: false });
+    expect(await read()).toEqual({ badge: "Looks stuck", colors: Array(3).fill("#D23C3C"), pulse: [], turning: false });
     await page.close();
   });
 

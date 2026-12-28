@@ -20,6 +20,13 @@
  * When an action arrives, a short line of light runs in reading order over the blocks in view
  * before its target and lands on it (`stroke`); what comes after the target is never drawn.
  * It animates opacity and transform alone.
+ *
+ * With `notch` (presence `visual` and `balanced`) a notch says whose turn it is in place of the
+ * badge: one element that hangs from the top edge and changes shape with the state. It sits where
+ * it covers the fewest things the page lets a person press, as near the middle as it gets, and
+ * slides beside the current target when that is under it. Where the whole top band is pressable, a
+ * notch wider than its orb hangs from the bottom edge instead. Without it, nothing of the notch is
+ * built: no element, no style, no listener.
  */
 
 /** A rectangle in viewport CSS pixels. */
@@ -42,14 +49,70 @@ export interface OverlayText {
   stuck: string;
 }
 
+/** The notch's words, in the person's language (`ui-strings.ts`). */
+export interface NotchText {
+  /** No call runs, and one ended a moment ago. */
+  thinking: string;
+  /** What a call does (`OverlayDoing`). */
+  opening: string;
+  back: string;
+  forward: string;
+  reading: string;
+  clicking: string;
+  typing: string;
+  signingIn: string;
+  neverSees: string;
+  neverSeesPasskey: string;
+  /** The person has the browser: their own pause, or their input while the agent worked. */
+  paused: string;
+  /** The server's rule for handing it back: `{s}` seconds after their last input, or when they hand it back. */
+  goesOn: string;
+  waits: string;
+  /** A step waits for the person, by its kind; after a last click, when the agent goes on. */
+  turns: Record<OverlayTurn["kind"], string>;
+  clickHint: string;
+  /** The session's same call on the same target failed again and again (`live-timeline.ts`); `{n}`: how many times. */
+  stuck: string;
+  stuckWhy: string;
+  /** A flow being recorded; the run that ended (`{s}`: its seconds); `{n}` steps, or one. */
+  recording: string;
+  done: string;
+  seconds: string;
+  steps: string;
+  oneStep: string;
+}
+
+/** The step a pause is for (`HumanCue`): its kind and what it asks, redacted and clipped by the host. */
+export interface OverlayTurn {
+  kind: "step" | "last-click" | "passkey" | "captcha";
+  text: string;
+}
+
+/**
+ * What a call does, as the notch says it: opening a page (`object`: its host), going back or
+ * forward, reading the page, clicking or typing into an element (`object`: its name, as the agent
+ * described it), or signing in from the vault, whose values the agent never gets (`object`:
+ * "passkey" for a passkey).
+ */
+export interface OverlayDoing {
+  kind: "open" | "back" | "forward" | "read" | "click" | "type" | "login";
+  object: string;
+}
+
 /** One instruction for the overlay. `key` names a cursor (one per agent session). */
 export type OverlayCommand =
   | { op: "text"; text: OverlayText }
+  /**
+   * The notch in place of the badge, and its words: a batch of a cursor that has it starts with
+   * this in place of `text`.
+   */
+  | { op: "notch"; text: NotchText }
   /** The identity's palette (`presence.ts`): the edge light's three colors. */
   | { op: "light"; colors: readonly [string, string, string] }
-  /** The light alone, with no arrow, badge or marks (`presence: balanced`, where Chrome draws the marks). */
+  /** The light alone, with no arrow, badge or marks (`presence: balanced`, where Chrome draws the marks); the notch keeps its orb. */
   | { op: "only"; on: boolean }
-  | { op: "actor"; key: string; label: string; name: string; color: string }
+  /** `identity`: the identity the browser is, which the notch names (sent with the notch only). */
+  | { op: "actor"; key: string; label: string; name: string; color: string; identity?: string }
   | { op: "move"; key: string; x: number; y: number; ms: number }
   /**
    * `kind`: the action the element is the target of; the Chrome-drawn cursor colors its box by it.
@@ -64,13 +127,24 @@ export type OverlayCommand =
   | { op: "ripple"; key: string; x: number; y: number }
   | { op: "typing"; key: string; box: OverlayBox | null }
   /** `failed`: the call that ended failed (the Chrome-drawn cursor shows its box in red a moment). */
-  | { op: "busy"; key: string; on: boolean; failed?: boolean }
-  /** How many other sessions have a call in flight on this browser, on any page: the badge's "+N". */
+  | { op: "busy"; key: string; on: boolean; failed?: boolean; doing?: OverlayDoing }
+  /** How many other sessions have a call in flight on this browser, on any page: the badge's or the notch's "+N". */
   | { op: "others"; n: number }
-  /** The browser waits for the person: `yours` for a step that needs them, else they took the controls. */
-  | { op: "paused"; on: boolean; yours?: boolean }
-  /** The batch's session looks stuck: red, still, pulsing slowly, until one of its calls works. */
-  | { op: "stuck"; on: boolean }
+  /**
+   * The browser waits for the person: `yours` for a step that needs them, else they took the
+   * controls. For the notch, `turn`: the step it is for; `idleMs`: it hands back that long after
+   * the person's last input.
+   */
+  | { op: "paused"; on: boolean; yours?: boolean; turn?: OverlayTurn; idleMs?: number }
+  /**
+   * The batch's session looks stuck: red, still, pulsing slowly, until one of its calls works. For
+   * the notch, `why`: the call's target and how many times it failed in a row, as the timeline names them.
+   */
+  | { op: "stuck"; on: boolean; why?: { target: string; count: number } }
+  /** For the notch, the session's run so far: the calls it made and how long since the first began. */
+  | { op: "run"; steps: number; ms: number }
+  /** For the notch, the session records a flow (`steps` kept so far), or does not. */
+  | { op: "rec"; steps?: number }
   | { op: "visible"; on: boolean }
   | { op: "remove" };
 
@@ -92,7 +166,13 @@ export interface OverlayReport {
     stuck: boolean;
     /** No call runs, and one ended a moment ago: the agent is thinking. */
     thinking: boolean;
+    /** What the badge says; with the notch, what the notch says, its parts joined with " · " ("" for the bare orb). */
     badge: string;
+    /**
+     * Where the notch is, with one: `left` and `width` in CSS pixels where it settles (it slides
+     * there), `low` when it hangs from the bottom edge, `solo` when it is the bare orb.
+     */
+    notch?: { left: number; width: number; low: boolean; solo: boolean };
     /** The edge light's colors now, and whether it turns. */
     light: string[];
     turning: boolean;
@@ -124,6 +204,32 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     y: number;
     moves: number;
   };
+  type Notch = {
+    /** The notch, its body (sized to what it says) and what it says now. */
+    el: HTMLElement;
+    body: HTMLElement;
+    text: NotchText;
+    words: string;
+    /** What the notch was built for last: it is built again only when that changes. */
+    drawn: string;
+    identity: string;
+    /** Its size, the offset from the middle it settles at (`home`, found at width `homeW`), its center. */
+    nw: number;
+    nh: number;
+    home: number;
+    homeW: number;
+    /** Whether the notch was the bare orb when its place was looked for. */
+    homeSolo: boolean;
+    cx: number;
+    low: boolean;
+    solo: boolean;
+    /** The current target: the notch slides beside it. */
+    avoid?: OverlayBox;
+    /** The cursor whose ring marks `avoid`: the notch comes back as that ring goes. */
+    avoidBy?: string;
+    /** The countdown of the ring while the person has the controls: it starts again on their input. */
+    count?: Animation;
+  };
   type Parts = {
     doc: Document;
     host: HTMLElement;
@@ -136,12 +242,16 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     lightOnly: boolean;
     badge: HTMLElement;
     badgeText: HTMLElement;
+    /** The notch in place of the badge (the `notch` command): built only then. */
+    notch?: Notch;
     layer: HTMLElement;
     cursors: Map<string, Cursor>;
     rings: Map<string, HTMLElement>;
     typing: Map<string, HTMLElement>;
     timers: Map<string, number>;
     busy: Set<string>;
+    /** What each session's call in flight does, when the notch can say it. */
+    doing: Map<string, OverlayDoing>;
     /** The sessions whose call ended a moment ago, until one starts or a while passes. */
     thinking: Set<string>;
     /** The other sessions at work on this browser's other pages (`others`). */
@@ -149,7 +259,14 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     lastBusy: string;
     paused: boolean;
     yours: boolean;
+    step?: OverlayTurn;
+    idleMs?: number;
     stuck: boolean;
+    why?: { target: string; count: number };
+    run?: { steps: number; ms: number };
+    /** The run ended a moment ago, and the notch says so until it rests. */
+    done: boolean;
+    rec?: number;
     visible: boolean;
     reduced: boolean;
     text: OverlayText;
@@ -221,6 +338,59 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       .dot,.typing i{animation:none}
       .ripple{animation-duration:.01s}
     }`;
+  // The notch's own rules, adopted only with the notch: without it the shadow root holds the badge's alone.
+  const NOTCH_CSS = `
+    .notch{--dx:0px;--rim:var(--l1);position:fixed;top:0;left:50%;opacity:0;transform:translate(calc(-50% + var(--dx)),-100%);visibility:hidden;transition:transform .5s cubic-bezier(.3,.8,.2,1),opacity .3s ease,visibility 0s linear .3s;filter:drop-shadow(0 6px 14px color-mix(in srgb,var(--rim) 50%,transparent))}
+    .nb{position:relative;overflow:hidden;width:34px;height:30px;border-radius:0 0 15px 15px;background:#0b0b12;color:#fff;transition:width .5s cubic-bezier(.34,1.36,.44,1),height .5s cubic-bezier(.34,1.36,.44,1)}
+    .nc{position:absolute;left:0;top:0;display:flex;flex-direction:column;gap:6px;width:max-content;padding:7px 12px 8px 9px}
+    .solo .nc{padding:7px 9px}
+    .nr{display:flex;align-items:center;gap:8px;min-height:16px;white-space:nowrap}
+    .nr em{font-style:normal;font-weight:500;opacity:.62;max-width:220px;overflow:hidden;text-overflow:ellipsis}
+    .ns{max-width:250px;margin:-2px 0 0 24px;white-space:normal;font-weight:400;font-size:11px;line-height:1.35;opacity:.72}
+    .rim{position:absolute;left:8px;right:8px;bottom:0;height:2px;border-radius:2px;overflow:hidden}
+    .rim::before{content:"";position:absolute;top:0;bottom:0;left:0;width:200%;background:linear-gradient(90deg,var(--l1),var(--l2),var(--l3),var(--l1),var(--l2),var(--l3),var(--l1))}
+    .on .notch:not(.solo) .rim::before{animation:rim 3.2s linear infinite}
+    .orb{display:block;flex:none;width:16px;height:16px;border-radius:50%;background:radial-gradient(circle at 30% 24%,rgba(255,255,255,.96) 0,rgba(255,255,255,.5) 13%,transparent 44%),conic-gradient(from 205deg,var(--l2),var(--l1) 36%,var(--l3) 70%,var(--l2))}
+    .two{display:inline-flex}
+    .two .orb+.orb{margin-left:-5px;box-shadow:0 0 0 1.5px #0b0b12;filter:hue-rotate(150deg)}
+    .dots{display:inline-flex;gap:3px}
+    .dots i{width:4px;height:4px;border-radius:50%;background:currentColor;animation:dot 1.2s ease-in-out infinite}
+    .dots i:nth-child(2){animation-delay:.15s}
+    .dots i:nth-child(3){animation-delay:.3s}
+    .count{display:block;flex:none;width:16px;height:16px;transform:rotate(-90deg);fill:none;stroke-width:2.4}
+    .count .bg{stroke:rgba(255,255,255,.2)}
+    .count .fg{stroke:#F5B93A;stroke-linecap:round;stroke-dasharray:38}
+    .bars{display:inline-flex;flex-direction:column;gap:2.5px;width:14px}
+    .bars i{height:2px;border-radius:2px;background:linear-gradient(90deg,var(--l1),var(--l2),var(--l3));transform-origin:left;animation:bar 1.1s ease-in-out infinite}
+    .bars i:nth-child(2){animation-delay:.14s}
+    .bars i:nth-child(3){animation-delay:.28s}
+    .caret{width:1.5px;height:12px;background:currentColor;animation:caret .8s steps(2) infinite}
+    .line{position:relative;width:46px;height:3px;border-radius:3px;background:rgba(255,255,255,.2);overflow:hidden}
+    .line::after{content:"";position:absolute;inset:0;width:40%;border-radius:3px;background:linear-gradient(90deg,var(--l1),var(--l2),var(--l3));animation:run 1.3s ease-in-out infinite}
+    .lock{display:block;flex:none;width:14px;height:14px}
+    .check{display:block;flex:none;width:16px;height:16px;color:#7CE0A3;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+    .low{top:auto;bottom:0;transform:translate(calc(-50% + var(--dx)),100%)}
+    .low .nb{border-radius:15px 15px 0 0}
+    .low .rim{top:0;bottom:auto}
+    .on .notch,.done .notch{opacity:1;transform:translate(calc(-50% + var(--dx)),0);visibility:inherit;transition-delay:0s}
+    .rd{display:block;flex:none;width:10px;height:10px;margin:3px;border-radius:50%;background:#FF4D4D;animation:caret 1.6s steps(2) infinite}
+    .paused .notch{--rim:#F5B93A}
+    .paused .nr b{color:#F5B93A}
+    .paused .rim::before{background:#F5B93A;animation:none}
+    .paused .orb{background:radial-gradient(circle at 30% 24%,rgba(255,255,255,.96) 0,rgba(255,255,255,.5) 13%,transparent 44%),conic-gradient(from 205deg,#ffd87a,#F5B93A 40%,#f08a24 72%,#ffd87a)}
+    .stuck .notch{--rim:#D23C3C}
+    .stuck .nr b{color:#ff8a7c}
+    .stuck .rim::before{background:#D23C3C;animation:none}
+    .stuck .rim{animation:breathe 1.9s ease-in-out infinite}
+    @keyframes rim{to{transform:translateX(-50%)}}
+    @keyframes dot{0%,60%,100%{opacity:.25;transform:none}30%{opacity:1;transform:translateY(-2px)}}
+    @keyframes bar{0%,100%{transform:scaleX(.15);opacity:.4}50%{transform:scaleX(1);opacity:1}}
+    @keyframes caret{50%{opacity:0}}
+    @keyframes run{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+    @media (prefers-reduced-motion: reduce){
+      .notch,.nb{transition:none;animation:none}
+      .notch *,.rim::before,.line::after{animation:none!important}
+    }`;
 
   const build = (): Parts => {
     const host = document.createElement("turno-agent-cursor");
@@ -287,12 +457,14 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       typing: new Map(),
       timers: new Map(),
       busy: new Set(),
+      doing: new Map(),
       thinking: new Set(),
       others: 0,
       lastBusy: "",
       paused: false,
       yours: false,
       stuck: false,
+      done: false,
       visible: true,
       reduced,
       strokes: 0,
@@ -300,6 +472,19 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       // Every batch from the host starts with the words (`text`).
       text: { working: "", workingAs: "", paused: "", yourTurn: "", stuck: "" },
     };
+  };
+
+  /** Adds a sheet of rules to the shadow root, as `build` does. */
+  const adopt = (root: ShadowRoot, css: string) => {
+    try {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(css);
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+    } catch {
+      const style = document.createElement("style");
+      style.textContent = css;
+      root.append(style);
+    }
   };
 
   let p = w[GLOBAL];
@@ -327,7 +512,15 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
   const showRing = (key: string, r: HTMLElement) => {
     r.classList.remove("wait");
     r.classList.add("show");
-    later(`ring:${key}`, 1600, () => r.classList.remove("show"));
+    later(`ring:${key}`, 1600, () => {
+      r.classList.remove("show");
+      // The notch comes back to its place, unless another target has it beside that one since.
+      const n = parts.notch;
+      if (n?.avoid && n.avoidBy === key) {
+        n.avoid = undefined;
+        place(n);
+      }
+    });
   };
 
   const cursorFor = (key: string): Cursor => {
@@ -567,6 +760,207 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     requestIdleCallback(scan, { timeout: SLICE_EVERY });
   };
 
+  // What a person can press: the notch keeps off these where it can.
+  const PRESSABLE =
+    "a[href],button,input,textarea,select,summary,label,[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[role=checkbox],[role=switch],[onclick],[contenteditable=''],[contenteditable=true]";
+  // The places tried along an edge, from the middle out.
+  const SPOTS = [0.5, 0.56, 0.44, 0.62, 0.38, 0.68, 0.32, 0.74, 0.26, 0.8, 0.2, 0.86, 0.14];
+  /**
+   * Where along one edge (`ys`: the rows it would cover) the notch covers the fewest pressable
+   * things, nearest the middle first; `at` is the offset of its center from the middle.
+   */
+  const spot = (n: Notch, ys: number[]) => {
+    const vw = window.innerWidth;
+    const half = Math.min(n.nw, vw - 24) / 2;
+    let best = { at: 0, hits: Number.POSITIVE_INFINITY };
+    for (const f of SPOTS) {
+      const cx = Math.max(half + 12, Math.min(vw - half - 12, vw * f));
+      let hits = 0;
+      for (const k of [-1, -0.5, 0, 0.5, 1])
+        for (const y of ys) {
+          // The layer takes no pointer, so the hit test sees the page under it.
+          const e = document.elementFromPoint(Math.max(1, Math.min(vw - 1, cx + k * half)), y);
+          if (e?.closest(PRESSABLE)) hits++;
+        }
+      if (hits < best.hits) best = { at: Math.round(cx - vw / 2), hits };
+      if (hits === 0) break;
+    }
+    return best;
+  };
+  /** Whether the notch shows: its place is looked for only then. */
+  const shown = () => parts.shell.classList.contains("on");
+  /** Looks for the notch's place: along the top, or the bottom when a wide notch covers less there. */
+  const findHome = (n: Notch) => {
+    n.homeW = n.nw;
+    n.homeSolo = n.solo;
+    const h = n.nh;
+    const top = spot(n, [3, h / 2, h - 3]);
+    const vh = window.innerHeight;
+    const bottom = top.hits > 0 && !n.solo ? spot(n, [vh - 3, vh - h / 2, vh - h + 3]) : undefined;
+    n.low = bottom !== undefined && bottom.hits < top.hits;
+    n.home = (n.low ? bottom : top)!.at;
+  };
+  /** Puts the notch at its place, or beside the current target when that is under it. */
+  const place = (n: Notch) => {
+    const vw = window.innerWidth;
+    const half = n.nw / 2;
+    let cx = vw / 2 + n.home;
+    const a = n.avoid;
+    const edge = a && (n.low ? a.y + a.height > window.innerHeight - n.nh - 10 : a.y < n.nh + 10);
+    if (a && edge && a.x < cx + half + 12 && a.x + a.width > cx - half - 12) {
+      const right = a.x + a.width + 16 + half;
+      const left = a.x - 16 - half;
+      if (right + half <= vw) cx = right;
+      else if (left - half >= 0) cx = left;
+    }
+    n.cx = cx;
+    n.el.classList.toggle("low", n.low);
+    n.el.style.setProperty("--dx", `${Math.round(cx - vw / 2)}px`);
+  };
+  const el = (tag: string, cls = "", text = "") => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text) e.textContent = text;
+    return e;
+  };
+  /** A padlock, drawn as an SVG in the notch's color. */
+  const lock = () => {
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("class", "lock");
+    svg.setAttribute("viewBox", "0 0 14 14");
+    const body = document.createElementNS(NS, "rect");
+    for (const [k, v] of Object.entries({ x: "2.5", y: "6", width: "9", height: "6.5", rx: "1.6" }))
+      body.setAttribute(k, v);
+    body.setAttribute("fill", "currentColor");
+    const bow = document.createElementNS(NS, "path");
+    bow.setAttribute("d", "M4.5 6V4.4a2.5 2.5 0 0 1 5 0V6");
+    bow.setAttribute("fill", "none");
+    bow.setAttribute("stroke", "currentColor");
+    bow.setAttribute("stroke-width", "1.5");
+    svg.append(body, bow);
+    return svg;
+  };
+  /** The check mark a run that ended leads with. */
+  const check = () => {
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("class", "check");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    const mark = document.createElementNS(NS, "path");
+    for (const [k, v] of Object.entries({ d: "M3.5 8.5l3 3 6-7", fill: "none", stroke: "currentColor" }))
+      mark.setAttribute(k, v);
+    svg.append(mark);
+    return svg;
+  };
+  /** The ring that empties over `ms`, the time the server waits after the person's last input. */
+  const countdown = (n: Notch, ms: number) => {
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("class", "count");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    for (const cls of ["bg", "fg"]) {
+      const c = document.createElementNS(NS, "circle");
+      for (const [k, v] of Object.entries({ class: cls, cx: "8", cy: "8", r: "6" })) c.setAttribute(k, v);
+      svg.append(c);
+    }
+    // With reduced motion it stays full.
+    if (!parts.reduced)
+      n.count = svg.lastElementChild?.animate([{ strokeDashoffset: "0" }, { strokeDashoffset: "38" }], {
+        duration: ms,
+        fill: "forwards",
+      });
+    return svg;
+  };
+  const orbs = (n: number) => {
+    if (n < 2) return el("span", "orb");
+    const two = el("span", "two");
+    two.append(el("span", "orb"), el("span", "orb"));
+    return two;
+  };
+  /**
+   * Builds what the notch says, when that changed, and sizes it to fit. `lead`: the orb, or two
+   * with another agent at work; `main` and `rest` its words; `tail` a sign after them.
+   */
+  const notch = (
+    n: Notch,
+    v: {
+      solo: boolean;
+      n: number;
+      lock?: boolean;
+      main: string;
+      rest: string;
+      tail?: "dots" | "bars" | "caret" | "line";
+      /** A line under the words; `ring`: the countdown's length, in place of the orb. */
+      sub?: string;
+      ring?: number;
+      /** A flow is being recorded: a red dot in place of the orb. `check`: a run ended. */
+      rec?: boolean;
+      check?: boolean;
+    },
+  ) => {
+    const sig = JSON.stringify(v);
+    n.solo = v.solo;
+    if (sig !== n.drawn) {
+      n.drawn = sig;
+      n.words = [v.main, v.rest, v.sub].filter(Boolean).join(" · ");
+      n.el.classList.toggle("solo", v.solo);
+      const c = el("div", "nc");
+      const row = el("div", "nr");
+      n.count?.cancel();
+      n.count = undefined;
+      row.append(
+        v.ring ? countdown(n, v.ring) : v.check ? check() : v.lock ? lock() : v.rec ? el("span", "rd") : orbs(v.n),
+      );
+      if (v.main) row.append(el("b", "", v.main));
+      if (v.rest) row.append(el("em", "", v.rest));
+      if (v.tail) {
+        const g = el("span", v.tail);
+        if (v.tail === "dots" || v.tail === "bars") g.append(el("i"), el("i"), el("i"));
+        row.append(g);
+      }
+      c.append(row);
+      if (v.sub) c.append(el("div", "ns", v.sub));
+      n.body.querySelector(".nc")?.remove();
+      n.body.prepend(c);
+      n.nw = c.offsetWidth || n.nw;
+      n.nh = c.offsetHeight || n.nh;
+      n.body.style.width = `${n.nw}px`;
+      n.body.style.height = `${n.nh}px`;
+    }
+    // Looked for again when its width changed by more than 40 px, or it became or stopped being the
+    // orb; while hidden, only once it shows again.
+    if (!shown()) n.homeW = -1;
+    else if (Math.abs(n.nw - n.homeW) > 40 || n.homeW < 0 || n.solo !== n.homeSolo) findHome(n);
+    place(n);
+  };
+
+  /** What the notch says of a call in flight, when it can say what the call does. */
+  const said = (n: Notch, k: number, d: OverlayDoing | undefined) => {
+    const t = n.text;
+    if (!d) return undefined;
+    if (d.kind === "login")
+      return {
+        solo: false,
+        n: k,
+        lock: true,
+        main: t.signingIn,
+        rest: d.object === "passkey" ? t.neverSeesPasskey : t.neverSees,
+      };
+    if (d.kind === "open") return { solo: false, n: k, main: t.opening, rest: d.object, tail: "line" as const };
+    if (d.kind === "back" || d.kind === "forward")
+      return { solo: false, n: k, main: d.kind === "back" ? t.back : t.forward, rest: "", tail: "line" as const };
+    if (d.kind === "read") return { solo: false, n: k, main: t.reading, rest: "", tail: "bars" as const };
+    if (d.kind === "click") return { solo: false, n: k, main: t.clicking, rest: d.object };
+    return { solo: false, n: k, main: t.typing, rest: d.object, tail: "caret" as const };
+  };
+
+  /** Why a session looks stuck: its target, then how many times the same step failed. */
+  const stuckWhy = (n: Notch, why: { target: string; count: number }) => {
+    const times = n.text.stuckWhy.split("{n}").join(String(why.count));
+    return why.target ? `${why.target}: ${times}` : `${times.charAt(0).toUpperCase()}${times.slice(1)}`;
+  };
+
   const paintBadge = () => {
     const on = parts.busy.size > 0 || parts.thinking.size > 0 || parts.paused || parts.stuck;
     const stuck = parts.stuck && !parts.paused;
@@ -587,7 +981,10 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     // The colors change only while it shows: one that fades out keeps the colors it had.
     if (on) {
       const light = parts.paused || stuck ? [color, color, color] : (parts.light ?? [color, color, color]);
-      for (const [i, c] of light.entries()) parts.halo.style.setProperty(`--l${i + 1}`, c);
+      for (const [i, c] of light.entries()) {
+        parts.halo.style.setProperty(`--l${i + 1}`, c);
+        parts.notch?.el.style.setProperty(`--l${i + 1}`, c);
+      }
     }
     // It turns only while it shows (and while it fades out); standing still it costs nothing.
     const still = parts.timers.get("still");
@@ -606,6 +1003,10 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       if (parts.turn.playbackRate !== rate) parts.turn.playbackRate = rate;
     } else if (!on && !parts.reduced) later("still", 400, () => parts.turn?.pause());
     else parts.turn?.pause();
+    if (parts.notch) {
+      paintNotch(parts.notch, { key, on, stuck, thinking });
+      return;
+    }
     parts.badge.style.setProperty("--c", color);
     const name = parts.cursors.get(key)?.name;
     // The other sessions at work: those on this page, or on the browser's other pages (shared
@@ -621,33 +1022,180 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
         : `${name ? parts.text.workingAs.split("{name}").join(name) : parts.text.working}${others}`;
   };
 
+  /** What the notch says now, from the state `paintBadge` read. */
+  const paintNotch = (nt: Notch, s: { key: string; on: boolean; stuck: boolean; thinking: boolean }) => {
+    const { key, on, stuck, thinking } = s;
+    const done = parts.done && !on && !parts.lightOnly && !!parts.run;
+    parts.shell.classList.toggle("done", done);
+    const name = parts.cursors.get(key)?.name ?? "";
+    // The other sessions at work: those on this page, or on the browser's other pages (shared
+    // tabs), whichever says more.
+    const n = Math.max(parts.busy.size - 1, parts.others);
+    // Only the light (balanced): the bare orb while the agent works, the words once a person is needed.
+    const solo = parts.lightOnly && !parts.paused && !stuck;
+    // The identity, and the agent with the count of the others once there is more than one; with
+    // no identity, the agent.
+    const agents = n > 0 ? `${name} +${n}` : name;
+    const who = nt.identity || agents;
+    const agent = nt.identity && n > 0 ? agents : "";
+    const t = nt.text;
+    const turn = parts.step;
+    const yours = { solo, n: 1, main: t.turns[turn?.kind ?? "step"], rest: "" };
+    const idle = parts.idleMs;
+    const why = parts.why;
+    const stepsOf = (k: number) => (k === 1 ? t.oneStep : t.steps.split("{n}").join(String(k)));
+    const run = parts.run;
+    const shown: Parameters<typeof notch>[1] =
+      done && run
+        ? {
+            solo,
+            n: 1,
+            check: true,
+            main: t.done,
+            rest: `${stepsOf(run.steps)} · ${t.seconds.split("{s}").join(String(Math.round(run.ms / 1000)))}`,
+          }
+        : parts.paused && parts.yours
+          ? {
+              ...yours,
+              sub: [turn?.text, turn?.kind === "last-click" ? t.clickHint : ""].filter(Boolean).join(" · "),
+            }
+          : parts.paused
+            ? idle
+              ? {
+                  solo,
+                  n: 1,
+                  main: t.paused,
+                  rest: "",
+                  ring: idle,
+                  sub: t.goesOn.split("{s}").join(String(idle / 1000)),
+                }
+              : { solo, n: 1, main: t.paused, rest: "", sub: t.waits }
+            : stuck
+              ? {
+                  solo,
+                  n: 1,
+                  main: t.stuck,
+                  rest: "",
+                  ...(why ? { sub: stuckWhy(nt, why) } : {}),
+                }
+              : solo
+                ? { solo, n: 1, main: "", rest: "" }
+                : thinking
+                  ? { solo, n: n + 1, main: t.thinking, rest: "", tail: "dots" }
+                  : (said(nt, n + 1, parts.busy.has(key) ? parts.doing.get(key) : undefined) ?? {
+                      solo,
+                      n: n + 1,
+                      main: who,
+                      rest: agent,
+                    });
+    // A flow being recorded: a red dot, and under what the call does, the steps kept so far.
+    const rec = parts.rec;
+    notch(
+      nt,
+      rec !== undefined && !solo && !parts.paused && !stuck && !done
+        ? { ...shown, rec: true, sub: [shown.sub, `${t.recording} · ${stepsOf(rec)}`].filter(Boolean).join(" · ") }
+        : shown,
+    );
+  };
+
   // Reduced motion turned on or off while the page is open: the light follows it.
   if (fresh) {
     window.matchMedia?.("(prefers-reduced-motion: reduce)").addEventListener?.("change", (e) => {
       parts.reduced = e.matches;
+      // The notch's countdown stops full, as it is drawn with reduced motion.
+      if (e.matches) parts.notch?.count?.cancel();
       if (w[GLOBAL] === parts) paintBadge();
     });
   }
 
+  /**
+   * Puts the notch in place of the badge, once per document: its element, its sheet of rules, and
+   * the listeners it needs. A page whose cursor has no notch never gets any of them.
+   */
+  const ensureNotch = (text: NotchText): Notch => {
+    if (parts.notch) return parts.notch;
+    adopt(parts.root, NOTCH_CSS);
+    const box = document.createElement("div");
+    box.className = "notch";
+    const body = document.createElement("div");
+    body.className = "nb";
+    const rim = document.createElement("div");
+    rim.className = "rim";
+    body.append(rim);
+    box.append(body);
+    parts.badge.replaceWith(box);
+    const nt: Notch = {
+      el: box,
+      body,
+      text,
+      words: "",
+      drawn: "",
+      identity: "",
+      nw: 34,
+      nh: 30,
+      home: 0,
+      homeW: -1,
+      homeSolo: false,
+      cx: 0,
+      low: false,
+      solo: false,
+    };
+    parts.notch = nt;
+    // The notch looks for its place again when the page's scroll ends and once a resize settles:
+    // what lies under the top edge may have changed. Hidden, it looks once it shows. Listeners of
+    // the layer's own world; an inner scroller's scrollend does not reach the window.
+    const again = () => {
+      if (w[GLOBAL] !== parts) return;
+      if (!shown()) {
+        nt.homeW = -1;
+        return;
+      }
+      findHome(nt);
+      place(nt);
+    };
+    window.addEventListener("resize", () => later("home", 150, again), { passive: true });
+    window.addEventListener("scrollend", again, { passive: true });
+    // The person's own input, as the server counts it (`page-activity.ts`): the ring starts over.
+    const input = (e: Event) => {
+      if (e.isTrusted && w[GLOBAL] === parts && nt.count) nt.count.currentTime = 0;
+    };
+    for (const type of ["pointerdown", "keydown", "wheel"])
+      window.addEventListener(type, input, { capture: true, passive: true });
+    return nt;
+  };
+
+  // The notch is painted once, after the whole batch: each command only marks it. The badge is
+  // painted at each command.
+  let dirty = false;
+  const paint = () => {
+    if (parts.notch) dirty = true;
+    else paintBadge();
+  };
   for (const cmd of commands) {
     switch (cmd.op) {
       case "text":
         parts.text = cmd.text;
-        paintBadge();
+        paint();
+        break;
+      case "notch":
+        ensureNotch(cmd.text).text = cmd.text;
+        dirty = true;
         break;
       case "light":
         parts.light = cmd.colors;
-        paintBadge();
+        paint();
         break;
       case "only":
         parts.lightOnly = cmd.on;
         parts.shell.classList.toggle("only", cmd.on);
+        if (parts.notch) dirty = true;
         break;
       case "actor": {
         const c = cursorFor(cmd.key);
         c.label = cmd.label;
         c.name = cmd.name;
         c.color = cmd.color;
+        if (parts.notch) parts.notch.identity = cmd.identity ?? "";
         c.pill.textContent = cmd.label;
         c.el.style.setProperty("--c", cmd.color);
         break;
@@ -673,7 +1221,17 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
         let ring = parts.rings.get(cmd.key);
         if (!cmd.box) {
           ring?.classList.remove("show");
+          if (parts.notch?.avoid) {
+            parts.notch.avoid = undefined;
+            place(parts.notch);
+          }
           break;
+        }
+        // The notch keeps off the current target.
+        if (parts.notch) {
+          parts.notch.avoid = cmd.box;
+          parts.notch.avoidBy = cmd.key;
+          place(parts.notch);
         }
         if (!ring) {
           ring = document.createElement("div");
@@ -750,45 +1308,66 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       case "busy": {
         if (cmd.on) {
           parts.busy.add(cmd.key);
+          if (cmd.doing) parts.doing.set(cmd.key, cmd.doing);
+          else parts.doing.delete(cmd.key);
           parts.thinking.delete(cmd.key);
           parts.lastBusy = cmd.key;
-          for (const name of [`think:${cmd.key}`, `idle:${cmd.key}`]) {
+          parts.done = false;
+          for (const name of [`think:${cmd.key}`, `idle:${cmd.key}`, "rest"]) {
             const t = parts.timers.get(name);
             if (t !== undefined) {
               clearTimeout(t);
               parts.timers.delete(name);
             }
           }
-          paintBadge();
+          paint();
         } else {
           // A run of calls reads as one stretch of work; between calls the agent thinks, as the
           // live view says (450 ms after a call, until 20 s pass with none).
           later(`think:${cmd.key}`, 450, () => {
             parts.busy.delete(cmd.key);
+            parts.doing.delete(cmd.key);
             parts.thinking.add(cmd.key);
             paintBadge();
           });
           later(`idle:${cmd.key}`, 20_000, () => {
             parts.busy.delete(cmd.key);
             parts.thinking.delete(cmd.key);
+            // The run ended: the notch says how many steps it took and how long, then rests.
+            parts.done = parts.notch !== undefined && parts.busy.size === 0 && parts.thinking.size === 0;
             paintBadge();
+            if (parts.done)
+              later("rest", 6_000, () => {
+                parts.done = false;
+                paintBadge();
+              });
           });
         }
         break;
       }
+      case "run":
+        parts.run = { steps: cmd.steps, ms: cmd.ms };
+        break;
+      case "rec":
+        parts.rec = cmd.steps;
+        if (parts.notch) dirty = true;
+        break;
       case "stuck":
         parts.stuck = cmd.on;
-        paintBadge();
+        parts.why = cmd.on ? cmd.why : undefined;
+        paint();
         break;
       case "paused":
         parts.paused = cmd.on;
         parts.yours = cmd.on && cmd.yours === true;
-        paintBadge();
+        parts.step = parts.yours ? cmd.turn : undefined;
+        parts.idleMs = cmd.on && !parts.yours ? cmd.idleMs : undefined;
+        paint();
         break;
       case "others":
         if (parts.others !== cmd.n) {
           parts.others = cmd.n;
-          paintBadge();
+          paint();
         }
         break;
       case "visible":
@@ -803,7 +1382,9 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
         break;
     }
   }
+  if (dirty && w[GLOBAL] === parts) paintBadge();
 
+  const notchAt = (n: Notch) => ({ left: Math.round(n.cx - n.nw / 2), width: n.nw, low: n.low, solo: n.solo });
   const current = w[GLOBAL];
   return {
     reducedMotion: parts.reduced,
@@ -818,7 +1399,8 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       yours: parts.yours,
       stuck: parts.stuck,
       thinking: parts.shell.classList.contains("thinking"),
-      badge: parts.badgeText.textContent ?? "",
+      badge: parts.notch ? parts.notch.words : (parts.badgeText.textContent ?? ""),
+      ...(parts.notch ? { notch: notchAt(parts.notch) } : {}),
       light: [1, 2, 3].map((i) => parts.halo.style.getPropertyValue(`--l${i}`)),
       turning: parts.turn?.playState === "running",
       lightOnly: parts.lightOnly,

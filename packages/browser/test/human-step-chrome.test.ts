@@ -11,6 +11,7 @@ import { addIdentity } from "../src/identities.js";
 import { liveLink, liveStatus } from "../src/live-client.js";
 import { SESSION_META_KEY } from "../src/session.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
+import { LOG_WORDS, NOTCH_WORDS } from "./helpers/notch-words.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 import { chromeEnv } from "../src/settings.js";
 
@@ -330,6 +331,23 @@ describe.skipIf(reason)(`browser_request_human with a real Chrome${reason ? ` (s
     });
     expect(left.text).toMatch(/### Result\n0/);
     expect((await liveStatus("work", sb.env))?.paused).toBeNull();
+  });
+
+  it("says on the notch what the step asks while it waits for the person", async () => {
+    const web = await site();
+    onTestFinished(() => web.close());
+    addIdentity("asks", sb.env);
+    const client = await start("asks", ["--live", "--cursor", "on"]);
+    await call(client, "browser_navigate", { url: `${web.url}/b` });
+    expect((await call(client, "browser_evaluate", { function: LOG_WORDS })).error).toBe(false);
+    const view = await openView("asks");
+    const step = call(client, "browser_request_human", { instruction: "Read the heading." });
+    await stepStarted("asks");
+    // The person resumes: the page and its log stay.
+    await view.resume();
+    expect((await step).error).toBe(false);
+    const said = await call(client, "browser_evaluate", { function: NOTCH_WORDS });
+    expect(said.text).toContain("Your turn · Read the heading.");
   });
 
   it("ends on a selector the person's click shows, never returns what they typed, and holds the page", async () => {

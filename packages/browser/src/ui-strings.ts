@@ -247,6 +247,38 @@ export interface UiStrings {
     yourTurn: string;
     /** The same call on the same target failed again and again. */
     stuck: string;
+    /** The notch's words, in place of the badge's at presence `visual` and `balanced`. */
+    notch: {
+      /** No call runs, and one ended a moment ago. */
+      thinking: string;
+      /** What a call does: the notch adds the host, the element or the field. */
+      opening: string;
+      back: string;
+      forward: string;
+      reading: string;
+      clicking: string;
+      typing: string;
+      /** A sign-in from the vault, and what the notch says of it. */
+      signingIn: string;
+      neverSees: string;
+      neverSeesPasskey: string;
+      /** The person has the browser, and when the agent goes on: `{s}` seconds after their last input, or once handed back. */
+      paused: string;
+      goesOn: string;
+      waits: string;
+      /** A step waits for the person, by its kind; after a last click, when the agent goes on. */
+      turns: { step: string; "last-click": string; passkey: string; captcha: string };
+      clickHint: string;
+      /** The same call on the same target failed again and again; `{n}`: how many times. */
+      stuck: string;
+      stuckWhy: string;
+      /** A flow being recorded; the run that ended (`{s}`: its seconds); `{n}` steps, or one. */
+      recording: string;
+      done: string;
+      seconds: string;
+      steps: string;
+      oneStep: string;
+    };
   };
   /** The page a login opens without --url (`login.ts`). `{id}`: the identity; `{command}`: the login command. */
   welcome: {
@@ -512,6 +544,35 @@ export const UI_STRINGS: Record<UiLocale, UiStrings> = {
       paused: "you have the controls",
       yourTurn: "your turn",
       stuck: "looks stuck",
+      notch: {
+        thinking: "Thinking",
+        opening: "Opening",
+        back: "Going back",
+        forward: "Going forward",
+        reading: "Reading the page",
+        clicking: "Clicking",
+        typing: "Typing",
+        signingIn: "Signing in",
+        neverSees: "the agent never sees the password",
+        neverSeesPasskey: "the agent never sees the passkey",
+        paused: "You have the controls",
+        goesOn: "The agent goes on {s} s after your last input.",
+        waits: "The agent waits until you hand it back.",
+        turns: {
+          step: "Your turn",
+          "last-click": "The last click is yours",
+          passkey: "Use your passkey",
+          captcha: "A captcha for you",
+        },
+        clickHint: "the agent goes on once you have clicked.",
+        stuck: "Looks stuck",
+        stuckWhy: "the same step failed {n} times in a row.",
+        recording: "Recording a flow",
+        done: "Done",
+        seconds: "{s} s",
+        steps: "{n} steps",
+        oneStep: "1 step",
+      },
     },
     welcome: {
       title: "Sign in: {id}",
@@ -783,6 +844,35 @@ export const UI_STRINGS: Record<UiLocale, UiStrings> = {
       paused: "tú tienes el control",
       yourTurn: "te toca",
       stuck: "parece atorado",
+      notch: {
+        thinking: "Pensando",
+        opening: "Abriendo",
+        back: "Volviendo atrás",
+        forward: "Avanzando",
+        reading: "Leyendo la página",
+        clicking: "Haciendo clic",
+        typing: "Escribiendo",
+        signingIn: "Iniciando sesión",
+        neverSees: "el agente nunca ve la contraseña",
+        neverSeesPasskey: "el agente nunca ve la passkey",
+        paused: "Tú tienes el control",
+        goesOn: "El agente sigue {s} s después de tu última acción.",
+        waits: "El agente espera a que se lo devuelvas.",
+        turns: {
+          step: "Te toca",
+          "last-click": "El último clic es tuyo",
+          passkey: "Usa tu passkey",
+          captcha: "Un captcha para ti",
+        },
+        clickHint: "el agente sigue en cuanto hagas clic.",
+        stuck: "Parece atorado",
+        stuckWhy: "el mismo paso falló {n} veces seguidas.",
+        recording: "Grabando un flujo",
+        done: "Listo",
+        seconds: "{s} s",
+        steps: "{n} pasos",
+        oneStep: "1 paso",
+      },
     },
     welcome: {
       title: "Inicia sesión: {id}",

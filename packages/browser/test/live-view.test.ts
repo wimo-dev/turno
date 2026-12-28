@@ -10,6 +10,7 @@ import { writeIdentitySettings } from "../src/settings.js";
 import { vaultAdd, vaultSetSubmit } from "../src/vault.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
 import { fakeSecretStore } from "./helpers/fake-secret-store.js";
+import { LOG_WORDS, NOTCH_WORDS } from "./helpers/notch-words.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 /**
@@ -264,6 +265,33 @@ describe.skipIf(reason)(`live view and take-over with a real Chrome${reason ? ` 
     expect(fx[0]).toMatchObject({ by: "view" });
     expect(fx[2]).toMatchObject({ kind: "read", tool: "browser_snapshot" });
     expect(fx[3]).toMatchObject({ step: fx[2]!.step, outcome: "ok" });
+  }, 90_000);
+
+  it("tells the notch the take-over's rule, and that Pause keeps the controls until they hand back", async () => {
+    const web = await site();
+    onTestFinished(() => web.close());
+    addIdentity("notch", sb.env);
+    const client = await start("notch", ["--live", "--live-wait", "30s", "--cursor", "on"]);
+    expect((await call(client, "browser_navigate", { url: `${web.url}/a` })).error).toBe(false);
+    // The agent's calls wait while the person has the controls: the overlay's own world keeps
+    // every distinct thing the notch says, read once the browser is back.
+    expect((await call(client, "browser_evaluate", { function: LOG_WORDS })).error).toBe(false);
+    const { port, cookie } = await signIn("notch");
+    const scroll = { type: "wheel", x: 100, y: 100, dx: 0, dy: 40 };
+    expect((await post(port, cookie, "/input", scroll)).status).toBe(200);
+    expect((await liveStatus("notch", sb.env))?.paused).toMatchObject({ idleMs: 5_000 });
+    await new Promise((r) => setTimeout(r, 600));
+    // Pause during the automatic pause: it no longer ends by itself.
+    expect((await post(port, cookie, "/pause", {})).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 6_000));
+    expect((await liveStatus("notch", sb.env))?.paused).not.toBeNull();
+    expect((await post(port, cookie, "/resume", {})).status).toBe(200);
+    const words = (await call(client, "browser_evaluate", { function: NOTCH_WORDS })).text;
+    const said = JSON.parse(/### Result\n([\s\S]*?)(?:\n###|$)/.exec(words)![1]!.trim()) as string[];
+    const ring = said.indexOf("You have the controls · The agent goes on 5 s after your last input.");
+    const kept = said.indexOf("You have the controls · The agent waits until you hand it back.");
+    expect(ring).toBeGreaterThanOrEqual(0);
+    expect(kept).toBeGreaterThan(ring);
   }, 90_000);
 
   it("fails a held call after the wait, and does not hold a tool that needs no browser", async () => {

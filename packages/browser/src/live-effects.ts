@@ -194,7 +194,7 @@ const SCROLL_KEYS: Readonly<Record<string, ScrollDirection>> = Object.freeze({
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
 /** The kind of a call, from its tool and, for a key or the wheel, which way it scrolls. */
-function actionKind(tool: string, args: Record<string, unknown>): ActionKind {
+export function actionKind(tool: string, args: Record<string, unknown>): ActionKind {
   if (tool === "browser_press_key" && typeof args.key === "string" && SCROLL_KEYS[args.key]) return "scroll";
   return TOOL_KINDS[tool] ?? "other";
 }

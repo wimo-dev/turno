@@ -12,7 +12,7 @@ import type { HumanCue } from "./live-effects.js";
  * stay as they would be without turno. They show in the window and in the live view, and the
  * highlight is hidden while the model's screenshot is taken.
  *
- * What it does not draw: the named arrow that glides to the target, the light and badge around
+ * What it does not draw: the named arrow that glides to the target, the light and badge (or notch) around
  * the page, and the typing bubble. Those are elements in the page (`agent-cursor-overlay.ts`),
  * drawn with `cursor: "on"`, and as a fallback here when Chrome refuses the protocol calls (an
  * engine without them, or a Chrome too old for the ripple keeps the highlight).
@@ -103,7 +103,7 @@ export class BrowserDrawnCursor extends AgentCursor {
   private readonly blocked: AgentCursorOptions["blocked"];
   private readonly ownOrigin: AgentCursorOptions["ownOrigin"];
   private readonly light: boolean;
-  /** The page of the person step a pause is for: at the balanced level it gets the light and the badge. */
+  /** The page of the person step a pause is for: at the balanced level it gets the light and the notch. */
   private stepPage: Page | undefined;
 
   constructor(options: AgentCursorOptions) {
@@ -273,9 +273,14 @@ export class BrowserDrawnCursor extends AgentCursor {
    * one, else an outline just inside the page's edges. Pages with no session yet get none, except
    * the step's own page.
    */
-  override async setPaused(pages: readonly Page[], on: boolean, cue?: HumanCue): Promise<void> {
+  override async setPaused(
+    pages: readonly Page[],
+    on: boolean,
+    cue?: HumanCue,
+    hold?: { text?: string; idleMs?: number },
+  ): Promise<void> {
     this.stepPage = on ? cue?.page : undefined;
-    await super.setPaused(pages, on, cue);
+    await super.setPaused(pages, on, cue, hold);
     for (const page of pages) {
       if (page.isClosed() || this.blocked?.(page) || this.own(page)) continue;
       const mine = cue?.page === page;

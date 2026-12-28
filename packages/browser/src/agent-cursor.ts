@@ -1,13 +1,16 @@
 import type { Locator, Page } from "patchright-core";
 import {
+  type NotchText,
   type OverlayBox,
   type OverlayCommand,
+  type OverlayDoing,
   type OverlayReport,
   type OverlayText,
+  type OverlayTurn,
   cursorOverlay,
 } from "./agent-cursor-overlay.js";
 import { HUMANIZED_TOOLS, overlay as override } from "./human-input.js";
-import type { HumanCue, MarkKind } from "./live-effects.js";
+import type { ActionKind, HumanCue, MarkKind } from "./live-effects.js";
 import type { PresenceLevel } from "./presence.js";
 import type { CursorMode } from "./settings.js";
 import { type UiLocale, uiStrings } from "./ui-strings.js";
@@ -20,7 +23,7 @@ import type { UpstreamTool } from "./upstream.js";
  * arrow with the agent's name glides to each element it acts on, a ring marks the element, a
  * click leaves a ripple, a field being typed into gets a typing bubble, and light around the
  * window's edge with a badge ("turno · Claude Code at work", "your turn", "you have the controls") goes around the page
- * while calls run. Several agent sessions on one identity's Chrome (`"sharing": "tabs"`) each
+ * while calls run; at presence `visual` and `balanced` a notch at the top says it instead (`notch`). Several agent sessions on one identity's Chrome (`"sharing": "tabs"`) each
  * get a cursor and a color of their own.
  *
  * The coordinates are the agent's own: the input tools run on a view of the tab (`CursorInput`)
@@ -41,6 +44,11 @@ import type { UpstreamTool } from "./upstream.js";
  * no batch sent, the action runs as it is. A viewer that connects mid-call gets the cursor from
  * the next call on.
  */
+
+/** The longest a sign-in holds the notch's words when it never settles: a hung login lets the light go. */
+const SIGN_IN_HOLD_MS = 180_000;
+/** A run ends after this long with no call, as the live view reads it (`live-page.ts`). */
+const RUN_IDLE_MS = 20_000;
 
 /** What the policy needs to know about the browser being launched. */
 export interface CursorContext {
@@ -109,18 +117,19 @@ export function presenceDraws(level: PresenceLevel): level is "visual" | "balanc
 
 /**
  * What a level adds to the agent cursor's options: at `visual` and `balanced`, the palette, the
- * stroke and, at `balanced`, the edge light next to Chrome's highlight. Nothing at `off` (the
- * default), `auto` or `fast`: the cursor runs as it did before presence.
+ * stroke, the notch in place of the badge and, at `balanced`, the edge light next to Chrome's
+ * highlight. Nothing at `off` (the default), `auto` or `fast`: the cursor runs as it did before presence.
  */
 export function presenceCursorOptions(
   level: PresenceLevel,
   palette?: readonly [string, string, string],
-): Pick<AgentCursorOptions, "palette" | "light" | "stroke"> {
+): Pick<AgentCursorOptions, "palette" | "light" | "stroke" | "notch"> {
   if (!presenceDraws(level)) return {};
   return {
     ...(palette ? { palette } : {}),
     ...(level === "balanced" ? { light: true } : {}),
     stroke: strokeModeOf(level),
+    notch: true,
   };
 }
 
@@ -185,6 +194,33 @@ export function agentName(client: string): string {
   return `${pretty ?? base}${suffix}`;
 }
 
+/** The host of an address as the notch shows it, without "www."; "" when it has none. */
+function hostOf(url: string | undefined): string {
+  try {
+    return new URL(url ?? "").hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * What a call does, for the notch: from its tool, its kind (`live-effects.ts`) and what it works
+ * on as the live view's timeline names it (`target`: redacted, never a typed value). Opening says
+ * the host (the page's own for a reload; back and forward name none, as the page they reach is not
+ * known before it loads), clicking and typing the element as the agent described it (a key
+ * pressed names no field). `undefined` for what the notch has no words for.
+ */
+export function doingOf(tool: string, kind: ActionKind, target: string, pageUrl?: string): OverlayDoing | undefined {
+  if (tool === "browser_login") return { kind: "login", object: "" };
+  if (tool === "browser_navigate_back") return { kind: "back", object: "" };
+  if (tool === "browser_navigate_forward") return { kind: "forward", object: "" };
+  if (kind === "navigate") return { kind: "open", object: hostOf(tool === "browser_navigate" ? target : pageUrl) };
+  if (kind === "read") return { kind: "read", object: "" };
+  if (kind === "click") return { kind: "click", object: target };
+  if (kind === "type") return { kind: "type", object: tool === "browser_press_key" ? "" : target };
+  return undefined;
+}
+
 /** The pill of a session's cursor: the client's name, and the identity when there is one. */
 export function cursorLabel(client: string, identity?: string): string {
   const name = client.trim() || "Agent";
@@ -195,7 +231,7 @@ interface Actor {
   key: string;
   /** The agent's name without the "(2)" that tells sessions apart. */
   base: string;
-  /** The client's name: the badge says it is at work. */
+  /** The client's name: the notch names it next to the identity. */
   name: string;
   /** The cursor's pill: the name and the identity. */
   label: string;
@@ -218,7 +254,7 @@ export interface AgentCursorOptions {
   sleep?: (ms: number) => Promise<void>;
   /** The longest glide; 0 places the arrow without a glide. */
   maxGlideMs?: number;
-  /** The language of the badge (`ui-strings.ts`); English without it. */
+  /** The language of the badge and the notch (`ui-strings.ts`); English without it. */
   locale?: UiLocale;
   /**
    * Whether a page runs no script now (an alert, confirm or prompt is open): the overlay leaves it
@@ -241,6 +277,13 @@ export interface AgentCursorOptions {
   onMark?: (page: Page, key: string, mark: CursorMark) => void;
   /** When the stroke that searches down to the target runs (`strokeMs`); without it, never. */
   stroke?: StrokeMode;
+  /**
+   * The notch in place of the badge (`presence` `visual` and `balanced`): it says what each call
+   * does, a sign-in from the vault, the person's step and the rule that hands the browser back,
+   * why a session looks stuck, a flow being recorded and a run that ended. Without it the cursor
+   * sends the page nothing of these, and the host tells it none of them.
+   */
+  notch?: boolean;
   /**
    * Whether someone can see the cursor now, read when each call begins. Without it the cursor
    * always draws (`on`, and a browser with a window). A call that begins while it says no draws
@@ -317,10 +360,18 @@ export class AgentCursor {
   private readonly maxGlideMs: number;
   private lastKey = "";
   private paused = false;
-  /** The pause is a person step's: the light and the badge say it is their turn. */
+  /** The pause is a person step's: the light and the notch say it is their turn. */
   private yours = false;
-  /** The session that looks stuck now, as the step timeline says (`live-timeline.ts`). */
+  /** The step the pause is for (its words cleaned by the host), and how long after the person's input it ends. */
+  private turn: OverlayTurn | undefined;
+  private idleMs: number | undefined;
+  /** The session that looks stuck now, as the step timeline says (`live-timeline.ts`), and why. */
   private stuck: string | undefined;
+  private why: { target: string; count: number } | undefined;
+  /** Each session's run: the calls that ended, since when, and the last; a pause of 20 s starts another, as in the live view. */
+  private readonly runs = new Map<string, { steps: number; since: number; last: number }>();
+  /** The sessions that record a flow, and the steps kept so far. */
+  private readonly recording = new Map<string, number>();
   /** The sessions whose call in flight began with no one watching: they draw nothing. */
   private readonly quiet = new Set<string>();
   /** The sessions with a call in flight on this browser, whatever their page. */
@@ -332,15 +383,22 @@ export class AgentCursor {
   private readonly steps = new Set<string>();
   /** The document of each page that a stroke ran on (its `doc`). */
   private readonly stroked = new WeakMap<Page, number>();
-  /** The pages the overlay has been on, so a call starting elsewhere updates their badge. */
+  /** The sessions inside a sign-in from the vault: each of its steps says so, until it ends. */
+  private readonly signingIn = new Map<string, { since: number; passkey: boolean }>();
+  /** The pages the overlay has been on, so a call starting elsewhere updates their notch. */
   private readonly pages = new Set<Page>();
-  /** The badge's words, and the name of an agent that sent none. */
-  private readonly text: OverlayText & { agent: string };
+  /** The badge's words, the notch's, and the name of an agent that sent none. */
+  private readonly text: OverlayText & { agent: string; notch: NotchText };
 
   constructor(private readonly options: AgentCursorOptions) {
     this.sleep = options.sleep ?? defaultSleep;
     this.maxGlideMs = options.maxGlideMs ?? MAX_GLIDE_MS;
     this.text = uiStrings(options.locale).cursor;
+  }
+
+  /** Whether this cursor shows the notch (`AgentCursorOptions.notch`): the host tells it the notch's facts only then. */
+  get notch(): boolean {
+    return this.options.notch === true;
   }
 
   /**
@@ -413,19 +471,8 @@ export class AgentCursor {
     if (page.isClosed() || this.options.blocked?.(page) || this.isQuiet(key)) return undefined;
     // The direct session's key is "" (`DIRECT_SESSION`): every key, that one too, is an actor.
     const a = this.actor(key);
-    const { working, workingAs, paused, yourTurn, stuck } = this.text;
-    const prelude: OverlayCommand[] = [
-      { op: "text", text: { working, workingAs, paused, yourTurn, stuck } },
-      { op: "actor", key, label: a.label, name: a.name, color: a.color },
-      ...(this.options.palette ? [{ op: "light" as const, colors: this.options.palette }] : []),
-    ];
     const at = this.pointOf(page, key);
-    if (at) prelude.push({ op: "move", key, x: at.x, y: at.y, ms: 0 });
-    prelude.push(
-      { op: "paused", on: this.paused, yours: this.yours },
-      { op: "stuck", on: this.stuck === key },
-      { op: "others", n: this.othersThan(key) },
-    );
+    const prelude = this.notch ? this.notchPrelude(key, a, at) : this.badgePrelude(key, a, at);
     try {
       if (onOwnPage(page, this.options.ownOrigin)) return undefined;
       const report = await page.evaluate(cursorOverlay, [...prelude, ...commands]);
@@ -446,7 +493,50 @@ export class AgentCursor {
     m.set(key, point);
   }
 
-  /** How many sessions other than `key` have a call in flight on this browser: the badge's "+N". */
+  /** The words, the actor and the state every batch starts with, for the badge. */
+  private badgePrelude(key: string, a: Actor, at: Point | undefined): OverlayCommand[] {
+    const { working, workingAs, paused, yourTurn, stuck } = this.text;
+    const prelude: OverlayCommand[] = [
+      { op: "text", text: { working, workingAs, paused, yourTurn, stuck } },
+      { op: "actor", key, label: a.label, name: a.name, color: a.color },
+      ...(this.options.palette ? [{ op: "light" as const, colors: this.options.palette }] : []),
+    ];
+    if (at) prelude.push({ op: "move", key, x: at.x, y: at.y, ms: 0 });
+    prelude.push(
+      { op: "paused", on: this.paused, yours: this.yours },
+      { op: "stuck", on: this.stuck === key },
+      { op: "others", n: this.othersThan(key) },
+    );
+    return prelude;
+  }
+
+  /** The same for the notch: its words, the identity it names, the person's step, why it looks stuck, the flow and the run. */
+  private notchPrelude(key: string, a: Actor, at: Point | undefined): OverlayCommand[] {
+    const { identity } = this.options;
+    const prelude: OverlayCommand[] = [
+      { op: "notch", text: this.text.notch },
+      { op: "actor", key, label: a.label, name: a.name, color: a.color, ...(identity ? { identity } : {}) },
+      ...(this.options.palette ? [{ op: "light" as const, colors: this.options.palette }] : []),
+    ];
+    if (at) prelude.push({ op: "move", key, x: at.x, y: at.y, ms: 0 });
+    prelude.push(
+      {
+        op: "paused",
+        on: this.paused,
+        yours: this.yours,
+        ...(this.turn ? { turn: this.turn } : {}),
+        ...(this.idleMs ? { idleMs: this.idleMs } : {}),
+      },
+      { op: "stuck", on: this.stuck === key, ...(this.stuck === key && this.why ? { why: this.why } : {}) },
+      { op: "others", n: this.othersThan(key) },
+      { op: "rec", ...(this.recording.has(key) ? { steps: this.recording.get(key) } : {}) },
+    );
+    const run = this.runs.get(key);
+    if (run?.steps) prelude.push({ op: "run", steps: run.steps, ms: run.last - run.since });
+    return prelude;
+  }
+
+  /** How many sessions other than `key` have a call in flight on this browser: the badge's or the notch's "+N". */
   private othersThan(key: string): number {
     return this.busy.size - (this.busy.has(key) ? 1 : 0);
   }
@@ -465,15 +555,20 @@ export class AgentCursor {
   }
 
   /**
-   * A call of session `key` begins on this page: the light and badge come on. `client` names the
+   * A call of session `key` begins on this page: the light and the notch come on. `client` names the
    * session's own agent when the call said it; `step`: the call is a step of a batch, a replay or
-   * an act run.
+   * an act run; `doing`: what the call does, for the notch.
    */
-  async begin(page: Page | undefined, key: string, client?: string, step = false): Promise<void> {
+  async begin(page: Page | undefined, key: string, client?: string, step = false, doing?: OverlayDoing): Promise<void> {
     this.actor(key, client);
     this.busy.add(key);
     if (step) this.steps.add(key);
     else this.steps.delete(key);
+    if (this.notch) {
+      const now = Date.now();
+      const run = this.runs.get(key);
+      if (!run || now - run.last > RUN_IDLE_MS) this.runs.set(key, { steps: 0, since: now, last: now });
+    }
     // Read at every call, so a viewer that connects mid-session gets the cursor from the next call on.
     const draws = this.options.watched?.() !== false;
     if (draws) this.quiet.delete(key);
@@ -483,12 +578,55 @@ export class AgentCursor {
     if (!page) return;
     this.owners.set(page, key);
     this.lastKey = key;
-    if (draws) await this.send(page, [{ op: "busy", key, on: true }], key);
+    const sign = this.signing(key);
+    const d = !this.notch
+      ? undefined
+      : sign
+        ? { kind: "login" as const, object: sign.passkey ? "passkey" : "" }
+        : doing;
+    if (draws) await this.send(page, [{ op: "busy", key, on: true, ...(d ? { doing: d } : {}) }], key);
+  }
+
+  /**
+   * A sign-in from the vault (`browser_login`) begins or ends for session `key`: while it runs, the
+   * notch says so on every step it takes, and the agent never gets the values it fills. `passkey`:
+   * it signs in with a passkey. A sign-in that never settles holds the light `SIGN_IN_HOLD_MS` at most.
+   */
+  async signIn(page: Page | undefined, key: string, on: boolean, client?: string, passkey = false): Promise<void> {
+    if (!this.notch) return;
+    if (on) {
+      this.signingIn.set(key, { since: Date.now(), passkey });
+      await this.begin(page, key, client);
+    } else {
+      this.signingIn.delete(key);
+      await this.end(page, key);
+    }
+  }
+
+  /** The sign-in session `key` is in, unless it has held longer than `SIGN_IN_HOLD_MS`. */
+  private signing(key: string): { since: number; passkey: boolean } | undefined {
+    const s = this.signingIn.get(key);
+    if (s && Date.now() - s.since > SIGN_IN_HOLD_MS) this.signingIn.delete(key);
+    return this.signingIn.get(key);
+  }
+
+  /** Session `key` ended: what the cursor kept for it goes. */
+  forget(key: string): void {
+    this.signingIn.delete(key);
+    this.runs.delete(key);
+    this.recording.delete(key);
   }
 
   /** The call ended (on this page, which may be a new one): the agent thinks, then the light fades. */
   async end(page: Page | undefined, key: string, failed = false): Promise<void> {
+    // A step of a sign-in: the sign-in goes on.
+    if (this.signing(key)) return;
     this.busy.delete(key);
+    const run = this.runs.get(key);
+    if (run) {
+      run.steps++;
+      run.last = Date.now();
+    }
     this.recount(page);
     if (!page) return;
     this.owners.set(page, key);
@@ -599,21 +737,32 @@ export class AgentCursor {
   /**
    * A pause: every page says the person has the browser. `cue` is the person step it is for, when
    * it is one: then it is their turn (the Chrome-drawn cursor also marks the step's target);
-   * without it they took the controls.
+   * without it they took the controls. `hold.text`: the step's words, cleaned; `hold.idleMs`: the
+   * pause ends that long after the person's last input (an automatic pause, `live.ts`).
    */
-  async setPaused(pages: readonly Page[], on: boolean, cue?: HumanCue): Promise<void> {
+  async setPaused(
+    pages: readonly Page[],
+    on: boolean,
+    cue?: HumanCue,
+    hold: { text?: string; idleMs?: number } = {},
+  ): Promise<void> {
     this.paused = on;
     this.yours = on && cue !== undefined;
+    this.turn = this.notch && this.yours && cue ? { kind: cue.kind, text: hold.text ?? "" } : undefined;
+    this.idleMs = this.notch && on && !this.yours ? hold.idleMs : undefined;
     await Promise.all(pages.map((page) => this.send(page, [])));
   }
 
   /**
    * The session that looks stuck now (`undefined`: none). Every page of the session that was and of
-   * the one that is says so: their light and badge.
+   * the one that is says so: their light and notch.
    */
-  async setStuck(key: string | undefined): Promise<void> {
+  async setStuck(key: string | undefined, why?: { target: string; count: number }): Promise<void> {
     const was = this.stuck;
-    if (was === key) return;
+    const told = this.why;
+    // The direct session's key is "" (`DIRECT_SESSION`).
+    this.why = this.notch && key !== undefined ? why : undefined;
+    if (was === key && told?.count === this.why?.count && told?.target === this.why?.target) return;
     this.stuck = key;
     const pages = [...this.pages].filter((page) => {
       if (page.isClosed()) return false;
@@ -621,6 +770,15 @@ export class AgentCursor {
       return owner === was || owner === key;
     });
     await Promise.all(pages.map((page) => this.send(page, [], this.ownerOf(page))));
+  }
+
+  /** Session `key` records a flow with `steps` kept so far, or (`undefined`) does not. */
+  async setRecording(key: string, steps: number | undefined): Promise<void> {
+    if (!this.notch || this.recording.get(key) === steps) return;
+    if (steps === undefined) this.recording.delete(key);
+    else this.recording.set(key, steps);
+    const pages = [...this.pages].filter((page) => !page.isClosed() && this.ownerOf(page) === key);
+    await Promise.all(pages.map((page) => this.send(page, [], key)));
   }
 
   /** Runs `fn` with the page's overlay hidden: the model's screenshot shows the page alone. */

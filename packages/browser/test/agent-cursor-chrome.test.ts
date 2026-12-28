@@ -5,9 +5,10 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { addIdentity } from "../src/identities.js";
-import { CLIENT_META_KEY, SESSION_META_KEY } from "../src/session.js";
+import { CLIENT_META_KEY, SESSION_ENDED_METHOD, SESSION_META_KEY } from "../src/session.js";
 import { writeIdentitySettings } from "../src/settings.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
+import { LOG_WORDS, NOTCH_WORDS } from "./helpers/notch-words.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 /**
@@ -157,7 +158,7 @@ const DRAWN = `() => {
       return { label: c.label, x: c.x, y: c.y, moves: c.moves, pillLeft: r.left, pillRight: r.right };
     }),
     typing: [...p.typing.keys()],
-    badge: p.badgeText.textContent,
+    badge: p.notch ? p.notch.words : p.badgeText.textContent,
     width: window.innerWidth,
   };
 }`;
@@ -246,7 +247,7 @@ describe.skipIf(reason !== undefined)(
       const seen = () =>
         evaluate<Seen>(
           client,
-          "() => { const p = window.__turnoAgentCursor; return p ? { stuck: p.shell.classList.contains('stuck'), badge: p.badgeText.textContent } : null; }",
+          "() => { const p = window.__turnoAgentCursor; return p ? { stuck: p.shell.classList.contains('stuck'), badge: p.notch?.words } : null; }",
         );
       // The same click on the same element fails three times (STUCK_AFTER): the session looks stuck.
       // Nothing reads the page in between, as browser_evaluate is a call that works.
@@ -254,9 +255,40 @@ describe.skipIf(reason !== undefined)(
         const res = await client.callTool({ name: "browser_click", arguments: { element: "Gone", target: "e9999" } });
         expect(res.isError).toBe(true);
       }
-      expect(await seen()).toEqual({ stuck: true, badge: "looks stuck" });
+      expect(await seen()).toEqual({
+        stuck: true,
+        badge: "Looks stuck · Gone: the same step failed 3 times in a row.",
+      });
       // That read was itself a call of the session that worked: the light is the agent's again.
       expect((await seen())?.stuck).toBe(false);
+    });
+
+    it("narrates each call on the notch as the host names it, and a flow being recorded", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const client = await start("narrate", ["--cursor", "on"]);
+      await call(client, "browser_navigate", { url: web.url });
+      const snapshot = await call(client, "browser_snapshot");
+      await evaluate(client, LOG_WORDS);
+      await call(client, "browser_click", { element: "Sign in", target: refOf(snapshot, "Sign in") });
+      await call(client, "browser_type", { element: "Your name", target: refOf(snapshot, "Your name"), text: "Ana" });
+      // Opening is said on the page being left: what it said stays in the tab's session storage.
+      await call(client, "browser_navigate", { url: `${web.url}?again` });
+      await evaluate(client, LOG_WORDS);
+      const said = await evaluate<string[]>(client, NOTCH_WORDS);
+      expect(said).toEqual(expect.arrayContaining(["Opening · 127.0.0.1", "Clicking · Sign in", "Typing · Your name"]));
+      expect(said.join("\n")).not.toContain("Ana");
+      // A flow being recorded says so from its start, before any step is kept, and stops saying it once it stops.
+      await call(client, "browser_record", { action: "start", name: "notch" });
+      await expect
+        .poll(async () =>
+          (await evaluate<string[]>(client, NOTCH_WORDS)).some((w) => w.endsWith("Recording a flow · 0 steps")),
+        )
+        .toBe(true);
+      await call(client, "browser_record", { action: "cancel" });
+      await expect
+        .poll(async () => (await evaluate<string[]>(client, NOTCH_WORDS)).at(-1))
+        .not.toContain("Recording a flow");
     });
 
     it("strokes down to a click's target at presence visual, never in a batch's steps, and adds nothing at fast", async () => {
@@ -387,7 +419,49 @@ describe.skipIf(reason !== undefined)(
       expect(arrow!.pillRight).toBeLessThan(arrow!.x + 6);
     });
 
-    it("with shared tabs names each session's agent and counts the others at work on the badge", async () => {
+    it("forgets on the notch the run of a session that ended", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const client = await start("ended", ["--cursor", "on"]);
+      const A: As = { session: "aaaaaaaa-1111-4111-8111-111111111111", agent: "claude-code" };
+      await call(client, "browser_navigate", { url: web.url }, A);
+      // Each step count of the run the notch is told, with when, written into the page where a
+      // snapshot reads it: after the session ends, a script's result is withheld once its web
+      // storage is unread.
+      const LOG_RUN = `() => {
+        const p = window.__turnoAgentCursor;
+        const log = [];
+        const out = document.createElement("output");
+        document.body.append(out);
+        let run = p.run;
+        Object.defineProperty(p, "run", { configurable: true, get: () => run, set: (v) => {
+          run = v;
+          log.push([Date.now(), v ? v.steps : null]);
+          out.textContent = "run " + JSON.stringify(log);
+        } });
+        return true;
+      }`;
+      await evaluate(client, LOG_RUN, A);
+      await call(client, "browser_snapshot", {}, A);
+      // The session's end cancels its flow recorder first: once status says so, the end has begun,
+      // and A's next call waits for it to finish. Each status call waits for the end too, which
+      // gives each tab up to 1 s, so the poll allows for a slow one.
+      await call(client, "browser_record", { action: "start", name: "ended" }, A);
+      await client.notification({ method: SESSION_ENDED_METHOD, params: { session: A.session } } as never);
+      await expect
+        .poll(() => call(client, "browser_record", { action: "status" }, A), { timeout: 10_000 })
+        .toContain("No named flow is being recorded.");
+      const ended = Date.now();
+      // A comes back with the same id: its run starts over, at one step once its first call ends.
+      await call(client, "browser_snapshot", {}, A);
+      const snapshot = await call(client, "browser_snapshot", {}, A);
+      const told = JSON.parse(/run (\[\[.*?\]\])/.exec(snapshot)?.[1] ?? "[]") as [number, number | null][];
+      const after = told.filter(([at]) => at >= ended).map(([, steps]) => steps ?? 0);
+      expect(after.length).toBeGreaterThan(0);
+      expect(Math.min(...after)).toBe(1);
+    });
+
+    it("with shared tabs names each session's agent and counts the others at work on the notch", async () => {
       const web = await site();
       onTestFinished(() => web.close());
       addIdentity("team", sb.env);
@@ -397,17 +471,21 @@ describe.skipIf(reason !== undefined)(
       const B: As = { session: "bbbbbbbb-2222-4222-8222-222222222222", agent: "codex-mcp-client" };
       const C: As = { session: "cccccccc-3333-4333-8333-333333333333", agent: "claude-code" };
       for (const as of [A, B, C]) await call(client, "browser_navigate", { url: web.url }, as);
-      // A waits in its tab while B looks at its own: B's badge counts A.
+      // A shared tab's call is narrated too.
+      await evaluate(client, LOG_WORDS, B);
+      await call(client, "browser_navigate", { url: web.url }, B);
+      expect(await evaluate<string[]>(client, NOTCH_WORDS, B)).toContain("Opening · 127.0.0.1");
+      // A waits in its tab while B looks at its own: B's notch counts A.
       const waiting = call(client, "browser_wait_for", { time: 3 }, A);
       await new Promise((r) => setTimeout(r, 600));
       const seenByB = await drawn(client, B);
       await waiting;
-      expect(seenByB?.badge).toBe("turno · Codex at work +1");
+      expect(seenByB?.badge).toBe("team · Codex +1");
       expect(seenByB?.cursors.map((c) => c.label)).toContain("Codex · team");
       expect((await drawn(client, A))?.cursors.map((c) => c.label)).toContain("Claude Code · team");
       expect((await drawn(client, C))?.cursors.map((c) => c.label)).toContain("Claude Code (2) · team");
       // Nobody else at work: no count.
-      expect((await drawn(client, B))?.badge).toBe("turno · Codex at work");
+      expect((await drawn(client, B))?.badge).toBe("team");
     }, 60_000);
   },
 );

@@ -63,6 +63,7 @@ import {
   agentName,
   cursorTools,
   detach,
+  doingOf,
   presenceCursorOptions,
   presenceDraws,
   resolveCursor,
@@ -107,6 +108,7 @@ import {
   viewRefusal,
 } from "./live.js";
 import { LiveServer } from "./live-server.js";
+import { type HumanCue, actionKind } from "./live-effects.js";
 import { Timeline } from "./live-timeline.js";
 import { SidePanel } from "./side-panel.js";
 import { appWindowCommand } from "./cli/app-window.js";
@@ -1088,6 +1090,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private ownSteps: Timeline | undefined;
   /** The presence level of the running browser draws in the page (`presenceDraws`): it shows a stuck session. */
   private showsStuck = false;
+  /**
+   * The same levels show the notch in place of the badge (`AgentCursorOptions.notch`): only then
+   * does the server tell the cursor what each call does, a sign-in, a flow being recorded and the
+   * person's step. At off (the default) none of it runs.
+   */
+  private showsNotch = false;
   private current: Promise<Running> | undefined;
   /** The backend of the running browser, for the WebMCP tools a page registers. */
   private live: BrowserBackendInstance | undefined;
@@ -1431,6 +1439,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const locale = uiLocale(settings);
       const palette = identity ? paletteOf(identity.id, settings?.color) : undefined;
       this.showsStuck = presenceDraws(tuning.presence);
+      this.showsNotch = presenceDraws(tuning.presence);
       // The low-resource preset's idle limit, unless the user set one (`resolveTuning`).
       const config =
         tuning.browserIdleMs === undefined
@@ -1895,7 +1904,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           onPause: async (cue) => {
             tabs.beginPause();
             endIdle = idle?.begin();
-            await cursor?.setPaused(launched.context.pages(), true, cue);
+            await cursor?.setPaused(launched.context.pages(), true, cue, cursor.notch ? this.holdOf(cue) : {});
             await recording?.pauseForUser();
           },
           onResume: () => {
@@ -1903,6 +1912,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             endIdle = undefined;
             tabs.endPause();
             detach(cursor?.setPaused(launched.context.pages(), false));
+          },
+          // The automatic pause became the person's: the notch says it waits for them, the ring goes.
+          onKeep: () => {
+            if (cursor?.notch) detach(cursor.setPaused(launched.context.pages(), true));
           },
         });
       }
@@ -2721,6 +2734,25 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     return sealed;
   }
 
+  /** What the notch says of a pause: the step's words cleaned as the timeline cleans them, and the server's own rule for handing back. */
+  private holdOf(cue: HumanCue | undefined): { text?: string; idleMs?: number } {
+    const text = cue?.text ?? cue?.detail;
+    const idleMs = this.watch.gate.paused?.idleMs;
+    return { ...(text ? { text: this.stepLines().clean(text, 140) } : {}), ...(idleMs ? { idleMs } : {}) };
+  }
+
+  /** The live view's timeline, else one of this server's own (the notch's levels only). */
+  private stepLines(): Timeline {
+    if (!this.host.live && !this.ownSteps) this.ownSteps = new Timeline(this.host.redactor);
+    return this.host.live?.timeline ?? (this.ownSteps as Timeline);
+  }
+
+  /** What a call does, for the notch: its kind, and what it works on as the timeline names it. None without the notch. */
+  private doing(name: string, args: Record<string, unknown>, page: Page | undefined) {
+    if (!this.showsNotch) return undefined;
+    return doingOf(name, actionKind(name, args), this.stepLines().targetOf(name, args), page?.url());
+  }
+
   /** A browser call's line in the live view's timeline, from its redacted result. */
   private noteStep(
     name: string,
@@ -2758,7 +2790,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const now = timeline.stuck;
     if (this.showsStuck && entry.kind === "call" && (!now || now.session === entry.session)) {
       const stuck = now ? key : undefined;
-      detach(this.current?.then((running) => running?.cursor?.setStuck(stuck)));
+      const why = now ? { target: now.target, count: now.count } : undefined;
+      detach(this.current?.then((running) => running?.cursor?.setStuck(stuck, why)));
+    }
+    // A flow being recorded: the notch counts the steps it keeps.
+    if (this.showsNotch && entry.kind === "call") {
+      const steps = this.recorders.get(key)?.recording?.steps;
+      detach(this.current?.then((running) => running?.cursor?.setRecording(key, steps)));
     }
     return result;
   }
@@ -3813,9 +3851,27 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         const over = refuseEnded(name, args, true);
         if (over) return errorResult(over, json);
         if (SCRIPT_TOOLS.has(name)) this.scriptStarted();
-        const handled = await (pin && scriptView
-          ? onPinned(pin, scriptView.backend, () => tool.handle(context, parsed.params))
-          : tool.handle(context, parsed.params));
+        // A sign-in from the vault: the notch says so on each of its steps, until it ends.
+        const signer =
+          this.showsNotch && name === "browser_login"
+            ? (await this.current?.catch(() => undefined))?.cursor
+            : undefined;
+        const signing = session ?? DIRECT_SESSION;
+        const passkey = (parsed.params as { method?: unknown }).method === "passkey";
+        await signer?.signIn(stock?.currentPage(), signing, true, this.clients.get(signing), passkey);
+        let handled: ToolResult;
+        try {
+          handled = await (pin && scriptView
+            ? onPinned(pin, scriptView.backend, () => tool.handle(context, parsed.params))
+            : tool.handle(context, parsed.params));
+        } finally {
+          detach(signer?.signIn(stock?.currentPage(), signing, false));
+        }
+        // A flow starts or ends being recorded: the notch says so at once, not at the next step.
+        if (this.showsNotch && name === "browser_record") {
+          const steps = this.recorders.get(signing)?.recording?.steps;
+          detach(this.current?.then((running) => running?.cursor?.setRecording(signing, steps)));
+        }
         result = (scriptView ? await this.withheldScript(name, scriptPage(), json) : undefined) ?? handled;
         // A script may have read or set a session cookie or storage item: its value joins the
         // redactor before the result leaves, as after a stock call.
@@ -3987,7 +4043,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             .catch(() => {});
         const page = acting();
         const key = session ?? DIRECT_SESSION;
-        await running.cursor?.begin(page, key, this.clients.get(key), options.step);
+        await running.cursor?.begin(page, key, this.clients.get(key), options.step, this.doing(name, args, page));
         const moved = pin ? pinRefusal(pin) : undefined;
         const refused =
           (pending?.refused ? errorResult(pending.refused, json) : undefined) ??
@@ -4146,7 +4202,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
                 ?.bringToFront()
                 .catch(() => {});
             const acted = acting();
-            await running.cursor?.begin(acted, key, this.clients.get(key), options.step);
+            await running.cursor?.begin(acted, key, this.clients.get(key), options.step, this.doing(name, args, acted));
             const moved = pin ? pinRefusal(pin) : undefined;
             const refused =
               (pending?.refused ? errorResult(pending.refused, json) : undefined) ??
@@ -4996,6 +5052,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (!current) return;
     const running = await current.catch(() => undefined);
     if (!running) return;
+    running.cursor?.forget(session);
     for (const [pattern, rule] of rules ?? []) await running.launched.context.unroute(pattern, rule).catch(() => {});
     const media = launchMedia(this.host.config.browser?.contextOptions);
     // A page a dialog holds does not answer: each tab gets 1 s, and one it misses keeps what it had.

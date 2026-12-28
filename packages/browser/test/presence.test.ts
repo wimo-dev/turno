@@ -132,8 +132,13 @@ describe("presence off", () => {
       expect(presenceDraws(level)).toBe(false);
       expect(presenceCursorOptions(level, colors)).toEqual({});
     }
-    expect(presenceCursorOptions("balanced", colors)).toEqual({ palette: colors, light: true, stroke: "first" });
-    expect(presenceCursorOptions("visual", colors)).toEqual({ palette: colors, stroke: "every" });
+    expect(presenceCursorOptions("balanced", colors)).toEqual({
+      palette: colors,
+      light: true,
+      stroke: "first",
+      notch: true,
+    });
+    expect(presenceCursorOptions("visual", colors)).toEqual({ palette: colors, stroke: "every", notch: true });
   });
 
   it("installs nothing in the page and makes the same protocol calls as the cursor without presence", async () => {

@@ -108,6 +108,24 @@ describe("the live view server", () => {
     expect((await held).kind).toBe("resumed");
   });
 
+  it("tells the browser when Pause keeps an automatic pause, so the notch drops its countdown", async () => {
+    const server = await startServer();
+    const told: string[] = [];
+    server.bind({
+      context: { pages: () => [], on: () => {}, off: () => {} } as never,
+      engine: "chrome",
+      userBrowser: false,
+      onPause: async () => {
+        told.push("pause");
+      },
+      onKeep: () => told.push("keep"),
+    });
+    await server.pause("the live view", false, { idleMs: 5_000 });
+    expect((await livePause("work", sb.env)).paused).not.toBeNull();
+    expect(server.gate.paused?.idleMs).toBeUndefined();
+    expect(told).toEqual(["pause", "keep"]);
+  });
+
   it("opens the view only with a link whose code works once", async () => {
     const server = await startServer();
     const port = (await liveStatus("work", sb.env))!.port;

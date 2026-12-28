@@ -81,6 +81,8 @@ export interface LiveBrowser {
   onPause?(cue?: HumanCue): Promise<void>;
   /** The user gave the browser back. */
   onResume?(): void;
+  /** The user pressed Pause during an automatic pause: it no longer ends by itself. */
+  onKeep?(): void;
 }
 
 /** What `/state` returns: the view, the pause and the tabs, as the CLI and the page show them. */
@@ -517,6 +519,14 @@ export class LiveServer implements BrowserWatch {
     });
   }
 
+  /** Pause during an automatic pause: the person keeps the controls until they hand back. */
+  private keep(): boolean {
+    if (!this.gate.keep()) return false;
+    this.heldBrowser?.onKeep?.();
+    this.pushState();
+    return true;
+  }
+
   /** Pauses the agent. `front`: bring the shown tab to the front of a headed window. */
   async pause(by: string, front = false, hold: PauseHold = {}): Promise<boolean> {
     if (!this.gate.start(by, this.tabStates(), hold)) return false;
@@ -819,9 +829,7 @@ export class LiveServer implements BrowserWatch {
         const body = await readJson(req);
         // The command that paused, as the local client names it; only a short command name is taken.
         const by = typeof body.by === "string" && /^[a-z][a-z -]{0,38} pause$/.test(body.by) ? body.by : undefined;
-        // Pause during an automatic pause: the person keeps the controls until they hand back.
-        if (this.gate.keep()) this.pushState();
-        else await this.pause(trusted ? (by ?? `${names().browser} pause`) : "the live view", trusted);
+        if (!this.keep()) await this.pause(trusted ? (by ?? `${names().browser} pause`) : "the live view", trusted);
         return this.json(res, 200, await this.fullStatus());
       }
       if (route === "POST /resume") {
@@ -1064,8 +1072,7 @@ export class LiveServer implements BrowserWatch {
       if (route === "GET /state") return json(200, this.status());
       if (route === "POST /pause") {
         await readJson(req);
-        if (this.gate.keep()) this.pushState();
-        else await this.pause("the side panel");
+        if (!this.keep()) await this.pause("the side panel");
         return json(200, this.status());
       }
       if (route === "POST /resume") {
