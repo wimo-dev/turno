@@ -135,8 +135,7 @@ export function presenceCursorOptions(
 }
 
 /**
- * How long a stroke that goes just after the action's input runs: a document's first at
- * `balanced`, and at `visual` one whose arrow followed humanize's path instead of gliding.
+ * Search budget for a first balanced stroke or a short humanized path.
  */
 export const FIRST_STROKE_MS = 320;
 
@@ -417,16 +416,12 @@ export class AgentCursor {
     let a = this.actors.get(key);
     if (a) return a;
     const n = this.actors.size;
-    let name: string;
-    if (client) {
-      const base = agentName(client);
-      const same = [...this.actors.values()].filter((o) => o.base === base).length;
-      name = same === 0 ? base : `${base} (${same + 1})`;
-    } else name = agentName(n === 0 ? this.options.title : `${this.options.title} (${n + 1})`);
-    name = name.trim() || this.text.agent;
+    const base = agentName(client || this.options.title) || this.text.agent;
+    const same = [...this.actors.values()].filter((o) => o.base === base).length;
+    const name = same === 0 ? base : `${base} (${same + 1})`;
     a = {
       key,
-      base: name.replace(/\s\(\d+\)$/, ""),
+      base,
       name,
       label: cursorLabel(name),
       color: CURSOR_COLORS[n % CURSOR_COLORS.length]!,
@@ -925,15 +920,14 @@ export class CursorInput {
       // The document the stroke is for: a click that loads another page leaves it, and that page drops it.
       const doc = c.reportOf(page)?.state.doc;
       const seek = ms > 0 ? { box, ms, ...(doc ? { doc } : {}) } : undefined;
-      // With no glide to start with (no arrow, or one that followed humanize's path), the stroke
-      // goes once the action's input is in, so the action never waits on it.
+      // Without a glide or planned path, send the stroke after input.
       if (followed || !(await c.glideTo(page, center, seek))) late = seek;
       if (kind === "type") detach(c.typing(page, box));
     }
     try {
       // A failed action leaves the page's stroke to the next one.
       const result = await run().catch((e: unknown) => {
-        if (late) c.unstroke(page);
+        if (late || started) c.unstroke(page);
         throw e;
       });
       if (late) detach(c.seek(page, late));
@@ -990,6 +984,7 @@ export class CursorInput {
           const plan = pointerPlans.get(wrapped);
           pointerPlans.delete(wrapped);
           const ms = plan ? c.strokeFor(page, plan.ms, true) : 0;
+          if (plan) this.started.delete(page);
           if (ms) this.started.add(page);
           detach(c.track(page, { x, y }, plan && ms ? { ...plan, ms: Math.max(ms, plan.ms) } : undefined));
         } else await c.glideTo(page, { x, y });

@@ -153,6 +153,10 @@ describe("AgentCursor", () => {
     expect(cursor.actor("s1", "claude-code").label).toBe("Claude");
     expect(cursor.actor("s2", "codex-mcp-client")).toMatchObject({ name: "Codex", color: CURSOR_COLORS[1] });
     expect(cursor.actor("s3", "claude-code").label).toBe("Claude 2");
+    const mixed = new AgentCursor({ title: "turno-browser-do" });
+    mixed.actor("a", "Other Client");
+    expect(mixed.actor("b").label).toBe("Terminal");
+    expect(mixed.actor("c").label).toBe("Terminal 2");
   });
 
   it("lights the edge in the identity's palette, and stays off Chrome's pages and turno's own", async () => {
