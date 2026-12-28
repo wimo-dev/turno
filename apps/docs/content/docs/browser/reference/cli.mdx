@@ -1428,6 +1428,17 @@ Display (Linux without a desktop):
                            TURNO_XVFB_PATH); turno-browser doctor checks it. The default
                            (auto) does the same where Xvfb is installed; off: never
 
+Driver patches (each off by default; doctor and show list the ones on):
+  --role-prefilter <on|off>
+                           role queries with a name (getByRole, role= selectors) skip the
+                           elements whose names cannot match before computing those names;
+                           also TURNO_BROWSER_ROLE_PREFILTER=on. Content that a browser
+                           extension adds before or after an element with a style sheet of
+                           its own is not seen, so a query naming that content can miss the
+                           element. Only this server's
+                           driver is patched; a program that imports turno-browser runs it
+                           as shipped
+
 Background server (for shell use without turno; turno-browser do starts it):
   --background             serve the identity over MCP streamable HTTP on a Unix socket in a
                            folder only you can enter (<state>/browser/identities/<id>/background),

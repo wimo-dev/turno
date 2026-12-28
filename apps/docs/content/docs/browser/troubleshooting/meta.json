@@ -31,6 +31,7 @@
     "playwright-core-missing",
     "playwright-core-wrong-version",
     "patchright-unverified",
+    "driver-patch-unavailable",
     "proxy-no-secret-store",
     "proxy-secret-missing",
     "vault-no-secret-store",

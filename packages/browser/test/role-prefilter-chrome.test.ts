@@ -516,13 +516,27 @@ function pagesToProbe(): ProbePage[] {
 }
 
 function run(input: string, patched: boolean): ProbeOutput {
-  const out = execFileSync(process.execPath, [probe, join(pkg, "dist"), input], {
-    env: { ...process.env, PROBE_PATCHED: patched ? "1" : "0" },
-    encoding: "utf8",
-    timeout: 240_000,
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  return JSON.parse(out) as ProbeOutput;
+  // A HOME and XDG folders of its own, for what Chrome writes there (profile, font cache, NSS).
+  const home = mkdtempSync(join(tmpdir(), "turno-role-prefilter-home-"));
+  try {
+    const out = execFileSync(process.execPath, [probe, join(pkg, "dist"), input], {
+      env: {
+        ...process.env,
+        HOME: home,
+        XDG_CONFIG_HOME: join(home, ".config"),
+        XDG_CACHE_HOME: join(home, ".cache"),
+        XDG_DATA_HOME: join(home, ".local", "share"),
+        XDG_STATE_HOME: join(home, ".local", "state"),
+        PROBE_PATCHED: patched ? "1" : "0",
+      },
+      encoding: "utf8",
+      timeout: 240_000,
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    return JSON.parse(out) as ProbeOutput;
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 }
 
 describe.skipIf(reason !== undefined)(reason ? `role prefilter (skipped: ${reason})` : "role prefilter", () => {
