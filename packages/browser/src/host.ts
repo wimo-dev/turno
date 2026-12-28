@@ -1,3 +1,4 @@
+import { fastActionsSetting } from "./fast-actions.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
@@ -374,6 +375,7 @@ export interface HostOptions {
   /** `--capture-cover`: whether screenshots cover secret fields; default: `TURNO_BROWSER_CAPTURE_COVER`, else on. */
   captureCover?: boolean;
   privateNetwork?: PrivateNetwork;
+  fastActions?: boolean;
 }
 
 export interface Host {
@@ -1276,6 +1278,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       captureCover: boolean;
       /** The tabs a secret went into, for `strictCaptures`. */
       captureHolds: CaptureHolds;
+      fastActions: boolean;
       /** The server's own `--caps`, when given: then it is the whole list. */
       caps?: readonly string[];
       /** What the environment offers natural language actions (`act-chain.ts`). */
@@ -4256,7 +4259,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           (moved ? errorResult(moved, json) : undefined) ??
           (launched.engine === "lightpanda"
             ? undefined
-            : await timed("guard", () => coveredBeforeCall(page, name, args, json)));
+            : await timed("guard", () => coveredBeforeCall(page, name, args, json, undefined, this.host.fastActions)));
         result =
           refused ??
           (await this.withCursor(running, name, page, json, () =>
@@ -4415,7 +4418,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
               (moved ? errorResult(moved, json) : undefined) ??
               (running.launched.engine === "lightpanda"
                 ? undefined
-                : await timed("guard", () => coveredBeforeCall(acted, name, args, json)));
+                : await timed("guard", () =>
+                    coveredBeforeCall(acted, name, args, json, undefined, this.host.fastActions),
+                  ));
             result =
               refused ??
               (await this.withCursor(running, name, acted, json, () =>
@@ -6124,6 +6129,7 @@ export function createHost(options: HostOptions): Host {
     strictCaptures: options.strictCaptures ?? strictCapturesSetting(undefined),
     captureCover: options.captureCover ?? captureCoverSetting(undefined),
     captureHolds,
+    fastActions: options.fastActions ?? fastActionsSetting(undefined),
     ...(given ? { caps: given } : {}),
     ...(live ? { live } : {}),
     ...(options.identity ? { identity: options.identity } : {}),
@@ -6512,6 +6518,7 @@ export async function runHost(
     /** `--capture-cover`, resolved with `TURNO_BROWSER_CAPTURE_COVER` (`captureCoverSetting`). */
     captureCover?: boolean;
     blockPrivate?: PrivateNetworkOptions;
+    fastActions?: boolean;
     /**
      * Serves the host instead of stdio or `--port` (`--background`). Such a server has no client
      * on stdin, so upstream's watchdog, which exits when stdin closes, is not installed.
@@ -6533,6 +6540,7 @@ export async function runHost(
     compact,
     blockPrivate,
   } = options;
+  const { identity, tuning, engineFlags, live, nearest, fastActions } = options;
   const serveWith = options.serve;
   const Command = utils.program.constructor;
   const program = new Command().version(`Version ${version}`).name("Playwright MCP");
@@ -6580,6 +6588,18 @@ export async function runHost(
       privateNetwork?.close();
       throw error;
     }
+    const host = createHost({
+      config,
+      cliOptions: options,
+      ...(identity ? { identity } : {}),
+      ...(tuning ? { tuning } : {}),
+      ...(engineFlags ? { engineFlags } : {}),
+      ...(live ? { live } : {}),
+      ...(nearest !== undefined ? { nearest } : {}),
+      ...(fastActions !== undefined ? { fastActions } : {}),
+    });
+    if (serveWith) await serveWith(host);
+    else await serve(host);
   });
   try {
     await program.parseAsync(args, { from: "user" });

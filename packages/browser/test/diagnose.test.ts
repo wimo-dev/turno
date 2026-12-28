@@ -672,6 +672,22 @@ describe("coveredBeforeCall", () => {
     expect(await coveredBeforeCall(undefined, "browser_click", { target: "#save" }, false, noWait)).toBeUndefined();
   });
 
+  it("uses one combined read when fast actions are on", async () => {
+    let calls = 0;
+    const page = {
+      locator: () => ({
+        evaluateAll: async (_fn: unknown, scroll: unknown) => {
+          expect(scroll).toBe(false);
+          calls++;
+          return covered("div.cookie");
+        },
+      }),
+    } as unknown as Page;
+    const result = await coveredBeforeCall(page, "browser_click", { target: "#save" }, false, noWait, true);
+    expect(result?.isError).toBe(true);
+    expect(calls).toBe(2);
+  });
+
   it("answers in JSON when the call asked for it", async () => {
     const { page } = pageWith([covered("div.cookie"), covered("div.cookie")]);
     const res = await coveredBeforeCall(page, "browser_click", { target: "#save" }, true, noWait);

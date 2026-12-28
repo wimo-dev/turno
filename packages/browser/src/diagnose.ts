@@ -396,9 +396,20 @@ function targetOf(args: Record<string, unknown>): string {
  * or the look fails. The timeout bounds finding the element, not the look itself, which reads the
  * element at once.
  */
-async function lookAt(page: Page, target: string, timeout = 500, scroll = false): Promise<Diagnosis | undefined> {
+async function lookAt(
+  page: Page,
+  target: string,
+  timeout = 500,
+  scroll = false,
+  fast = false,
+): Promise<Diagnosis | undefined> {
   try {
     const locator = locatorOf(page, target);
+    if (fast) {
+      const read = (): Diagnosis | undefined => undefined;
+      read.toString = () => `(els, scroll) => els.length === 1 ? (${inspect.toString()})(els[0], scroll) : undefined`;
+      return await locator.evaluateAll(read, scroll);
+    }
     if ((await locator.count()) !== 1) return undefined;
     return await locator.evaluate(inspect, scroll, { timeout });
   } catch {
@@ -427,6 +438,7 @@ export async function coveredBeforeCall(
   args: Record<string, unknown>,
   json: boolean,
   wait: (ms: number) => Promise<void> = defaultWait,
+  fast = false,
 ): Promise<ToolResult | undefined> {
   if (!page || !(tool in DIAGNOSED_TOOLS)) return undefined;
   const target = targetOf(args);
@@ -435,11 +447,11 @@ export async function coveredBeforeCall(
   const through =
     tool === "browser_click" ? plainLeft(args) : tool === "browser_type" || tool === "browser_select_option";
   const blocks = (d?: Diagnosis): d is Covered => d?.state === "covered" && !(d.through && through);
-  const first = await lookAt(page, target);
+  const first = await lookAt(page, target, 500, false, fast);
   if (!blocks(first)) return undefined;
-  if (first.pinned && !blocks(await lookAt(page, target, 500, true))) return undefined;
+  if (first.pinned && !blocks(await lookAt(page, target, 500, true, fast))) return undefined;
   await wait(COVER_STABLE_MS);
-  const again = await lookAt(page, target);
+  const again = await lookAt(page, target, 500, false, fast);
   if (!blocks(again) || again.cover.selector !== first.cover.selector) return undefined;
   return coveredError(tool, target, again, "the call did not run: the target is covered", json);
 }

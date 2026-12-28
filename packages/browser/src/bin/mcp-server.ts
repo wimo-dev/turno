@@ -1,3 +1,4 @@
+import { fastActionsSetting } from "../fast-actions.js";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { type BuiltArgv, buildArgv, extractProfilePermissions, extractVerifyFlows } from "../argv.js";
@@ -82,6 +83,8 @@ Playwright MCP flags --browser and --executable-path win over identity.json for 
                            table of contents for a long page, and an action that stays on the
                            page answers with what changed; browser_read reads a part, or the
                            whole page with full: true)
+  TURNO_BROWSER_FAST_ACTIONS=on
+                           the same as --fast-actions on (the flag wins)
   TURNO_BROWSER_NEAREST=on
                            the same as --nearest on (the flag wins)
   TURNO_BROWSER_CHANGE_WAITS=on
@@ -159,6 +162,7 @@ Results:
   --verify-flows <on|off>  on: check read-only steps once when a named or taught flow is
                            saved. The save result marks missing and unverified steps.
                            Off by default. Also TURNO_BROWSER_VERIFY_FLOWS=on.
+  --fast-actions <on|off>  combine target reads before actions (default off)
   --nearest <on|off>       on: an error for a target that is not on the page (a stale ref, a
                            selector that matches nothing) also lists up to 3 elements of the
                            page now with a similar role and name, each with its ref. Costs one
@@ -434,6 +438,7 @@ await runHost(built.args, {
   changeWaits: changeWaitsSetting(built.changeWaits, identity?.env ?? process.env),
   strictCaptures: strictCapturesSetting(built.strictCaptures, identity?.env ?? process.env),
   captureCover,
+  fastActions: fastActionsSetting(built.fastActions, identity?.env ?? process.env),
   ...(background.background && identity
     ? {
         serve: async (host) => {
