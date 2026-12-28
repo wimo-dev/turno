@@ -61,7 +61,7 @@ const MAX_INSTRUCTION = 500;
 /** How often the banner is checked (and drawn again on a new document). */
 const POLL_MS = 150;
 /** With change waits on: how often the banner is read when nothing woke the step. */
-export const CHANGE_FALLBACK_MS = 1_000;
+const CHANGE_FALLBACK_MS = 1_000;
 /** How long the step waits for calls already running to finish before it shows the banner. */
 const DRAIN_MS = 15_000;
 /** How often a client that asked for progress hears that the step still waits. */
