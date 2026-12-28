@@ -10,12 +10,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { withoutOptional } from "./configs.mjs";
+import { sdk } from "./sdk.mjs";
 import { estimateTokens } from "./stats.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 export const DEFAULT_BIN = join(ROOT, "packages/browser/dist/bin/mcp.js");
-const require = createRequire(join(ROOT, "packages/browser/package.json"));
-const sdk = (p) => import(pathToFileURL(require.resolve(`@modelcontextprotocol/sdk/${p}`)).href);
 
 /** The identity every run uses. */
 const IDENTITY = "eval";

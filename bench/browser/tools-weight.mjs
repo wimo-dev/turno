@@ -3,11 +3,11 @@
 // npm install --prefix "$HOME/.cache/turno-bench/playwright-mcp-0.0.88" --ignore-scripts --save-exact @playwright/mcp@0.0.88
 // node bench/browser/tools-weight.mjs --json report.json --md report.md
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { sdk } from "./lib/sdk.mjs";
 import { estimateTokens, jsonWeight } from "./lib/stats.mjs";
 
 const version = "0.0.88";
@@ -42,9 +42,8 @@ export function measureResponses(replies) {
 }
 
 async function list(dir, profile) {
-  const require = createRequire(join(browser, "package.json"));
-  const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
-  const { StdioClientTransport } = require("@modelcontextprotocol/sdk/client/stdio.js");
+  const { Client } = await sdk("client/index.js");
+  const { StdioClientTransport } = await sdk("client/stdio.js");
   const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
   const local = dir === browser;
   if (!local && (pkg.name !== "@playwright/mcp" || pkg.version !== version))
