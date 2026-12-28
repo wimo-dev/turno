@@ -476,7 +476,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
   });
 
   it("at visual strokes from the glide on an article of about 8,100 elements, adding no wait to the click", async () => {
-    const run = async (stroke?: "every") => {
+    const setup = async (stroke?: "every") => {
       const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
       await page.setContent(ARTICLE);
       await page.evaluate(() => window.scrollTo(0, 6000));
@@ -495,7 +495,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
       const input = new CursorInput(cursor, false);
       const times: number[] = [];
       const finds: { inView: number; drawn: number; looked: number; findMs: number }[] = [];
-      for (let i = 0; i < 8; i++) {
+      const click = async (i: number) => {
         await cursor.begin(page, "s1");
         const t0 = performance.now();
         await input.wrapLocator(page.locator(`#t${i % 2}`), page).click();
@@ -516,35 +516,41 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
             (window as unknown as Record<string, any>).__turnoAgentCursor.stroke = undefined;
           });
         }
-      }
-      // The same search given the time to end, whatever the machine: the crossed blocks, then the target.
-      let timed: { drawn: number; looked: number } | undefined;
-      if (stroke) {
-        const box = (await page.locator("#t0").boundingBox())!;
-        await send(page, [{ op: "stroke", key: "s1", box, ms: 4000 }]);
-        await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBeGreaterThan(3);
-        timed = (await overlay(page)).stroke;
-        expect((await overlay(page)).stroke.boxes.at(-1)).toEqual({ x: box.x, y: box.y });
-      }
-      await page.close();
-      return { elements: targets, waits, times, finds, timed };
+      };
+      return { page, elements: targets, waits, times, finds, click };
     };
-    const plain = await run();
-    const stroked = await run("every");
+    const plain = await setup();
+    const stroked = await setup("every");
+    for (let i = 0; i < 12; i++) {
+      for (const sample of i % 2 ? [stroked, plain] : [plain, stroked]) await sample.click(i);
+    }
+    // The same search given the time to end, whatever the machine: the crossed blocks, then the target.
+    const { page } = stroked;
+    let timed: { drawn: number; looked: number } | undefined;
+    {
+      const box = (await page.locator("#t0").boundingBox())!;
+      await send(page, [{ op: "stroke", key: "s1", box, ms: 4000 }]);
+      await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBeGreaterThan(3);
+      timed = (await overlay(page)).stroke;
+      expect((await overlay(page)).stroke.boxes.at(-1)).toEqual({ x: box.x, y: box.y });
+    }
+    await plain.page.close();
+    await stroked.page.close();
+    const pairedMedian = median(stroked.times.map((time, i) => time - plain.times[i]!));
     expect(stroked.elements).toBeGreaterThan(7600);
     expect(stroked.elements).toBeLessThan(8600);
     // The same glides, so the same waits: the stroke adds none (its search runs during the glide).
-    expect(median(stroked.times)).toBeLessThanOrEqual(median(plain.times) + 50);
     expect(stroked.waits).toEqual(plain.waits);
     expect(stroked.waits.every((ms) => ms > 0)).toBe(true);
     const done = stroked.finds.filter((f) => f.drawn);
     expect(done.some((f) => f.drawn > 3)).toBe(true);
-    expect(stroked.timed?.looked).toBeLessThanOrEqual(4000);
+    expect(timed?.looked).toBeLessThanOrEqual(4000);
     expect(Math.max(...stroked.finds.map((f) => f.looked))).toBeLessThanOrEqual(4000);
     const find = stroked.finds.map((f) => f.findMs);
     console.log(
-      `stroke on ${stroked.elements} elements: ${done.length} of 8 drawn in the glide, ${stroked.timed?.looked} looked at with time to end, find ${Math.min(...find).toFixed(1)} to ${Math.max(...find).toFixed(1)} ms (median ${median(find).toFixed(1)}); click median ${median(plain.times).toFixed(0)} ms plain, ${median(stroked.times).toFixed(0)} ms stroked`,
+      `stroke on ${stroked.elements} elements: ${done.length} of 12 drawn in the glide, ${timed?.looked} looked at with time to end, find ${Math.min(...find).toFixed(1)} to ${Math.max(...find).toFixed(1)} ms (median ${median(find).toFixed(1)}); click median ${median(plain.times).toFixed(0)} ms plain, ${median(stroked.times).toFixed(0)} ms stroked, paired median ${pairedMedian.toFixed(3)} ms`,
     );
+    expect(pairedMedian).toBeLessThanOrEqual(35);
   });
 
   it("at balanced strokes the first action after each page load alone, and neither click waits on its search (7,990 elements)", async () => {
