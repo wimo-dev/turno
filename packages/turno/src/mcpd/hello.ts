@@ -378,6 +378,19 @@ export function verifiedFetch(
 export const ROTATE_HINT = "turno mcp token rotate && turno mcp sync";
 
 /** What to tell the user about a port mcpd does not hold: one line and the command that helps. */
+/**
+ * Why nothing could name a port's owner, and what to do, when that is the case. Callers still
+ * send it nothing, but say turno cannot tell who holds the port instead of calling it another
+ * user's.
+ */
+export function unknownHolder(owner: PortOwner): { reason: string; hint: string } | undefined {
+  if (owner.unknown === undefined || owner.uid !== undefined) return undefined;
+  return {
+    reason: owner.unknown,
+    hint: "try again; if it keeps happening, check that lsof runs here, or move mcpd: turno config set mcpd.port <port>, then turno mcp sync",
+  };
+}
+
 export function holderProblem(
   port: number,
   v: Exclude<McpdVerdict, { state: "ours" } | { state: "down" }>,
@@ -386,6 +399,12 @@ export function holderProblem(
     return {
       text: `the mcpd on port ${port} (${describeOwner(v.owner)}) cannot prove it holds your gateway token: it is older than this turno or started before the token changed, so turno sends it nothing`,
       hint: "turno mcp daemon restart",
+    };
+  const unknown = unknownHolder(v.owner);
+  if (unknown)
+    return {
+      text: `turno cannot tell who holds port ${port}: ${unknown.reason}, so turno sends it nothing`,
+      hint: unknown.hint,
     };
   if (!v.otherUser)
     return {

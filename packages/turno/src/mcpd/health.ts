@@ -126,7 +126,7 @@ async function portChecks(env: NodeJS.ProcessEnv): Promise<McpdCheck[]> {
   const { daemonFiles, isMcpdProcess, loadConfigSafe, mcpdPort, readLock, readStartError, readToken } = await import(
     "./state.js"
   );
-  const { connectMcpd } = await import("./hello.js");
+  const { connectMcpd, unknownHolder } = await import("./hello.js");
   const { describeOwner } = await import("./peerpid.js");
   const out: McpdCheck[] = [];
   const port = mcpdPort(env);
@@ -192,7 +192,14 @@ async function portChecks(env: NodeJS.ProcessEnv): Promise<McpdCheck[]> {
     return out;
   }
   const configured = loadConfigSafe(env).config.mcpd.port;
-  if (v.state === "foreign" && v.otherUser) {
+  const unknown = v.state === "foreign" ? unknownHolder(v.owner) : undefined;
+  if (unknown)
+    out.push({
+      level: "fail",
+      text: `mcpd: turno cannot tell who holds port ${port}: ${unknown.reason}, so turno sends it nothing`,
+      manual: unknown.hint,
+    });
+  else if (v.state === "foreign" && v.otherUser) {
     out.push({
       level: "fail",
       text: `mcpd: port ${port} is held by ${describeOwner(v.owner)}, which is not your mcpd (it runs as another user, or the system cannot say who), so turno sends it nothing`,

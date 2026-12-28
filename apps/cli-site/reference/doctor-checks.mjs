@@ -271,6 +271,14 @@ export const DOCTOR_CHECKS = [
     why: "The process on mcpd's port runs as another user, or the system cannot say which user it runs as, so it is not your mcpd and turno sends it nothing. Rotating the gateway token makes sure no token it may have seen still works; it invalidates every profile token, so run turno mcp sync after it.",
   },
   {
+    id: "port-holder-unknown",
+    source: HEALTH,
+    match: "turno cannot tell who holds port",
+    fix: "Run the command again. If it keeps happening, check that lsof runs, or move mcpd: turno config set mcpd.port <port>, then turno mcp sync.",
+    title: "turno cannot tell who holds the gateway port",
+    why: "Neither netstat nor lsof could name the process on mcpd's port: lsof is missing, did not answer in time, or listed no listener. turno sends nothing to a process it cannot name, but it does not call it another user's. Run the command again; if it keeps happening, check that lsof runs, or move mcpd to another port.",
+  },
+  {
     id: "port-mcpd-outdated",
     source: HEALTH,
     match: "cannot prove it holds your gateway token",
@@ -443,6 +451,14 @@ export const DOCTOR_CHECKS = [
     match: "which runs as another user or one the system cannot name",
     title: "Another user holds the gateway's port",
     why: "Every session sends its gateway token to mcpd's port. A process of another user listens there (or one whose user the system cannot name), so it would receive those tokens.",
+  },
+  {
+    id: "port-holder-unknown-security",
+    source: SECURITY,
+    match: "turno cannot tell who holds it",
+    fix: "Run the command again. If it keeps happening, check that lsof runs, or move mcpd: turno config set mcpd.port <port>, then turno mcp sync.",
+    title: "turno cannot tell who holds the gateway's port",
+    why: "Neither netstat nor lsof could name the process on mcpd's port: lsof is missing, did not answer in time, or listed no listener. turno sends nothing to a process it cannot name, but it does not call it another user's. Run the command again; if it keeps happening, check that lsof runs, or move mcpd to another port.",
   },
   {
     id: "port-mcpd-cannot-prove",

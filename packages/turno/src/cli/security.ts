@@ -370,7 +370,7 @@ const binFix = {
 
 async function portCheck(env: NodeJS.ProcessEnv): Promise<Check> {
   const { mcpdPort, readToken } = await import("../mcpd/state.js");
-  const { connectMcpd } = await import("../mcpd/hello.js");
+  const { connectMcpd, unknownHolder } = await import("../mcpd/hello.js");
   const { describeOwner } = await import("../mcpd/peerpid.js");
   const port = mcpdPort(env);
   // Without a token no holder can prove it is mcpd; the hello still names one that is not.
@@ -390,6 +390,13 @@ async function portCheck(env: NodeJS.ProcessEnv): Promise<Check> {
       level: "warn",
       text: `mcpd port ${port}: your mcpd there (${describeOwner(v.owner)}) cannot prove it holds your gateway token, so turno sends it nothing`,
       hint: "turno mcp daemon restart",
+    });
+  const unknown = unknownHolder(v.owner);
+  if (unknown)
+    return check({
+      level: "fail",
+      text: `mcpd port ${port}: turno cannot tell who holds it: ${unknown.reason}, so turno sends it nothing`,
+      manual: unknown.hint,
     });
   if (v.otherUser)
     return check({

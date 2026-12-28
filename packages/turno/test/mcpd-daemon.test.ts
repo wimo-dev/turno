@@ -30,6 +30,7 @@ import {
 } from "../src/mcpd/daemon.js";
 import { launchd, plist, plistProgram, plistPath } from "../src/mcpd/launchd.js";
 import { PeerCheck } from "../src/mcpd/peer-check.js";
+import { connectMcpd, holderProblem } from "../src/mcpd/hello.js";
 import { parseNetstat, peerPid, portOwner } from "../src/mcpd/peerpid.js";
 import {
   ServiceError,
@@ -153,9 +154,44 @@ describe("single instance and port policy", () => {
     expect(await portOwner(port, { env: { PATH: "" } })).toBeUndefined();
   });
 
-  it("still reports a busy port when the system cannot name its owner", async () => {
+  /** A fake lsof in its own folder, for the PATH of a portOwner call. */
+  const fakeLsof = (name: string, script: string): NodeJS.ProcessEnv => {
+    const bin = join(sb.home, name);
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "lsof"), `#!/bin/sh\n${script}\n`);
+    chmodSync(join(bin, "lsof"), 0o755);
+    return { PATH: bin };
+  };
+
+  it("still reports a busy port when the system cannot name its owner, and says why", async () => {
     const { port } = await listen();
-    expect(await portOwner(port, { platform: "freebsd", env: { PATH: "" } })).toEqual({});
+    // No lsof at all.
+    expect(await portOwner(port, { platform: "freebsd", env: { PATH: "" } })).toEqual({
+      unknown: "lsof is not installed or not on PATH",
+    });
+    // lsof that finds no row: exit 1 with nothing printed.
+    expect(await portOwner(port, { platform: "freebsd", env: fakeLsof("lsof-none", "exit 1") })).toEqual({
+      unknown: "lsof lists no listener on it",
+    });
+    // lsof slower than its limit.
+    const slow = fakeLsof("lsof-slow", "exec /bin/sleep 5");
+    const t0 = Date.now();
+    expect(await portOwner(port, { platform: "freebsd", env: slow, lsofTimeoutMs: 300 })).toEqual({
+      unknown: "lsof did not answer within 0.3 s",
+    });
+    expect(Date.now() - t0).toBeLessThan(3000);
+  });
+
+  it("says turno cannot tell who holds the port, not that another user does, when nothing can name it", async () => {
+    const { port } = await listen();
+    const v = await connectMcpd(port, "token", { platform: "freebsd", env: { PATH: "" }, uid: 501 });
+    expect(v.state).toBe("foreign"); // nothing is sent to an owner turno cannot name
+    if (v.state !== "foreign") return;
+    const p = holderProblem(port, v);
+    expect(p.text).toBe(
+      `turno cannot tell who holds port ${port}: lsof is not installed or not on PATH, so turno sends it nothing`,
+    );
+    expect(p.text).not.toMatch(/another user|rotate/);
   });
 
   it("recognizes an mcpd without a lock (an older version) on the port as already running", async () => {
@@ -374,8 +410,19 @@ describe("macOS netstat", () => {
       { local: "127.0.0.1.50869", foreign: "*.*", state: "LISTEN", pid: 4242 },
       { local: "127.0.0.1.50870", foreign: "*.*", state: "LISTEN" },
     ]);
-    // Without the header, a row with byte counters is still read as the current layout.
+    // Without the header and without name:pid, the pid is unknown rather than guessed.
     expect(parseNetstat(unnamed)).toEqual([{ local: "127.0.0.1.50870", foreign: "*.*", state: "LISTEN" }]);
+  });
+
+  it("reads the pid column the header names, in the numeric layouts of macOS 14 and 15 and older", () => {
+    const numeric =
+      "Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)          rxbytes      txbytes  rhiwat  shiwat    pid   epid  state  options           gencnt    flags   flags1 usecnt rtncnt fltrs\n" +
+      "tcp4       0      0  127.0.0.1.50869        *.*                    LISTEN                 0            0  131072  131072   4242      0  00100 00000106 000000000001efb5 00000001 00000800      1      0 000000\n";
+    expect(parseNetstat(numeric)).toEqual([{ local: "127.0.0.1.50869", foreign: "*.*", state: "LISTEN", pid: 4242 }]);
+    const older =
+      "Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)     rhiwat shiwat    pid   epid  state    options\n" +
+      "tcp4       0      0  127.0.0.1.47821        *.*                    LISTEN      131072 131072     77      0 0x0100 0x00000106\n";
+    expect(parseNetstat(older)).toEqual([{ local: "127.0.0.1.47821", foreign: "*.*", state: "LISTEN", pid: 77 }]);
   });
 });
 
