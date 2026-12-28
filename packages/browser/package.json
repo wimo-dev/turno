@@ -72,6 +72,7 @@
     "@playwright/test": "1.66.1",
     "@simplewebauthn/server": "14.1.0",
     "@types/node": "^26.6.6",
+    "fast-xml-parser": "5.12.2",
     "typescript": "^7.0.2",
     "vitest": "^5.1.0"
   },

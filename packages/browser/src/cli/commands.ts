@@ -837,7 +837,11 @@ Use --only-changed, --detect-flaky or both. With no names, runs saved named flow
 referenced vault entries. --detect-flaky retries a failed flow
 once and reports it as flaky if the retry passes. A flaky result exits 1 unless --allow-flaky
 is set. These flags are off by default and can also be set with TURNO_BROWSER_ONLY_CHANGED=on,
-TURNO_BROWSER_DETECT_FLAKY=on and TURNO_BROWSER_ALLOW_FLAKY=on.`,
+TURNO_BROWSER_DETECT_FLAKY=on and TURNO_BROWSER_ALLOW_FLAKY=on.
+
+Run flows for CI with ${b} flows <id> [<flow> ...] --report <json|junit> [--headless].
+Without names, runs the saved named flows. It prints one report and exits 1 if any flow fails.
+Report output is off by default. With TURNO_BROWSER_FLOW_REPORT=on, --report alone selects JSON.`,
       flags: [
         "--remove",
         "--playwright",
@@ -849,6 +853,7 @@ TURNO_BROWSER_DETECT_FLAKY=on and TURNO_BROWSER_ALLOW_FLAKY=on.`,
         "--detect-flaky",
         "--allow-flaky",
         "--json",
+        "--report",
       ],
       json: flowCmd.FLOWS_JSON,
       run: run("flows"),

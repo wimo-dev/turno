@@ -82,7 +82,7 @@ describe("flow files", () => {
     );
     expect(() => flowPath("work", "../escape", sb.env)).toThrow(/invalid flow name/);
     expect(flowProblems({ ...flow("z"), version: 9 })).toEqual([
-      "is format 9, from a newer turno-browser (this one reads 3); update it",
+      "is format 9, from a newer turno-browser (this one reads 4); update it",
     ]);
     const z = flow("z");
     const marked = { ...z, steps: z.steps.map((step) => ({ ...step, signInSubmit: "yes" })) };
@@ -147,6 +147,36 @@ describe("flow files", () => {
 });
 
 describe("parameters", () => {
+  it("resolves a fixed expectation and restricts it to a single wait condition", () => {
+    const expected = flow("assertion", {
+      version: 4,
+      params: [{ name: "outcome", sensitive: false, expected: "Ready" }],
+      steps: [{ tool: "browser_wait_for", args: { text: { $param: "outcome" } } }],
+    });
+    expect(flowProblems(expected)).toEqual([]);
+    expect(resolveParams(expected)).toMatchObject({ values: { outcome: "Ready" }, missing: [] });
+    expect(resolveParams(expected, { outcome: "Different" }).values).toEqual({ outcome: "Ready" });
+    expect(flowProblems({ ...expected, version: 3 }).join(" ")).toContain("format 4");
+    expect(
+      flowProblems({
+        ...expected,
+        steps: [{ tool: "browser_type", args: { text: { $param: "outcome" } } }],
+      }).join(" "),
+    ).toContain("wait condition");
+    expect(
+      flowProblems({
+        ...expected,
+        steps: [{ tool: "browser_wait_for", args: { text: { $param: "outcome" }, textGone: "Loading" } }],
+      }).join(" "),
+    ).toContain("wait condition");
+    expect(
+      flowProblems({
+        ...expected,
+        params: [{ name: "outcome", sensitive: true, expected: "Ready" }],
+      }).join(" "),
+    ).toContain("sensitive");
+  });
+
   it("fills given values over defaults, and names what is missing or unknown", () => {
     const f = flow("p");
     expect(resolveParams(f, { password: "s3cret!", email: "bob@example.com" })).toEqual({

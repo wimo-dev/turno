@@ -82,6 +82,25 @@ session state and allows HTTP reads only.
 Verification is skipped when the browser is unavailable or the server's navigation rules
 require the original context. Automatic session recordings are written as usual.
 
+### Expectations and CI reports
+
+A flow can keep a fixed expectation in a format 4 parameter. For example, add
+`{"name":"outcome","sensitive":false,"expected":"Ready"}` to its `params`, and refer to
+it from a `browser_wait_for` step with `{"text":{"$param":"outcome"}}` as its arguments.
+Use `textGone` to expect the text to disappear. The expectation is used only in a single
+condition per wait step, and the flow fixes its value.
+
+```sh
+turno-browser flows work sign-in --headless --report junit > results.xml
+turno-browser flows work --headless --report json
+```
+
+Report mode runs the selected flows, or all saved named flows when you list none.
+JUnit contains one testcase per flow with its elapsed replay time in seconds.
+Failure messages identify the failed step when available. Both report formats use
+exit code 1 if any flow fails. Report mode is off by default. With
+`TURNO_BROWSER_FLOW_REPORT=on`, a bare `--report` selects JSON.
+
 ### The element must be the same one
 
 A locator that still finds one element is not proof that it is the recorded element: a button

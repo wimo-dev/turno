@@ -22,6 +22,7 @@ import { playwrightFlow, suppliedFlowValues } from "../flow-playwright.js";
 import { readFlowExportStorage } from "../session-export.js";
 import { vaultSummary, vaultValues } from "../vault.js";
 import { type FlowRunStatus, flowRunHasher, readFlowRun, recordFlowRun } from "../flow-runs.js";
+import { type FlowReportCase, junitFlowReport, replayFailure, summarizeFlowReport } from "../flow-report.js";
 import type { Ctx } from "./context.js";
 import { describeRecord } from "./identity.js";
 import { terminalInput } from "./vault.js";
@@ -47,6 +48,7 @@ export const FLOWS_JSON = jsonOutput([
   "dryRun",
 ]);
 const FLOW_SUITE_JSON = jsonOutput(["identity", "passed", "failed", "flaky", "skipped", "changed", "flows"]);
+const FLOW_REPORT_JSON = jsonOutput(["identity", "tests", "failures", "time", "flows"]);
 /** `replay --json`. */
 export const REPLAY_JSON = jsonOutput(["identity", "flow", "ok", "report"]);
 /** `traces <id> --json`: one element per recording. */
@@ -87,6 +89,8 @@ const FLOWS_FLAGS: FlagSpec = {
   remove: { type: "boolean" },
   playwright: { type: "string" },
   "flow-export": { type: "string" },
+  report: { type: "string" },
+  headless: { type: "boolean" },
   ...DRY_RUN,
   ...JSON_FLAG,
 };
@@ -134,11 +138,35 @@ export async function flows(c: Ctx, args: string[], io: Io): Promise<number> {
   )
     return runSuite(c, args.slice(1), io);
   const mod = c.api;
-  const p = parseFlags(args, FLOWS_FLAGS, 2);
+  const reportAt = args.indexOf("--report");
+  const end = args.indexOf("--");
+  if (
+    io.env.TURNO_BROWSER_FLOW_REPORT === "on" &&
+    reportAt >= 0 &&
+    (end < 0 || reportAt < end) &&
+    (args[reportAt + 1] === undefined || args[reportAt + 1]!.startsWith("--"))
+  )
+    args = [...args.slice(0, reportAt), "--report=json", ...args.slice(reportAt + 1)];
+  const p = parseFlags(args, FLOWS_FLAGS);
+  const report = str(p, "report");
+  if (report === undefined && p.positionals.length > 2) return fail(`unexpected argument '${p.positionals[2]}'`);
+  if (report !== undefined && report !== "json" && report !== "junit") return fail("--report takes json or junit");
+  if (report === undefined && bool(p, "headless")) return fail("--headless requires --report for flows");
   const id = needIdentity(c, p.positionals[0], "flows", io);
   const name = p.positionals[1];
   const playwright = str(p, "playwright");
   const exportSetting = str(p, "flow-export");
+  if (report !== undefined) {
+    if (
+      bool(p, "remove") ||
+      bool(p, "dry-run") ||
+      bool(p, "json") ||
+      playwright !== undefined ||
+      exportSetting !== undefined
+    )
+      return fail("--report goes one at a time with --remove, --dry-run, --json, --playwright or --flow-export");
+    return reportFlows(c, id, p.positionals.slice(1), report, bool(p, "headless"), io);
+  }
   if (exportSetting !== undefined && exportSetting !== "on" && exportSetting !== "off")
     return fail("--flow-export must be on or off");
   if (exportSetting !== undefined && playwright === undefined) return fail("--flow-export goes with --playwright");
@@ -190,7 +218,7 @@ export async function flows(c: Ctx, args: string[], io: Io): Promise<number> {
       io.out(s.header("Parameters"));
       for (const param of flow.params)
         io.out(
-          `  ${param.name}  ${s.muted(param.sensitive ? "sensitive: give it at replay (keychain:<item>)" : param.default !== undefined ? "has a default" : "required")}`,
+          `  ${param.name}  ${s.muted(param.expected !== undefined ? "fixed expectation" : param.sensitive ? "sensitive: give it at replay (keychain:<item>)" : param.default !== undefined ? "has a default" : "required")}`,
         );
     }
     return Exit.ok;
@@ -213,7 +241,7 @@ export async function flows(c: Ctx, args: string[], io: Io): Promise<number> {
   const rows = list.map((f) => [
     f.auto ? s.muted(f.name) : f.name,
     String(f.steps),
-    f.params.map((x) => `${x.name}${x.sensitive ? "*" : ""}`).join(", ") || "-",
+    f.params.map((x) => `${x.name}${x.expected ? " (expected)" : x.sensitive ? "*" : ""}`).join(", ") || "-",
     f.updated.slice(0, 16).replace("T", " "),
   ]);
   for (const l of s.table([head, ...rows], { columns: [{}, { align: "right" }, {}, { drop: 1 }] })) io.out(l);
@@ -312,6 +340,40 @@ async function runSuite(c: Ctx, args: string[], io: Io): Promise<number> {
     return status === "failed" || status === "changed" || (status === "flaky" && !allowFlaky);
   });
   return failed ? Exit.failure : Exit.ok;
+}
+
+async function reportFlows(
+  c: Ctx,
+  id: string,
+  selected: string[],
+  format: "json" | "junit",
+  headless: boolean,
+  io: Io,
+): Promise<number> {
+  const mod = c.api;
+  const names = selected.length
+    ? [...new Set(selected)]
+    : mod
+        .listFlows(id, io.env)
+        .filter((flow) => !flow.auto)
+        .map((flow) => flow.name)
+        .sort();
+  for (const name of names) mod.readFlow(id, name, io.env);
+  const results: FlowReportCase[] = [];
+  for (const name of names) {
+    const start = performance.now();
+    const outcome = await mod.replayFlow(id, name, { headless, env: io.env }).catch(() => ({ ok: false, text: "" }));
+    results.push({
+      name,
+      ok: outcome.ok,
+      time: Number(((performance.now() - start) / 1000).toFixed(3)),
+      ...(outcome.ok ? {} : { message: replayFailure(outcome.text) }),
+    });
+  }
+  const report = summarizeFlowReport(`browser:${id}`, results);
+  if (format === "json") emit(io, undefined, FLOW_REPORT_JSON, report);
+  else io.out(junitFlowReport(report));
+  return report.failures ? Exit.failure : Exit.ok;
 }
 
 const REPLAY_FLAGS: FlagSpec = {

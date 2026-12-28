@@ -27,12 +27,12 @@ import { dropWrites, fileWritten, writeLater } from "./write-queue.js";
 
 /**
  * The newest flow file format this package reads. Format 2 adds `FlowStep.signInSubmit`, format 3
- * a `browser_login` step with `method: "passkey"`. A flow is written in the oldest format that
+ * a `browser_login` step with `method: "passkey"`. Format 4 adds fixed expectations. A flow is written in the oldest format that
  * holds its steps (`flowFormat`), so an older turno-browser refuses only the flows it would run
  * differently: 0.14.5 reads format 2 but passes no method to `browser_login`, so it would sign in
  * with the password where the flow signed in with a passkey.
  */
-const FLOW_FORMAT_VERSION = 3;
+const FLOW_FORMAT_VERSION = 4;
 
 /** The format a flow with these steps is written in: 3 with a passkey sign-in, 2 with a sign-in's submit, else 1. */
 export function flowFormat(steps: readonly FlowStep[]): number {
@@ -85,6 +85,8 @@ export interface FlowParam {
   sensitive: boolean;
   /** What was typed when it was recorded; never present for a sensitive parameter. */
   default?: string;
+  /** Fixed text for a wait condition. It is supplied by the flow rather than the caller. */
+  expected?: string;
   /** The field it was typed into. */
   description?: string;
 }
@@ -119,7 +121,7 @@ export interface FlowSummary {
   name: string;
   description?: string;
   steps: number;
-  params: { name: string; sensitive: boolean; hasDefault: boolean }[];
+  params: { name: string; sensitive: boolean; hasDefault: boolean; expected?: true }[];
   /** First page the flow visits, when it navigates. */
   start?: string;
   auto: boolean;
@@ -167,15 +169,28 @@ export function flowProblems(raw: unknown): string[] {
   if (typeof raw.identity !== "string") out.push("identity must be a string");
   if (raw.description !== undefined && typeof raw.description !== "string") out.push("description must be a string");
   const names = new Set<string>();
+  const expected = new Set<string>();
+  const checked = new Set<string>();
   if (!Array.isArray(raw.params)) out.push("params must be a list");
   else
     raw.params.forEach((p, i) => {
       if (!isObject(p) || typeof p.name !== "string" || typeof p.sensitive !== "boolean")
         out.push(`params[${i}] needs a name and sensitive`);
       else {
+        if (names.has(p.name) && (expected.has(p.name) || p.expected !== undefined))
+          out.push(`params[${i}] repeats an expected parameter name`);
         names.add(p.name);
         if (p.sensitive && p.default !== undefined) out.push(`params[${i}] is sensitive and must not keep a default`);
         if (p.default !== undefined && typeof p.default !== "string") out.push(`params[${i}].default must be a string`);
+        if (p.expected !== undefined) {
+          expected.add(p.name);
+          if (typeof raw.version === "number" && raw.version < 4)
+            out.push(`params[${i}].expected requires flow format 4`);
+          if (p.sensitive || p.default !== undefined)
+            out.push(`params[${i}].expected cannot be sensitive or have a default`);
+          if (typeof p.expected !== "string" || !p.expected.trim() || p.expected.startsWith("keychain:"))
+            out.push(`params[${i}].expected must be non-empty text for a wait condition`);
+        }
       }
     });
   if (!Array.isArray(raw.steps)) out.push("steps must be a list");
@@ -188,6 +203,19 @@ export function flowProblems(raw: unknown): string[] {
       }
       for (const ref of paramRefs(s.args))
         if (!names.has(ref)) out.push(`steps[${i}] uses parameter "${ref}", which params does not list`);
+      for (const [arg, value] of Object.entries(s.args)) {
+        for (const ref of paramRefs(value).filter((name) => expected.has(name))) {
+          const other = arg === "text" ? "textGone" : "text";
+          if (
+            s.tool === "browser_wait_for" &&
+            (arg === "text" || arg === "textGone") &&
+            isParamRef(value) &&
+            s.args[other] === undefined
+          )
+            checked.add(ref);
+          else out.push(`steps[${i}] must use expected parameters in a single wait condition`);
+        }
+      }
       if (s.signInSubmit !== undefined && s.signInSubmit !== true) out.push(`steps[${i}].signInSubmit must be true`);
       if (s.targets !== undefined) {
         if (!isObject(s.targets)) out.push(`steps[${i}].targets must be an object`);
@@ -203,6 +231,7 @@ export function flowProblems(raw: unknown): string[] {
       }
     });
   }
+  for (const name of expected) if (!checked.has(name)) out.push(`expected parameter "${name}" needs a wait condition`);
   return out;
 }
 
@@ -256,7 +285,7 @@ export function resolveParams(
   const values: Record<string, string> = {};
   const missing: FlowParam[] = [];
   for (const p of flow.params) {
-    const v = given[p.name] ?? p.default;
+    const v = p.expected ?? given[p.name] ?? p.default;
     if (v === undefined) missing.push(p);
     else values[p.name] = v;
   }
@@ -368,7 +397,12 @@ export function listFlows(id: string, env: NodeJS.ProcessEnv = process.env): Flo
       name,
       ...(flow.description ? { description: flow.description } : {}),
       steps: flow.steps.length,
-      params: flow.params.map((p) => ({ name: p.name, sensitive: p.sensitive, hasDefault: p.default !== undefined })),
+      params: flow.params.map((p) => ({
+        name: p.name,
+        sensitive: p.sensitive,
+        hasDefault: p.default !== undefined,
+        ...(p.expected !== undefined ? { expected: true } : {}),
+      })),
       ...(nav && typeof nav.args.url === "string" ? { start: nav.args.url } : {}),
       auto: name.startsWith(AUTO_PREFIX),
       updated: flow.updated,

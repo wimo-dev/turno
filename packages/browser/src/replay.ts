@@ -323,6 +323,10 @@ async function prepareParams(
   { values: Record<string, string>; secret: Set<string>; refs: Set<string>; trusted: Set<string> } | { error: string }
 > {
   const vault = ctx.vault!;
+  const changed = flow.params.some(
+    (p) => p.expected !== undefined && Object.hasOwn(given, p.name) && given[p.name] !== p.expected,
+  );
+  if (changed) return { error: "Expected parameters are fixed by the saved flow." };
   const { values, missing, unknown } = resolveParams(flow, given);
   if (unknown.length)
     return {
@@ -460,7 +464,8 @@ export function replayTool(): TurnoTool {
       if (!state.failure && from === 1 && ctx.recorder) {
         // A recording session keeps the replay as one step; a value read from the secret store
         // keeps its keychain: reference, which is not a secret.
-        const slots: Slot[] = flow.params.map((p) => {
+        const inputs = flow.params.filter((p) => p.expected === undefined);
+        const slots: Slot[] = inputs.map((p) => {
           const raw = given[p.name];
           const ref = raw?.startsWith("keychain:");
           return {
@@ -472,7 +477,7 @@ export function replayTool(): TurnoTool {
         });
         await ctx.recorder.record(
           "browser_replay",
-          { flow: flow.name, params: Object.fromEntries(flow.params.map((p) => [p.name, ""])) },
+          { flow: flow.name, params: Object.fromEntries(inputs.map((p) => [p.name, ""])) },
           slots,
         );
       }
@@ -506,8 +511,8 @@ export function flowsTool(): TurnoTool {
       const vault = ctx.vault;
       if (!vault) throw new FlowError("browser_flows needs a browser identity: this server runs without --identity");
       const { id, env } = vault.identity;
-      const describeParam = (p: { name: string; sensitive: boolean; hasDefault: boolean }) =>
-        `${p.name}${p.sensitive ? " (sensitive, required)" : p.hasDefault ? "" : " (required)"}`;
+      const describeParam = (p: { name: string; sensitive: boolean; hasDefault: boolean; expected?: boolean }) =>
+        `${p.name}${p.expected ? " (fixed expectation)" : p.sensitive ? " (sensitive, required)" : p.hasDefault ? "" : " (required)"}`;
       // The identity's own recording is written after each result: what it wrote so far is shown.
       await flowsWritten(id, env, typeof params.name === "string" ? params.name : undefined);
       if (typeof params.name === "string") {
@@ -520,7 +525,7 @@ export function flowsTool(): TurnoTool {
           ...(flow.params.length
             ? flow.params.map(
                 (p) =>
-                  `- ${describeParam({ name: p.name, sensitive: p.sensitive, hasDefault: p.default !== undefined })}`,
+                  `- ${describeParam({ name: p.name, sensitive: p.sensitive, hasDefault: p.default !== undefined, expected: p.expected !== undefined })}`,
               )
             : ["(none)"]),
         ];
