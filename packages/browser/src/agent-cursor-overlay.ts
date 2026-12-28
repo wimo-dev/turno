@@ -60,8 +60,8 @@ export type OverlayCommand =
    * The stroke that searches down to `box`, over `ms` (`strokeOver`). Reduced motion skips it, and
    * so does a document other than `doc` (the page loaded another one since the box was read).
    */
-  | { op: "stroke"; key: string; box: OverlayBox; ms: number; doc?: number }
-  | { op: "ripple"; key: string; x: number; y: number }
+  | { op: "stroke"; from?: { x: number; y: number }; key: string; box: OverlayBox; ms: number; doc?: number }
+  | { op: "ripple"; trail?: OverlayBox; key: string; x: number; y: number }
   | { op: "typing"; key: string; box: OverlayBox | null }
   /** `failed`: the call that ended failed (the Chrome-drawn cursor shows its box in red a moment). */
   | { op: "busy"; key: string; on: boolean; failed?: boolean }
@@ -193,11 +193,10 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     .paused .dot{animation:none;border-radius:1px;width:6px;height:8px;background:linear-gradient(90deg,currentColor 0 35%,transparent 35% 65%,currentColor 65%)}
     .yours .dot{border-radius:50%;width:7px;height:7px;background:currentColor}
     .cursor{position:fixed;left:0;top:0;transform:translate(var(--x),var(--y));transition:transform var(--ms) cubic-bezier(.22,.61,.36,1),opacity .4s ease;will-change:transform}
-    .cursor svg{display:block;overflow:visible;filter:drop-shadow(0 2px 3px rgba(0,0,0,.3))}
-    .pill{position:absolute;left:15px;top:19px;padding:3px 8px;border-radius:3px 10px 10px 10px;background:var(--c);color:#fff;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.2)}
-    .fx .pill{left:auto;right:calc(100% - 4px);border-radius:10px 3px 10px 10px}
-    .fy .pill{top:auto;bottom:calc(100% - 6px);border-radius:10px 10px 10px 3px}
-    .fx.fy .pill{border-radius:10px 10px 3px 10px}
+    .cursor svg{display:block;overflow:visible;filter:drop-shadow(0 2px 4px rgba(0,0,0,.19))}
+    .pill{position:absolute;left:14px;top:16px;padding:3px 8px;font-size:11px;font-weight:500;border-radius:999px;background:var(--c);color:#fff;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+    .fx .pill{left:auto;right:calc(100% - 4px)}
+    .fy .pill{top:auto;bottom:calc(100% - 6px)}
     .idle .cursor{opacity:.6}
     .ring{position:fixed;border:2px solid var(--c);border-radius:7px;box-shadow:0 0 0 4px color-mix(in srgb,var(--c) 20%,transparent);opacity:0;transition:opacity .25s ease,left .2s ease,top .2s ease,width .2s ease,height .2s ease}
     .ring.show{opacity:1}
@@ -205,7 +204,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     .seg{position:fixed;overflow:hidden}
     .seg b,.seg i{position:absolute;left:0;opacity:0}
     .seg b{inset:0}
-    .seg i{bottom:0;height:2.4px;border-radius:2px}
+    .seg i{bottom:0;height:4px;box-shadow:0 0 3px currentColor;border-radius:2px}
     .ripple{position:fixed;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;border:2px solid var(--c);background:color-mix(in srgb,var(--c) 25%,transparent);animation:ripple .6s ease-out forwards}
     .typing{position:fixed;display:flex;align-items:center;gap:3px;padding:4px 7px;border-radius:10px;background:var(--c);color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.2)}
     .typing i{width:4px;height:4px;border-radius:50%;background:#fff;animation:blink 1s infinite}
@@ -340,15 +339,15 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     el.style.setProperty("--y", "-40px");
     el.style.setProperty("--ms", "0ms");
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("width", "22");
-    svg.setAttribute("height", "26");
-    svg.setAttribute("viewBox", "0 0 22 26");
+    svg.setAttribute("width", "26");
+    svg.setAttribute("height", "30");
+    svg.setAttribute("viewBox", "0 0 26 30");
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
     // A Figma-like arrow, its tip at (2, 2).
-    path.setAttribute("d", "M2 2 L2 21 L7.2 16.3 L10.6 23.6 L14 22.1 L10.6 14.9 L17.6 14.9 Z");
+    path.setAttribute("d", "M2 2 L2 24 L8 18.5 L12 27 L16 25.3 L12 17 L20 17 Z");
     path.setAttribute("fill", "var(--c)");
     path.setAttribute("stroke", "#fff");
-    path.setAttribute("stroke-width", "1.6");
+    path.setAttribute("stroke-width", "2");
     path.setAttribute("stroke-linejoin", "round");
     svg.append(path);
     const pill = document.createElement("div");
@@ -362,16 +361,29 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
 
   const colorOf = (key: string) => parts.cursors.get(key)?.color ?? "#2b59ff";
 
-  // The stroke that searches down to the target, as the presence trial drew it.
-  // A block: an element of BLOCKS (what a person reads or acts on), the outermost of each nest,
-  // visible, with at least 18 x 10 px in view and less than half the view (a block that big is
-  // the page's layout: its parts count instead); the thirty largest when there are more. In view:
-  // the part of its box inside the viewport less 4 px at each edge. Reading order: top to bottom
-  // by rows (a block within 12 px of the top of a row's first block is in that row), left to
-  // right within a row. Before the target: it ends above the target's top, or it starts above the
-  // target's middle and ends left of it. A block that holds the target does not count, its parts
-  // do. The stroke takes the last eight of those in reading order, runs over them and lands on
-  // the target.
+  // Palettes contain six-digit hex colors. Use the page surface behind the controls.
+  const strokeColor = (key: string) => {
+    const colors = parts.light;
+    if (!colors) return colorOf(key);
+    const brightness = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const value = (hex: string) => {
+      const n = Number.parseInt(hex.slice(1), 16);
+      return brightness(n >> 16, (n >> 8) & 255, n & 255);
+    };
+    let dark = matchMedia("(prefers-color-scheme: dark)").matches;
+    for (const e of [document.body, document.documentElement]) {
+      if (!e) continue;
+      const [r = 0, g = 0, b = 0, a = 1] =
+        getComputedStyle(e)
+          .backgroundColor.match(/[0-9.]+/g)
+          ?.map(Number) ?? [];
+      if (a > 0) {
+        dark = brightness(r, g, b) < 128;
+        break;
+      }
+    }
+    return colors.reduce((best, c) => ((dark ? value(c) > value(best) : value(c) < value(best)) ? c : best));
+  };
   // Only the elements near the target in the document are looked at (3,000 shown ones before it,
   // 1,000 after, and 10,000 hidden ones or SVGs on both sides together, each skipped with its
   // subtree), so the cost does not grow with the page; and in slices of at most 4 ms (checked
@@ -381,7 +393,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
   // stroke draws nothing.
   const BLOCKS =
     "h1,h2,h3,h4,h5,h6,p,img,figure,input:not([type=hidden]),textarea,select,button,[role=button],[role=link],ul,ol,dl,li,table,tr,pre,blockquote,summary,label,a";
-  type Block = { e: Element; x: number; y: number; w: number; h: number; row: number };
+  type Block = { e: Element; x: number; y: number; w: number; h: number };
   // On a page that is never idle (busy, or on a busy machine) the search asks for a slice at least
   // this often (ms): the timeout is the longest wait before the slice is queued, and it then waits
   // behind the page's own tasks (10 to 12 slices in a stroke of 320 ms measured on a page that never
@@ -390,7 +402,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
   const inputPending = () =>
     (navigator as unknown as { scheduling?: { isInputPending?: () => boolean } }).scheduling?.isInputPending?.() ===
     true;
-  const strokeOver = (key: string, to: OverlayBox, ms: number, colors: readonly string[]) => {
+  const strokeOver = (key: string, to: OverlayBox, ms: number, from?: { x: number; y: number }) => {
     const t0 = performance.now();
     const seq = parts.strokes; // a newer stroke of the same session supersedes this one
     const vw = window.innerWidth;
@@ -412,7 +424,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       const y = Math.max(r.top, 4);
       const w = Math.min(r.right, vw - 4) - x;
       const h = Math.min(r.bottom, vh - 4) - y;
-      if (w >= 18 && h >= 10 && w * h <= vw * vh * 0.5) found.push({ e, x, y, w, h, row: 0 });
+      if (w >= 18 && h >= 10 && w * h <= vw * vh * 0.5) found.push({ e, x, y, w, h });
     };
     // A subtree with no box (`display: contents` has none but shows its children) or an SVG is
     // skipped whole: the walk yields its root, not shown, and goes on past it.
@@ -493,29 +505,38 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       }
       work += performance.now() - start;
       longest = Math.max(longest, performance.now() - start);
-      // A line under 260 ms reads as a blink: one found late keeps that much.
-      if (done) finish(Math.max(260, ms - (performance.now() - t0)));
+      if (done) finish(Math.max(0, ms - (performance.now() - t0)));
       else requestIdleCallback(scan, { timeout: SLICE_EVERY });
     };
     const finish = (run: number) => {
       // A block that holds the target is not before it, and its parts are.
       const kept = found.filter((b) => b.e === at || !b.e.contains(at));
       const all = new Set(kept.map((b) => b.e));
-      let blocks = kept.filter((b) => {
+      const blocks = kept.filter((b) => {
         for (let up = b.e.parentElement; up; up = up.parentElement) if (all.has(up)) return false;
         return true;
       });
-      if (blocks.length > 30) blocks = blocks.sort((a, b) => b.w * b.h - a.w * a.h).slice(0, 30);
-      blocks.sort((a, b) => a.y - b.y || a.x - b.x);
-      let top = Number.NEGATIVE_INFINITY;
-      let row = -1;
-      for (const b of blocks) {
-        if (b.y - top >= 12) [top, row] = [b.y, row + 1];
-        b.row = row;
-      }
-      blocks.sort((a, b) => a.row - b.row || a.x - b.x);
-      const mid = to.y + to.height / 2;
-      const before = blocks.filter((b) => b.y + b.h <= to.y + 2 || (b.y < mid && b.x + b.w <= to.x + 2)).slice(-8);
+      // Project onto the approach to the target. Prefer boxes crossing the path,
+      // then those closest to the landing point. A first move enters from above.
+      const tx = to.x + to.width / 2,
+        ty = to.y + to.height / 2;
+      const dx = (from?.x ?? tx) - tx,
+        dy = (from?.y ?? 0) - ty;
+      const length = Math.hypot(dx, dy) || 1;
+      const before = blocks
+        .filter((b) => b.e !== at && !at?.contains(b.e))
+        .map((b) => {
+          const x = b.x + b.w / 2 - tx,
+            y = b.y + b.h / 2 - ty;
+          const along = (x * dx + y * dy) / length;
+          const gap = Math.max(0, (Math.abs(x * dy - y * dx) - (b.w * Math.abs(dy) + b.h * Math.abs(dx)) / 2) / length);
+          return { b, along, gap };
+        })
+        .filter((p) => p.along > 0 && p.along <= length)
+        .sort((a, b) => a.gap - b.gap || a.along - b.along)
+        .slice(0, 3)
+        .sort((a, b) => b.along - a.along)
+        .map((p) => p.b);
       const list = [...before, { x: to.x, y: to.y, w: to.width, h: to.height }];
       const boxes = list.map(({ x, y }) => ({ x, y }));
       parts.stroke = { inView: blocks.length, drawn: before.length, looked, skipped, findMs: work, longest, ms, boxes };
@@ -524,10 +545,9 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       const trace = document.createElement("div");
       trace.className = "trace";
       trace.dataset.key = key;
-      const sweep = `linear-gradient(90deg,transparent,${colors.join(",")},transparent)`;
-      // Each block's line lasts `one`; the next starts `step` later, so the last ends with `run`.
-      const one = Math.min(240, run * 0.6);
-      const step = (run - one) / Math.max(list.length - 1, 1);
+      const color = strokeColor(key);
+      const one = 360;
+      const step = Math.max(55, (run - one * 0.3) / Math.max(before.length, 1));
       for (const [i, b] of list.entries()) {
         const seg = document.createElement("div");
         seg.className = "seg";
@@ -535,15 +555,15 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
         Object.assign(seg.style, { left: `${b.x - 3}px`, top: `${b.y - 3}px`, width: `${sw}px`, height: `${sh}px` });
         seg.style.borderRadius = `${Math.min(9, sh / 2)}px`;
         const fill = document.createElement("b");
-        fill.style.background = colors[1] ?? colors[0] ?? "";
+        fill.style.background = color;
         const bar = document.createElement("i");
         const bw = Math.max(24, sw * 0.45);
-        Object.assign(bar.style, { width: `${bw}px`, background: sweep });
+        Object.assign(bar.style, { width: `${bw}px`, background: color, color });
         seg.append(fill, bar);
         trace.append(seg);
         const timing = { duration: one, delay: i * step, fill: "both" as const };
         fill.animate(
-          [{ opacity: 0 }, { opacity: 0.1, offset: 0.35 }, { opacity: 0.1, offset: 0.6 }, { opacity: 0 }],
+          [{ opacity: 0 }, { opacity: 0.22, offset: 0.35 }, { opacity: 0.22, offset: 0.6 }, { opacity: 0 }],
           timing,
         );
         bar.animate(
@@ -562,7 +582,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
         const r = parts.rings.get(key);
         if (r?.classList.contains("wait")) showRing(key, r);
       });
-      later(`trace:${key}`, run + 80, () => trace.remove());
+      later(`trace:${key}`, before.length * step + one + 80, () => trace.remove());
     };
     requestIdleCallback(scan, { timeout: SLICE_EVERY });
   };
@@ -665,8 +685,8 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
         // it stays inside the page.
         const pw = c.pill.offsetWidth || 8 * c.label.length + 16;
         const ph = c.pill.offsetHeight || 22;
-        c.el.classList.toggle("fx", cmd.x + 13 + pw + 4 > window.innerWidth);
-        c.el.classList.toggle("fy", cmd.y + 17 + ph + 4 > window.innerHeight);
+        c.el.classList.toggle("fx", cmd.x + 12 + pw + 4 > window.innerWidth);
+        c.el.classList.toggle("fy", cmd.y + 14 + ph + 4 > window.innerHeight);
         break;
       }
       case "ring": {
@@ -700,11 +720,26 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
         if (parts.reduced || cmd.ms <= 0 || (cmd.doc !== undefined && cmd.doc !== performance.timeOrigin)) break;
         parts.strokes++;
         parts.latest.set(cmd.key, parts.strokes);
-        const colors = parts.light ?? [colorOf(cmd.key), colorOf(cmd.key), colorOf(cmd.key)];
-        strokeOver(cmd.key, cmd.box, cmd.ms, colors);
+        strokeOver(cmd.key, cmd.box, cmd.ms, cmd.from);
         break;
       }
       case "ripple": {
+        if (cmd.trail && !parts.reduced) {
+          const { x, y, width, height } = cmd.trail;
+          const tail = document.createElement("div");
+          tail.className = "seg";
+          Object.assign(tail.style, {
+            left: `${x - 3}px`,
+            top: `${y - 3}px`,
+            width: `${width + 6}px`,
+            height: `${height + 6}px`,
+            borderRadius: "9px",
+            background: strokeColor(cmd.key),
+          });
+          parts.shell.append(tail);
+          tail.animate([{ opacity: 0.22 }, { opacity: 0 }], { duration: 600, fill: "both" }).onfinish = () =>
+            tail.remove();
+        }
         const dot = document.createElement("div");
         dot.className = "ripple";
         dot.style.setProperty("--c", colorOf(cmd.key));

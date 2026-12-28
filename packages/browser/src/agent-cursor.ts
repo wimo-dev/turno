@@ -6,7 +6,7 @@ import {
   type OverlayText,
   cursorOverlay,
 } from "./agent-cursor-overlay.js";
-import { HUMANIZED_TOOLS, overlay as override } from "./human-input.js";
+import { HUMANIZED_TOOLS, overlay as override, pointerPlans } from "./human-input.js";
 import type { HumanCue, MarkKind } from "./live-effects.js";
 import type { PresenceLevel } from "./presence.js";
 import type { CursorMode } from "./settings.js";
@@ -77,6 +77,7 @@ export interface Point {
 
 /** A stroke that searches down to `box` over `ms` (`agent-cursor-overlay.ts`), in document `doc`. */
 export interface Seek {
+  from?: Point;
   box: OverlayBox;
   ms: number;
   doc?: number;
@@ -131,7 +132,7 @@ export function presenceCursorOptions(
 export const FIRST_STROKE_MS = 320;
 
 /** The shortest a stroke runs, so that it reads as a line rather than a blink. */
-const STROKE_MIN_MS = 260;
+const STROKE_MIN_MS = 360;
 
 /**
  * How long the stroke runs for one action, 0 for none. At `every` it starts with the arrow's
@@ -172,6 +173,7 @@ export function agentName(client: string): string {
   const base = (m?.[1] ?? raw).trim();
   const suffix = m?.[2] ?? "";
   const known: [RegExp, string][] = [
+    [/^turno-browser-do$/i, "Terminal"],
     [/^claude[-_ ]?code$/i, "Claude Code"],
     [/^claude[-_ ]?ai$/i, "Claude"],
     [/^codex([-_ ]mcp[-_ ]client)?$/i, "Codex"],
@@ -185,10 +187,15 @@ export function agentName(client: string): string {
   return `${pretty ?? base}${suffix}`;
 }
 
-/** The pill of a session's cursor: the client's name, and the identity when there is one. */
-export function cursorLabel(client: string, identity?: string): string {
-  const name = client.trim() || "Agent";
-  return identity ? `${name} · ${identity}` : name;
+/** Keep the full name on the badge and a compact session number on the arrow. */
+export function cursorLabel(client: string): string {
+  return (
+    client
+      .trim()
+      .replace(/^Claude Code(?= $|$| \(\d+\)$)/, "Claude")
+      .replace(/^Gemini CLI(?=$| \(\d+\)$)/, "Gemini")
+      .replace(/ \((\d+)\)$/, " $1") || "Agent"
+  );
 }
 
 interface Actor {
@@ -197,7 +204,7 @@ interface Actor {
   base: string;
   /** The client's name: the badge says it is at work. */
   name: string;
-  /** The cursor's pill: the name and the identity. */
+  /** The cursor's pill: the short name. */
   label: string;
   color: string;
 }
@@ -363,7 +370,7 @@ export class AgentCursor {
       key,
       base: name.replace(/\s\(\d+\)$/, ""),
       name,
-      label: cursorLabel(name, this.options.identity),
+      label: cursorLabel(name),
       color: CURSOR_COLORS[n % CURSOR_COLORS.length]!,
     };
     this.actors.set(key, a);
@@ -533,7 +540,8 @@ export class AgentCursor {
     if (!this.draws(page)) return false;
     const key = this.ownerOf(page);
     const ms = this.glideFor(page, to);
-    const stroke: OverlayCommand[] = seek && ms > 0 ? [{ op: "stroke", key, ...seek }] : [];
+    const from = this.pointOf(page);
+    const stroke: OverlayCommand[] = seek && ms > 0 ? [{ op: "stroke", key, ...seek, ...(from ? { from } : {}) }] : [];
     // Sent from the last place (the batch's prelude puts the arrow there), then remembered.
     await this.send(page, [{ op: "move", key, x: to.x, y: to.y, ms }, ...stroke], key);
     this.remember(page, key, to);
@@ -542,13 +550,17 @@ export class AgentCursor {
   }
 
   /** Moves the arrow along with a pointer path someone else plays (humanize): a short ease per step. */
-  async track(page: Page, to: Point): Promise<void> {
+  async track(page: Page, to: Point, seek?: Seek): Promise<void> {
     if (!this.draws(page)) return;
     const key = this.ownerOf(page);
     // Remembered first: the steps are sent without waiting, so the next step's batch must not
     // put the arrow back where this one started.
     this.remember(page, key, to);
-    await this.send(page, [{ op: "move", key, x: to.x, y: to.y, ms: 40 }], key);
+    await this.send(
+      page,
+      [{ op: "move", key, x: to.x, y: to.y, ms: 40 }, ...(seek ? [{ op: "stroke" as const, key, ...seek }] : [])],
+      key,
+    );
   }
 
   /** Puts the arrow at `to` without a glide. */
@@ -582,10 +594,10 @@ export class AgentCursor {
     if (box) this.marked(page, key, { mark: kind === "drag" ? "drag" : "box", box }, report);
   }
 
-  async ripple(page: Page, at: Point): Promise<void> {
+  async ripple(page: Page, at: Point, trail?: OverlayBox): Promise<void> {
     if (!this.draws(page)) return;
     const key = this.ownerOf(page);
-    const report = await this.send(page, [{ op: "ripple", key, x: at.x, y: at.y }], key);
+    const report = await this.send(page, [{ op: "ripple", key, x: at.x, y: at.y, ...(trail ? { trail } : {}) }], key);
     this.marked(page, key, { mark: "click", point: at }, report);
   }
 
@@ -687,6 +699,7 @@ export class CursorInput {
   private readonly marked = new WeakMap<Page, OverlayBox>();
   private readonly typingTimers = new WeakMap<Page, NodeJS.Timeout>();
   /** Pages where humanize moved the pointer since the last action: the arrow is already there. */
+  private readonly started = new WeakSet<Page>();
   private readonly moved = new WeakSet<Page>();
 
   /** Whether humanize plays pointer paths now: a call may ask for another level than the identity's. */
@@ -728,6 +741,8 @@ export class CursorInput {
       return await run();
     }
     const followed = this.followed(page);
+    const started = this.started.delete(page);
+    let trail = started;
     let late: Seek | undefined;
     let box = await this.boxOf(locator);
     const view = c.reportOf(page) ?? (await c.send(page, []));
@@ -737,7 +752,8 @@ export class CursorInput {
       const center = centerOf(box);
       // The stroke starts with the glide, and the ring shows as it lands (at most 200 ms after it
       // ends); an arrow that followed humanize's path had its wait already.
-      const ms = c.strokeFor(page, followed ? 0 : c.glideFor(page, center), followed);
+      const ms = started ? 0 : c.strokeFor(page, followed ? 0 : c.glideFor(page, center), followed);
+      trail ||= ms > 0;
       detach(c.ring(page, box, kind, ms > 0 ? ms + 200 : 0));
       // The document the stroke is for: a click that loads another page leaves it, and that page drops it.
       const doc = c.reportOf(page)?.state.doc;
@@ -746,7 +762,6 @@ export class CursorInput {
       // goes once the action's input is in, so the action never waits on it.
       if (followed || !(await c.glideTo(page, center, seek))) late = seek;
       if (kind === "type") detach(c.typing(page, box));
-      if (kind === "click" && !followed) detach(c.ripple(page, centerOf(box)));
     }
     try {
       // A failed action leaves the page's stroke to the next one.
@@ -755,6 +770,7 @@ export class CursorInput {
         throw e;
       });
       if (late) detach(c.seek(page, late));
+      if (box && kind === "click" && !followed) detach(c.ripple(page, centerOf(box), trail ? box : undefined));
       if (kind === "drag" && to) {
         const end = await this.boxOf(to, 200);
         if (end) {
@@ -772,7 +788,7 @@ export class CursorInput {
         }
         if (at) {
           if (!followed) await c.place(page, at);
-          if (kind === "click") detach(c.ripple(page, at));
+          if (kind === "click") detach(c.ripple(page, at, trail && box ? box : undefined));
         }
       }
       return result;
@@ -798,13 +814,17 @@ export class CursorInput {
   private wrapMouse(page: Page): Page["mouse"] {
     const mouse = page.mouse;
     const c = this.cursor;
-    return override(mouse, {
+    const wrapped = override(mouse, {
       move: async (x: number, y: number, options?: { steps?: number }) => {
         if (!c.draws(page)) return await mouse.move(x, y, options);
         if (this.humanized()) {
           // A step of humanize's pointer path: the arrow follows it.
           this.moved.add(page);
-          detach(c.track(page, { x, y }));
+          const plan = pointerPlans.get(wrapped);
+          pointerPlans.delete(wrapped);
+          const ms = plan ? c.strokeFor(page, plan.ms, true) : 0;
+          if (ms) this.started.add(page);
+          detach(c.track(page, { x, y }, plan && ms ? { ...plan, ms: Math.max(ms, plan.ms) } : undefined));
         } else await c.glideTo(page, { x, y });
         await mouse.move(x, y, options);
       },
@@ -826,6 +846,7 @@ export class CursorInput {
         await mouse.down(options);
       },
     });
+    return wrapped;
   }
 
   /** Keys typed through the keyboard (humanize's typing, browser_press_key): a typing bubble a moment. */

@@ -358,6 +358,9 @@ export function callHumanizeLevel(args: Record<string, unknown>): { level?: Huma
   return { error: `_meta.humanize must be ${names}, not ${JSON.stringify(value)}` };
 }
 
+/** The cursor consumes this plan on the first mouse move, without another locator read. */
+export const pointerPlans = new WeakMap<Page["mouse"], { from: Point; box: Box; ms: number }>();
+
 export class HumanInput {
   readonly persona: Persona;
   private readonly rng: Rng;
@@ -468,14 +471,21 @@ export class HumanInput {
   /** A trusted click inside `box` (page coordinates) at `full`, whatever the page's level (`captcha.ts`). */
   async clickIn(page: Page, box: Box): Promise<void> {
     const point = pickPoint(box, this.rng);
-    await this.travel(page, point, Math.min(box.width, box.height), "full");
+    await this.travel(page, point, Math.min(box.width, box.height), "full", undefined, box);
     const timing = clickTiming("full", this.rng);
     await this.sleep(timing.beforePress);
     await page.mouse.click(point.x, point.y, { delay: timing.press });
   }
 
   /** Moves the pointer along a planned path to `to`; straight there once `by` is spent. */
-  async travel(page: Page, to: Point, targetWidth: number, level: "light" | "full", by?: Deadline): Promise<void> {
+  async travel(
+    page: Page,
+    to: Point,
+    targetWidth: number,
+    level: "light" | "full",
+    by?: Deadline,
+    box?: Box,
+  ): Promise<void> {
     if (level === "full" && this.seen.get(page) !== page.url()) await this.pause(readingPause(this.rng), by);
     this.seen.set(page, page.url());
     let from = this.pointers.get(page);
@@ -485,6 +495,8 @@ export class HumanInput {
       from = { x: vp.width * this.rng.range(0.3, 0.7), y: vp.height * this.rng.range(0.3, 0.7) };
     }
     const steps = planMove(from, to, targetWidth, level, this.rng, this.persona);
+    if (box) pointerPlans.set(page.mouse, { from, box, ms: steps.reduce((total, s) => total + s.wait, 0) });
+    else pointerPlans.delete(page.mouse);
     const start = this.now();
     let at = 0;
     for (const step of steps) {
@@ -575,7 +587,7 @@ export class HumanInput {
       const box = await locator.boundingBox({ timeout: by.wait() });
       if (!box || box.width < 1 || box.height < 1) return undefined;
       const point = pickPoint(box, this.rng);
-      await this.travel(page, point, Math.min(box.width, box.height), level, by);
+      await this.travel(page, point, Math.min(box.width, box.height), level, by, box);
       return { point, box };
     } catch {
       return undefined;
@@ -837,7 +849,8 @@ export class HumanInput {
         try {
           await this.sleep(this.rng.range(80, 200));
           box = await to.boundingBox({ timeout: PREPARE_TIMEOUT_MS });
-          if (box) await this.travel(page, pickPoint(box, this.rng), Math.min(box.width, box.height), l);
+          if (box)
+            await this.travel(page, pickPoint(box, this.rng), Math.min(box.width, box.height), l, undefined, box);
           await this.sleep(this.rng.range(60, 150));
         } finally {
           await page.mouse.up();
