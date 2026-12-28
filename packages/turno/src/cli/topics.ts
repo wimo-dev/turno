@@ -64,6 +64,7 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
       ["TURNO_BROWSER_ONLY_CHANGED", "on: run flows with changed replay inputs in a flow suite (default: off)"],
       ["TURNO_BROWSER_DETECT_FLAKY", "on: retry a failing flow once in a flow suite (default: off)"],
       ["TURNO_BROWSER_ALLOW_FLAKY", "on: allow a flaky flow result in a flow suite (default: off)"],
+      ["TURNO_BROWSER_VERIFY_FLOWS", "on: verify read steps after saving a named flow (default: off)"],
       [
         "TURNO_BROWSER_MAX_BROWSERS",
         "most browsers turno-browser runs at once; more wait in turn (default: `turno browser host set`, or no limit)",
