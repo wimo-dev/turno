@@ -87,6 +87,9 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         "TURNO_BROWSER_RELAY",
         "on: send person-step notices through the configured ntfy relay (default: off; turno-browser-mcp --relay wins)",
       ],
+      ["TURNO_BROWSER_EXPERIMENTAL_CDP", "1: enable local CDP endpoints for identities with consent (default: off)"],
+      ["TURNO_CDP_HTTP", "the local CDP HTTP address passed to the program launched for an identity"],
+      ["TURNO_CDP_URL", "the local CDP WebSocket address passed to the program launched for an identity"],
       [
         "TURNO_BROWSER_MAX_BROWSERS",
         "most browsers turno-browser runs at once; more wait in turn (default: `turno browser host set`, or no limit)",
