@@ -1,13 +1,15 @@
 ---
 title: turno-browser 0.28.0
-description: "turno-browser do <id> resize sets the tab's viewport from the shell, vault add keeps what it does not set, and presence, window color and nearest elements come off by default."
+description: "A color for each identity's Chrome window, a light around the page while an agent works, the nearest elements on a not-found error, and resize from the shell."
 product: browser
 version: 0.28.0
 date: 2026-12-28
 with: ["turno-core@0.8.0","turno-cli@0.14.5"]
 ---
 
-**[`turno-browser do <id> resize`](/docs/browser/actions#from-the-shell)** sets the tab's viewport from the shell, and **[`vault add`](/docs/browser/vault)** keeps the passkeys, TOTP secret and fields it does not set. Three new features are off by default, so with nothing changed they stay off: a **[presence layer](/docs/browser/agent-cursor#when-it-is-drawn)** (`turno-browser set <id> --presence balanced` or `visual`), the identity's color on its **[Chrome window](/docs/browser/identities#window-color)** (`windowColor` in `identity.json`, set with `turno-browser set <id> --window-color on`), and the **[nearest elements](/docs/browser/actions#a-target-that-is-not-on-the-page)** on an error for a target that is not on the page (`turno-browser-mcp --nearest on`). Node's compile cache is on by default, and `NODE_DISABLE_COMPILE_CACHE` turns it off. Read [Changed behavior](#changed-behavior) if a script runs `vault add --replace`. It came out with [turno 0.14.5](https://turno-cli.wimo.dev/releases/cli/0-14-5).
+**[Window color](/docs/browser/identities#window-color)** gives the identity's Chrome window a color picked from its id (`turno-browser set <id> --window-color on`), and the **[presence layer](/docs/browser/agent-cursor#when-it-is-drawn)** lights the window's edge while an agent works (`--presence balanced`, or `visual` for the named cursor in the page as well). With `turno-browser-mcp --nearest on`, an error for a target that is not on the page lists the **[nearest elements](/docs/browser/actions#a-target-that-is-not-on-the-page)** of the page now. You turn on each of the three yourself. An identity that already had `cursor` set to `on` now runs `visual`, so it gets the light around the window's edge too.
+
+**[`turno-browser do <id> resize`](/docs/browser/actions#from-the-shell)** sets the tab's viewport from the shell, and **[`vault add`](/docs/browser/vault)** keeps the passkeys, TOTP secret and fields it does not set. Node's compile cache is on by default, and `NODE_DISABLE_COMPILE_CACHE` turns it off. Read [Changed behavior](#changed-behavior) if a script runs `vault add` on a site the vault already holds, or if you run more than one version of turno-browser. It came out with [turno 0.14.5](https://turno-cli.wimo.dev/releases/cli/0-14-5).
 
 ## Upgrade
 
@@ -18,6 +20,51 @@ turno-browser background restart <id> --when-idle
 ```
 
 An agent's `turno-browser-mcp` keeps its version until the agent session that started it ends.
+
+## Highlights
+
+<Highlight area="Browser" title="A color for the identity's window" href="/docs/browser/identities#window-color" more="Window color">
+
+`turno-browser set <id> --window-color on` gives the identity's Chrome window its own color, one of six picked from its id, so you can tell its windows apart. You run it from your own terminal, and it applies at the next start of the identity's Chrome, the `login` window included, in Chrome and Chrome for Testing. A theme color you picked in that profile stays, and `--window-color off` removes only the color turno wrote.
+
+```sh
+turno-browser set work --window-color on
+turno-browser show work
+```
+
+</Highlight>
+
+<Highlight area="Browser" title="A light around the page while an agent works" href="/docs/browser/agent-cursor#when-it-is-drawn" more="When it is drawn">
+
+`--presence balanced` lights the window's edge in the identity's color while an agent works, and the light turns sun yellow when a step waits for you. `--presence visual` also draws the cursor in the page, an arrow with the agent's name and the identity. `--color <name>` pins one of the six palettes for that light; without it the identity's id picks one, the same on every machine. The window color is set apart from it: it always comes from the id, and its shade can differ from the light's. The older `cursor` still works and is deprecated: `on` is `visual`, `off` is `fast` and `auto` is `auto`.
+
+```sh
+turno-browser set work --presence balanced
+turno-browser set work --color fern
+```
+
+</Highlight>
+
+<Highlight area="Browser" title="A not-found error that lists what is near" href="/docs/browser/actions#a-target-that-is-not-on-the-page" more="A target that is not on the page">
+
+With `turno-browser-mcp --nearest on`, or `TURNO_BROWSER_NEAREST=on`, an error for a ref from an older snapshot or a selector that matches nothing also lists up to 3 elements of the page now whose role and accessible name come nearest, each with its ref and the reason it is listed. It shows role, name and ref only, never the value of a field. After a click on a "Save cart" button that the page replaced with "Save changes":
+
+```
+### Nearest on the page
+- button "Save changes" [ref=e31]: same role, name 53% alike
+```
+
+</Highlight>
+
+<Highlight area="Browser" title="Resize from the shell" href="/docs/browser/actions#from-the-shell" more="From the shell">
+
+`turno-browser do <id> resize <width>x<height>` sets the size of the session's tab's viewport in CSS pixels through `browser_resize`. It is the viewport, not the size of a window on the screen.
+
+```sh
+turno-browser do work resize 1280x800
+```
+
+</Highlight>
 
 ## Changes
 
@@ -30,6 +77,11 @@ An agent's `turno-browser-mcp` keeps its version until the agent session that st
 
 - **`vault add --replace` asks before it drops something**: it writes the username, password, TOTP secret and fields anew and still keeps the passkeys (`vault passkey rm` removes those). When it drops a TOTP secret or a field, it names it and asks for a yes on the terminal, or takes `--yes`. A script that runs `--replace` without a terminal passes `--yes`.
 - **`vault add` without `--replace` keeps the TOTP secret and fields** it is not given, where it dropped them before. When the stored item cannot be read, or is gone while the index lists more than a password, `vault add` and `vault passkey add` store nothing and name `--replace`, which writes the item anew after the same yes.
+- **`identity.json` in format 19 or 20**: setting `presence` or `color`, or the older `--cursor`, writes `identity.json` in format 19, and `windowColor` in format 20. An older turno-browser refuses that file and asks to be updated, until those keys are removed (`--presence ""`, `--color ""`, `--window-color off`).
+- **`cursor` set to `on`**, in `identity.json` or with `--cursor on` on the server, now runs `visual`: the light around the window's edge takes the place of the thin frame, and a line of light runs down to the element the agent acts on.
+- **Launch options**: `turno-browser login`, session export and import, `clear-site` and `doctor` now start Chrome with the agent's browser launch options. On a system where the agent's Chrome needs an option to start, these commands need it too. When Chrome cannot start, the message names the option the agent's browser takes for it.
+- **`turno-browser show`** prints the row `presence` where it printed `agent cursor`.
+- **`secret-tool` on Linux**: a `secret-tool` read that fails with anything other than a plain not-found (a normal exit 1 with nothing on stdout) is now an error, not an empty item.
 
 ## Fixes
 
