@@ -89,6 +89,24 @@ describe("set --proxy", () => {
     expect(store.services()).toEqual([]);
   });
 
+  it("checks --consent before it asks for the password, and stores nothing", async () => {
+    const asked: string[] = [];
+    const input: VaultInput = {
+      isTty: () => true,
+      hidden: async (prompt) => (asked.push(prompt), PASS),
+      visible: async () => "",
+      stdin: async () => `${PASS}\n`,
+    };
+    await expect(
+      cli(api, { input }).run(
+        "set",
+        ["net", "--proxy", "alice@proxy.example.com:8080", "--consent", "maybe"],
+        fakeIo(sb.env),
+      ),
+    ).rejects.toThrow(/--consent takes full or off/);
+    expect([asked, store.services()]).toEqual([[], []]);
+  });
+
   it("refuses every proxy flag in an agent session, the password unasked and nothing written", async () => {
     const before = readFileSync(api.identitySettingsPath("net", sb.env), "utf8");
     sb.env.CLAUDECODE = "1";

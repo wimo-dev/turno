@@ -1516,10 +1516,11 @@ export async function set(c: Ctx, id: string, args: string[], io: Io): Promise<n
   if (!m.identityExists(id, io.env)) return fail(`identity "${id}" does not exist (${c.names.identity("add", id)})`);
   const current = m.checkIdentitySettings(id, io.env).settings;
   refuseAgentProxy(p, io.env);
+  // Checked before proxyLine asks for a password: a refused --consent must not cost one.
+  const consent = consentPatch(p, io.env);
   const storePassword = await proxyLine(c, id, p, io);
   const patch = settingsPatch(p, current);
   warnCursor(p, io);
-  const consent = consentPatch(p, io.env);
   if (consent !== undefined) patch.consent = consent;
   const extensions = extensionsPatch(p, current?.extensions, io.env);
   if (extensions !== undefined) patch.extensions = extensions;
