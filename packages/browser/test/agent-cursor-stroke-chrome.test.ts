@@ -397,7 +397,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
     await new Promise((r) => setTimeout(r, 400));
     expect((await overlay(two.page)).stroke.boxes.at(-1)).toEqual({ x: first.x, y: first.y });
     // Each session orders its own: another session's stroke neither stops this search nor takes its line.
-    const both = await rows(top + "<b></b>".repeat(1500) + ROWS);
+    const both = await rows(top + ROWS);
     await slow(both.page, 5);
     await send(both.page, [
       { op: "stroke", key: "s1", box: both.box, ms: 2000 },
