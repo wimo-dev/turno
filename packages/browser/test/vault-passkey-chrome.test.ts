@@ -58,6 +58,7 @@ const CLIENT = `
 const PAGES: Record<string, (q: URLSearchParams, other: string) => string> = {
   // Discoverable, modal: the button asks with no allowCredentials.
   "/signin": () => `<title>Sign in</title>${CLIENT}<button onclick="signIn({})">Sign in with a passkey</button>`,
+  "/settings": () => `<title>Settings</title>${CLIENT}<button onclick="signIn({})">Confirm with passkey</button>`,
   // Passkey autofill: the page asks on load with conditional mediation.
   "/autofill": () =>
     `<title>Sign in</title>${CLIENT}<input aria-label="Email" autocomplete="username webauthn"><script>signIn({ mediation: "conditional" })</script>`,
@@ -214,7 +215,12 @@ async function relyingParty(): Promise<Rp> {
 
 /** Registers a passkey in a Chrome of the test's own, as a person's browser would, and returns it as the vault keeps it. */
 async function register(rp: Rp, sb: Sandbox): Promise<PasskeyCredential[]> {
-  const browser = await chromium.launch({ channel: "chrome", headless: true, env: chromeEnv(sb.env) });
+  const browser = await chromium.launch({
+    channel: "chrome",
+    headless: true,
+    chromiumSandbox: true,
+    env: chromeEnv(sb.env),
+  });
   try {
     const page = await (await browser.newContext()).newPage();
     await page.goto(`${rp.site}/signin`);
@@ -351,6 +357,17 @@ describe.skipIf(reason !== undefined)(
         sb.cleanup();
       }
     });
+
+    it("answers a passkey request on a settings page", async () => {
+      const before = (await stored("alice")).signCount;
+      await call("browser_navigate", { url: `${rp.site}/settings` });
+      const ref = await refOf("Confirm with passkey");
+      const login = await call("browser_login", { site: "local", method: "passkey", ref, _meta: { json: true } });
+      expect(login.error, login.text).toBe(false);
+      expect(passkeyOf(login.text)).toBe("used");
+      expect(await statusSoon(/signed in as alice/)).toMatch(/signed in as alice/);
+      expect((await stored("alice")).signCount).toBeGreaterThan(before);
+    }, 90_000);
 
     it("signs in by ref with a discoverable passkey, stores the higher sign count, and leaves no authenticator behind", async () => {
       const before = (await stored("alice")).signCount;
