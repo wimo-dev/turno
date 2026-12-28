@@ -55,81 +55,95 @@ ${LABEL.replace(/<input id="go" (.*?)>/, '<x-field id="go" $1></x-field>').repla
 const SHADOW = `<div><template shadowrootmode="open">${LABEL}</template></div>`;
 
 describe.skipIf(reason !== undefined)(reason ? `click covers (skipped: ${reason})` : "click covers", () => {
-  it("clicks through a field's own label and below a sticky header, and refuses any other cover", async () => {
-    const sb = sandbox();
-    const pages = await htmlPages();
-    const transport = new StdioClientTransport({
-      command: process.execPath,
-      args: [bin, "--headless", "--timeout-action", "1500", "--user-data-dir", join(sb.home, "profile")],
-      env: sb.env as Record<string, string>,
-      cwd: sb.home,
-      stderr: "pipe",
-    });
-    const client = new Client({ name: "click-cover", version: "0.0.0" });
-    onTestFinished(async () => {
-      await client.close();
-      await Promise.all([pages.close(), stopSandboxProcesses(sb.home)]);
-      sb.cleanup();
-    });
-    await client.connect(transport);
-    const text = (res: unknown) => (res as { content: { text?: string }[] }).content[0]?.text ?? "";
-    const evaluate = async (fn: string) =>
-      /"(.*)"/.exec(text(await client.callTool({ name: "browser_evaluate", arguments: { function: fn } })))?.[1] ?? "";
-    let took = 0;
-    // The call's first word or code (+ "once": do not click again, "gone": it went away), title, hash, focus.
-    const click = async (html: string, args: Record<string, unknown> = {}, tool = "browser_click") => {
-      await client.callTool({ name: "browser_navigate", arguments: { url: pages.url(html) } });
-      const start = Date.now();
-      const res = text(await client.callTool({ name: tool, arguments: { target: "#go", ...args } }));
-      took = Date.now() - start;
-      const once = /do not click/.test(res) ? " once" : /went away/.test(res) ? " gone" : "";
-      const page = await evaluate("() => `${document.title}${location.hash} ${document.activeElement.id}`");
-      return `${/ELEMENT_\w+|Clicked|Pressed/.exec(res)?.[0] ?? "ran"}${once} ${page}`.trim();
-    };
-    // A button under its own label, in a form that posts to a page titled "sent".
-    const posting = `<form method="post" action="${pages.url("<title>sent</title>")}"><div style="position:relative">
+  it.each(["off", "on"])(
+    "clicks through a field's own label and below a sticky header with fast actions %s",
+    async (mode) => {
+      const sb = sandbox();
+      const pages = await htmlPages();
+      const transport = new StdioClientTransport({
+        command: process.execPath,
+        args: [
+          bin,
+          "--headless",
+          "--fast-actions",
+          mode,
+          "--timeout-action",
+          "1500",
+          "--user-data-dir",
+          join(sb.home, "profile"),
+        ],
+        env: sb.env as Record<string, string>,
+        cwd: sb.home,
+        stderr: "pipe",
+      });
+      const client = new Client({ name: "click-cover", version: "0.0.0" });
+      onTestFinished(async () => {
+        await client.close();
+        await Promise.all([pages.close(), stopSandboxProcesses(sb.home)]);
+        sb.cleanup();
+      });
+      await client.connect(transport);
+      const text = (res: unknown) => (res as { content: { text?: string }[] }).content[0]?.text ?? "";
+      const evaluate = async (fn: string) =>
+        /"(.*)"/.exec(text(await client.callTool({ name: "browser_evaluate", arguments: { function: fn } })))?.[1] ??
+        "";
+      let took = 0;
+      // The call's first word or code (+ "once": do not click again, "gone": it went away), title, hash, focus.
+      const click = async (html: string, args: Record<string, unknown> = {}, tool = "browser_click") => {
+        await client.callTool({ name: "browser_navigate", arguments: { url: pages.url(html) } });
+        const start = Date.now();
+        const res = text(await client.callTool({ name: tool, arguments: { target: "#go", ...args } }));
+        took = Date.now() - start;
+        const once = /do not click/.test(res) ? " once" : /went away/.test(res) ? " gone" : "";
+        const page = await evaluate("() => `${document.title}${location.hash} ${document.activeElement.id}`");
+        return `${/ELEMENT_\w+|Clicked|Pressed/.exec(res)?.[0] ?? "ran"}${once} ${page}`.trim();
+      };
+      // A button under its own label, in a form that posts to a page titled "sent".
+      const posting = `<form method="post" action="${pages.url("<title>sent</title>")}"><div style="position:relative">
 <button id="go">Pay</button><label for="go" style="position:absolute;inset:0;background:#fff">Pay</label></div></form>`;
-    // The same, posting to an address that answers 204: the page stays.
-    const empty = posting.replace(/action="[^"]*"/, 'action="/nothing"');
-    const seen: string[] = [];
-    const fields = [LABEL, OVERLAY, AFTER, LINKED, WRAPPED, KEPT, posting, empty, SHADOW, UNDER, SCRIPTED, CUSTOM];
-    for (const html of [...fields, HEADER, BACKDROP]) seen.push(await click(html));
-    expect(seen).toEqual([
-      "Clicked clicked go",
-      ...Array(4).fill("ELEMENT_COVERED"),
-      "Pressed panel",
-      expect.stringMatching(/^(Clicked|Pressed) once sent/),
-      expect.stringMatching(/^Clicked once/),
-      "Clicked clicked",
-      "Clicked clicked go",
-      "Clicked clicked#done go",
-      expect.stringMatching(/^Clicked clicked/),
-      "ran clicked go",
-      "ELEMENT_COVERED",
-    ]);
-    // A refusal beside the panel puts the page and the box back, for a button in a shadow root too.
-    for (const button of [BUTTON, `<div><template shadowrootmode="open">${BUTTON}</template></div>`]) {
-      expect(await click(side(button))).toBe("ELEMENT_COVERED");
-      expect(await evaluate("() => `${scrollY} ${box.scrollTop}`")).toBe("300 50");
-    }
-    // Refused at once, as on main: a right click on a field under its own label, and a hover on it
-    // under a sticky header too, which leaves the page where it was.
-    expect([await click(LABEL, { button: "right" }), took < 1_200]).toEqual(["ELEMENT_COVERED", true]);
-    expect([await click(UNDER, {}, "browser_hover"), took < 1_200]).toEqual(["ELEMENT_COVERED", true]);
-    expect(await evaluate("() => `${scrollY} ${document.body.dataset.y}`")).toMatch(/^([1-9]\d*) \1$/);
-    // The same page, which puts its scroll back as it moves: turno's press lands on the header, unseen.
-    const pin = `<script>onscroll = onmousemove = () => scrollTo(0, document.body.dataset.y);
+      // The same, posting to an address that answers 204: the page stays.
+      const empty = posting.replace(/action="[^"]*"/, 'action="/nothing"');
+      const seen: string[] = [];
+      const fields = [LABEL, OVERLAY, AFTER, LINKED, WRAPPED, KEPT, posting, empty, SHADOW, UNDER, SCRIPTED, CUSTOM];
+      for (const html of [...fields, HEADER, BACKDROP]) seen.push(await click(html));
+      expect(seen).toEqual([
+        "Clicked clicked go",
+        ...Array(4).fill("ELEMENT_COVERED"),
+        "Pressed panel",
+        expect.stringMatching(/^(Clicked|Pressed) once sent/),
+        expect.stringMatching(/^Clicked once/),
+        "Clicked clicked",
+        "Clicked clicked go",
+        "Clicked clicked#done go",
+        expect.stringMatching(/^Clicked clicked/),
+        "ran clicked go",
+        "ELEMENT_COVERED",
+      ]);
+      // A refusal beside the panel puts the page and the box back, for a button in a shadow root too.
+      for (const button of [BUTTON, `<div><template shadowrootmode="open">${BUTTON}</template></div>`]) {
+        expect(await click(side(button))).toBe("ELEMENT_COVERED");
+        expect(await evaluate("() => `${scrollY} ${box.scrollTop}`")).toBe("300 50");
+      }
+      // Refused at once, as on main: a right click on a field under its own label, and a hover on it
+      // under a sticky header too, which leaves the page where it was.
+      expect([await click(LABEL, { button: "right" }), took < 1_200]).toEqual(["ELEMENT_COVERED", true]);
+      expect([await click(UNDER, {}, "browser_hover"), took < 1_200]).toEqual(["ELEMENT_COVERED", true]);
+      expect(await evaluate("() => `${scrollY} ${document.body.dataset.y}`")).toMatch(/^([1-9]\d*) \1$/);
+      // The same page, which puts its scroll back as it moves: turno's press lands on the header, unseen.
+      const pin = `<script>onscroll = onmousemove = () => scrollTo(0, document.body.dataset.y);
 document.onpointerup = document.onmousedown = document.onclick = (e) => (document.title = e.type)</script>`;
-    expect(await click(`${UNDER}${pin}`)).toBe("ELEMENT_COVERED");
-    // A double click whose first click moves the field: the second lands beside it and is cancelled.
-    const shifts = LABEL.replace(CLICKED, `onclick="document.title='clicked'; parentNode.style.marginTop = '200px'"`);
-    expect(await click(shifts, { doubleClick: true })).toBe("Pressed clicked go");
-    // A label whose click removes the target's frame.
-    const remove = pages.url(LABEL.replace("<label ", `<label onclick="frameElement.remove()" `));
-    const inFrame = { target: "iframe >> internal:control=enter-frame >> #go" };
-    expect(await click(`<iframe src="${remove}"></iframe>`, inFrame)).toBe("Pressed gone");
-    // In a frame, a sticky header gets no early scroll: the call is refused.
-    const framed = `<iframe src="${pages.url(HEADER)}" style="width:600px;height:400px"></iframe>`;
-    expect(await click(framed, inFrame)).toBe("ELEMENT_COVERED");
-  }, 60_000);
+      expect(await click(`${UNDER}${pin}`)).toBe("ELEMENT_COVERED");
+      // A double click whose first click moves the field: the second lands beside it and is cancelled.
+      const shifts = LABEL.replace(CLICKED, `onclick="document.title='clicked'; parentNode.style.marginTop = '200px'"`);
+      expect(await click(shifts, { doubleClick: true })).toBe("Pressed clicked go");
+      // A label whose click removes the target's frame.
+      const remove = pages.url(LABEL.replace("<label ", `<label onclick="frameElement.remove()" `));
+      const inFrame = { target: "iframe >> internal:control=enter-frame >> #go" };
+      expect(await click(`<iframe src="${remove}"></iframe>`, inFrame)).toBe("Pressed gone");
+      // In a frame, a sticky header gets no early scroll: the call is refused.
+      const framed = `<iframe src="${pages.url(HEADER)}" style="width:600px;height:400px"></iframe>`;
+      expect(await click(framed, inFrame)).toBe("ELEMENT_COVERED");
+    },
+    60_000,
+  );
 });
