@@ -85,7 +85,7 @@ export interface Point {
 
 /** A stroke that searches down to `box` over `ms` (`agent-cursor-overlay.ts`), in document `doc`. */
 export interface Seek {
-  from?: Point;
+  path?: Point[];
   box: OverlayBox;
   ms: number;
   doc?: number;
@@ -228,7 +228,7 @@ export function cursorLabel(client: string): string {
   return (
     client
       .trim()
-      .replace(/^Claude Code(?= $|$| \(\d+\)$)/, "Claude")
+      .replace(/^Claude Code(?=$| \(\d+\)$)/, "Claude")
       .replace(/^Gemini CLI(?=$| \(\d+\)$)/, "Gemini")
       .replace(/ \((\d+)\)$/, " $1") || "Agent"
   );
@@ -685,7 +685,8 @@ export class AgentCursor {
     const key = this.ownerOf(page);
     const ms = this.glideFor(page, to);
     const from = this.pointOf(page);
-    const stroke: OverlayCommand[] = seek && ms > 0 ? [{ op: "stroke", key, ...seek, ...(from ? { from } : {}) }] : [];
+    const stroke: OverlayCommand[] =
+      seek && ms > 0 ? [{ op: "stroke", key, ...seek, ...(from ? { path: [from, to] } : {}) }] : [];
     // Sent from the last place (the batch's prelude puts the arrow there), then remembered.
     await this.send(page, [{ op: "move", key, x: to.x, y: to.y, ms }, ...stroke], key);
     this.remember(page, key, to);
@@ -863,8 +864,9 @@ export class CursorInput {
   private readonly marked = new WeakMap<Page, OverlayBox>();
   private readonly typingTimers = new WeakMap<Page, NodeJS.Timeout>();
   /** Pages where humanize moved the pointer since the last action: the arrow is already there. */
-  private readonly started = new WeakSet<Page>();
   private readonly moved = new WeakSet<Page>();
+  /** A planned path already sent its stroke with the first step. */
+  private readonly started = new WeakSet<Page>();
 
   /** Whether humanize plays pointer paths now: a call may ask for another level than the identity's. */
   private readonly humanized: () => boolean;
@@ -902,6 +904,7 @@ export class CursorInput {
     if (!c.draws(page)) {
       // No one watches: nothing to measure and nothing to draw, the action runs as it is.
       this.moved.delete(page);
+      this.started.delete(page);
       return await run();
     }
     const followed = this.followed(page);

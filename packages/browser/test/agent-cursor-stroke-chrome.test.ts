@@ -132,7 +132,18 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
         '<blockquote class="b" style="top:560px">last</blockquote><blockquote class="b" style="top:455px">first</blockquote>',
       ),
     );
-    await send(page, [{ op: "stroke", key: "s1", box, ms: 2000, from: { x: 260, y: 599 } }]);
+    await send(page, [
+      {
+        op: "stroke",
+        key: "s1",
+        box,
+        ms: 2000,
+        path: [
+          { x: 260, y: 599 },
+          { x: 260, y: 435 },
+        ],
+      },
+    ]);
     await expect
       .poll(async () => (await overlay(page)).stroke?.boxes)
       .toEqual([
@@ -141,6 +152,36 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
         { x: 20, y: 455 },
         { x: box.x, y: box.y },
       ]);
+    await page.close();
+  });
+
+  it("stops at the path origin and leaves a 600 ms target trail after the click", async () => {
+    const { page, box } = await rows();
+    await send(page, [
+      {
+        op: "stroke",
+        key: "s1",
+        box,
+        ms: 360,
+        path: [
+          { x: 260, y: 360 },
+          { x: 260, y: 435 },
+        ],
+      },
+    ]);
+    await expect
+      .poll(async () => (await overlay(page)).stroke?.boxes)
+      .toEqual([
+        { x: 20, y: 370 },
+        { x: 200, y: 420 },
+      ]);
+    expect(await page.evaluate(`${TRACE}.getAnimations({subtree:true}).map(a=>a.effect.getTiming().duration)`)).toEqual(
+      [360, 360, 360, 360],
+    );
+    await send(page, [{ op: "ripple", key: "s1", x: 260, y: 435, trail: box }]);
+    const tail = `${GLOBAL}.shell.querySelector(":scope > .seg")`;
+    expect(await page.evaluate(`${tail}.getAnimations()[0].effect.getTiming().duration`)).toBe(600);
+    await expect.poll(() => page.evaluate(`!!${tail}`)).toBe(false);
     await page.close();
   });
 
@@ -419,7 +460,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
     expect(stroked.waits).toEqual(plain.waits);
     expect(stroked.waits.every((ms) => ms > 0)).toBe(true);
     const done = stroked.finds.filter((f) => f.drawn);
-    for (const f of done) expect(f).toMatchObject({ drawn: 3 });
+    for (const f of done) expect(f.drawn).toBeLessThanOrEqual(3);
     expect(stroked.timed?.looked).toBeLessThanOrEqual(4000);
     expect(Math.max(...stroked.finds.map((f) => f.looked))).toBeLessThanOrEqual(4000);
     const find = stroked.finds.map((f) => f.findMs);

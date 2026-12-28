@@ -359,7 +359,7 @@ export function callHumanizeLevel(args: Record<string, unknown>): { level?: Huma
 }
 
 /** The cursor consumes this plan on the first mouse move, without another locator read. */
-export const pointerPlans = new WeakMap<Page["mouse"], { from: Point; box: Box; ms: number }>();
+export const pointerPlans = new WeakMap<Page["mouse"], { path: Point[]; box: Box; ms: number }>();
 
 export class HumanInput {
   readonly persona: Persona;
@@ -495,7 +495,12 @@ export class HumanInput {
       from = { x: vp.width * this.rng.range(0.3, 0.7), y: vp.height * this.rng.range(0.3, 0.7) };
     }
     const steps = planMove(from, to, targetWidth, level, this.rng, this.persona);
-    if (box) pointerPlans.set(page.mouse, { from, box, ms: steps.reduce((total, s) => total + s.wait, 0) });
+    if (box && steps.length)
+      pointerPlans.set(page.mouse, {
+        path: [from, ...steps.map(({ x, y }) => ({ x, y }))],
+        box,
+        ms: steps.reduce((total, s) => total + s.wait, 0),
+      });
     else pointerPlans.delete(page.mouse);
     const start = this.now();
     let at = 0;
