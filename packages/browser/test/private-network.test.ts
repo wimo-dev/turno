@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { type PrivateNetwork, resolvePrivateDestination, withPrivateNetwork } from "../src/private-network.js";
+import {
+  type PrivateNetwork,
+  resolvePrivateDestination,
+  socksHost,
+  withPrivateNetwork,
+} from "../src/private-network.js";
 
 describe("private destinations", () => {
   it.each([
@@ -57,3 +62,26 @@ it.each([{ ignore: true }, { ignore: ["--proxy-bypass-list=<-loopback>"] }])(
     ).toThrow("--block-private needs Chrome's proxy and transport arguments");
   },
 );
+
+it.each(["2606:4700::1", "[2606:4700:0:0:0:0:0:1]"])("accepts the public literal %s in a SOCKS name", async (wire) => {
+  const lookup = vi.fn();
+  await expect(resolvePrivateDestination(socksHost(wire), false, lookup)).resolves.toEqual({
+    answers: [{ address: "2606:4700::1", family: 6 }],
+  });
+  expect(lookup).not.toHaveBeenCalled();
+});
+
+it.each(["fd00::1", "::1", "[::ffff:10.0.0.1]", "10.0.0.1"])(
+  "refuses the private literal %s in a SOCKS name",
+  async (wire) => {
+    const lookup = vi.fn();
+    await expect(resolvePrivateDestination(socksHost(wire), false, lookup)).resolves.toEqual({ blocked: true });
+    expect(lookup).not.toHaveBeenCalled();
+  },
+);
+
+it("accepts the explicitly allowed loopback literal in a SOCKS name", async () => {
+  await expect(resolvePrivateDestination(socksHost("[0:0:0:0:0:0:0:1]"), true)).resolves.toEqual({
+    answers: [{ address: "::1", family: 6 }],
+  });
+});

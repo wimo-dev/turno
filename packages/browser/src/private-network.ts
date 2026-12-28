@@ -63,6 +63,14 @@ function normalizedHost(host: string): string {
     .replace(/\.$/, "");
 }
 
+/** Chrome sends literals in the SOCKS name field as well as in address fields. */
+export function socksHost(word: string): string {
+  const host = normalizedHost(word);
+  if (isIP(host) === 6) return normalizedHost(new URL(`http://[${host}]`).hostname);
+  if (/^[a-z0-9][a-z0-9.-]*$/.test(host)) return host;
+  throw new Error("Invalid SOCKS hostname");
+}
+
 function targetKey(host: string, port: number): string {
   return JSON.stringify([normalizedHost(host), port]);
 }
@@ -112,12 +120,11 @@ async function readTarget(read: (length: number) => Promise<Buffer>): Promise<{ 
   else if (type === 4) {
     const address = await read(16);
     host = Array.from({ length: 8 }, (_, i) => address.readUInt16BE(i * 2).toString(16)).join(":");
-    host = normalizedHost(new URL(`http://[${host}]`).hostname);
+    host = socksHost(host);
   } else if (type === 3) {
     const length = (await read(1))[0]!;
     if (!length) throw new Error("Invalid SOCKS hostname");
-    host = normalizedHost((await read(length)).toString("ascii"));
-    if (!/^[a-z0-9][a-z0-9.-]*$/.test(host)) throw new Error("Invalid SOCKS hostname");
+    host = socksHost((await read(length)).toString("latin1"));
   } else throw new Error("Invalid SOCKS address type");
   const port = (await read(2)).readUInt16BE();
   if (!port) throw new Error("Invalid SOCKS port");

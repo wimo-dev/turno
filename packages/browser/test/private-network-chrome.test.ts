@@ -12,9 +12,10 @@ import { sandbox } from "./helpers/sandbox.js";
 const pkg = fileURLToPath(new URL("..", import.meta.url));
 const reason = chromeUnavailable();
 
-async function site(handler: RequestListener): Promise<number> {
+async function site(handler: RequestListener, host = "127.0.0.1", connected?: () => void): Promise<number> {
   const server = createServer(handler);
-  server.listen(0, "127.0.0.1");
+  if (connected) server.on("connection", connected);
+  server.listen(0, host);
   await once(server, "listening");
   onTestFinished(() => {
     server.close();
@@ -98,6 +99,54 @@ it.skipIf(reason !== undefined)(
     expect(blockedRequests).toBe(0);
     expect(server.warnings()).toBe(1);
     console.log("guard on: 0 destination requests, 1 warning, both loopback exceptions reachable");
+  },
+  90_000,
+);
+
+it.skipIf(reason !== undefined)(
+  "allows an explicitly listed IPv6 loopback destination",
+  async () => {
+    let requests = 0;
+    const port = await site((_req, res) => {
+      requests++;
+      res.end("<title>IPv6 loopback</title>");
+    }, "::1");
+    const server = await start(["--block-private", "on", "--allow-local", `[::1]:${port}`]);
+    expect(await server.navigate(`http://[::1]:${port}/`)).toBe(false);
+    expect(requests).toBeGreaterThan(0);
+    expect(server.warnings()).toBe(0);
+    console.log("IPv6 loopback: the listed destination was reachable");
+  },
+  90_000,
+);
+
+it.skipIf(reason !== undefined).each(["WebSocket", "worker fetch"])(
+  "refuses a private %s connection",
+  async (kind) => {
+    let blockedConnections = 0;
+    const blocked = await site(
+      (_req, res) => res.end("private"),
+      "127.0.0.1",
+      () => {
+        blockedConnections++;
+      },
+    );
+    const allowed = await site((req, res) => {
+      if (req.url === "/worker.js") {
+        res.setHeader("Content-Type", "text/javascript");
+        res.end(`fetch("http://localhost:${blocked}/worker", { mode: "no-cors" }).catch(() => {});`);
+        return;
+      }
+      const script =
+        kind === "WebSocket" ? `new WebSocket("ws://localhost:${blocked}/socket");` : 'new Worker("/worker.js");';
+      res.setHeader("Content-Type", "text/html");
+      res.end(`<title>allowed</title><script>${script}</script>`);
+    });
+    const server = await start(["--block-private=on", `--allow-local=localhost:${allowed}`]);
+    expect(await server.navigate(`http://localhost:${allowed}/`)).toBe(false);
+    expect(await waitFor(() => server.warnings() === 1, 3_000)).toBe(true);
+    expect(blockedConnections).toBe(0);
+    console.log(`${kind}: 0 connections to the private destination, 1 warning`);
   },
   90_000,
 );
