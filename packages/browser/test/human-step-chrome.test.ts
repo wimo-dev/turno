@@ -58,7 +58,7 @@ async function site(): Promise<{ url: string; beacons: string[]; close(): Promis
         `addEventListener("click", () => setTimeout(() => { navigator.sendBeacon("/beacon"); alert("Hello"); }));`,
       );
     } else if (path === "/alert-on-read") {
-      // An alert right after the step's read of the banner, before its selector check.
+      // The fixture opens an alert after the sixth attribute change in the document.
       res.end(`<title>Late</title><h1>Late</h1><script>
         let n = 0;
         new MutationObserver(() => { if (++n === 6) setTimeout(() => { navigator.sendBeacon("/beacon"); alert("Late"); }); })
@@ -242,7 +242,7 @@ describe.skipIf(reason)(`the person step's banner on a real Chrome${reason ? ` (
     await page.goto(`${web.url}/terms`);
     const v: StepView = { ...view("w5", null), wake: { dom: true } };
     let r = await report(page, v);
-    // The page counts every attribute write on the banner's host.
+    // The test counts every attribute write on the banner's host.
     await inPage(
       page,
       `window.writes = 0; new MutationObserver((rs) => { window.writes += rs.length; }).observe(document.querySelector("turno-human-step"), { attributes: true })`,
@@ -268,6 +268,125 @@ describe.skipIf(reason)(`the person step's banner on a real Chrome${reason ? ` (
     );
     expect(await changed(page, r.doc, r.version!, 300)).toBe(false);
     await page.evaluate(humanStepOverlay as unknown as (a: unknown) => StepReport, { cmd: { op: "remove" } });
+  });
+
+  /** Counts, in the banner's world, the listeners and observers it adds and takes away, and style resets. */
+  const instrument = (page: Page) =>
+    page.evaluate(() => {
+      const w = window as unknown as Record<string, unknown>;
+      const c = { added: 0, removed: 0, observers: 0, disconnected: 0, styleResets: 0 };
+      w.__counts = c;
+      const add = window.addEventListener.bind(window);
+      const remove = window.removeEventListener.bind(window);
+      window.addEventListener = ((...a: Parameters<typeof add>) => {
+        c.added++;
+        add(...a);
+      }) as typeof window.addEventListener;
+      window.removeEventListener = ((...a: Parameters<typeof remove>) => {
+        c.removed++;
+        remove(...a);
+      }) as typeof window.removeEventListener;
+      const Base = MutationObserver;
+      w.MutationObserver = class extends Base {
+        constructor(cb: MutationCallback) {
+          super(cb);
+          c.observers++;
+        }
+        override disconnect() {
+          c.disconnected++;
+          super.disconnect();
+        }
+      };
+      const removeAttribute = Element.prototype.removeAttribute;
+      Element.prototype.removeAttribute = function (this: Element, name: string) {
+        if (name === "style" && this.localName === "turno-human-step") c.styleResets++;
+        return removeAttribute.call(this, name);
+      };
+    });
+  const counts = (page: Page) =>
+    page.evaluate(
+      () =>
+        (window as unknown as { __counts: Record<string, number> }).__counts as {
+          added: number;
+          removed: number;
+          observers: number;
+          disconnected: number;
+          styleResets: number;
+        },
+    );
+  const remove = (page: Page) =>
+    page.evaluate(humanStepOverlay as unknown as (a: unknown) => StepReport, { cmd: { op: "remove" } });
+
+  it("leaves nothing registered when the page has no root to put the banner in", async () => {
+    const page = await browser.newPage();
+    onTestFinished(() => page.close());
+    await page.goto(`${web.url}/terms`);
+    await instrument(page);
+    const v: StepView = { ...view("r1", null), wake: { dom: true } };
+    await inPage(page, `window.savedRoot = document.documentElement; document.removeChild(document.documentElement)`);
+    for (let i = 0; i < 3; i++) await expect(report(page, v)).rejects.toThrow(/no root element/);
+    expect(await counts(page)).toEqual({ added: 0, removed: 0, observers: 0, disconnected: 0, styleResets: 0 });
+    await inPage(page, `document.appendChild(window.savedRoot)`);
+    expect((await report(page, v)).shown).toBe(true);
+    await remove(page);
+    const c = await counts(page);
+    expect(c.added).toBe(5);
+    expect(c.removed).toBe(c.added);
+    expect(c.observers).toBe(1);
+    expect(c.disconnected).toBe(c.observers);
+  });
+
+  it("with change waits off, registers and resets what it did before change waits", async () => {
+    const page = await browser.newPage();
+    onTestFinished(() => page.close());
+    await page.goto(`${web.url}/terms`);
+    await instrument(page);
+    const v = view("o1", null);
+    for (let i = 0; i < 3; i++) expect((await report(page, v)).version).toBeUndefined();
+    await remove(page);
+    // Three input listeners and no observer; each read after the first sets the host's styles again.
+    expect(await counts(page)).toEqual({ added: 3, removed: 3, observers: 0, disconnected: 0, styleResets: 2 });
+  });
+
+  it("with change waits, a page element named like the step's parts still counts, and an old root no longer does", async () => {
+    const page = await browser.newPage();
+    onTestFinished(() => page.close());
+    await page.goto(`${web.url}/terms`);
+    const v: StepView = { ...view("n1", null), wake: { dom: true } };
+    let r = await report(page, v);
+    let waiting = changed(page, r.doc, r.version!, 5_000);
+    await inPage(
+      page,
+      `document.body.append(Object.assign(document.createElement("turno-human-target"), { id: "late", textContent: "Late" }))`,
+    );
+    expect(await waiting).toBe(true);
+    await new Promise((res) => setTimeout(res, 50));
+    // An open shadow root of a page element named like the banner's host is watched too.
+    await inPage(
+      page,
+      `const h = document.createElement("turno-human-step"); h.attachShadow({ mode: "open" }); document.body.append(h); window.named = h`,
+    );
+    await new Promise((res) => setTimeout(res, 50));
+    r = await report(page, v);
+    expect(r.shadow).toBe(true);
+    await new Promise((res) => setTimeout(res, 50));
+    r = await report(page, v);
+    waiting = changed(page, r.doc, r.version!, 5_000);
+    await inPage(page, `window.named.shadowRoot.append(document.createElement("b"))`);
+    expect(await waiting).toBe(true);
+
+    // The root replaced: a change in the old one, out of the page now, is not a change.
+    await inPage(
+      page,
+      `window.oldRoot = document.documentElement; document.replaceChild(document.createElement("html"), window.oldRoot)`,
+    );
+    await new Promise((res) => setTimeout(res, 50));
+    r = await report(page, v);
+    await new Promise((res) => setTimeout(res, 50));
+    r = await report(page, v);
+    await inPage(page, `window.oldRoot.append(document.createElement("p"))`);
+    expect(await changed(page, r.doc, r.version!, 300)).toBe(false);
+    await remove(page);
   });
 
   it("with change waits, follows a replaced root and changes in open shadow roots", async () => {
@@ -563,7 +682,8 @@ describe.skipIf(reason)(`browser_request_human with a real Chrome${reason ? ` (s
     const web = await site();
     onTestFinished(() => web.close());
     addIdentity("late", sb.env);
-    // The page sees the banner's reads by the host's styles they set (with change waits off).
+    // With change waits off each read sets the host's styles, so the fixture's alert opens right
+    // after a read of the banner, before the selector check.
     const client = await start("late", ["--live"]);
     const view = await openView("late");
     await call(client, "browser_navigate", { url: `${web.url}/alert-on-read` });

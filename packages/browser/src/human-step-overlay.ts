@@ -237,20 +237,22 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
       changes.version++;
       for (const w of [...changes.waiters]) w();
     };
-    // The step's own parts do not count: the host put back, a ring moved in its closed root.
-    const ours = (n: Node) => n.nodeName === "TURNO-HUMAN-STEP" || n.nodeName === "TURNO-HUMAN-TARGET";
+    // The step's own parts do not count: the host put back, a ring moved in its closed root. They are
+    // these very elements, not the page's own of the same name.
+    const ours = (n: Node) => n === banner.host || n === state.target?.host;
     const counts = (r: MutationRecord) =>
       r.type === "childList" ? r.removedNodes.length > 0 || [...r.addedNodes].some((n) => !ours(n)) : !ours(r.target);
     const ALL: MutationObserverInit = { childList: true, subtree: true, attributes: true, characterData: true };
-    const watched = new WeakSet<Node>();
+    const watched = new Set<ShadowRoot>();
     let root: Element | null = null;
-    const observer = new MutationObserver((records) => {
+    const onRecords = (records: MutationRecord[]) => {
       if (!records.some(counts)) return;
       // A new root (document.documentElement replaced without a navigation): watch it instead.
       if (document.documentElement !== root) watchRoot();
       if (dom) for (const r of records) for (const n of r.addedNodes) watchShadows(n);
       changes.bump(true);
-    });
+    };
+    const observer = new MutationObserver(onRecords);
     /** Observes the open shadow roots in `node`'s tree (and theirs); whether it found any. */
     const watchShadows = (node: Node): boolean => {
       let found = false;
@@ -258,7 +260,7 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
         const walker = document.createTreeWalker(start, NodeFilter.SHOW_ELEMENT);
         for (let n: Node | null = walker.currentNode; n; n = walker.nextNode()) {
           const shadow = (n as Element).shadowRoot;
-          if (!shadow || ours(n)) continue;
+          if (!shadow) continue;
           found = true;
           if (!watched.has(shadow)) {
             watched.add(shadow);
@@ -270,11 +272,20 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
       if (node.nodeType === Node.ELEMENT_NODE || node.nodeType === Node.DOCUMENT_FRAGMENT_NODE) visit(node);
       return found;
     };
+    /** Watches the document and its root now, and the open shadow roots still in the page. */
     const watchRoot = () => {
+      // An observer cannot let one node go: it starts over without the old root (and what was under it).
+      const pending = root ? observer.takeRecords() : [];
+      if (root) observer.disconnect();
       root = document.documentElement;
+      observer.observe(document, { childList: true });
       if (root) observer.observe(root, dom ? ALL : { childList: true });
+      for (const shadow of [...watched]) {
+        if (shadow.host.isConnected) observer.observe(shadow, ALL);
+        else watched.delete(shadow);
+      }
+      if (pending.length) onRecords(pending);
     };
-    observer.observe(document, { childList: true });
     watchRoot();
     if (dom) changes.shadows = () => (document.documentElement ? watchShadows(document.documentElement) : false);
     const onShown = (e: Event) => {
@@ -302,6 +313,9 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
   };
 
   const buildBanner = (view: StepView): Banner => {
+    // Without a root there is nowhere to put the banner: nothing is registered (the next read tries again).
+    const parent = document.documentElement;
+    if (!parent) throw new Error("the document has no root element");
     const { host, root } = makeHost("turno-human-step", false);
     style(root, BANNER_CSS);
     const card = el("div", "card");
@@ -362,8 +376,13 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
       window.removeEventListener("input", onField, true);
       window.removeEventListener("change", onField, true);
     };
-    if (view.wake) watchChanges(banner, view.wake.dom);
-    document.documentElement.append(host);
+    try {
+      if (view.wake) watchChanges(banner, view.wake.dom);
+      parent.append(host);
+    } catch (error) {
+      banner.off();
+      throw error;
+    }
     return banner;
   };
 
@@ -382,6 +401,8 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
   };
 
   const buildTarget = (step: string, target: Element): Target => {
+    const parent = document.documentElement;
+    if (!parent) throw new Error("the document has no root element");
     const { host, root } = makeHost("turno-human-target", true);
     style(root, TARGET_CSS);
     const ring = el("div", "ring");
@@ -415,7 +436,7 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
       window.removeEventListener("scroll", onMove, true);
       window.removeEventListener("resize", onMove);
     };
-    document.documentElement.append(host);
+    parent.append(host);
     placeRing(t);
     return t;
   };
