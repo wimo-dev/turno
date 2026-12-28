@@ -78,6 +78,10 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         "on: use short plain text for browser commands; auto: use it in agent sessions outside a terminal (default: off; --compact-output wins)",
       ],
       [
+        "TURNO_BROWSER_PROFILE_PERMISSIONS",
+        "on: report identity path permissions in doctor and at launch (default: off)",
+      ],
+      [
         "TURNO_BROWSER_MAX_BROWSERS",
         "most browsers turno-browser runs at once; more wait in turn (default: `turno browser host set`, or no limit)",
       ],
