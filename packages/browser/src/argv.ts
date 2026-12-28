@@ -357,7 +357,9 @@ export function playwrightFlags(rawArgs: string[]): string[] {
   const afterTuning = extractTuning(extractIdentity(own).rest).rest;
   // Every option turno-browser-mcp takes out before the agent's parser runs (buildArgv, and the
   // driver patches' settings in bin/mcp.ts): one left in makes that parser refuse the arguments.
-  const rest = withoutDriverSettings(extractNearest(extractLive(extractEngine(afterTuning).rest).rest).rest);
+  const afterLive = extractLive(extractEngine(afterTuning).rest).rest;
+  const afterOwn = extractOnOff(extractOnOff(afterLive, "--nearest").rest, "--change-waits").rest;
+  const rest = withoutDriverSettings(afterOwn);
   const turno = [ALLOW_HTTP_IDENTITY, VIRTUAL_DISPLAY, "--background", "--background-idle"];
   const args = rest.filter((a, i) => !turno.includes(a.split("=")[0]!) && rest[i - 1] !== "--background-idle");
   if (!hasAny(args, EXTERNAL_BROWSER) && !hasFlag(args, "--browser")) args.push("--browser", "chrome");
