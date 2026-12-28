@@ -68,15 +68,17 @@ option.
 ### Check a flow on save
 
 Enable `--verify-flows on` on the MCP server or set `TURNO_BROWSER_VERIFY_FLOWS=on`. The
-check is off by default. Saving a named recording or a taught flow writes the file first and
-then returns a report with verified, missing and unverified steps. Captured reads are checked
-alongside the saved steps.
+check is off by default. Saving a named recording writes the file and returns a report with
+verified, missing and unverified steps, including any captured reads. Saving a taught flow
+returns as soon as the flow is saved. Its report appears in teach mode status when the check
+finishes.
 
 The check opens recorded web addresses in a temporary context, reads snapshots and targets,
 and checks waits. An extraction can run again with the configured model and the current
 page snapshot. The report keeps its status with the other checks. Action steps are marked
-unverified. A later navigation can establish a page for
-the next reads. The context uses a copy of the session state and allows HTTP reads only.
+unverified. The check opens the start page and can revisit same-origin addresses it reached
+while loading a page. Other recorded navigations are unverified. The context uses a copy of the
+session state and allows HTTP reads only.
 Verification is skipped when the browser is unavailable or the server's navigation rules
 require the original context. Automatic session recordings are written as usual.
 

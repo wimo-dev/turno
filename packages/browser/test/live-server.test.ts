@@ -8,11 +8,12 @@ import type { Engine } from "../src/engine.js";
 import { createHost, serve } from "../src/host.js";
 import { addIdentity } from "../src/identities.js";
 import { liveFilePath, resolveLive } from "../src/live.js";
-import { LiveError, liveLink, livePause, liveResume, liveStatus, readLiveFile } from "../src/live-client.js";
-import { LiveServer } from "../src/live-server.js";
+import { LiveError, liveLink, livePause, liveResume, liveStatus, readLiveFile, liveTeach } from "../src/live-client.js";
+import { type LiveBrowser, LiveServer, type LiveServerOptions } from "../src/live-server.js";
 import { Redactor, VaultGuard } from "../src/redact.js";
 import { writeIdentitySettings } from "../src/settings.js";
 import { upstream } from "../src/upstream.js";
+import type { VerificationFinding } from "../src/verify-flow.js";
 import { type Sandbox, sandbox, expectMode } from "./helpers/sandbox.js";
 
 /**
@@ -31,7 +32,7 @@ afterEach(async () => {
   sb.cleanup();
 });
 
-async function startServer(refusal?: string): Promise<LiveServer> {
+async function startServer(refusal?: string, verifyFlow?: LiveServerOptions["verifyFlow"]): Promise<LiveServer> {
   const server = new LiveServer({
     identity: { id: "work", env: sb.env },
     policy: resolveLive({ enabled: true, wait: "5s" }),
@@ -39,6 +40,7 @@ async function startServer(refusal?: string): Promise<LiveServer> {
     redactor: new Redactor(),
     headless: true,
     viewRefusal: () => refusal,
+    ...(verifyFlow ? { verifyFlow } : {}),
   });
   servers.push(server);
   await server.start();
@@ -84,6 +86,44 @@ async function signIn(port: number, id = "work"): Promise<string> {
 }
 
 describe("the live view server", () => {
+  it("acknowledges a taught save while verification is still running", async () => {
+    addIdentity("work", sb.env);
+    let finishVerification!: (findings: VerificationFinding[]) => void;
+    const verification = new Promise<VerificationFinding[]>((resolve) => {
+      finishVerification = resolve;
+    });
+    const server = await startServer(undefined, () => verification);
+    const url = "https://example.test/start";
+    const page = {
+      url: () => url,
+      goto: async () => {},
+      isClosed: () => false,
+      bringToFront: async () => {},
+    };
+    const context = {
+      pages: () => [page],
+      on: () => {},
+      off: () => {},
+      newCDPSession: async () => {
+        throw new Error("no protocol on the test page");
+      },
+    } as unknown as LiveBrowser["context"];
+    server.bind({ context, engine: "chrome", userBrowser: false });
+    await liveTeach("work", "start", sb.env, { name: "show", url });
+    try {
+      const saved = await liveTeach("work", "save", sb.env);
+      expect(saved.phase).toBe("saved");
+      if (saved.phase !== "saved") throw new Error("expected a saved flow");
+      expect(existsSync(saved.file)).toBe(true);
+      expect(saved.verification).toBeUndefined();
+      const report = [{ number: 1, tool: "browser_navigate", status: "verified" }] as const;
+      finishVerification([...report]);
+      await expect.poll(() => liveTeach("work", "state", sb.env)).toMatchObject({ verification: report });
+    } finally {
+      finishVerification([]);
+    }
+  });
+
   it("listens on 127.0.0.1 and a private socket, and live.json holds no secret", async () => {
     const server = await startServer();
     const file = liveFilePath("work", sb.env);

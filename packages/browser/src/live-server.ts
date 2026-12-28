@@ -994,15 +994,22 @@ export class LiveServer implements BrowserWatch {
       ...(description ? { description } : {}),
     });
     const saved = { name: flow.name, steps: flow.steps.length, file };
-    if (this.o.verifyFlow) {
-      const verification = await this.o
-        .verifyFlow(flow, this.browser?.context)
-        .catch(() => verifySavedFlow(flow, undefined));
-      if (this.teaching !== t) return;
-      this.taught = { ...saved, verification };
-    } else this.taught = saved;
+    const context = this.browser?.context;
+    this.taught = saved;
     this.o.log?.(`"${this.o.identity.id}" teach mode saved flow "${flow.name}" (${flow.steps.length} steps)`);
     await this.endTeach();
+    const verify = this.o.verifyFlow;
+    if (verify) {
+      setImmediate(async () => {
+        if (this.closed || this.taught !== saved) return;
+        const verification = await Promise.resolve()
+          .then(() => verify(flow, context))
+          .catch(() => verifySavedFlow(flow, undefined));
+        if (this.closed || this.taught !== saved) return;
+        this.taught = { ...saved, verification };
+        this.pushTeach();
+      });
+    }
   }
 
   private async teachCancel(): Promise<void> {

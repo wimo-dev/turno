@@ -138,8 +138,15 @@ function allText(dir: string): string {
 type Variant = "normal" | "moved" | "renamed" | "swapped" | "reveal";
 
 /** A sign-in page whose markup a test can change between runs; `posted` keeps form bodies. */
-async function site(): Promise<{ url: string; posted: string[]; variant: { v: Variant }; close(): Promise<void> }> {
+async function site(): Promise<{
+  url: string;
+  posted: string[];
+  changes: string[];
+  variant: { v: Variant };
+  close(): Promise<void>;
+}> {
   const posted: string[] = [];
+  const changes: string[] = [];
   const variant = { v: "normal" as Variant };
   const login = () => {
     const button =
@@ -176,11 +183,18 @@ async function site(): Promise<{ url: string; posted: string[]; variant: { v: Va
       return;
     }
     const path = new URL(req.url ?? "/", "http://x").pathname;
+    if (path === "/logout" || path === "/delete") changes.push(path);
     res.end(path === "/login" || /^\/(pages|area)\//.test(path) ? login() : "<title>404</title>");
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const { port } = server.address() as { port: number };
-  return { url: `http://127.0.0.1:${port}`, posted, variant, close: () => new Promise((r) => server.close(() => r())) };
+  return {
+    url: `http://127.0.0.1:${port}`,
+    posted,
+    changes,
+    variant,
+    close: () => new Promise((r) => server.close(() => r())),
+  };
 }
 
 describe.skipIf(reason !== undefined)(
@@ -240,7 +254,23 @@ describe.skipIf(reason !== undefined)(
       console.log("extraction verified: 1 additional sample, 1 missing result");
     }, 60_000);
 
-    it("attaches verification to a taught flow when it is saved", async () => {
+    it("skips other recorded addresses when verifying a saved flow", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("verify", sb.env);
+      const client = await start("verify", ["--verify-flows", "on"]);
+      expect((await call(client, "browser_record", { action: "start", name: "addresses" })).error).toBe(false);
+      for (const path of ["/login", "/logout", "/delete"])
+        expect((await call(client, "browser_navigate", { url: `${web.url}${path}` })).error).toBe(false);
+      expect(web.changes).toEqual(["/logout", "/delete"]);
+      const saved = await call(client, "browser_record", { action: "stop" });
+      expect(saved.error).toBe(false);
+      expect(saved.text.match(/Not checked: navigation\./g)).toHaveLength(2);
+      expect(web.changes).toEqual(["/logout", "/delete"]);
+      console.log("2 recorded destinations skipped, 0 additional requests to those destinations");
+    }, 60_000);
+
+    it("attaches verification to teach status after saving a flow", async () => {
       const web = await site();
       onTestFinished(() => web.close());
       addIdentity("verify", sb.env);
@@ -249,11 +279,14 @@ describe.skipIf(reason !== undefined)(
       expect((await call(client, "browser_navigate", { url })).error).toBe(false);
       await liveTeach("verify", "start", sb.env, { name: "taught-check", url });
       const saved = await liveTeach("verify", "save", sb.env);
-      expect(saved).toMatchObject({
-        phase: "saved",
-        name: "taught-check",
-        verification: [{ number: 1, tool: "browser_navigate", status: "verified" }],
-      });
+      expect(saved).toMatchObject({ phase: "saved", name: "taught-check" });
+      await expect
+        .poll(() => liveTeach("verify", "state", sb.env), { timeout: 15_000 })
+        .toMatchObject({
+          phase: "saved",
+          name: "taught-check",
+          verification: [{ number: 1, tool: "browser_navigate", status: "verified" }],
+        });
       expect(readFlow("verify", "taught-check", sb.env).steps).toHaveLength(1);
       expect(web.posted).toHaveLength(0);
       console.log("taught flow saved: 1 verified navigation, 0 posts");

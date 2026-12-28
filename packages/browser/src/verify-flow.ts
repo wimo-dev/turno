@@ -147,6 +147,11 @@ export async function verifyOnPage(
   const values = Object.fromEntries(
     flow.params.flatMap((p) => (!p.sensitive && p.default !== undefined ? [[p.name, p.default]] : [])),
   );
+  const firstStep = entries[0]?.step;
+  const firstUrl = firstStep?.tool === "browser_navigate" ? firstStep.args.url : firstStep?.url;
+  const start = webUrl(fillParams(firstUrl, values));
+  const origin = start && new URL(start).origin;
+  const reached = new Set<string>();
   let ready = false;
   let first = true;
   const report: VerificationFinding[] = [];
@@ -168,7 +173,9 @@ export async function verifyOnPage(
         ready = false;
         first = false;
       }
-      report.push(finding(entry, "unverified", "A parameter value is required."));
+      report.push(
+        finding(entry, "unverified", navigate ? "Not checked: navigation." : "A parameter value is required."),
+      );
       continue;
     }
     const args = fillParams(step.args, values) as Record<string, unknown>;
@@ -180,12 +187,17 @@ export async function verifyOnPage(
         const url = navigate ? webUrl(args.url) : at;
         first = false;
         ready = false;
-        if (!url) {
-          report.push(finding(entry, "unverified", "No saved web address to open."));
+        // A recorded destination could perform an action on GET. Only reopen the start
+        // or a same-origin address that the verification browser already loaded.
+        if (!url || (url !== start && !reached.has(url))) {
+          report.push(finding(entry, "unverified", "Not checked: navigation."));
           continue;
         }
         const response = await within(page.goto(url, { timeout: timeout(), waitUntil: "domcontentloaded" }), deadline);
-        ready = response !== "late" && (response?.ok() ?? false) && webUrl(page.url()) === url;
+        const loaded = webUrl(page.url());
+        const ok = response !== "late" && response?.ok();
+        if (ok && loaded && new URL(loaded).origin === origin) reached.add(loaded);
+        ready = !!ok && loaded === url;
         if (navigate || !ready) {
           report.push(
             finding(entry, ready ? "verified" : "unverified", ready ? undefined : "The saved page did not load."),

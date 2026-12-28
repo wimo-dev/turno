@@ -54,6 +54,45 @@ it("marks steps when a verification browser is unavailable", async () => {
   ]);
 });
 
+it("skips recorded destinations that the verification page has never reached", async () => {
+  const start = "https://example.test/start";
+  const saved = flow([
+    { tool: "browser_navigate", args: { url: start } },
+    { tool: "browser_click", args: {} },
+    { tool: "browser_navigate", args: { url: "https://example.test/logout" } },
+    { tool: "browser_snapshot", args: {} },
+    { tool: "browser_navigate", args: { url: "https://example.test/delete" } },
+    { tool: "browser_navigate", args: { url: start } },
+  ]);
+  const goto = vi.fn(async () => ({ ok: () => true }));
+  const snapshot = vi.fn();
+  const page = { goto, url: () => start, ariaSnapshot: snapshot } as unknown as Parameters<typeof verifyOnPage>[0];
+  const report = await verifyOnPage(page, saved, savedVerificationSteps(saved), Date.now() + 1_000);
+  expect(goto.mock.calls).toHaveLength(2);
+  expect(goto).toHaveBeenNthCalledWith(1, start, expect.anything());
+  expect(goto).toHaveBeenNthCalledWith(2, start, expect.anything());
+  expect(report[2]).toMatchObject({ status: "unverified", reason: "Not checked: navigation." });
+  expect(report[4]).toMatchObject({ status: "unverified", reason: "Not checked: navigation." });
+  expect(snapshot).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["https://example.test/home", true],
+  ["https://other.test/home", false],
+])("only revisits a reached page on the start origin (%s)", async (home, allowed) => {
+  const start = "https://example.test/";
+  const saved = flow([
+    { tool: "browser_navigate", args: { url: start } },
+    { tool: "browser_navigate", args: { url: home } },
+  ]);
+  const goto = vi.fn(async () => ({ ok: () => true }));
+  const page = { goto, url: () => home } as unknown as Parameters<typeof verifyOnPage>[0];
+  const report = await verifyOnPage(page, saved, savedVerificationSteps(saved), Date.now() + 1_000);
+  expect(goto).toHaveBeenCalledTimes(allowed ? 2 : 1);
+  if (allowed) expect(goto).toHaveBeenNthCalledWith(2, home, expect.anything());
+  expect(report[1]?.status).toBe(allowed ? "verified" : "unverified");
+});
+
 it("checks a wait and invokes extraction once using its saved instruction", async () => {
   const url = "https://example.test/page";
   const saved = flow([
