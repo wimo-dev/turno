@@ -17,6 +17,7 @@ import {
 } from "./settings.js";
 import { parseAttachTarget } from "./engine-attach.js";
 import { PRESENCE_LEVELS, type PresenceLevel } from "./presence.js";
+import { type PrivateNetworkOptions, localTarget } from "./private-network.js";
 import type { TuningFlags } from "./tuning.js";
 import { parseDuration } from "./units.js";
 
@@ -73,6 +74,7 @@ export interface BuiltArgv {
   strictCaptures?: "on" | "off";
   /** `--capture-cover`, when given: whether screenshots cover secret fields (`capture-mask.ts`). */
   captureCover?: "on" | "off";
+  blockPrivate?: PrivateNetworkOptions;
   /** `--virtual-display`: start an Xvfb of the server's own where there is no display (`virtual-display.ts`). */
   virtualDisplay?: boolean;
 }
@@ -321,6 +323,28 @@ export function extractProfilePermissions(args: string[]) {
   return extractOnOff(args, "--profile-permissions");
 }
 
+function extractPrivateNetwork(
+  args: string[],
+  env?: NodeJS.ProcessEnv,
+): { blockPrivate?: PrivateNetworkOptions; rest: string[] } {
+  const rest: string[] = [];
+  const allowLocal: PrivateNetworkOptions["allowLocal"] = [];
+  let enabled = env?.TURNO_BROWSER_BLOCK_PRIVATE === "on";
+  for (let i = 0; i < args.length; i++) {
+    const setting = valueAt(args, i, "--block-private");
+    const target = valueAt(args, i, "--allow-local");
+    if (setting) {
+      if (setting.value !== "on" && setting.value !== "off") throw new Error("--block-private takes on or off");
+      enabled = setting.value === "on";
+      i += setting.used - 1;
+    } else if (target) {
+      allowLocal.push(localTarget(target.value));
+      i += target.used - 1;
+    } else rest.push(args[i]!);
+  }
+  return { rest, ...(enabled ? { blockPrivate: { allowLocal } } : {}) };
+}
+
 /** Removes `--identity <id>` / `--identity=<id>` from args and returns the id. */
 export function extractIdentity(args: string[]): { identity?: string; rest: string[] } {
   const rest: string[] = [];
@@ -381,7 +405,8 @@ export function playwrightFlags(rawArgs: string[]): string[] {
     afterLive,
   );
   const afterVerification = extractVerifyFlows(afterOwn).rest;
-  const rest = withoutDriverSettings(extractProfilePermissions(afterVerification).rest);
+  const afterPermissions = extractProfilePermissions(afterVerification).rest;
+  const rest = withoutDriverSettings(extractPrivateNetwork(afterPermissions).rest);
   const turno = [ALLOW_HTTP_IDENTITY, VIRTUAL_DISPLAY, "--background", "--background-idle"];
   const args = rest.filter((a, i) => !turno.includes(a.split("=")[0]!) && rest[i - 1] !== "--background-idle");
   if (!hasAny(args, EXTERNAL_BROWSER) && !hasFlag(args, "--browser")) args.push("--browser", "chrome");
@@ -397,7 +422,8 @@ export function buildArgv(rawArgs: string[], options: BuildOptions = {}): BuiltA
   const { value: nearest, rest: afterNearest } = extractOnOff(afterLive, "--nearest");
   const { value: changeWaits, rest: afterChangeWaits } = extractOnOff(afterNearest, "--change-waits");
   const { value: strictCaptures, rest: afterStrict } = extractOnOff(afterChangeWaits, "--strict-captures");
-  const { value: captureCover, rest } = extractOnOff(afterStrict, "--capture-cover");
+  const { value: captureCover, rest: afterCaptureCover } = extractOnOff(afterStrict, "--capture-cover");
+  const { blockPrivate, rest } = extractPrivateNetwork(afterCaptureCover, env);
   // The live view's control socket and live.json belong to the identity's state folder.
   if (live && identity === undefined) throw new Error("--live and --live-wait apply only with --identity");
   const allowHttp = rest.includes(ALLOW_HTTP_IDENTITY);
@@ -415,6 +441,7 @@ export function buildArgv(rawArgs: string[], options: BuildOptions = {}): BuiltA
     ...(changeWaits ? { changeWaits } : {}),
     ...(strictCaptures ? { strictCaptures } : {}),
     ...(captureCover ? { captureCover } : {}),
+    ...(blockPrivate ? { blockPrivate } : {}),
     ...(virtualDisplay ? { virtualDisplay } : {}),
   };
   const otherEngine =

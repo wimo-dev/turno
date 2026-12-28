@@ -12,6 +12,7 @@ import { type ProfileChrome, findProfileChrome, startedChromePid, waitForEndingC
 import { chromeProxy, chromeUserAgent, pinUserAgent, verifyCoherence } from "./network-chrome.js";
 import { type ResolvedProxy, componentUpdatesEngineClash, networkEngineClash } from "./network.js";
 import { policyEngineClash } from "./policy.js";
+import { type PrivateNetwork, withPrivateNetwork } from "./private-network.js";
 import { reportProfilePermissions } from "./profile-permissions.js";
 import { type BrowserId, type ResolvedBrowser, launchedBrowser, resolveBrowser } from "./browsers.js";
 import { acquireRuntimeLock } from "./runtime-lock.js";
@@ -732,7 +733,12 @@ export function withIdentityBrowser(
   return { ...config, browser: { ...config.browser, launchOptions } };
 }
 
-export function createEngine(config: McpConfig, flags: EngineFlags = {}, fallback?: Engine): Engine {
+export function createEngine(
+  config: McpConfig,
+  flags: EngineFlags = {},
+  fallback?: Engine,
+  privateNetwork?: PrivateNetwork,
+): Engine {
   const base = selectEngine(config, fallback ?? createUpstreamEngine());
   const lightpanda = createLightpandaEngine();
   const camoufox = createCamoufoxEngine();
@@ -757,6 +763,12 @@ export function createEngine(config: McpConfig, flags: EngineFlags = {}, fallbac
           engine.id === "camoufox" ? camoufoxProfileDir(identity.id, identity.env) : undefined,
         );
       const settings = request.identity ? readIdentitySettings(request.identity.id, request.identity.env) : undefined;
+      if (privateNetwork) {
+        if (engine.id !== "chrome" && engine.id !== "upstream")
+          throw new Error("--block-private needs a Chrome instance launched by this server");
+        if (settings?.proxy) throw new Error("--block-private cannot be combined with an identity proxy");
+        request = { ...request, config: withPrivateNetwork(request.config, privateNetwork) };
+      }
       const record = settings?.record;
       // A flag can pick an engine that identity.json's other keys do not go with: refused here,
       // before anything starts.

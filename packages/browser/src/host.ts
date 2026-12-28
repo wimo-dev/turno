@@ -143,6 +143,7 @@ import {
   privateFileRefusal,
 } from "./policy.js";
 import { NavigationGuard } from "./policy-guard.js";
+import { type PrivateNetwork, type PrivateNetworkOptions, startPrivateNetwork } from "./private-network.js";
 import { PaceGate } from "./pace-gate.js";
 import { PaceRoute, paceLines, tagSource, untag } from "./pace-route.js";
 import { FlowRecorder, type PendingStep } from "./recorder.js";
@@ -372,6 +373,7 @@ export interface HostOptions {
   strictCaptures?: boolean;
   /** `--capture-cover`: whether screenshots cover secret fields; default: `TURNO_BROWSER_CAPTURE_COVER`, else on. */
   captureCover?: boolean;
+  privateNetwork?: PrivateNetwork;
 }
 
 export interface Host {
@@ -386,6 +388,7 @@ export interface Host {
   redact(text: string): string;
   /** The live view server, when the live view is on for the identity served. */
   live?: LiveServer;
+  allowOwnPort?: PrivateNetwork["allowHostPort"];
   /** True while the identity's pace holds a request for the agent, until its slot at most (`pace-gate.ts`). */
   holding?(): boolean;
 }
@@ -6065,7 +6068,7 @@ export function createHost(options: HostOptions): Host {
   const { config, given, policy, offTools, stock, turno, schemas, withoutSampling, actFallback, captcha, pace } = tools;
   const stockSchemas = new Map(stock.map((t) => [t.schema.name, t.schema.inputSchema]));
   const stockTypes = new Map(stock.map((t) => [t.schema.name, t.schema.type]));
-  const engine = options.engine ?? createEngine(config, options.engineFlags);
+  const engine = options.engine ?? createEngine(config, options.engineFlags, undefined, options.privateNetwork);
   const engineFlags = options.engineFlags ?? engine.flags ?? {};
   const sessionsByName = new Map<string, number>();
   const title = (clientInfo: ClientInfo) => {
@@ -6136,6 +6139,7 @@ export function createHost(options: HostOptions): Host {
   return {
     config,
     ...(live ? { live } : {}),
+    ...(options.privateNetwork ? { allowOwnPort: options.privateNetwork.allowHostPort } : {}),
     redact: (text) => redactor.text(text),
     ...(pace ? { holding: () => pace.holding() } : {}),
     listTools: (client) => (client?.sampling === false ? withoutSampling : schemas).map(toMcpTool),
@@ -6449,6 +6453,9 @@ export function shareHost(host: Host): SharedHost {
 export async function serve(host: Host, transport?: Transport): Promise<Server | undefined> {
   if (host.config.server.port !== undefined && !transport) {
     await upstream().tools.start(host.factory, host.config.server);
+    const { port, host: bind } = host.config.server;
+    if (port > 0 && (bind === "127.0.0.1" || bind === "::1" || bind === "0.0.0.0"))
+      host.allowOwnPort?.(port, bind === "::1" ? "::1" : "127.0.0.1");
     return undefined;
   }
   const server = createServer(host);
@@ -6504,6 +6511,7 @@ export async function runHost(
     strictCaptures?: boolean;
     /** `--capture-cover`, resolved with `TURNO_BROWSER_CAPTURE_COVER` (`captureCoverSetting`). */
     captureCover?: boolean;
+    blockPrivate?: PrivateNetworkOptions;
     /**
      * Serves the host instead of stdio or `--port` (`--background`). Such a server has no client
      * on stdin, so upstream's watchdog, which exits when stdin closes, is not installed.
@@ -6523,6 +6531,7 @@ export async function runHost(
     strictCaptures,
     captureCover,
     compact,
+    blockPrivate,
   } = options;
   const serveWith = options.serve;
   const Command = utils.program.constructor;
@@ -6544,21 +6553,33 @@ export async function runHost(
       engine,
     }))
       process.stderr.write(`turno-browser-mcp: ${warning}\n`);
-    const host = createHost({
-      compact: compact ?? false,
-      config,
-      cliOptions: options,
-      ...(identity ? { identity } : {}),
-      ...(tuning ? { tuning } : {}),
-      ...(engineFlags ? { engineFlags } : {}),
-      ...(live ? { live } : {}),
-      ...(nearest !== undefined ? { nearest } : {}),
-      ...(changeWaits !== undefined ? { changeWaits } : {}),
-      ...(strictCaptures !== undefined ? { strictCaptures } : {}),
-      ...(captureCover !== undefined ? { captureCover } : {}),
-    });
-    if (serveWith) await serveWith(host);
-    else await serve(host);
+    if (blockPrivate && config.server.port !== undefined && (!config.server.host || config.server.host === "localhost"))
+      config.server.host = "127.0.0.1";
+    let host: Host | undefined;
+    const privateNetwork = blockPrivate
+      ? await startPrivateNetwork(blockPrivate, (port) => host?.live?.listensOn(port) ?? false)
+      : undefined;
+    try {
+      host = createHost({
+        compact: compact ?? false,
+        config,
+        cliOptions: options,
+        ...(identity ? { identity } : {}),
+        ...(tuning ? { tuning } : {}),
+        ...(engineFlags ? { engineFlags } : {}),
+        ...(live ? { live } : {}),
+        ...(nearest !== undefined ? { nearest } : {}),
+        ...(changeWaits !== undefined ? { changeWaits } : {}),
+        ...(strictCaptures !== undefined ? { strictCaptures } : {}),
+        ...(captureCover !== undefined ? { captureCover } : {}),
+        ...(privateNetwork ? { privateNetwork } : {}),
+      });
+      if (serveWith) await serveWith(host);
+      else await serve(host);
+    } catch (error) {
+      privateNetwork?.close();
+      throw error;
+    }
   });
   try {
     await program.parseAsync(args, { from: "user" });

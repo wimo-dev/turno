@@ -742,6 +742,10 @@ export class LiveServer implements BrowserWatch {
     return this.port > 0 && (origin === `http://127.0.0.1:${this.port}` || origin === `http://localhost:${this.port}`);
   }
 
+  listensOn(port: number): boolean {
+    return this.port === port && this.tcp?.listening === true;
+  }
+
   private hostOk(req: IncomingMessage): boolean {
     const host = (req.headers.host ?? "").toLowerCase();
     return host === `127.0.0.1:${this.port}` || host === `localhost:${this.port}`;

@@ -530,12 +530,14 @@ export async function serveBackground(host: Host, options: BackgroundOptions): P
   const ready: BackgroundState = useSocket
     ? { ...state, transport: "socket", socket: socketPath }
     : { ...state, transport: "tcp", port: (http.address() as AddressInfo).port, tokenFile };
+  const closeOwnPort = ready.port === undefined ? undefined : host.allowOwnPort?.(ready.port, "127.0.0.1");
   writeState(stateFile, ready, "w");
 
   const close = (reason = "closed"): Promise<void> => {
     closing ??= (async () => {
       log(`background server of "${id}" stops: ${reason}`);
       clearInterval(sweep);
+      closeOwnPort?.();
       http.close();
       http.closeAllConnections();
       // Together: each session's end can wait for its tabs to close.
