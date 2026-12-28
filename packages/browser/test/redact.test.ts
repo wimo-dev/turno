@@ -24,7 +24,7 @@ describe("the vault redactor", () => {
     expect(out.match(/\[vault: github password\]/g)?.length).toBe(5);
   });
 
-  it("masks a value that holds a UTF-16 code unit without its pair, in every form", () => {
+  it("masks a value that holds a UTF-16 code unit without its pair, in every form", async () => {
     const value = "Zq8Lw3\uD800Vn5Rt2Yp7K";
     expect(() => variantsOf(value)).not.toThrow();
     expect(wellFormed("a\uD800b\uDC00c\uD83D\uDE00")).toBe("a\uFFFDb\uFFFDc\uD83D\uDE00");
@@ -33,7 +33,13 @@ describe("the vault redactor", () => {
     const r = new Redactor();
     r.add(value, "app token");
     const out = r.text(
-      [value, JSON.stringify({ t: value }), `GET /?t=${encodeURIComponent(wellFormed(value))}`].join("\n"),
+      [
+        value,
+        JSON.stringify({ t: value }),
+        `GET /?t=${encodeURIComponent(wellFormed(value))}`,
+        // A text request body as fetch sends it: UTF-8, with U+FFFD in place of the unit.
+        `POST / ${await new Request("https://a.example/", { method: "POST", body: value }).text()}`,
+      ].join("\n"),
     );
     expect(out).not.toContain("Zq8Lw3");
     const s = new Redactor();
