@@ -26,6 +26,7 @@ const RESULTS = [
   "Parameters",
   "Person step",
   "Proposed actions",
+  "Read-only verification",
   "Remaining steps",
   "Replay",
   "Response body",
@@ -39,7 +40,7 @@ describe("NOTE_HEADINGS", () => {
     const headings = new Set<string>();
     for (const f of files) {
       const text = readFileSync(join(src, f), "utf8");
-      for (const m of text.matchAll(/### ([A-Z][A-Za-z' ]*[A-Za-z])/g)) headings.add(m[1]!);
+      for (const m of text.matchAll(/### ([A-Z][-A-Za-z' ]*[A-Za-z])/g)) headings.add(m[1]!);
       // withTrailer writes `### ${title}`; its title is typed as a TurnoNote.
       for (const m of text.matchAll(/withTrailer\(\s*[\w.]+,\s*"([^"]+)"/g)) headings.add(m[1]!);
     }
