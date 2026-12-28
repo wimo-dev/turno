@@ -1,5 +1,13 @@
 # turno-cli
 
+## 0.14.6
+
+### Patch Changes
+
+- bddf8ad: The package metadata points to the wimo-dev/turno-browser repository.
+- Updated dependencies [bddf8ad]
+  - turno-core@0.8.1
+
 ## 0.14.5
 
 ### Patch Changes

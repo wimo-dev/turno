@@ -1,5 +1,11 @@
 # turno-core
 
+## 0.8.1
+
+### Patch Changes
+
+- bddf8ad: The package metadata points to the wimo-dev/turno-browser repository.
+
 ## 0.8.0
 
 ### Minor Changes
