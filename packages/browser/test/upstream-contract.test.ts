@@ -41,6 +41,13 @@ function bundleFunction(name: string): string {
   return bundleSource.slice(start, bundleSource.indexOf("\n}\n", start) + 2);
 }
 
+/** The source of a class assigned in the bundle, from its marker to the next `};` at its indent. */
+function bundleClass(marker: string): string {
+  const start = bundleSource.indexOf(marker);
+  expect(start, marker).toBeGreaterThanOrEqual(0);
+  return bundleSource.slice(start, bundleSource.indexOf("\n    };\n", start) + 7);
+}
+
 async function listToolsOver(args: string[], env: NodeJS.ProcessEnv, cwd: string) {
   const transport = new StdioClientTransport({
     command: process.execPath,
@@ -584,5 +591,60 @@ describe("upstream contract (patchright-core 1.66.1)", () => {
     ]) {
       expect(help).toContain(flag);
     }
+  });
+
+  describe("the pipe under the CDP connection, as cdp-mux.ts reaches it", () => {
+    it("the in-process client reaches the server object behind any client object (toImpl)", () => {
+      const start = bundleSource.indexOf("function createInProcessPlaywright()");
+      const src = bundleSource.slice(start, bundleSource.indexOf("var playwright;", start));
+      expect(src).toContain("clientConnection.toImpl = (x) => {");
+      expect(src).toContain("return dispatcherConnection._dispatcherByGuid.get(x._guid)._object;");
+    });
+
+    it("the CDP connection keeps its transport in _transport and takes its reader and close handler once", () => {
+      const src = bundleClass("CRConnection = class extends SdkObject {");
+      expect(src).toContain("this._transport = transport;");
+      expect(src).toContain("this._transport.onmessage = this._onMessage.bind(this);");
+      expect(src).toContain("this._transport.onclose = this._onClose.bind(this);");
+      // Its own ids count up from 1; Browser.close uses -9999. The multiplexer's are below -999999.
+      expect(src).toContain("const id = ++this._lastId;");
+      expect(bundleSource).toContain("kBrowserCloseMessageId = -9999;");
+      // A message of a session it does not know is dropped, not an error.
+      expect(src).toMatch(
+        /const session = this\._sessions\.get\(message\.sessionId \|\| ""\);\s*if \(session\)\s*session\._onMessage\(message\);/,
+      );
+      // Only _onClose ever sets the reader again (to undefined).
+      expect(src.match(/_transport\.onmessage =/g)?.length).toBe(2);
+    });
+
+    it("a session asserts on a reply it did not ask for: why the multiplexer takes its own replies first", () => {
+      const src = bundleClass("CRSession = class _CRSession extends SdkObject {");
+      expect(src).toContain("assert(!object.id, object?.error?.message || void 0);");
+    });
+
+    it("the browser ignores the attach of a browser target, and keeps the connection in _connection", () => {
+      const src = bundleClass("CRBrowser = class _CRBrowser extends Browser {");
+      expect(src).toContain("this._connection = connection;");
+      expect(src).toMatch(
+        /_onAttachedToTarget\(\{ targetInfo, sessionId, waitingForDebugger \}\) \{\s*if \(targetInfo\.type === "browser"\) return;/,
+      );
+      // A persistent launch auto attaches with waitForDebuggerOnStart on the root session.
+      expect(src).toContain(
+        'session.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true })',
+      );
+    });
+
+    it("the server context keeps its browser in _browser", () => {
+      expect(bundleClass("BrowserContext = class _BrowserContext2 extends SdkObject {")).toContain(
+        "this._browser = browser;",
+      );
+    });
+
+    it("the pipe transport sends and reads parsed objects, one per NUL terminated frame", () => {
+      const src = bundleClass("PipeTransport2 = class {");
+      expect(src).toContain("this._pipeWrite.write(JSON.stringify(message));");
+      expect(src).toContain("this.onmessage.call(null, JSON.parse(message));");
+      expect(src).toContain("set onclose(onclose) {");
+    });
   });
 });
