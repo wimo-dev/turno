@@ -90,6 +90,16 @@ describe("do save", () => {
   });
 });
 
+describe("do options before the action", () => {
+  it("accepts --session before the action", async () => {
+    const { transport, calls } = recording();
+    const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: transport });
+    const io = fakeIo({});
+    expect(await browserDo(c, ["work", "--session", "demo", "open", "https://example.com"], io)).toBe(0);
+    expect(calls).toEqual([{ tool: "browser_navigate", args: { url: "https://example.com" } }]);
+  });
+});
+
 describe("do resize", () => {
   it("sends the width and height to browser_resize, and refuses a size that is not <width>x<height> before any call", async () => {
     const { transport, calls } = recording();

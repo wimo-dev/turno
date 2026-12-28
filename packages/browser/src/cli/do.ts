@@ -939,6 +939,32 @@ function doSynopsis(_c: Ctx): string {
   return "<id> <action> [args] [--session <name>] [--json]";
 }
 
+/** Every flag `do` may see before the action, so its value is not mistaken for the action. */
+function knownDoFlags(c: Ctx): FlagSpec {
+  const spec: FlagSpec = { ...COMMON, ...(c.host.doTransport?.flags ?? {}) };
+  for (const a of Object.values(ACTIONS)) Object.assign(spec, a.flags ?? {});
+  return spec;
+}
+
+/**
+ * The action may follow `--session` and the other flags: `do <id> --session demo open <url>`.
+ * The leading flags move after the action for the action's own parser, keeping their order.
+ */
+function splitDoArgs(c: Ctx, tail: string[]): { action: string | undefined; rest: string[] } {
+  const spec = knownDoFlags(c);
+  const leading: string[] = [];
+  let i = 0;
+  while (i < tail.length && tail[i]!.startsWith("-") && tail[i] !== "--") {
+    const token = tail[i]!;
+    leading.push(token);
+    i++;
+    if (token.includes("=")) continue;
+    const name = token.replace(/^--?/, "");
+    if (spec[name]?.type === "string" && i < tail.length) leading.push(tail[i++]!);
+  }
+  return { action: tail[i], rest: [...leading, ...tail.slice(i + 1)] };
+}
+
 /** The `do` subcommand of the group: its help and completion data, and `browserDo`. */
 export function doSub(c: Ctx): Sub {
   return {
@@ -1023,7 +1049,7 @@ const IDENTITY_ID = /^[a-z0-9][a-z0-9_-]*$/;
 /** `<browser> do <id> <action> [args]`. */
 export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number> {
   const b = c.names.browser;
-  const [id, action, ...rest] = args;
+  const [id, ...tail] = args;
   if (id === undefined || id === "--help" || id === "-h" || id === "help") {
     io.out(doUsage(c));
     return Exit.ok;
@@ -1031,11 +1057,12 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
   const lister = c.names.subject ? `${b} identities` : `${b} list`;
   if (!IDENTITY_ID.test(id) || id.length > 64)
     return fail(`invalid identity "${id}": use lowercase letters, digits, "-" and "_" (${lister} lists them)`);
+  if (tail[0] === "--help" || tail[0] === "-h") {
+    io.out(doUsage(c));
+    return Exit.ok;
+  }
+  const { action, rest } = splitDoArgs(c, tail);
   if (action === undefined || action.startsWith("-")) {
-    if (action === "--help" || action === "-h") {
-      io.out(doUsage(c));
-      return Exit.ok;
-    }
     return fail(`${c.names.subject}do needs an action: ${b} do ${id} <action> (${ACTION_NAMES.join(", ")})`);
   }
   const act = ACTIONS[action];
