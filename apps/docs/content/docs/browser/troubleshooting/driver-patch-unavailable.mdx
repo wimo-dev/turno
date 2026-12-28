@@ -11,22 +11,22 @@ This page is for when `turno browser doctor` reports the finding below: what it 
 
 ```text
   !  driver patch <id> is on in <places>, but <unavailable reason>, so the driver runs as shipped there
-     manual: install the turno-browser release as published: its npm-shrinkwrap.json pins the patchright-core its patches are written for
+     manual: install the turno-browser release as published: its npm-shrinkwrap.json pins the driver version its patches are written for
 ```
 
 It is a warning; warnings do not change the exit code. Words in angle brackets stand for values from your machine.
 
 ## Why it happens
 
-A driver patch (such as --role-prefilter) edits patchright-core as turno-browser loads it, and only the version it is written for: the file's checksum must match, and each piece of code it edits must be there exactly once. When either check fails, or the file cannot be read, nothing is edited and the server prints one line about it when it starts. The driver then runs as shipped, so the patch's setting has no effect.
+A driver patch (such as --role-prefilter) edits the driver as turno-browser loads it, and only the version it is written for: the file's checksum must match, and each piece of code it edits must be there exactly once. When either check fails, or the file cannot be read, nothing is edited and the server prints one line about it when it starts. The driver then runs as shipped, so the patch's setting has no effect.
 
 ## Fix
 
-Install the turno-browser release as published: its npm-shrinkwrap.json pins the patchright-core its patches are written for.
+Install the turno-browser release as published: its npm-shrinkwrap.json pins the driver version its patches are written for.
 
 No single command fixes this one, so doctor names the manual step.
 
-Install turno-browser as published, which pins the patchright-core its patches are written for in its npm-shrinkwrap.json, or turn the patch off (--&lt;patch&gt; off, or unset TURNO_BROWSER_&lt;PATCH&gt;).
+Install turno-browser as published, which pins the driver version its patches are written for in its npm-shrinkwrap.json, or turn the patch off (--&lt;patch&gt; off, or unset TURNO_BROWSER_&lt;PATCH&gt;).
 
 Then run `turno browser doctor` again to see the row turn into `ok`.
 

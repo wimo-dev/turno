@@ -454,7 +454,7 @@ function driverPatchChecks(
           level: "warn",
           text: `driver patch ${o.id} is on in ${places}, but ${unavailableReason(o.why)}, so the driver runs as shipped there`,
           manual:
-            "install the turno-browser release as published: its npm-shrinkwrap.json pins the patchright-core its patches are written for",
+            "install the turno-browser release as published: its npm-shrinkwrap.json pins the driver version its patches are written for",
         };
   });
 }

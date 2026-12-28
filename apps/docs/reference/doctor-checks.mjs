@@ -217,8 +217,8 @@ export const DOCTOR_CHECKS = [
     source: BROWSER,
     match: "so the driver runs as shipped there",
     title: "A driver patch that is on does not apply",
-    why: "A driver patch (such as --role-prefilter) edits patchright-core as turno-browser loads it, and only the version it is written for: the file's checksum must match, and each piece of code it edits must be there exactly once. When either check fails, or the file cannot be read, nothing is edited and the server prints one line about it when it starts. The driver then runs as shipped, so the patch's setting has no effect.",
-    fix: "Install turno-browser as published, which pins the patchright-core its patches are written for in its npm-shrinkwrap.json, or turn the patch off (--<patch> off, or unset TURNO_BROWSER_<PATCH>).",
+    why: "A driver patch (such as --role-prefilter) edits the driver as turno-browser loads it, and only the version it is written for: the file's checksum must match, and each piece of code it edits must be there exactly once. When either check fails, or the file cannot be read, nothing is edited and the server prints one line about it when it starts. The driver then runs as shipped, so the patch's setting has no effect.",
+    fix: "Install turno-browser as published, which pins the driver version its patches are written for in its npm-shrinkwrap.json, or turn the patch off (--<patch> off, or unset TURNO_BROWSER_<PATCH>).",
   },
   {
     id: "browser-proxy-no-secret-store",

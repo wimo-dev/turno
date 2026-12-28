@@ -81,7 +81,7 @@ each running server, and warns about one a server left behind.
 
 ## Driver patches
 
-turno-browser drives Chrome through patchright-core. A driver patch changes one part of that
+turno-browser drives the browser through a pinned driver package. A driver patch changes one part of that
 driver, in memory, as turno-browser's own programs load it: `turno-browser-mcp` and the
 `turno-browser` command. Each one has its own setting, and stays off until you turn it on:
 
@@ -97,7 +97,7 @@ turno-browser-mcp --identity work --role-prefilter on
 A server with a patch on says so when it starts, and `turno-browser doctor` and
 `turno-browser show <id>` list the patches each mcp.toml server turns on. A patch edits only
 turno-browser's own copy of the driver, and only the version it is written for: when the
-installed patchright-core is another version, or the code a patch edits is not there exactly
+installed driver is another version, or the code a patch edits is not there exactly
 once, the patch does not apply, the driver runs as shipped, the server prints one line about it
 and doctor warns. A program that imports turno-browser as a library runs the driver as shipped.
 
