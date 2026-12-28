@@ -3,7 +3,7 @@
  * the agent's browser (`withIdentityBrowser`).
  */
 import type { Browser, BrowserContext, BrowserType } from "patchright-core";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { browserEntries, browserEntryArgs, entryIdentity } from "./agent-mcp.js";
 import { playwrightFlags } from "./argv.js";
 import { backgroundOptionsPath } from "./background-state.js";
@@ -59,6 +59,17 @@ function parseFlags(flags: string[]): Record<string, unknown> {
   return program.parse(flags, { from: "user" }).opts();
 }
 
+/** True when the last background server's options file says the value is off; one it cannot read says so and counts as absent. */
+function backgroundTurnsOff(file: string, report: (p: AgentOptionsProblem) => void): boolean {
+  if (!existsSync(file)) return false;
+  try {
+    return (JSON.parse(readFileSync(file, "utf8")) as { chromiumSandbox?: unknown }).chromiumSandbox === false;
+  } catch {
+    report({ source: file, message: "it cannot be read" });
+    return false;
+  }
+}
+
 /**
  * True where the agent's browser starts with the value off: Linux as root, where Chrome requires
  * it, or a config of the identity's agent that resolves it off (the caller's environment, each
@@ -70,7 +81,7 @@ async function agentTurnsOff(at: LaunchFor): Promise<boolean> {
   const sources = [{ source: at.env.PLAYWRIGHT_MCP_CONFIG || "the environment", args: [] as string[], env: at.env }];
   const report = at.onProblem ?? ((p) => process.stderr.write(`${names().browser}: ${problemLine(p)}\n`));
   if (at.id !== undefined) {
-    if (existsSync(backgroundOptionsPath(at.id, at.env))) return true;
+    if (backgroundTurnsOff(backgroundOptionsPath(at.id, at.env), report)) return true;
     const { entries, errors } = browserEntries(at.env);
     // An agent's config file that cannot be read may hold the identity's registration.
     if (errors[0]) report({ source: errors[0].file, message: "it cannot be read" });

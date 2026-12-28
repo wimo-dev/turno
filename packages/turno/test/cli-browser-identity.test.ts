@@ -507,6 +507,7 @@ describe("turno browser doctor and mcp.toml", () => {
     expect(servedIdentities(sb.env)).toEqual([
       {
         name: "browser-client",
+        command: "turno-browser-mcp",
         identity: "client",
         exclusive: false,
         scope: "shared",
@@ -516,6 +517,7 @@ describe("turno browser doctor and mcp.toml", () => {
       },
       {
         name: "bank",
+        command: "node",
         identity: "bank",
         exclusive: true,
         scope: "shared",

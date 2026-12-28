@@ -454,6 +454,21 @@ describe("a config the agent's browser cannot resolve", () => {
     expect(lines[0]).toContain("Chrome starts with its default launch options");
   });
 
+  it.each([
+    ["cut short", '{"chromiumSandbox":fal'],
+    ["with the value on", '{"chromiumSandbox":true}\n'],
+  ])("a last background server's options file %s keeps the default options", async (name, text) => {
+    addIdentity("work", sb.env);
+    const file = backgroundOptionsPath("work", sb.env);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    await expect(loginIdentity("work", { env: sb.env })).rejects.toThrow("launch captured");
+    expect(last()?.chromiumSandbox).toBe(true);
+    const lines = stderr.mock.calls.map(([t]) => String(t)).filter((t) => t.includes("could not be read"));
+    expect(lines).toHaveLength(name === "cut short" ? 1 : 0);
+  });
+
   it("never repeats the config's text: a value the parser quotes stays out of stderr and doctor", async () => {
     const MARKER = "mk7f3a9";
     const file = sb.write(
