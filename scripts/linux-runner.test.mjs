@@ -114,7 +114,7 @@ test("route: build, ci passed, the macOS jobs and Windows stay on the hosted run
   for (const id of ["build", "ci-passed", "macos-commit", "macos-passed"]) assert.equal(runsOn(id), HOSTED, id);
   assert.equal(runsOn("windows"), "windows-latest");
   for (const id of ["check-macos", "macos"]) {
-    assert.match(runsOn(id), /'macos-latest' \}\}$/, id);
+    assert.match(runsOn(id), /'macos-15-intel' \}\}$/, id);
     assert.doesNotMatch(runsOn(id), new RegExp(LABEL), id);
   }
   // Every job is one or the other: a new job has to be placed here.

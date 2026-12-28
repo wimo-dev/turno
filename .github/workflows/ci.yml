@@ -20,7 +20,7 @@ on:
       # This run's macOS runner, in place of the repository variable MACOS_RUNNER (see
       # docs/RELEASING.md). Read only on a run by hand, and only by the macOS jobs' runs-on.
       macos_runner:
-        description: "macOS runner for this run: github (macos-latest) or air (turno-macos-air)"
+        description: "macOS runner for this run: github (macos-15-intel) or air (turno-macos-air)"
         type: choice
         options: [github, air]
         default: github
@@ -279,7 +279,8 @@ jobs:
     needs: macos-scope
     # Fails closed: when the scope job did not succeed, the check runs.
     if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && !cancelled() && (needs.macos-scope.result != 'success' || needs.macos-scope.outputs.run == 'true') && !(github.head_ref == 'changeset-release/main' && github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.macos_runner || vars.MACOS_RUNNER) == 'air' && (contains(fromJSON('["push","merge_group","schedule","workflow_dispatch"]'), github.event_name) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-macos-air' || 'macos-latest' }}
+    # Move back to Apple silicon in #1018, checked in the nightly.
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.macos_runner || vars.MACOS_RUNNER) == 'air' && (contains(fromJSON('["push","merge_group","schedule","workflow_dispatch"]'), github.event_name) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-macos-air' || 'macos-15-intel' }}
     # One macOS check per pull request: a new push cancels the one of the push before it, queued or
     # running, so the few macOS runners go to the newest push. A merge group has no pull request
     # number and gets a group of its own.
@@ -359,7 +360,8 @@ jobs:
           {"node":22,"part":"1/3","fast":true},
           {"node":24,"part":"2/3","fast":true},
           {"node":26,"part":"3/3","fast":true}]') }}
-    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.macos_runner || vars.MACOS_RUNNER) == 'air' && (contains(fromJSON('["push","merge_group","schedule","workflow_dispatch"]'), github.event_name) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-macos-air' || 'macos-latest' }}
+    # Move back to Apple silicon in #1018, checked in the nightly.
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.macos_runner || vars.MACOS_RUNNER) == 'air' && (contains(fromJSON('["push","merge_group","schedule","workflow_dispatch"]'), github.event_name) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-macos-air' || 'macos-15-intel' }}
     # A part takes 15 to 20 minutes on GitHub's runners.
     timeout-minutes: 45
     permissions:

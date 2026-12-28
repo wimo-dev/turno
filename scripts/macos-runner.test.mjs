@@ -41,7 +41,7 @@ test("ci.yml: the macOS runner by variable, by the run-by-hand input, never the 
   assert.doesNotMatch(yml.replaceAll(expr, ""), /inputs\.macos_runner/, "only runs-on reads the input");
 
   const air = "turno-macos-air";
-  const gh = "macos-latest";
+  const gh = "macos-15-intel";
   const renamed = { event: "pull_request", variable: "air", repository: "wimo-dev/turno-browser" };
   assert.equal(runner(expr, renamed), air);
   assert.equal(runner(expr, { ...renamed, headRepo: "someone/turno" }), gh);
