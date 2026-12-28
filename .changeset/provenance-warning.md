@@ -1,0 +1,6 @@
+---
+"turno-browser": minor
+"turno-cli": patch
+---
+
+turno-browser-mcp takes `--provenance on` (or `TURNO_BROWSER_PROVENANCE=on`). It is off by default, and with it off results are the same as without the option. With it on, turno-browser adds a warning when an address first appeared in page content or carries a long query (more than 64 characters of query and fragment), to a host that is not one of the identity's sites or a page the session opened by address. It checks the address of `browser_navigate` and of a new tab in `browser_tabs`, and each such action of a `browser_batch` as it runs; clicks, scripts, flow replays, the vault sites' own sign-in pages, request rewrites and the tools that take no address are not checked. The warning is one line with the origin only, in a text item of its own marked in its `_meta` (`turno-browser do call --result-only` sends it to stderr), said once per host (and once per length band of a long query), and the call runs either way. The server keeps host names and ports only, read from results after vault values are masked, per session and capped. When a server has it on, `turno browser doctor` and `turno browser show <id>` say so; `turno-browser login`, export, import and doctor read the browser options of a registration that sets it.

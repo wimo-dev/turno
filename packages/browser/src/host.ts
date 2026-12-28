@@ -137,6 +137,7 @@ import {
   type IdentityPolicy,
   blockedMessage,
   disabledTools,
+  hostAllowed,
   hostPatterns,
   policyEngineClash,
   policyRefusal,
@@ -233,6 +234,15 @@ import {
   SeenRefs,
   wantedOf,
 } from "./nearest.js";
+import {
+  type OwnSites,
+  PROVENANCE_HEADING,
+  PROVENANCE_META,
+  ProvenanceLedger,
+  addressesOf,
+  provenanceSetting,
+  warningLine,
+} from "./provenance.js";
 import { CallClock, type CallPhase, currentClock, resultTokens, timed, withClock, withLastText } from "./timing.js";
 import { type Tuning, type TuningFlags, resolveTuning } from "./tuning.js";
 import { type Palette, paletteOf } from "./presence.js";
@@ -247,6 +257,7 @@ import {
   vaultList,
   rpIdCovers,
   vaultHasSites,
+  vaultHosts,
   vaultHostsWithoutTotp,
   vaultTotpHosts,
 } from "./vault.js";
@@ -354,6 +365,8 @@ export interface HostOptions {
   snapshot?: SnapshotForm;
   /** `--nearest`: candidates under a "not found" error; default: `TURNO_BROWSER_NEAREST`, else off. */
   nearest?: boolean;
+  /** `--provenance`: a warning on a destination from page content; default: `TURNO_BROWSER_PROVENANCE`, else off. */
+  provenance?: boolean;
 }
 
 export interface Host {
@@ -507,7 +520,15 @@ interface CallState {
   /** Each launch the call waited for, including retries. */
   launches?: Set<LaunchWait>;
   expired?: () => boolean;
+  /**
+   * With `--provenance on`, the warnings of a navigation, a new tab or a batch's actions, added
+   * as each is dispatched to the browser (`provenance.ts`): one that does not run adds nothing.
+   */
+  provenance?: string[];
 }
+
+/** The calls whose addresses are checked with `--provenance on`, a batch's actions included. */
+const PROVENANCE_CALLS: ReadonlySet<string> = new Set(["browser_navigate", "browser_tabs", "browser_batch"]);
 
 /** A launch's wait for a slot under TURNO_BROWSER_MAX_BROWSERS (`Date.now()`). */
 interface LaunchWait {
@@ -601,6 +622,12 @@ const fieldsAfter = new AsyncLocalStorage<() => Page | undefined>();
 interface ScriptScope {
   pin?: PagePin;
   calls: ScriptCall[];
+}
+
+/** A text part marked as the server's note (`PROVENANCE_META`), not what the tool returned. */
+function isServerNote(part: ToolResult["content"][number]): boolean {
+  const meta = (part as { _meta?: unknown })._meta;
+  return typeof meta === "object" && meta !== null && "turno/note" in meta;
 }
 
 /** Upstream joins the text parts of a result into one (`mergeTextParts`). */
@@ -1143,6 +1170,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private readonly deltas = new SnapshotDeltas();
   /** The refs each session was shown, for the candidates under a not-found error (`nearest.ts`). */
   private readonly seenRefs = new SeenRefs();
+  /**
+   * Where each session's destinations came from, for the warning under a call (`provenance.ts`).
+   * Made on the first call with `--provenance on`: with it off there is none, and no result is read.
+   */
+  private provenance: ProvenanceLedger | undefined;
   /** When the sensitive fields of a page were last read (a snapshot reads them too). */
   private readonly fieldsRead = new WeakMap<Page, number>();
   /** The dialogs each page shows, oldest first, for the call watchdog's answer (`call-watchdog.ts`). */
@@ -1246,6 +1278,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       snapshotForm: SnapshotForm;
       /** Candidates under a "not found" error (`nearest.ts`). */
       nearest: boolean;
+      /** A warning on a destination from page content (`provenance.ts`). */
+      provenance: boolean;
       /** The server's own `--caps`, when given: then it is the whole list. */
       caps?: readonly string[];
       /** What the environment offers natural language actions (`act-chain.ts`). */
@@ -1867,7 +1901,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       governor.start();
       if (identity) {
         const stats = runtimeReport(identity.id, identity.env);
-        stats.options(this.host.nearest ? ["nearest"] : []);
+        stats.options([...(this.host.nearest ? ["nearest"] : []), ...(this.host.provenance ? ["provenance"] : [])]);
         const tabs = governor;
         report = () => {
           const navigated = tabs.lastNavigation();
@@ -2686,6 +2720,16 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         trace,
         this.sealed(errorResult(refused, !!(args._meta as { json?: boolean } | undefined)?.json)),
       );
+    // The addresses a navigation, a new tab or a batch's actions open are checked as each is
+    // dispatched to the browser (`dispatchedProvenance`), against what the session was shown
+    // before; a call stopped before that (cancelled, answered, refused for the pace) adds nothing.
+    // With --provenance off nothing here runs: no ledger, no read of the arguments or the result.
+    let destinations: string[] | undefined;
+    if (this.host.provenance) {
+      destinations = [];
+      const store = calls.getStore();
+      if (store && PROVENANCE_CALLS.has(name)) store.provenance = destinations;
+    }
     let result = await this.callLive(name, args, signal, session, sample, progress, trace);
     this.pending("the checks turno runs on the page after the call");
     calls.getStore()?.limit?.scriptReturned();
@@ -2756,7 +2800,16 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         !!(args._meta as { json?: boolean } | undefined)?.json,
       );
     // Every result and error of this server leaves through the redactor.
-    return this.noteStep(name, shown, session, at, started, trace, this.sealed(result));
+    const sealed = this.sealed(result);
+    return this.noteStep(
+      name,
+      shown,
+      session,
+      at,
+      started,
+      trace,
+      destinations ? this.withProvenance(session ?? DIRECT_SESSION, args, sealed, destinations) : sealed,
+    );
   }
 
   /** The redactor over a result, timed as its `serialize`, with the size the model reads noted (`timing.ts`). */
@@ -4202,7 +4255,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
                 this.backendCall(
                   options.step,
                   launched.userBrowser ? undefined : () => backendContext(backend)?.currentTab()?.page,
-                  () => this.marked(name, args, () => backend.callTool(name, args, signal)),
+                  () =>
+                    this.marked(name, args, () => {
+                      this.dispatchedProvenance(key, name, args);
+                      return backend.callTool(name, args, signal);
+                    }),
                 ),
               ),
             ),
@@ -4364,7 +4421,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
                         const current = tabs.current();
                         return current && !sharing.othersPage(key, current) ? current : undefined;
                       },
-                      () => this.marked(name, args, () => backend.callTool(name, args, signal)),
+                      () =>
+                        this.marked(name, args, () => {
+                          this.dispatchedProvenance(key, name, args);
+                          return backend.callTool(name, args, signal);
+                        }),
                     ),
                   ),
                 ),
@@ -5100,6 +5161,84 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   }
 
   /**
+   * With `--provenance on`, a navigation or a new tab the browser is now sent to, the call's own
+   * or a batch's action: its warnings join the call's, and the ledger takes it (`provenance.ts`).
+   * Only a call that checks addresses (`PROVENANCE_CALLS`) has a list to add to.
+   */
+  private dispatchedProvenance(session: string, name: string, args: Record<string, unknown>): void {
+    if (!this.host.provenance) return;
+    const pending = calls.getStore()?.provenance;
+    if (pending) pending.push(...this.provenanceWarnings(session, name, args));
+  }
+
+  /**
+   * The result as the client gets it: text parts joined as upstream does (`mergeTextParts`). With
+   * `--provenance on`, the note item stays apart, after them, so a reader can tell it from what
+   * the tool returned.
+   */
+  responseOf(result: ToolResult): ToolResult {
+    if (!this.host.provenance) return mergeTextParts(result);
+    const at = result.content.findIndex(isServerNote);
+    if (at < 0) return mergeTextParts(result);
+    const merged = mergeTextParts({ ...result, content: result.content.filter((_, i) => i !== at) });
+    return { ...merged, content: [...merged.content, result.content[at]!] };
+  }
+
+  /**
+   * The warning lines for the addresses a call is about to open (`provenance.ts`). The one place a
+   * confirmation from the person could later be asked; today the call runs either way.
+   */
+  private provenanceWarnings(session: string, name: string, args: Record<string, unknown>): string[] {
+    const addresses = addressesOf(name, args);
+    if (!addresses.length) return [];
+    const { identity, policy } = this.host;
+    const patterns = hostPatterns(policy);
+    let vault: Set<string> | undefined;
+    const sites: OwnSites = {
+      own: (url) => {
+        if (patterns && hostAllowed(patterns, url)) return true;
+        vault ??= new Set(identity ? (vaultHosts(identity.id, identity.env) ?? []) : []);
+        return vault.has(url.hostname.toLowerCase());
+      },
+      allowed: (url) => !patterns || hostAllowed(patterns, url),
+    };
+    this.provenance ??= new ProvenanceLedger();
+    return this.provenance.check(session, addresses, sites).map(warningLine);
+  }
+
+  /**
+   * The ledger told which hosts a result names, read as the result leaves (after the redactor),
+   * then the call's provenance warnings under it, a failed call's too (its request may have
+   * left): a text item of its own marked as the server's note, or the `turno.provenance` key of
+   * a JSON result.
+   */
+  private withProvenance(
+    session: string,
+    args: Record<string, unknown>,
+    result: ToolResult,
+    warnings: readonly string[],
+  ): ToolResult {
+    this.provenance ??= new ProvenanceLedger();
+    this.provenance.saw(session, textOf(result));
+    if (!warnings.length) return result;
+    const note = this.host.redactor.text(warnings.join("\n"));
+    const json = !!(args._meta as { json?: boolean } | undefined)?.json;
+    const first = result.content[0];
+    if (json && first?.type === "text") {
+      try {
+        const payload = JSON.parse((first as { text: string }).text) as Record<string, unknown>;
+        const turno = (payload.turno ?? {}) as Record<string, unknown>;
+        const text = JSON.stringify({ ...payload, turno: { ...turno, provenance: note } }, null, 2);
+        return { ...result, content: [{ ...first, text }, ...result.content.slice(1)] };
+      } catch {
+        /* not JSON after all: a note item */
+      }
+    }
+    const item = { type: "text" as const, text: `### ${PROVENANCE_HEADING}\n${note}`, _meta: { ...PROVENANCE_META } };
+    return { ...result, content: [...result.content, item] };
+  }
+
+  /**
    * An error that says a target is not on the page, with the elements of the page now nearest to
    * what the target named (`nearest.ts`), within `NEAREST_MS`. Any other result, a target that
    * names no text, or a page that does not answer in time comes back as it was.
@@ -5189,6 +5328,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     for (const pattern of rules?.keys() ?? []) this.host.agentCode.routeRemoved(session, pattern);
     this.deltas.forget(session);
     this.seenRefs.forget(session);
+    this.provenance?.forget(session);
     this.batchHints.forget(session);
     const current = this.current;
     if (!current) return;
@@ -5985,6 +6125,7 @@ export function createHost(options: HostOptions): Host {
     pressure: options.memory ?? memoryPressureProbe(),
     snapshotForm: options.snapshot ?? snapshotForm(),
     nearest: options.nearest ?? nearestSetting(undefined),
+    provenance: options.provenance ?? provenanceSetting(undefined),
     ...(given ? { caps: given } : {}),
     ...(live ? { live } : {}),
     ...(options.identity ? { identity: options.identity } : {}),
@@ -6194,7 +6335,7 @@ function createServer(host: Host, shared?: SharedBackend): Server {
         client,
         progressFor(meta?.progressToken, extra.sendNotification),
       );
-      return mergeTextParts(result) as CallToolResult;
+      return b.responseOf(result) as CallToolResult;
     } catch (error) {
       let text: string;
       try {
@@ -6319,6 +6460,8 @@ export async function runHost(
     live?: LiveFlags;
     /** `--nearest`, resolved with `TURNO_BROWSER_NEAREST` (`nearestSetting`). */
     nearest?: boolean;
+    /** `--provenance`, resolved with `TURNO_BROWSER_PROVENANCE` (`provenanceSetting`). */
+    provenance?: boolean;
     /**
      * Serves the host instead of stdio or `--port` (`--background`). Such a server has no client
      * on stdin, so upstream's watchdog, which exits when stdin closes, is not installed.
@@ -6327,7 +6470,7 @@ export async function runHost(
   } = {},
 ): Promise<void> {
   const { utils, core, version } = upstream();
-  const { identity, tuning, engineFlags, live, nearest } = options;
+  const { identity, tuning, engineFlags, live, nearest, provenance } = options;
   const serveWith = options.serve;
   const Command = utils.program.constructor;
   const program = new Command().version(`Version ${version}`).name("Playwright MCP");
@@ -6349,6 +6492,7 @@ export async function runHost(
       ...(engineFlags ? { engineFlags } : {}),
       ...(live ? { live } : {}),
       ...(nearest !== undefined ? { nearest } : {}),
+      ...(provenance !== undefined ? { provenance } : {}),
     });
     if (serveWith) await serveWith(host);
     else await serve(host);

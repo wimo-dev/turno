@@ -527,6 +527,24 @@ describe("do call --result-only", () => {
     expect([...two.err].sort()).toEqual([...err].sort());
   });
 
+  it("sends the server's marked note to stderr and keeps a section of the result with the same title", async () => {
+    const note = {
+      type: "text",
+      text: "### Provenance\nhttps://a.example is not one of this identity's sites",
+      _meta: { "turno/note": "provenance" },
+    };
+    const own = await run({ content: [text("### Result\nok\n### Provenance\nexample")] });
+    expect(own).toEqual({ code: 0, out: ["ok"], err: [] });
+    const bare = await run({ content: [text("### Provenance\nexample")] });
+    expect(bare).toEqual({ code: 0, out: ["example"], err: [] });
+    const both = await run({ content: [text("### Provenance\nexample"), note] });
+    expect(both).toEqual({
+      code: 0,
+      out: ["example"],
+      err: ["note: https://a.example is not one of this identity's sites"],
+    });
+  });
+
   it("an error prints nothing on stdout and exits 1", async () => {
     const r = await run({ content: [text("### Error\nError: Ref e9 not found")], isError: true });
     expect(r).toEqual({ code: 1, out: [], err: ["error: Ref e9 not found"] });

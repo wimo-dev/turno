@@ -75,6 +75,13 @@ interface ContentItem {
   text?: string;
   mimeType?: string;
   data?: string;
+  /** `turno/note` marks a server note in an item of its own (`MARKED_NOTE_HEADINGS`). */
+  _meta?: Record<string, unknown>;
+}
+
+/** A text item the server marked as its note, not part of what the tool returned. */
+function markedNote(c: ContentItem): boolean {
+  return c.type === "text" && typeof c._meta === "object" && c._meta !== null && "turno/note" in c._meta;
 }
 
 /** The `session` field of `do --json`. */
@@ -841,11 +848,17 @@ const CALL_NOTES: ReadonlySet<string> = new Set(["Paused", ...NOTE_HEADINGS]);
  * errors go to stderr; a non-text item (an image) goes to `--out`, and without it the command fails.
  * A text result with `--out` goes to that file in UTF-8 instead of stdout.
  */
-function printResultOnly(io: Io, content: ContentItem[], isError: boolean, tool: string, out?: string): number {
+function printResultOnly(io: Io, all: ContentItem[], isError: boolean, tool: string, out?: string): number {
+  // A marked note is a note whatever its title; an unmarked section is one only by its title. The
+  // server puts its note last (`responseOf`), so only the last item is looked at.
+  const last = all[all.length - 1];
+  const note = last && markedNote(last) ? last : undefined;
+  const content = note ? all.slice(0, -1) : all;
   const whole = textOf(content);
   const parts = sections(whole);
   const list = sectionList(whole);
   const notes = list.filter(([t]) => CALL_NOTES.has(t)).flatMap(([, b]) => b.split("\n"));
+  if (note) for (const [, b] of sectionList(note.text ?? "")) notes.push(...b.split("\n"));
   for (const n of notes.map((l) => l.replace(/^- /, "").trim()).filter(Boolean)) io.err(`note: ${n}`);
   if (isError) {
     io.err(`error: ${errorText(parts, whole)}`);

@@ -488,13 +488,13 @@ describe("turno browser doctor and mcp.toml", () => {
         "[server.browser-client]",
         'command = "turno-browser-mcp"',
         'args = ["--identity", "client"]',
-        'env = { PLAYWRIGHT_MCP_CONFIG = "/opt/agent.json", API = "keychain:api", TURNO_BROWSER_ROLE_PREFILTER = "on" }',
+        'env = { PLAYWRIGHT_MCP_CONFIG = "/opt/agent.json", API = "keychain:api", TURNO_BROWSER_ROLE_PREFILTER = "on", TURNO_BROWSER_PROVENANCE = "on" }',
         'scope = "shared"',
         "exclusive = false",
         "",
         "[server.bank]",
         'command = "node"',
-        'args = ["/opt/turno/bin/turno-browser-mcp", "--identity=browser:bank", "--sharing", "tabs"]',
+        'args = ["/opt/turno/bin/turno-browser-mcp", "--identity=browser:bank", "--sharing", "tabs", "--provenance", "off"]',
         'scope = "shared"',
         "exclusive = true",
         "",
@@ -513,7 +513,12 @@ describe("turno browser doctor and mcp.toml", () => {
         scope: "shared",
         args: ["--identity", "client"],
         // A value resolved when the server starts (keychain:, env:) is not known here.
-        env: { PLAYWRIGHT_MCP_CONFIG: "/opt/agent.json", TURNO_BROWSER_ROLE_PREFILTER: "on" },
+        env: {
+          PLAYWRIGHT_MCP_CONFIG: "/opt/agent.json",
+          TURNO_BROWSER_ROLE_PREFILTER: "on",
+          TURNO_BROWSER_PROVENANCE: "on",
+        },
+        provenance: "on",
       },
       {
         name: "bank",
@@ -522,7 +527,16 @@ describe("turno browser doctor and mcp.toml", () => {
         exclusive: true,
         scope: "shared",
         sharing: "tabs",
-        args: ["/opt/turno/bin/turno-browser-mcp", "--identity=browser:bank", "--sharing", "tabs"],
+        // The flag wins over the server's environment.
+        provenance: "off",
+        args: [
+          "/opt/turno/bin/turno-browser-mcp",
+          "--identity=browser:bank",
+          "--sharing",
+          "tabs",
+          "--provenance",
+          "off",
+        ],
       },
     ]);
   });

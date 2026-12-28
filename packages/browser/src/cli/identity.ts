@@ -63,6 +63,7 @@ import { type ServerView, megabytes, serverViews } from "../runtime-stats.js";
 import { nearestSetting } from "../nearest.js";
 import { serverDriverPatches } from "../driver-patches/report.js";
 import type { ServedIdentity } from "../doctor.js";
+import { provenanceSetting } from "../provenance.js";
 
 /** `show --json` (`turno identity show browser:<id> --json` in turno). */
 export const SHOW_JSON = jsonOutput([
@@ -82,6 +83,7 @@ export const SHOW_JSON = jsonOutput([
   "servers",
   "nearest",
   "driverPatches",
+  "provenance",
 ]);
 /** `set --json`: what changed, or would. */
 export const SET_JSON = jsonOutput(["id", "settingsFile", "dryRun", "changes", "settings"]);
@@ -831,6 +833,8 @@ export function serverLine(s: ServerView): string {
   }
   if (Array.isArray(s.on) && s.on.includes("nearest"))
     parts.push("nearest elements listed under a not-found error (--nearest on)");
+  if (Array.isArray(s.on) && s.on.includes("provenance"))
+    parts.push("a warning when an address first appeared in page content or carries a long query (--provenance on)");
   if (s.memory)
     parts.push(
       `${megabytes(s.memory.totalBytes)} ${s.memory.metric.toUpperCase()} in ${s.memory.processes} process${
@@ -873,10 +877,11 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
   const effective = effectiveSettings(id, { env: io.env });
   const sessionCookies = sessionCookieSummary(id, io.env, settings, c.names.browser);
   const servers = serverViews(id, io.env);
-  // The mcp.toml servers that run this identity, when the host reads mcp.toml: their `--nearest`
-  // and the driver patches they turn on.
+  // The mcp.toml servers that run this identity, when the host reads mcp.toml: their `--nearest`,
+  // their `--provenance` and the driver patches they turn on.
   const served = c.host.servers?.(io.env).filter((v) => v.identity === id);
   const nearestOn = served?.filter((v) => nearestSetting(v.nearest, {})).map((v) => v.name);
+  const provenanceOn = served?.filter((v) => provenanceSetting(v.provenance, {})).map((v) => v.name);
   const patches = driverPatchesOf(served);
   if (bool(p, "json")) {
     emit(io, p, SHOW_JSON, {
@@ -898,6 +903,7 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
       servers,
       nearest: nearestOn ? { on: nearestOn.length > 0, servers: nearestOn } : null,
       driverPatches: patches ?? null,
+      provenance: provenanceOn ? { on: provenanceOn.length > 0, servers: provenanceOn } : null,
     });
     return Exit.ok;
   }
@@ -1055,6 +1061,15 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
       patches.length
         ? patches.map((d) => `${d.id} on in ${d.servers.map((n) => `[server.${n}]`).join(", ")}`).join("; ")
         : s.muted("none on (each is off by default; turno-browser-mcp --help lists them)"),
+    ]);
+  if (provenanceOn)
+    rows.push([
+      "provenance",
+      provenanceOn.length
+        ? `on in ${provenanceOn.map((n) => `[server.${n}]`).join(", ")}: adds a warning when an address first appeared in page content or carries a long query`
+        : s.muted(
+            "off (--provenance on in the server's args adds a warning when an address first appeared in page content or carries a long query)",
+          ),
     ]);
   io.out(s.bold(`browser:${id}`));
   const width = Math.max(...rows.map(([k]) => k.length));

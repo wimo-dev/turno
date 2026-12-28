@@ -64,6 +64,18 @@ describe("buildArgv", () => {
     );
   });
 
+  it("takes --provenance out for the host and checks its value", () => {
+    const b = buildArgv(["--provenance", "on", "--nearest=on", "--headless"], { env: sb.env, makeTempDir: fakeTemp });
+    expect(b.provenance).toBe("on");
+    expect(b.nearest).toBe("on");
+    expect(b.args.some((a) => a.startsWith("--provenance") || a.startsWith("--nearest") || a === "on")).toBe(false);
+    expect(buildArgv(["--provenance=off"], { env: sb.env, makeTempDir: fakeTemp }).provenance).toBe("off");
+    expect(buildArgv([], { env: sb.env, makeTempDir: fakeTemp }).provenance).toBeUndefined();
+    expect(() => buildArgv(["--provenance", "warn"], { env: sb.env, makeTempDir: fakeTemp })).toThrow(
+      '--provenance must be "on" or "off", not "warn"',
+    );
+  });
+
   it("uses the identity dir under the data dir", () => {
     const b = buildArgv(["--identity", "client"], { env: sb.env, makeTempDir: fakeTemp });
     const dir = join(sb.home, ".local", "share", "turno", "browser", "identities", "client");

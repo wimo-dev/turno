@@ -387,6 +387,58 @@ back without the list. Names are compared by their pairs of letters, over their 
 characters, and only role, name and ref are shown, never the value of a field. It is off by
 default; `turno browser doctor` and `turno browser show <id>` say when a server has it on.
 
+### Where an address came from
+
+With `--provenance on` in the server's args (or `TURNO_BROWSER_PROVENANCE=on` in its
+environment), turno-browser adds a warning when an address first appeared in page content or
+carries a long query, to a host that is not one of the identity's sites or a page the session
+opened. It is a warning only: the call runs as asked, and the line names the origin, never the
+address's path or query. It comes in a text item of its own, after what the tool returned,
+marked with `"turno/note": "provenance"` in its `_meta` (under `turno.provenance` in a JSON
+result); `turno-browser do call --result-only` sends it to stderr as a note.
+
+```
+### Provenance
+https://collect.example.net first appeared in page content and is not one of this identity's sites or a page this session opened.
+```
+
+What it checks:
+
+- the address of `browser_navigate`, and of `browser_tabs` with a new tab's URL; inside
+  `browser_batch`, each such action as it runs (an action the batch does not reach is not
+  checked);
+- page content: the host names that appear in the page text of the results this session got,
+  read word by word from each result as it leaves the server, after vault values are masked:
+  the host and port of the first address in a word that holds `scheme://` or starts with `//`
+  (nothing else of that word is read; it can be an address written inside a relative one, as in
+  `/go?next=https://example.net/`), or a word that is a host name (with a port, or a path after
+  it). Other words count for nothing. A
+  bare name with no port counts for that host on any port. A host the model sent the browser to
+  before a page named it does not count as page content. Each such host is named once;
+- a long query: more than 64 characters of query and fragment, to a host the session has not
+  opened, the first address of a session included. It is said once per host for each length band
+  (over 64, 256, 1024 and 4096 characters), so a longer address to the same host is said again.
+
+A page the session opened is a host it sent the browser to by address with no warning. Where a
+tab lands after a redirect or a click does not count. The identity's sites are the hosts of its
+vault and, with a policy, its allowed domains. A host the policy does not allow gets no line,
+because the policy refuses the navigation.
+
+What it does not check: a click on a link, scripts (`browser_evaluate`, `browser_evaluate_page`,
+`browser_run_code_unsafe`), flow replays (`browser_replay`), the pages `browser_login` and
+`browser_passkey_register` open (the vault site's own), request rewrites
+(`browser_route_rewrite`, same site only), cookies set for a domain (`browser_cookie_set`),
+and the tools that take no address (`browser_capture`, `browser_save_page`, `browser_pdf_save`,
+`browser_network_request`, `browser_set_storage_state`).
+
+From page content, the server keeps only the host names and ports that appear in page text,
+those of addresses written inside another address included, and nothing else: no other page
+text and no other part of an address. Besides those, it keeps the hosts the session opened and
+the length bands a long-query line named. It keeps them for each session and up to a cap, and
+drops them when the session ends. With the setting off it keeps nothing and reads no result, and
+results are the same as without the option. It is off by
+default; `turno browser doctor` and `turno browser show <id>` say when a server has it on.
+
 ### Dialogs and calls that do not finish
 
 A page that shows a dialog (`alert`, `confirm`, `prompt`) runs no script until it is answered.

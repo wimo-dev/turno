@@ -82,6 +82,7 @@ import { NEAREST_MS, nearestSetting } from "./nearest.js";
 import { enabledDriverPatches, settingEnv } from "./driver-patches/hook.js";
 import { DRIVER_PATCHES } from "./driver-patches/index.js";
 import { driverPatchOutcomes, serverDriverPatches, unavailableReason } from "./driver-patches/report.js";
+import { QUERY_LIMIT, provenanceSetting } from "./provenance.js";
 
 /**
  * `turno browser doctor`: what a browser identity needs to work, one check per row,
@@ -194,6 +195,8 @@ export interface ServedIdentity {
   sharing?: string;
   /** `--nearest` in the server's args, else TURNO_BROWSER_NEAREST in its env (`nearest.ts`). */
   nearest?: string;
+  /** `--provenance` in the server's args, else TURNO_BROWSER_PROVENANCE in its env (`provenance.ts`). */
+  provenance?: string;
   /** The launcher and its options as mcp.toml gives them. */
   command?: string;
   /**
@@ -563,8 +566,8 @@ function settingsFix(id: string, problem: string): string | undefined {
 }
 
 /**
- * The mcp.toml servers of an identity: one with `--nearest on` says so (an option that is on shows
- * here), and one that lets several client sessions in (`exclusive = false`, one server for all
+ * The mcp.toml servers of an identity: one with `--nearest on` or `--provenance on` says so (an
+ * option that is on shows here), and one that lets several client sessions in (`exclusive = false`, one server for all
  * of them) on an identity that serves one session at a time is a warning: those sessions
  * silently share one current tab, and one agent's navigation replaces the page another is reading.
  */
@@ -578,6 +581,11 @@ function servingRows(id: string, settings: IdentitySettings | undefined, servers
       out.push({
         level: "info",
         text: `[server.${server.name}] in mcp.toml lists the elements nearest to a target that is not on the page under its error (--nearest on): one page snapshot of at most ${NEAREST_MS} ms on that error`,
+      });
+    if (provenanceSetting(server.provenance, {}))
+      out.push({
+        level: "info",
+        text: `[server.${server.name}] in mcp.toml adds a warning when an address first appeared in page content or carries a long query (over ${QUERY_LIMIT} characters), to a host that is not one of the identity's sites or a page the session opened (--provenance on); the call runs either way`,
       });
     if (server.scope === "session") continue;
     const sharing = server.sharing ?? settings?.sharing ?? byDefault;

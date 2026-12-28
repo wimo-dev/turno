@@ -94,6 +94,10 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         'a JSON object of parameters for a flow exported as a Playwright test, read when the test runs; a sensitive one takes a store reference such as {"pin":"keychain:work-pin"}',
       ],
       [
+        "TURNO_BROWSER_PROVENANCE",
+        "on: adds a warning when an address browser_navigate or a new tab opens first appeared in page content or carries a long query (over 64 characters), to a host that is not one of the identity's sites or a page the session opened; clicks and scripts are not checked, and the call runs either way (default: off; turno-browser-mcp --provenance wins)",
+      ],
+      [
         "TURNO_BROWSER_PAGE_SCRIPTS",
         "on: turno-browser also lists browser_evaluate_page, which runs a function in the page's own context, where its globals and functions are (default: off; an identity with consent lists it too)",
       ],

@@ -287,7 +287,7 @@ describe("with the agent's browser opted out", () => {
     register({
       "browser-work": {
         command,
-        args: [...prefix, "--identity", "work", "--nearest=on", "--config", optOut()],
+        args: [...prefix, "--identity", "work", "--nearest=on", "--provenance", "on", "--config", optOut()],
       },
     });
     const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
@@ -309,20 +309,26 @@ describe("with the agent's browser opted out", () => {
   it("registrations with the server's own on/off options keep the default", async () => {
     addIdentity("work", sb.env);
     addIdentity("eq", sb.env);
+    addIdentity("prov", sb.env);
+    addIdentity("provoff", sb.env);
     register({
       "browser-work": { args: ["--identity", "work", "--nearest", "on"] },
       "browser-eq": { args: ["--identity", "eq", "--nearest=off", "--headless"] },
+      "browser-prov": { args: ["--identity", "prov", "--provenance", "on"] },
+      "browser-provoff": { args: ["--identity", "provoff", "--provenance=off", "--nearest", "on", "--headless"] },
     });
     const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     expect(await identityLaunches("work")).toEqual([true, true, true, true]);
     expect(await identityLaunches("eq")).toEqual([true, true, true, true]);
+    expect(await identityLaunches("prov")).toEqual([true, true, true, true]);
+    expect(await identityLaunches("provoff")).toEqual([true, true, true, true]);
     expect(stderr.mock.calls.filter(([t]) => String(t).includes("could not be read"))).toEqual([]);
   });
 
-  it("drops each driver patch's setting from a registration's flags, in both spellings", async () => {
+  it("drops the server's own on/off options and each driver patch's setting from a registration's flags, in both spellings", async () => {
     const { playwrightFlags } = await import("../src/argv.js");
     const { DRIVER_PATCH_SETTINGS } = await import("../src/driver-patches/settings.js");
-    for (const setting of DRIVER_PATCH_SETTINGS) {
+    for (const setting of ["--nearest", "--provenance", ...DRIVER_PATCH_SETTINGS]) {
       expect(playwrightFlags(["--identity", "work", setting, "on", "--headless"])).toEqual([
         "--headless",
         "--browser",

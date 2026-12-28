@@ -8,6 +8,7 @@ import { engineChoice } from "../engine.js";
 import { lightpandaCookieJar, sweepOrphanLightpandas } from "../engine-lightpanda.js";
 import { runHost } from "../host.js";
 import { nearestSetting } from "../nearest.js";
+import { provenanceSetting } from "../provenance.js";
 import { watchStdinCalls } from "../last-used.js";
 import { installShutdownGuard, sweepOrphan } from "../lifecycle.js";
 import { namesFor, useNames } from "../names.js";
@@ -73,6 +74,8 @@ Playwright MCP flags --browser and --executable-path win over identity.json for 
                            whole page with full: true)
   TURNO_BROWSER_NEAREST=on
                            the same as --nearest on (the flag wins)
+  TURNO_BROWSER_PROVENANCE=on
+                           the same as --provenance on (the flag wins)
   TURNO_BROWSER_PAGE_SCRIPTS=on
                            also list browser_evaluate_page, which runs a function in the
                            page's own context (its globals and functions), where
@@ -125,6 +128,12 @@ Results:
                            page now with a similar role and name, each with its ref. Costs one
                            page snapshot of at most 500 ms on that error only; names come from
                            the snapshot, never what a field holds (default: off)
+  --provenance <on|off>    on: adds a warning when an address first appeared in page content
+                           or carries a long query (over 64 characters), to a host that is not
+                           one of the identity's sites or a page the session opened. Checks
+                           browser_navigate, a new tab's URL and the same in browser_batch;
+                           clicks and scripts are not checked. One line with the origin only;
+                           the call runs either way (default: off)
 
 Engines (these flags win over the identity's identity.json; all off by default):
   --engine lightpanda      read mode: Lightpanda instead of Chrome, for reading pages
@@ -344,6 +353,7 @@ await runHost(built.args, {
   ...(built.engineFlags ? { engineFlags: built.engineFlags } : {}),
   ...(built.live ? { live: built.live } : {}),
   nearest: nearestSetting(built.nearest, identity?.env ?? process.env),
+  provenance: provenanceSetting(built.provenance, identity?.env ?? process.env),
   ...(background.background && identity
     ? {
         serve: async (host) => {

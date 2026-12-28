@@ -30,5 +30,12 @@ export const NOTE_HEADINGS = [
   "Nearest on the page",
 ] as const;
 
+/**
+ * The headings of the server's notes that come in a text item of their own, marked with
+ * `turno/note` in its `_meta` (`provenance.ts`). Only a marked item is a note: a section of what a
+ * tool returned with the same title stays part of the result.
+ */
+export const MARKED_NOTE_HEADINGS = ["Provenance"] as const;
+
 /** A heading of `NOTE_HEADINGS`. */
 export type TurnoNote = (typeof NOTE_HEADINGS)[number];

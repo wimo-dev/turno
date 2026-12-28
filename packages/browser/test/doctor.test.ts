@@ -650,6 +650,19 @@ describe("browser doctor: mcp.toml against the identity's sharing", () => {
     expect(await said([{ ...shared(), nearest: "off" }])).toBeUndefined();
     expect(await said([shared()])).toBeUndefined();
   });
+
+  it("says when a server warns about a destination from page content, also one per session", async () => {
+    addIdentity("work", sb.env);
+    const said = async (servers: (ReturnType<typeof shared> & { provenance?: string })[]) =>
+      find((await doctor({ servers })).checks, "identity work", /provenance/);
+    expect(await said([{ ...shared({ scope: "session" }), provenance: "on" }])).toEqual({
+      area: "identity work",
+      level: "info",
+      text: "[server.browser-work] in mcp.toml adds a warning when an address first appeared in page content or carries a long query (over 64 characters), to a host that is not one of the identity's sites or a page the session opened (--provenance on); the call runs either way",
+    });
+    expect(await said([{ ...shared(), provenance: "off" }])).toBeUndefined();
+    expect(await said([shared()])).toBeUndefined();
+  });
 });
 
 /** A secret store in memory: lookups only, as the doctor makes them. */
