@@ -363,8 +363,10 @@ What it does not guard against:
   the one covered whole. A paint effect the server cannot place, on a field to cover or on an
   element around it in its frame (a reflection, a filter, a mask, a text shadow, or a move other
   than a translation), can draw the value outside the field's box: that frame is covered whole,
-  and the whole image when it is the main frame. The result says which frames were covered whole
-  and why.
+  and the whole image when it is the main frame. The elements around a field are followed as
+  they are drawn, through slots and shadow hosts. A page zoomed in (pinch zoom, which the boxes
+  read do not show) with something to cover is covered whole. The result says which frames were
+  covered whole and why.
   `browser_take_screenshot` and `browser_save_page` say how many fields the image covers; a
   recording's index does not. Turn it off with `--capture-cover off` or
   `TURNO_BROWSER_CAPTURE_COVER=off`: screenshots then show those fields as the page does, the

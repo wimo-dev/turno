@@ -406,6 +406,49 @@ describe.skipIf(reason !== undefined)(
       expect(takeCovered(q)).toEqual(["frame-effect"]);
     });
 
+    it("covers the whole image of a page zoomed in when it has something to cover, at 110% and 150%", async () => {
+      for (const zoom of [1.1, 1.5]) {
+        // A field in the main frame, and one in a frame of another process with a border and padding.
+        for (const inFrame of [false, true]) {
+          const p = await page();
+          await p.setContent(
+            inFrame
+              ? `<style>body{margin:0}</style><iframe src="${web.other}/field?zoom" style="display:block;width:330px;height:150px;border:12px solid #00f;padding:17px"></iframe>`
+              : `<style>body{margin:0}</style><input id="code" autocomplete="one-time-code" value="${CODE}" style="display:block;margin:100px 10px;width:200px;height:30px;background:#fff">`,
+          );
+          await p.waitForLoadState("load");
+          if (inFrame) await p.frame({ url: `${web.other}/field?zoom` })!.fill("#fpw", CODE);
+          const cdp = await p.context().newCDPSession(p);
+          await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: zoom });
+          const png = PNG.sync.read(await p.screenshot());
+          const all = { x: 0, y: 0, width: png.width, height: png.height };
+          expect(cornersIn(png, all), `${zoom} ${inFrame}`).toBe(true);
+          expect(coveredIn(png, all), `${zoom} ${inFrame}`).toBe(true);
+          expect(takeCovered(p), `${zoom} ${inFrame}`).toEqual(["page-zoomed"]);
+        }
+      }
+      expect(coveredLine(["page-zoomed"])).toBe(
+        "The image is covered whole: the page is zoomed in, so turno cannot place the fields to cover.",
+      );
+      // Zoomed in with nothing to cover: the image is left as it is.
+      const q = await page();
+      await q.setContent(`<p>Nothing filled</p>`);
+      await (await q.context().newCDPSession(q)).send("Emulation.setPageScaleFactor", { pageScaleFactor: 1.5 });
+      await q.screenshot();
+      expect(takeCovered(q)).toBeUndefined();
+    });
+
+    it("covers the whole image when an element around a slotted field reflects it", async () => {
+      const p = await page();
+      await p.setContent(
+        `<style>body{margin:0}</style><div id="host"><input id="code" autocomplete="one-time-code" value="${CODE}" style="display:block;margin:10px;width:200px;height:30px;background:#fff"></div>
+        <script>document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = '<div style="height:140px;-webkit-box-reflect:below 10px"><slot></slot></div>';</script>`,
+      );
+      const png = PNG.sync.read(await p.screenshot());
+      expect(cornersIn(png, { x: 0, y: 0, width: png.width, height: png.height })).toBe(true);
+      expect(takeCovered(p)).toEqual(["page-effect"]);
+    });
+
     it("reads an option by its label, in a list and as a drop-down's choice", async () => {
       const p = await page();
       await p.setContent(
@@ -821,7 +864,7 @@ it("works out a chain of frames that cannot be read in time linear in their numb
     unchecked: false,
     overflow: false,
     bent: false,
-    effect: false,
+    zoom: 1,
     root: [0, 0, 600, 500],
     view: [600, 500],
     scroll: [0, 0],
@@ -872,6 +915,65 @@ it("works out a chain of frames that cannot be read in time linear in their numb
     return count;
   };
   const counts = [await calls(100), await calls(200), await calls(400)];
+  expect(counts[2]!).toBeLessThan(8 * 400);
+  expect(counts[2]! / counts[0]!).toBeLessThan(6);
+});
+
+it("places sibling frames in time linear in their number", async () => {
+  const view = { root: [0, 0, 300, 150], view: [300, 150], scroll: [0, 0], doc: [300, 150], dpr: 1, zoom: 1 };
+  const reads = async (n: number) => {
+    let count = 0;
+    const element = () => ({
+      get b() {
+        count++;
+        return [0, 0, 300, 150];
+      },
+      i: [0, 0, 0, 0],
+    });
+    const field = { b: [10, 10, 200, 30], v: "x", t: "password", a: "", n: "", i: "" };
+    const base = { unchecked: false, overflow: false, bent: false };
+    const mainRead = { ...base, ...view, fields: [], frames: Array.from({ length: n }, element), view: [600, 500] };
+    const childRead = { ...base, ...view, fields: [field], frames: [] };
+    class StandInFrame {
+      constructor(readonly parent?: StandInFrame) {}
+      parentFrame() {
+        return this.parent ?? null;
+      }
+      isDetached() {
+        return false;
+      }
+      async evaluate() {
+        return this.parent ? childRead : mainRead;
+      }
+      locator() {
+        return { boundingBox: async () => ({ x: 0, y: 0, width: 300, height: 150 }) };
+      }
+      async frameElement() {
+        return { boundingBox: async () => ({ x: 0, y: 0, width: 300, height: 150 }), dispose: async () => {} };
+      }
+    }
+    const main = new StandInFrame();
+    const frames = [main, ...Array.from({ length: n }, () => new StandInFrame(main))];
+    class StandInPage {
+      mainFrame() {
+        return main;
+      }
+      frames() {
+        return frames;
+      }
+      async screenshot() {
+        return Buffer.alloc(0);
+      }
+      async pdf() {
+        return Buffer.alloc(0);
+      }
+    }
+    const page = new StandInPage() as unknown as Page;
+    coverCaptures(page, { check: () => {}, hides: () => false });
+    expect(await capturesPlainly(page)).toBe(false);
+    return count;
+  };
+  const counts = [await reads(100), await reads(200), await reads(400)];
   expect(counts[2]!).toBeLessThan(8 * 400);
   expect(counts[2]! / counts[0]!).toBeLessThan(6);
 });

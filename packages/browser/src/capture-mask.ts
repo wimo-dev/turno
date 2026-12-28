@@ -72,10 +72,11 @@ type FrameKind = "frame" | "frame-overflow" | "frame-transformed" | "frame-unpla
 export type CoveredKind = FieldKind | "hidden value" | "unchecked" | FrameKind | PageKind;
 
 /**
- * Why the whole image is covered: the main frame holds more than `MAX_BOXES` filled fields, or
- * draws a field to cover with an effect that can paint it outside its box.
+ * Why the whole image is covered: the main frame holds more than `MAX_BOXES` filled fields, draws
+ * a field to cover with an effect that can paint it outside its box, or is zoomed in (pinch zoom,
+ * which the layout boxes do not show) while something is to be covered.
  */
-type PageKind = "page-overflow" | "page-effect";
+type PageKind = "page-overflow" | "page-effect" | "page-zoomed";
 
 /** Why a screenshot of a page whose main frame could not be read is refused. */
 export const UNREAD_REFUSAL =
@@ -129,6 +130,8 @@ interface FrameRead {
   overflow: boolean;
   /** A frame element of this document is rotated, scaled or skewed (not only translated). */
   bent: boolean;
+  /** The visual viewport's scale (pinch zoom), or null when it cannot be read. */
+  zoom: number | null;
   root: [number, number, number, number];
   view: [number, number];
   scroll: [number, number];
@@ -153,7 +156,9 @@ function readFields([maxValues, maxBoxes]: [number, number]): FrameRead {
     if (el instanceof HTMLInputElement) return silent.has(el.type.toLowerCase()) ? "" : el.value;
     return el instanceof HTMLTextAreaElement ? el.value : "";
   };
+  // The element around `e` as it is drawn (the flat tree): its slot, its parent, or its shadow host.
   const up = (e: Element): Element | null => {
+    if (e.assignedSlot) return e.assignedSlot;
     const root = e.getRootNode();
     return e.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
   };
@@ -265,6 +270,7 @@ function readFields([maxValues, maxBoxes]: [number, number]): FrameRead {
     unchecked: filled > maxValues,
     overflow,
     bent,
+    zoom: typeof visualViewport?.scale === "number" ? visualViewport.scale : null,
     root: [r.x, r.y, r.width, r.height],
     view: [innerWidth, innerHeight],
     scroll: [scrollX, scrollY],
@@ -436,6 +442,27 @@ async function planOf(page: Page, cover: CaptureCover): Promise<Plan> {
     }
   });
   const near = (a: number, b: number) => Math.abs(a - b) < 1.5;
+  // Each parent's frame elements by the whole pixel of their corner, read once; elements alike
+  // in place, size and border count once (whatever their number, they agree on where a frame is).
+  const indexes = new Map<Frame, Map<string, FrameRead["frames"]>>();
+  const indexOf = (parent: Frame, got: FrameRead) => {
+    let index = indexes.get(parent);
+    if (index) return index;
+    index = new Map();
+    const seen = new Set<string>();
+    for (const element of got.frames) {
+      const { b, i } = element;
+      const alike = [...b, ...i].map((v) => Math.round(v * 2)).join(",");
+      if (seen.has(alike)) continue;
+      seen.add(alike);
+      const key = `${Math.floor(b[0])},${Math.floor(b[1])}`;
+      const bucket = index.get(key);
+      if (bucket) bucket.push({ b, i });
+      else index.set(key, [{ b, i }]);
+    }
+    indexes.set(parent, index);
+    return index;
+  };
   // Each frame's place, or why it has none, worked out once (a failure included).
   const maps = new Map<Frame, FrameMap | Lost | "none">([[main, { x: 0, y: 0, errs: [[0, 0]] }]]);
   const place = async (frame: Frame): Promise<FrameMap | Lost | "none"> => {
@@ -462,13 +489,19 @@ async function planOf(page: Page, cover: CaptureCover): Promise<Plan> {
     // The frame element, in the parent's own read, whose content box has the frame's viewport
     // size on both axes and sits where the browser gives the element's box.
     const e = element.value;
+    const index = indexOf(parent, parentRead.value);
     const places: { x: number; y: number; err: [number, number] }[] = [];
-    for (const { b, i } of parentRead.value.frames) {
-      if (!near(b[2] - i[0] - i[2], vw) || !near(b[3] - i[1] - i[3], vh)) continue;
-      if (!near(b[2], e.width) || !near(b[3], e.height)) continue;
-      for (const [ex, ey] of parentMap.errs)
-        if (near(parentMap.x + b[0] - ex, e.x) && near(parentMap.y + b[1] - ey, e.y))
-          places.push({ x: parentMap.x + b[0] + i[0], y: parentMap.y + b[1] + i[1], err: [ex, ey] });
+    for (const [ex, ey] of parentMap.errs) {
+      // The element's corner in the parent's own read, where the browser's box says it is.
+      const cx = e.x + ex - parentMap.x;
+      const cy = e.y + ey - parentMap.y;
+      for (let gx = Math.floor(cx) - 2; gx <= Math.floor(cx) + 2; gx++)
+        for (let gy = Math.floor(cy) - 2; gy <= Math.floor(cy) + 2; gy++)
+          for (const { b, i } of index.get(`${gx},${gy}`) ?? []) {
+            if (!near(b[0], cx) || !near(b[1], cy) || !near(b[2], e.width) || !near(b[3], e.height)) continue;
+            if (!near(b[2] - i[0] - i[2], vw) || !near(b[3] - i[1] - i[3], vh)) continue;
+            places.push({ x: parentMap.x + b[0] + i[0], y: parentMap.y + b[1] + i[1], err: [ex, ey] });
+          }
     }
     const first = places[0];
     if (!first || places.some((p) => !near(p.x, first.x) || !near(p.y, first.y))) return lost("frame-unplaced");
@@ -546,6 +579,10 @@ async function planOf(page: Page, cover: CaptureCover): Promise<Plan> {
     const box = intersect({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, placed?.clip);
     if (box) covers.push({ box, kind });
   }
+  // Zoomed in (pinch zoom): the boxes read are not where the image shows them.
+  const zoom = mainRead.value.zoom;
+  if (covers.length && (zoom === null || Math.abs(zoom - 1) > 0.005))
+    return { covers: [], main: mainRead.value, whole: "page-zoomed" };
   return { covers, main: mainRead.value };
 }
 
@@ -850,6 +887,8 @@ const FRAME_WORDS: Record<FrameKind, [string, string]> = {
 export function coveredLine(kinds: readonly CoveredKind[]): string {
   if (kinds.includes("page-overflow"))
     return `The image is covered whole: the page holds over ${MAX_BOXES} filled fields, more than turno reads before a screenshot.`;
+  if (kinds.includes("page-zoomed"))
+    return "The image is covered whole: the page is zoomed in, so turno cannot place the fields to cover.";
   if (kinds.includes("page-effect"))
     return `The image is covered whole: the page draws a field to cover with an effect turno cannot place (${EFFECTS}).`;
   const fields = kinds.filter((k): k is FieldWordKind => k in KIND_WORDS);
