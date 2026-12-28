@@ -124,6 +124,10 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         'a JSON object of parameters for a flow exported as a Playwright test, read when the test runs; a sensitive one takes a store reference such as {"pin":"keychain:work-pin"}',
       ],
       [
+        "TURNO_BROWSER_FLOW_REPORT",
+        "on: a bare --report on turno-browser flows selects JSON; --report json and --report junit select a format explicitly",
+      ],
+      [
         "TURNO_BROWSER_REDACT_ONE_PASS",
         "on: turno-browser finds the masked cookie, storage and URL values in a result in one pass of its text instead of one per value; the text it writes is the same (default: off)",
       ],
