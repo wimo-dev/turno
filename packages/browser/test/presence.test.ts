@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
 import type { Page } from "patchright-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BrowserFunctions } from "../src/api.js";
 import { BrowserDrawnCursor } from "../src/agent-cursor-cdp.js";
-import { type AgentCursorOptions, presenceCursorOptions, presenceDraws } from "../src/agent-cursor.js";
+import type { OverlayCommand } from "../src/agent-cursor-overlay.js";
+import { AgentCursor, type AgentCursorOptions, presenceCursorOptions, presenceDraws } from "../src/agent-cursor.js";
 import { extractTuning } from "../src/argv.js";
 import { takeGlobals } from "../src/cli/main.js";
 import {
@@ -17,6 +19,7 @@ import {
 import { IDENTITY_FORMAT_VERSION, readIdentitySettings, writeIdentitySettings } from "../src/settings.js";
 import { resolveTuning } from "../src/tuning.js";
 import { cli, fakeIo, real } from "./cli/helpers.js";
+import { driveSession, recordingPage } from "./helpers/presence-drive.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 let sb: Sandbox;
@@ -151,6 +154,75 @@ describe("presence off", () => {
     // The same drive at balanced does put the edge light in the page.
     const balanced = await drive({ title: "Codex", ...presenceCursorOptions("balanced", colors) });
     expect(balanced.scripts.length).toBeGreaterThan(0);
+  });
+});
+
+/**
+ * The same drive (`driveSession`, every fact the notch can be told) run on the build before the
+ * notch: the protocol calls of Chrome's highlight, and the batches the page gets where Chrome
+ * refuses the protocol. Recorded once from that build; record it again only for a change of the
+ * off state that is meant.
+ */
+const BEFORE = JSON.parse(
+  readFileSync(new URL("./fixtures/presence-off-before-notch.json", import.meta.url), "utf8"),
+) as {
+  chromeDraws: { calls: string[] };
+  refused: { scripts: OverlayCommand[][] };
+};
+
+/** What only the notch sends: its ops, and the fields it adds to the others. */
+const NOTCH_OPS = new Set(["notch", "rec", "run"]);
+const NOTCH_FIELDS = ["doing", "turn", "idleMs", "why", "identity"];
+
+describe("presence off and the notch", () => {
+  const colors = PALETTES.ocean;
+  const off = presenceCursorOptions("off", colors);
+
+  it("tells Chrome's highlight none of the notch's facts: nothing in the page, the protocol calls of the build before", async () => {
+    const told = recordingPage();
+    await driveSession(new BrowserDrawnCursor({ title: "Codex", identity: "work", ...off }), told.page);
+    const bare = recordingPage();
+    await driveSession(new BrowserDrawnCursor({ title: "Codex", identity: "work" }), bare.page, false);
+    expect(told.scripts).toEqual([]);
+    expect(told.calls).toEqual(bare.calls);
+    expect(told.calls).toEqual(BEFORE.chromeDraws.calls);
+  });
+
+  it("where Chrome refuses the protocol, sends the page the badge's batches of the build before, and nothing of the notch", async () => {
+    const make = () => new BrowserDrawnCursor({ title: "Codex", identity: "work", sleep: async () => {}, ...off });
+    const told = recordingPage(true);
+    await driveSession(make(), told.page);
+    const bare = recordingPage(true);
+    await driveSession(
+      new BrowserDrawnCursor({ title: "Codex", identity: "work", sleep: async () => {} }),
+      bare.page,
+      false,
+    );
+    expect(told.calls).toEqual([]);
+    expect(told.scripts).toEqual(bare.scripts);
+    expect(told.scripts).toEqual(BEFORE.refused.scripts);
+    const commands = (told.scripts as OverlayCommand[][]).flat();
+    expect(commands.filter((c) => NOTCH_OPS.has(c.op))).toEqual([]);
+    expect(commands.filter((c) => NOTCH_FIELDS.some((f) => f in c))).toEqual([]);
+  });
+
+  it("at balanced and visual the same drive does tell the page the notch's facts", async () => {
+    for (const level of ["balanced", "visual"] as PresenceLevel[]) {
+      const p = recordingPage(level === "visual");
+      const options = {
+        title: "Codex",
+        identity: "work",
+        sleep: async () => {},
+        ...presenceCursorOptions(level, colors),
+      };
+      await driveSession(level === "visual" ? new AgentCursor(options) : new BrowserDrawnCursor(options), p.page);
+      const commands = (p.scripts as OverlayCommand[][]).flat();
+      expect(commands.some((c) => c.op === "notch")).toBe(true);
+      expect(commands.some((c) => c.op === "text")).toBe(false);
+      expect(commands).toContainEqual(
+        expect.objectContaining({ op: "stuck", on: true, why: { target: "Gone", count: 3 } }),
+      );
+    }
   });
 });
 

@@ -1,0 +1,515 @@
+{
+ "chromeDraws": {
+  "calls": [
+   "DOM.enable",
+   "Overlay.enable",
+   "Page.setInputVisualization",
+   "Page.getLayoutMetrics",
+   "Overlay.highlightRect",
+   "Page.getLayoutMetrics",
+   "Overlay.hideHighlight",
+   "Page.getLayoutMetrics",
+   "Overlay.highlightRect",
+   "Overlay.hideHighlight",
+   "Page.getLayoutMetrics",
+   "Page.getLayoutMetrics",
+   "Page.getLayoutMetrics",
+   "Overlay.highlightRect",
+   "Page.getLayoutMetrics",
+   "Overlay.hideHighlight",
+   "Page.getLayoutMetrics",
+   "Page.getLayoutMetrics",
+   "Page.getLayoutMetrics",
+   "Overlay.highlightRect",
+   "Page.getLayoutMetrics",
+   "Overlay.hideHighlight"
+  ]
+ },
+ "refused": {
+  "scripts": [
+   [
+    {
+     "op": "text",
+     "text": {
+      "working": "turno · agent at work",
+      "workingAs": "turno · {name} at work",
+      "paused": "you have the controls",
+      "yourTurn": "your turn",
+      "stuck": "looks stuck"
+     }
+    },
+    {
+     "op": "actor",
+     "key": "s1",
+     "label": "Claude Code · work",
+     "name": "Claude Code",
+     "color": "#2b59ff"
+    },
+    {
+     "op": "paused",
+     "on": false,
+     "yours": false
+    },
+    {
+     "op": "stuck",
+     "on": false
+    },
+    {
+     "op": "others",
+     "n": 0
+    },
+    {
+     "op": "busy",
+     "key": "s1",
+     "on": true
+    }
+   ],
+   [
+    {
+     "op": "text",
+     "text": {
+      "working": "turno · agent at work",
+      "workingAs": "turno · {name} at work",
+      "paused": "you have the controls",
+      "yourTurn": "your turn",
+      "stuck": "looks stuck"
+     }
+    },
+    {
+     "op": "actor",
+     "key": "s1",
+     "label": "Claude Code · work",
+     "name": "Claude Code",
+     "color": "#2b59ff"
+    },
+    {
+     "op": "paused",
+     "on": false,
+     "yours": false
+    },
+    {
+     "op": "stuck",
+     "on": false
+    },
+    {
+     "op": "others",
+     "n": 0
+    },
+    {
+     "op": "ring",
+     "key": "s1",
+     "box": {
+      "x": 100,
+      "y": 100,
+      "width": 120,
+      "height": 40
+     },
+     "kind": "click"
+    }
+   ],
+   [
+    {
+     "op": "text",
+     "text": {
+      "working": "turno · agent at work",
+      "workingAs": "turno · {name} at work",
+      "paused": "you have the controls",
+      "yourTurn": "your turn",
+      "stuck": "looks stuck"
+     }
+    },
+    {
+     "op": "actor",
+     "key": "s1",
+     "label": "Claude Code · work",
+     "name": "Claude Code",
+     "color": "#2b59ff"
+    },
+    {
+     "op": "paused",
+     "on": false,
+     "yours": false
+    },
+    {
+     "op": "stuck",
+     "on": false
+    },
+    {
+     "op": "others",
+     "n": 0
+    },
+    {
+     "op": "move",
+     "key": "s1",
+     "x": 160,
+     "y": 120,
+     "ms": 0
+    }
+   ],
+   [
+    {
+     "op": "text",
+     "text": {
+      "working": "turno · agent at work",
+      "workingAs": "turno · {name} at work",
+      "paused": "you have the controls",
+      "yourTurn": "your turn",
+      "stuck": "looks stuck"
+     }
+    },
+    {
+     "op": "actor",
+     "key": "s1",
+     "label": "Claude Code · work",
+     "name": "Claude Code",
+     "color": "#2b59ff"
+    },
+    {
+     "op": "move",
+     "key": "s1",
+     "x": 160,
+     "y": 120,
+     "ms": 0
+    },
+    {
+     "op": "paused",
+     "on": false,
+     "yours": false
+    },
+    {
+     "op": "stuck",
+     "on": false
+    },
+    {
+     "op": "others",
+     "n": 0
+    },
+    {
+     "op": "visible",
+     "on": false
+    }
+   ],
+   [
+    {
+     "op": "text",
+     "text": {
+      "working": "turno · agent at work",
+      "workingAs": "turno · {name} at work",
+      "paused": "you have the controls",
+      "yourTurn": "your turn",
+      "stuck": "looks stuck"
+     }
+    },
+    {
+     "op": "actor",
+     "key": "s1",
+     "label": "Claude Code · work",
+     "name": "Claude Code",
+     "color": "#2b59ff"
+    },
+    {
+     "op": "move",
+     "key": "s1",
+     "x": 160,
+     "y": 120,
+     "ms": 0
+    },
+    {
+     "op": "paused",
+     "on": false,
+     "yours": false
+    },
+    {
+     "op": "stuck",
+     "on": false
+    },
+    {
+     "op": "others",
+     "n": 0
+    },
+    {
+     "op": "visible",
+     "on": true
+    }
+   ],
+   [
+    {
+     "op": "text",
+     "text": {
+      "working": "turno · agent at work",
+      "workingAs": "turno · {name} at work",
+      "paused": "you have the controls",
+      "yourTurn": "your turn",
+      "stuck": "looks stuck"
+     }
+    },
+    {
+     "op": "actor",
+     "key": "s1",
+     "label": "Claude Code · work",
+     "name": "Claude Code",
+     "color": "#2b59ff"
+    },
+    {
+     "op": "move",
+     "key": "s1",
+     "x": 160,
+     "y": 120,
+     "ms": 0
+    },
+    {
+     "op": "paused",
+     "on": false,
+     "yours": false
+    },
+    {
+     "op": "stuck",
+     "on": false
+    },
+    {
+     "op": "others",
+     "n": 0
+    },
+    {
+     "op": "busy",
+     "key": "s1",
+     "on": false
+    }
+   ],
+   [
+    {
+     "op": "text",
+     "text": {
+      "working": "turno · agent at work",
+      "workingAs": "turno · {name} at work",
+      "paused": "you have the controls",
+      "yourTurn": "your turn",
+      "stuck": "looks stuck"
+     }
+    },
+    {
+     "op": "actor",
+     "key": "s1",
+     "label": "Claude Code · work",
+     "name": "Claude Code",
+     "color": "#2b59ff"
+    },
+    {
+     "op": "move",
+     "key": "s1",
+     "x": 160,
+     "y": 120,
+     "ms": 0
+    },
+    {
+     "op": "paused",
+     "on": true,
+     "yours": true
+    },
+    {
+     "op": "stuck",
+     "on": false
+    },
+    {
+     "op": "others",
+     "n": 0
+    }
+   ],
+   [
+    {
+     "op": "text",
+     "text": {
+      "working": "turno · agent at work",
+      "workingAs": "turno · {name} at work",
+      "paused": "you have the controls",
+      "yourTurn": "your turn",
+      "stuck": "looks stuck"
+     }
+    },
+    {
+     "op": "actor",
+     "key": "s1",
+     "label": "Claude Code · work",
+     "name": "Claude Code",
+     "color": "#2b59ff"
+    },
+    {
+     "op": "move",
+     "key": "s1",
+     "x": 160,
+     "y": 120,
+     "ms": 0
+    },
+    {
+     "op": "paused",
+     "on": false,
+     "yours": false
+    },
+    {
+     "op": "stuck",
+     "on": false
+    },
+    {
+     "op": "others",
+     "n": 0
+    }
+   ],
+   [
+    {
+     "op": "text",
+     "text": {
+      "working": "turno · agent at work",
+      "workingAs": "turno · {name} at work",
+      "paused": "you have the controls",
+      "yourTurn": "your turn",
+      "stuck": "looks stuck"
+     }
+    },
+    {
+     "op": "actor",
+     "key": "s1",
+     "label": "Claude Code · work",
+     "name": "Claude Code",
+     "color": "#2b59ff"
+    },
+    {
+     "op": "move",
+     "key": "s1",
+     "x": 160,
+     "y": 120,
+     "ms": 0
+    },
+    {
+     "op": "paused",
+     "on": true,
+     "yours": false
+    },
+    {
+     "op": "stuck",
+     "on": false
+    },
+    {
+     "op": "others",
+     "n": 0
+    }
+   ],
+   [
+    {
+     "op": "text",
+     "text": {
+      "working": "turno · agent at work",
+      "workingAs": "turno · {name} at work",
+      "paused": "you have the controls",
+      "yourTurn": "your turn",
+      "stuck": "looks stuck"
+     }
+    },
+    {
+     "op": "actor",
+     "key": "s1",
+     "label": "Claude Code · work",
+     "name": "Claude Code",
+     "color": "#2b59ff"
+    },
+    {
+     "op": "move",
+     "key": "s1",
+     "x": 160,
+     "y": 120,
+     "ms": 0
+    },
+    {
+     "op": "paused",
+     "on": false,
+     "yours": false
+    },
+    {
+     "op": "stuck",
+     "on": false
+    },
+    {
+     "op": "others",
+     "n": 0
+    }
+   ],
+   [
+    {
+     "op": "text",
+     "text": {
+      "working": "turno · agent at work",
+      "workingAs": "turno · {name} at work",
+      "paused": "you have the controls",
+      "yourTurn": "your turn",
+      "stuck": "looks stuck"
+     }
+    },
+    {
+     "op": "actor",
+     "key": "s1",
+     "label": "Claude Code · work",
+     "name": "Claude Code",
+     "color": "#2b59ff"
+    },
+    {
+     "op": "move",
+     "key": "s1",
+     "x": 160,
+     "y": 120,
+     "ms": 0
+    },
+    {
+     "op": "paused",
+     "on": false,
+     "yours": false
+    },
+    {
+     "op": "stuck",
+     "on": true
+    },
+    {
+     "op": "others",
+     "n": 0
+    }
+   ],
+   [
+    {
+     "op": "text",
+     "text": {
+      "working": "turno · agent at work",
+      "workingAs": "turno · {name} at work",
+      "paused": "you have the controls",
+      "yourTurn": "your turn",
+      "stuck": "looks stuck"
+     }
+    },
+    {
+     "op": "actor",
+     "key": "s1",
+     "label": "Claude Code · work",
+     "name": "Claude Code",
+     "color": "#2b59ff"
+    },
+    {
+     "op": "move",
+     "key": "s1",
+     "x": 160,
+     "y": 120,
+     "ms": 0
+    },
+    {
+     "op": "paused",
+     "on": false,
+     "yours": false
+    },
+    {
+     "op": "stuck",
+     "on": false
+    },
+    {
+     "op": "others",
+     "n": 0
+    }
+   ]
+  ]
+ }
+}
