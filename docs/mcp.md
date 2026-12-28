@@ -478,8 +478,11 @@ stays in the secret store, and `tools` filters and folder server sets apply to i
   `Mcp-Session-Id`) and 2026-07-28 stateless requests (`MCP-Protocol-Version: 2026-07-28`,
   `Mcp-Method` and `Mcp-Name` headers, `server/discover`, `subscriptions/listen`). List results
   for 2026-07-28 clients carry `ttlMs` (5 minutes once a running server confirmed the list since
-  mcpd started, else 0) and `cacheScope = "private"`. Servers behind mcpd are still spoken to as
-  2025-11-25. A 2026-07-28 client cannot answer elicitation or sampling through mcpd yet.
+  mcpd started, else 0) and `cacheScope = "private"`. Servers behind mcpd still use the legacy protocol.
+- To relay form confirmations and sampling during tool calls from stateless clients, start the gateway
+  with `turno mcp daemon run --mcp-input on` or set `TURNO_BROWSER_MCP_INPUT=on` in the gateway's
+  environment. This is off by default. The client declares support and retries the same tool call
+  with its answer. The gateway resumes the pending call.
 - After 3 failed starts in a row, answers at once with the last lines of the server's log and
   retries with a growing delay (5 s, doubling, up to 5 minutes).
 - Rebuilds a session it does not know (mcpd restarted) from the request headers instead of

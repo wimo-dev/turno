@@ -4,6 +4,7 @@ import { SUPPORTED_PROTOCOL_VERSIONS } from "@modelcontextprotocol/sdk/types.js"
 import { type ToolFilter, toolAllowed } from "../core/manifest.js";
 import type { ServerDescription } from "./cache.js";
 import { cleanAgentName } from "./calllog.js";
+import { InputRelay } from "./input-relay.js";
 import type { ClientContext, ClientHandle, InstanceManager } from "./instances.js";
 import { ErrorCode, type Id, type Message, type Outcome, rpcError } from "./jsonrpc.js";
 import type { CallPipeline } from "./middleware.js";
@@ -55,7 +56,7 @@ const REMOVED = new Set(["initialize", "ping", "logging/setLevel", "resources/su
 /** Results mcpd relays without caching; the revision requires caching hints on them. */
 const UNCACHED = new Set(["resources/list", "resources/read"]);
 
-/** Server-to-client requests: a 2026-07-28 client only answers them through MRTR, which mcpd does not bridge yet. */
+/** Server-to-client capabilities that need translation on the stateless path. */
 const SERVER_REQUESTS = new Set(["elicitation", "sampling", "roots"]);
 
 const LOG_LEVELS = ["debug", "info", "notice", "warning", "error", "critical", "alert", "emergency"];
@@ -232,6 +233,16 @@ interface Call {
   res: ServerResponse;
   stream: boolean;
   logLevel?: string;
+  progressToken?: Id;
+  input?: InputRelay;
+}
+
+function responseFor(res: ServerResponse, meta: Json): Call {
+  const level = meta[LOG_LEVEL];
+  const logLevel = typeof level === "string" && LOG_LEVELS.includes(level) ? level : undefined;
+  const token = meta.progressToken;
+  const progressToken = typeof token === "string" || typeof token === "number" ? token : undefined;
+  return { res, stream: token !== undefined || logLevel !== undefined, logLevel, progressToken };
 }
 
 /** One `subscriptions/listen` stream. */
@@ -313,11 +324,13 @@ export class StatelessClient implements ClientHandle {
   lastSeen = Date.now();
   readonly calls = new Map<Id, Call>();
   readonly listeners = new Set<Listener>();
+  readonly inputs = new Map<string, InputRelay>();
 
   constructor(
     readonly ctx: ClientContext,
     /** The client folder and, for a worktree, its main repository: what folder sets match. */
     readonly folders: string[] = [],
+    readonly relaysInput = false,
   ) {
     this.id = ctx.sessionId;
   }
@@ -327,8 +340,13 @@ export class StatelessClient implements ClientHandle {
     return false;
   }
 
-  supports(capability: string): boolean {
+  supports(capability: string, related?: Id): boolean {
+    if (related !== undefined && this.calls.get(related)?.input && capability !== "roots") return true;
     return !SERVER_REQUESTS.has(capability);
+  }
+
+  askedForInput(related: Id): boolean {
+    return this.calls.get(related)?.input?.asked === true;
   }
 
   /** Request-scoped notifications go to that request's stream; the rest to the listen streams. */
@@ -340,7 +358,9 @@ export class StatelessClient implements ClientHandle {
     const call = this.calls.get(related);
     if (!call?.stream) return;
     if (method === "notifications/progress") {
-      writeSse(call.res, { jsonrpc: "2.0", method, ...(params ? { params } : {}) });
+      if (call.input && call.progressToken === undefined) return;
+      const progress = call.input ? { ...params, progressToken: call.progressToken } : params;
+      writeSse(call.res, { jsonrpc: "2.0", method, ...(progress ? { params: progress } : {}) });
       return;
     }
     // The revision: no notifications/message for a request that did not ask for a log level.
@@ -351,7 +371,9 @@ export class StatelessClient implements ClientHandle {
     }
   }
 
-  request(method: string): Promise<Outcome> {
+  request(method: string, params?: Json, related?: Id, signal?: AbortSignal): Promise<Outcome> {
+    const input = related === undefined ? undefined : this.calls.get(related)?.input;
+    if (input) return input.request(method, params, signal);
     return Promise.resolve(
       rpcError(
         ErrorCode.MethodNotFound,
@@ -365,6 +387,7 @@ export interface FrontOptions {
   manager: InstanceManager;
   /** The call middleware every tools/call goes through, the gateway's. */
   calls: CallPipeline;
+  inputTimeoutMs?: number;
   /** The tool filter of a client, for the lists (calls are filtered by the middleware). */
   toolFilter: (ctx: ClientContext) => ToolFilter | undefined;
   /** Identity and folder of a new client (the gateway's session context). */
@@ -396,11 +419,13 @@ export class StatelessFront {
   prune(isAlive: (pid: number) => boolean, now = Date.now()): void {
     for (const [key, c] of this.clients) {
       const dead = c.ctx.pid !== undefined && !isAlive(c.ctx.pid);
-      const quiet = c.calls.size === 0 && c.listeners.size === 0 && now - c.lastSeen > STATELESS_IDLE_MS;
+      const quiet =
+        c.calls.size === 0 && c.inputs.size === 0 && c.listeners.size === 0 && now - c.lastSeen > STATELESS_IDLE_MS;
       if (!dead && !quiet) continue;
       this.clients.delete(key);
       for (const l of c.listeners) l.end();
       c.listeners.clear();
+      for (const input of c.inputs.values()) input.expire();
       this.opts.manager.detach(c);
     }
   }
@@ -410,6 +435,7 @@ export class StatelessFront {
     for (const c of this.clients.values()) {
       for (const l of c.listeners) l.end();
       c.listeners.clear();
+      for (const input of c.inputs.values()) input.expire();
     }
   }
 
@@ -439,7 +465,7 @@ export class StatelessFront {
         if (pid && !ctx.pid) ctx.pid = pid;
         ctx.sessionId = `stateless-${++this.seq}`;
         const folders = this.opts.folders ? await this.opts.folders(ctx) : [];
-        const c = new StatelessClient(ctx, folders);
+        const c = new StatelessClient(ctx, folders, this.opts.inputTimeoutMs !== undefined);
         this.clients.set(key, c);
         this.opts.manager.register(c);
         return c;
@@ -531,15 +557,26 @@ export class StatelessFront {
     const client = await this.client(req, name, profile);
     client.lastSeen = Date.now();
     const caps = meta[CLIENT_CAPABILITIES] as Json;
-    client.ctx.elicitationDroppedOn = isObject(caps.elicitation) ? version : undefined;
-    // Capabilities mcpd cannot honor for this client are not passed on to the server.
+    client.ctx.elicitationDroppedOn = !client.relaysInput && isObject(caps.elicitation) ? version : undefined;
     client.ctx.clientCapabilities = Object.fromEntries(Object.entries(caps).filter(([k]) => !SERVER_REQUESTS.has(k)));
+    if (client.relaysInput) {
+      // The legacy instance is initialized once. Each tool call checks its own client capabilities.
+      client.ctx.clientCapabilities.elicitation = { form: {} };
+      client.ctx.clientCapabilities.sampling = { tools: {}, context: {} };
+    }
     const agent = cleanAgentName(isObject(meta[CLIENT_INFO]) ? meta[CLIENT_INFO].name : undefined);
     if (agent) client.ctx.clientName = agent;
 
     // Outside the folder's server set: answer from mcpd, never start the server.
     const hidden = this.opts.hiddenBySet?.(client);
     if (hidden) return this.hiddenReply(res, id, method, hidden);
+    if (client.relaysInput && method !== "tools/call" && ("requestState" in params || "inputResponses" in params))
+      return this.reply(
+        res,
+        id,
+        method,
+        rpcError(ErrorCode.InvalidParams, "Input state is only accepted for tool calls."),
+      );
     try {
       if (method === "server/discover") return await this.discover(res, id, client);
       if (LISTS[method]) return await this.answerList(res, id, method, client);
@@ -654,12 +691,9 @@ export class StatelessFront {
     const internal = `h${++this.seq}`;
     let settled = false;
     let closed = false;
-    // Listen before the first await: a describe on a cold cache starts the server, and the
-    // client may close the request meanwhile.
-    res.on("close", () => {
+    const cancel = () => {
       if (settled) return;
       closed = true;
-      // Closing the response is the cancellation signal in this revision.
       try {
         manager
           .existing(client)
@@ -671,7 +705,23 @@ export class StatelessFront {
       } catch {
         /* the server left the manifest; nothing to cancel */
       }
-    });
+    };
+    const timeoutMs = this.opts.inputTimeoutMs;
+    const isInput = timeoutMs !== undefined && method === "tools/call";
+    const isRetry = isInput && ("requestState" in params || "inputResponses" in params);
+    const input =
+      isRetry && typeof params.requestState === "string" ? client.inputs.get(params.requestState) : undefined;
+    if (isRetry && !input)
+      return this.reply(
+        res,
+        id,
+        method,
+        rpcError(ErrorCode.InvalidParams, "Input state is invalid for this tool call."),
+      );
+    if (!input)
+      res.on("close", () => {
+        if (!res.writableEnded) cancel();
+      });
     // The client may have closed the request while mcpd was still identifying it, before the
     // listener above existed: nothing has gone upstream, so there is nothing to cancel.
     if (res.destroyed) return;
@@ -680,7 +730,7 @@ export class StatelessFront {
       // call middleware (whose first stage is the tool filter).
       const tool = typeof params.name === "string" ? params.name : "";
       const d = await manager.describe(client);
-      if (closed) return;
+      if (closed || res.destroyed) return;
       const def = (d.tools ?? []).find((t) => isObject(t) && t.name === tool);
       const problem = def ? paramHeaderProblem(def, params.arguments, req.headers) : undefined;
       if (problem) {
@@ -689,34 +739,59 @@ export class StatelessFront {
         return;
       }
     }
+    if (input) {
+      const reply = input.resume(res, id, params, meta, meta[CLIENT_CAPABILITIES] as Json);
+      if (reply) this.reply(res, id, method, reply);
+      return;
+    }
     // The upstream speaks 2025-11-25: the per-request protocol fields stay here.
     const upMeta = Object.fromEntries(Object.entries(meta).filter(([k]) => !k.startsWith("io.modelcontextprotocol/")));
+    if (isInput) upMeta.progressToken ??= internal;
     const { _meta: _drop, ...rest } = params;
     const upParams: Json = { ...rest, ...(Object.keys(upMeta).length ? { _meta: upMeta } : {}) };
-    const logLevel =
-      typeof meta[LOG_LEVEL] === "string" && LOG_LEVELS.includes(meta[LOG_LEVEL] as string)
-        ? (meta[LOG_LEVEL] as string)
-        : undefined;
-    const call: Call = {
-      res,
-      stream: meta.progressToken !== undefined || logLevel !== undefined,
-      ...(logLevel ? { logLevel } : {}),
+    const call = responseFor(res, meta);
+    const attach = (response: ServerResponse, responseId: Id, responseMeta: Json) => {
+      if (response !== res) {
+        Object.assign(call, responseFor(response, responseMeta));
+        response.on("close", () => {
+          if (!response.writableEnded) cancel();
+        });
+      }
+      if (call.stream) openSse(response);
+      return (result: Outcome) => {
+        if (!response.destroyed && !response.writableEnded)
+          this.reply(response, responseId, method, result, manager.cachedDescription(client)?.serverInfo);
+      };
     };
+    const reply = attach(res, id, meta);
+    if (isInput) {
+      call.input = new InputRelay(
+        params,
+        meta[CLIENT_CAPABILITIES] as Json,
+        client.inputs,
+        timeoutMs,
+        id,
+        reply,
+        attach,
+        cancel,
+      );
+    }
     client.calls.set(internal, call);
-    if (call.stream) openSse(res);
     let outcome: Outcome;
     try {
       outcome =
         method === "tools/call"
           ? await this.opts.calls.call(client, upParams, internal, () => closed)
           : await manager.forward(client, method, upParams, internal, () => closed);
+    } catch (err) {
+      outcome = rpcError(ErrorCode.Internal, `${client.ctx.serverName}: ${(err as Error).message}`);
     } finally {
       settled = true;
       client.calls.delete(internal);
       client.lastSeen = Date.now();
     }
-    if (res.destroyed || res.writableEnded) return;
-    this.reply(res, id, method, outcome, manager.cachedDescription(client)?.serverInfo);
+    if (call.input) call.input.finish(outcome);
+    else reply(outcome);
   }
 
   private async listen(

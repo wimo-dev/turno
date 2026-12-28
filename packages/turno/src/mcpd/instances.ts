@@ -448,7 +448,7 @@ export class InstanceManager {
       if (cancelled?.()) return rpcError(ErrorCode.RequestCancelled, "cancelled by the client");
       const timeout = inst.server.callTimeout ? inst.server.callTimeout * 1000 : undefined;
       const out = await inst.upstream.call(method, params, client, originId, timeout);
-      if ("error" in out && inst.upstream.sessionLost && attempt === 0) {
+      if ("error" in out && inst.upstream.sessionLost && attempt === 0 && !client.askedForInput?.(originId)) {
         this.opts.log?.(`${inst.upstream.label}: remote session expired; reconnecting and retrying ${method}`);
         if (this.instances.get(inst.key) === inst) this.instances.delete(inst.key);
         continue;

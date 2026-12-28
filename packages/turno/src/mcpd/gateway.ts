@@ -58,6 +58,8 @@ export interface GatewayOptions {
   log?: (line: string) => void;
   /** Milliseconds a relayed server-to-client request may wait (elicitation waits for a person). */
   clientRequestTimeoutMs?: number;
+  /** Relay input requests on the stateless MCP path. */
+  mcpInput?: boolean;
   /** Largest request body accepted, in bytes (default 32 MiB; the SDK default is 4 MiB). */
   maxRequestBodyBytes?: number;
   /** The `[[projects]]` rules of config.toml, read on every use: their `mcp` sets hide servers per folder. */
@@ -437,6 +439,7 @@ export class Gateway {
       toolFilter: (ctx) => this.toolFilter(ctx),
       context: (req, name, profile) => this.sessionContext(req, name, profile),
       capabilities: announcedCapabilities,
+      ...(opts.mcpInput ? { inputTimeoutMs: this.clientRequestTimeoutMs } : {}),
       ...(opts.peerPid ? { peerPid: opts.peerPid } : {}),
       folders: async (ctx) => (ctx.cwd && this.opts.folderRules ? folderRoots(ctx.cwd) : []),
       hiddenBySet: (c) => this.hiddenBySet(c),

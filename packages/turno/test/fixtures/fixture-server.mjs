@@ -87,7 +87,36 @@ server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
     case "whoami":
       return text({ account: process.env.FIXTURE_ACCOUNT ?? null, cwd: process.cwd(), pid: process.pid });
     case "ask": {
-      const r = await server.elicitInput({ message: "Your name?", requestedSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] } });
+      const args = req.params.arguments ?? {};
+      const prompt = { message: "Your name?", requestedSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] } };
+      const signal = typeof args.cancelInput === "number" ? AbortSignal.timeout(args.cancelInput) : undefined;
+      let r;
+      try {
+        r = await server.elicitInput(prompt, { signal });
+      } catch (err) {
+        event(`input-ended ${err.code ?? "cancelled"}`);
+        if (signal?.aborted) return text("server cancelled input");
+        throw err;
+      }
+      if (args.repeat) {
+        const token = req.params._meta?.progressToken;
+        if (token !== undefined)
+          await extra.sendNotification({ method: "notifications/progress", params: { progressToken: token, progress: 1 } });
+        r = await server.elicitInput(prompt);
+      }
+      if (args.hold) {
+        event("input accepted");
+        await new Promise((resolve) => {
+          const cancel = () => {
+            clearTimeout(timer);
+            event("input tool cancelled");
+            resolve();
+          };
+          const timer = setTimeout(resolve, 10_000);
+          if (extra.signal.aborted) cancel();
+          else extra.signal.addEventListener("abort", cancel, { once: true });
+        });
+      }
       return text({ action: r.action, content: r.content ?? null });
     }
     case "askLater": {

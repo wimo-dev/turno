@@ -75,7 +75,7 @@ const fakeRunner = async (spec: RunSpec): Promise<RunOutput> => {
   };
 };
 
-async function boot(): Promise<void> {
+async function boot(mcpInput = false): Promise<void> {
   sb.write(".config/turno/accounts.toml", REGISTRY);
   sb.write(".local/bin/claude-work", "#!/bin/sh\nexit 1\n", 0o755);
   sb.write(".local/bin/claude-personal", "#!/bin/sh\nexit 1\n", 0o755);
@@ -91,7 +91,7 @@ async function boot(): Promise<void> {
     }),
     home: sb.home,
   });
-  gw = new Gateway({ manager, manifest: () => manifest, token: TOKEN, clientRequestTimeoutMs: 5000 });
+  gw = new Gateway({ manager, manifest: () => manifest, token: TOKEN, clientRequestTimeoutMs: 5000, mcpInput });
   port = await gw.listen(0);
 }
 
@@ -142,6 +142,50 @@ async function call(
 ): Promise<{ text: string; isError: boolean }> {
   const r = (await c.callTool({ name, arguments: args })) as { content: { text: string }[]; isError?: boolean };
   return { text: r.content[0]?.text ?? "", isError: r.isError === true };
+}
+
+async function modernWrite(clientCapabilities: Record<string, unknown>, extra: Record<string, unknown> = {}, id = 1) {
+  const version = "2026-07-28";
+  const name = "accounts_delegate";
+
+  const response = await fetch(`http://127.0.0.1:${port}/mcp/accounts`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${profileToken(TOKEN, "personal")}`,
+      "X-Turno-Profile": "personal",
+      "X-Turno-Pid": String(process.pid),
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      "MCP-Protocol-Version": version,
+      "Mcp-Method": "tools/call",
+      "Mcp-Name": name,
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id,
+      method: "tools/call",
+      params: {
+        name,
+        ...extra,
+        arguments: { account: "linear:work", task: "post a comment", write: true },
+        _meta: {
+          "io.modelcontextprotocol/protocolVersion": version,
+          "io.modelcontextprotocol/clientCapabilities": clientCapabilities,
+        },
+      },
+    }),
+  });
+  expect(response.status).toBe(200);
+  return (await response.json()) as {
+    id: number;
+    result: {
+      isError?: boolean;
+      content: { text: string }[];
+      resultType?: string;
+      requestState?: string;
+      inputRequests?: Record<string, unknown>;
+    };
+  };
 }
 
 beforeEach(async () => {
@@ -399,38 +443,7 @@ describe("accounts builtin through mcpd", () => {
   });
 
   it("refuses writes until mcpd can relay confirmations for stateless MCP requests", async () => {
-    const version = "2026-07-28";
-    const name = "accounts_delegate";
-    const write = async (clientCapabilities: Record<string, unknown>) => {
-      const response = await fetch(`http://127.0.0.1:${port}/mcp/accounts`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${profileToken(TOKEN, "personal")}`,
-          "X-Turno-Profile": "personal",
-          "Content-Type": "application/json",
-          Accept: "application/json, text/event-stream",
-          "MCP-Protocol-Version": version,
-          "Mcp-Method": "tools/call",
-          "Mcp-Name": name,
-        },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/call",
-          params: {
-            name,
-            arguments: { account: "linear:work", task: "post a comment", write: true },
-            _meta: {
-              "io.modelcontextprotocol/protocolVersion": version,
-              "io.modelcontextprotocol/clientCapabilities": clientCapabilities,
-            },
-          },
-        }),
-      });
-      expect(response.status).toBe(200);
-      return ((await response.json()) as { result: { isError: boolean; content: { text: string }[] } }).result;
-    };
-    expect(await write({ elicitation: { form: {} } })).toMatchObject({
+    expect((await modernWrite({ elicitation: { form: {} } })).result).toMatchObject({
       isError: true,
       content: [
         {
@@ -439,10 +452,51 @@ describe("accounts builtin through mcpd", () => {
       ],
     });
     // A client that never declared elicitation gets the usual answer, not the relay one.
-    const plain = await write({});
+    const plain = (await modernWrite({})).result;
     expect(plain.isError).toBe(true);
     expect(plain.content[0]?.text).toContain("does not support MCP elicitation");
     expect(runs).toHaveLength(0);
+  });
+
+  it("runs a stateless write only after the client returns an accepted confirmation", async () => {
+    await gw.close();
+    await manager.stopAll();
+    await boot(true);
+    const caps = { elicitation: { form: {} } };
+    const first = await modernWrite(caps);
+    expect(first.result).toMatchObject({
+      resultType: "input_required",
+      inputRequests: {
+        input: {
+          method: "elicitation/create",
+          params: { mode: "form", requestedSchema: { required: ["confirm"] } },
+        },
+      },
+    });
+    expect(runs).toHaveLength(0);
+    const denied = await modernWrite(
+      caps,
+      {
+        requestState: first.result.requestState,
+        inputResponses: { input: { action: "decline" } },
+      },
+      2,
+    );
+    expect(denied.result.isError).toBe(true);
+    expect(runs).toHaveLength(0);
+
+    const next = await modernWrite(caps);
+    const accepted = await modernWrite(
+      caps,
+      {
+        requestState: next.result.requestState,
+        inputResponses: { input: { action: "accept", content: { confirm: true } } },
+      },
+      2,
+    );
+    expect(accepted).toMatchObject({ id: 2, result: { resultType: "complete" } });
+    expect(accepted.result.isError).not.toBe(true);
+    expect(runs).toHaveLength(1);
   });
 
   it("refuses writes when the client does not support elicitation", async () => {

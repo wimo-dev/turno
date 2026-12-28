@@ -17,9 +17,18 @@ export interface ClientPort {
   /** Send a notification to the client, on the stream of `related` when given. */
   notify(method: string, params: Record<string, unknown> | undefined, related?: Id): void;
   /** Relay a server-to-client request (roots, elicitation, sampling) and wait for the answer. */
-  request(method: string, params: Record<string, unknown> | undefined, related?: Id): Promise<Outcome>;
+  request(
+    method: string,
+    params: Record<string, unknown> | undefined,
+    related?: Id,
+    signal?: AbortSignal,
+  ): Promise<Outcome>;
   /** Whether the client declared a capability (true when its capabilities are unknown). */
-  supports?(capability: string): boolean;
+  supports?(capability: string, related?: Id): boolean;
+  /** A server cancellation can end an input request before the client retries. */
+  readonly relaysInput?: boolean;
+  /** A call that reached the client for input stays tied to its original upstream request. */
+  askedForInput?(related: Id): boolean;
 }
 
 interface Pending {
@@ -108,6 +117,7 @@ export class Upstream {
   private progress = new Map<string, { origin: ClientPort; token: unknown; originId?: Id }>();
   /** URL elicitations relayed to a session and not completed yet, by elicitation id. */
   private elicitations = new Map<string, { origin: ClientPort; call: Id }>();
+  private inputRequests = new Map<Id, AbortController>();
   private closed = false;
   init?: InitResult;
   lastActivity = Date.now();
@@ -324,6 +334,8 @@ export class Upstream {
     }
     this.progress.clear();
     this.elicitations.clear();
+    for (const input of this.inputRequests.values()) input.abort();
+    this.inputRequests.clear();
   }
 
   private handleClose(reason: string): void {
@@ -382,7 +394,12 @@ export class Upstream {
     return caps[capability] !== undefined;
   }
 
-  private async answer(method: string, params: Record<string, unknown> | undefined, via?: Id): Promise<Outcome> {
+  private async answer(
+    id: Id,
+    method: string,
+    params: Record<string, unknown> | undefined,
+    via?: Id,
+  ): Promise<Outcome> {
     if (method === "ping") return { result: {} };
     const capability = CLIENT_CAPABILITY[method];
     if (method === "roots/list") {
@@ -397,11 +414,16 @@ export class Upstream {
       this.opts.log?.(`${this.label}: refused ${method}: ${target.error}`);
       return rpcError(target.code, target.error);
     }
-    if (capability && target.origin.supports && !target.origin.supports(capability)) {
+    if (capability && target.origin.supports && !target.origin.supports(capability, target.originId)) {
       return rpcError(
         ErrorCode.MethodNotFound,
         `the client session behind ${this.label} does not support ${capability}`,
       );
+    }
+    if (target.origin.relaysInput) {
+      const input = new AbortController();
+      this.inputRequests.set(id, input);
+      return target.origin.request(method, params, target.originId, input.signal);
     }
     const elicitationId = method === "elicitation/create" ? params?.elicitationId : undefined;
     if (typeof elicitationId !== "string") return target.origin.request(method, params, target.originId);
@@ -418,7 +440,10 @@ export class Upstream {
 
   private async relayRequest(m: Message, via?: Id): Promise<void> {
     const id = m.id as Id;
-    const outcome = await this.answer(m.method as string, m.params, via);
+    const outcome = await this.answer(id, m.method as string, m.params, via);
+    const input = this.inputRequests.get(id);
+    this.inputRequests.delete(id);
+    if (input?.signal.aborted) return;
     const reply: Message =
       "error" in outcome
         ? { jsonrpc: "2.0", id, error: outcome.error }
@@ -435,7 +460,8 @@ export class Upstream {
       return;
     }
     if (method === "notifications/cancelled") {
-      // The server gave up on a request it sent us; nothing to undo on our side.
+      const id = m.params?.requestId;
+      if (typeof id === "string" || typeof id === "number") this.inputRequests.get(id)?.abort();
       return;
     }
     if (method === "notifications/elicitation/complete") {

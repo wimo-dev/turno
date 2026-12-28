@@ -381,6 +381,7 @@ export async function startDaemon(
   opts: {
     env?: NodeJS.ProcessEnv;
     port?: number;
+    mcpInput?: boolean;
     logToStdout?: boolean;
     logMaxBytes?: number;
     /**
@@ -462,6 +463,7 @@ export async function startDaemon(
       : { mode: "off", detail: "this system has no user ids" };
     const gwOpts: GatewayOptions = {
       manager,
+      mcpInput: opts.mcpInput ?? env.TURNO_BROWSER_MCP_INPUT?.trim().toLowerCase() === "on",
       manifest: () => state.manifest,
       token,
       peerPid: (rp) => peerPid(rp),

@@ -492,6 +492,149 @@ describe("MCP 2026-07-28 (stateless) requests", () => {
     expect(r.last.result.content[0].text).toMatch(/error/);
   });
 
+  it("relays forms and sampling to a stateless client that can answer", async () => {
+    await boot(fixtureToml("fx"), { mcpInput: true });
+    const options = {
+      headers: { "X-Turno-Pid": String(process.pid) },
+      meta: { [`${META}clientCapabilities`]: { elicitation: { form: {} }, sampling: {} } },
+    };
+    for (const [tool, method, result] of [
+      ["ask", "elicitation/create", { action: "accept", content: { name: "Ada" } }],
+      [
+        "sample",
+        "sampling/createMessage",
+        { role: "assistant", model: "fixture", content: { type: "text", text: "Ada" } },
+      ],
+    ] as const) {
+      const params = { name: tool, arguments: {} };
+      const first = await rpc("fx", "tools/call", params, options);
+      expect(first.last.result.resultType).toBe("input_required");
+      expect(inflight()).toBe(1);
+      const { inputRequests, requestState } = first.last.result;
+      const [key] = Object.keys(inputRequests);
+      expect(inputRequests[key!].method).toBe(method);
+      const retry = { ...params, requestState, inputResponses: { [key!]: result } };
+      for (const wrong of [
+        { ...retry, arguments: { changed: true } },
+        { ...retry, name: "echo" },
+      ]) {
+        const [refused] = await messages(await post("fx", "tools/call", wrong, options, 8));
+        expect(refused?.error.code).toBe(ErrorCode.InvalidParams);
+      }
+      const wrongClient = { ...options, headers: { "X-Turno-Pid": String(process.pid + 1) } };
+      expect((await rpc("fx", "tools/call", retry, wrongClient)).last.error.code).toBe(ErrorCode.InvalidParams);
+      const [finished] = await messages(await post("fx", "tools/call", retry, options, 2));
+      expect(finished).toMatchObject({ id: 2, result: { resultType: "complete" } });
+      expect(finished?.result.content[0].text).toContain("Ada");
+      expect((await rpc("fx", "tools/call", retry, options)).last.error.code).toBe(ErrorCode.InvalidParams);
+      expect(inflight()).toBe(0);
+    }
+  });
+
+  const formOptions: PostOpts = {
+    headers: { "X-Turno-Pid": String(process.pid) },
+    meta: { [`${META}clientCapabilities`]: { elicitation: { form: {} } } },
+  };
+  const answer = { input: { action: "accept", content: { name: "Ada" } } };
+
+  it("delivers another prompt and progress to the retry's stream", async () => {
+    await boot(fixtureToml("fx"), { mcpInput: true });
+    const params = { name: "ask", arguments: { repeat: true } };
+    const first = await rpc("fx", "tools/call", params, formOptions);
+    expect(first.last.result.resultType).toBe("input_required");
+    const firstAnswer = { ...params, requestState: first.last.result.requestState, inputResponses: answer };
+    const replies = await Promise.all(
+      [2, 3].map(async (id) =>
+        messages(
+          await post(
+            "fx",
+            "tools/call",
+            firstAnswer,
+            { ...formOptions, meta: { ...formOptions.meta, progressToken: "retry" } },
+            id,
+          ),
+        ),
+      ),
+    );
+    const second = replies.find((response) => response[1]?.result?.resultType === "input_required");
+    const refused = replies.find((response) => response[0]?.error);
+    expect(refused?.[0]?.error.code).toBe(ErrorCode.InvalidParams);
+    expect(second?.[0]).toMatchObject({
+      method: "notifications/progress",
+      params: { progressToken: "retry", progress: 1 },
+    });
+    expect(second?.[1]).toMatchObject({ result: { resultType: "input_required" } });
+    const [finished] = await messages(
+      await post(
+        "fx",
+        "tools/call",
+        { ...params, requestState: second![1]!.result.requestState, inputResponses: answer },
+        formOptions,
+        4,
+      ),
+    );
+    expect(finished).toMatchObject({ id: 4, result: { resultType: "complete" } });
+    expect(inflight()).toBe(0);
+  });
+
+  it("expires an unanswered input and cancels the upstream tool call", async () => {
+    await boot(fixtureToml("fx"), { mcpInput: true, clientRequestTimeoutMs: 150 });
+    const params = { name: "ask" };
+    const first = await rpc("fx", "tools/call", params, formOptions);
+    expect(first.last.result.resultType).toBe("input_required");
+    await waitFor(() => inflight() === 0 && events().includes("input-ended -32001"), "the input to expire upstream");
+    const [expired] = await messages(
+      await post(
+        "fx",
+        "tools/call",
+        { ...params, requestState: first.last.result.requestState, inputResponses: answer },
+        formOptions,
+        2,
+      ),
+    );
+    expect(expired?.error.code).toBe(ErrorCode.InvalidParams);
+  });
+
+  it("ignores an answer after the server cancels its input request", async () => {
+    await boot(fixtureToml("fx"), { mcpInput: true });
+    const params = { name: "ask", arguments: { cancelInput: 300 } };
+    const first = await rpc("fx", "tools/call", params, formOptions);
+    expect(first.last.result.resultType).toBe("input_required");
+    await waitFor(() => inflight() === 0, "the tool to finish after server cancellation");
+    const [finished] = await messages(
+      await post(
+        "fx",
+        "tools/call",
+        { ...params, requestState: first.last.result.requestState, inputResponses: "ignored" },
+        formOptions,
+        2,
+      ),
+    );
+    expect(finished?.result.content[0].text).toBe("server cancelled input");
+  });
+
+  it("cancels the original tool call when the retry disconnects", async () => {
+    await boot(fixtureToml("fx"), { mcpInput: true });
+    const params = { name: "ask", arguments: { hold: true } };
+    const first = await rpc("fx", "tools/call", params, formOptions);
+    expect(first.last.result.resultType).toBe("input_required");
+    const abort = new AbortController();
+    const pending = post(
+      "fx",
+      "tools/call",
+      { ...params, requestState: first.last.result.requestState, inputResponses: answer },
+      { ...formOptions, signal: abort.signal },
+      2,
+    ).catch(() => undefined);
+    try {
+      await waitFor(() => events().includes("input accepted"), "the retry to answer the original prompt");
+    } finally {
+      abort.abort();
+      await pending;
+    }
+    await waitFor(() => inflight() === 0 && events().includes("input tool cancelled"), "the tool cancellation");
+  });
+
   it("answers roots/list itself for a project server, from the folder headers", async () => {
     await boot(fixtureToml("fx", 'scope = "project"'));
     const dir = join(sb.home, "proj");

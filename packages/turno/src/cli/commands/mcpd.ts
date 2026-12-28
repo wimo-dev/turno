@@ -220,7 +220,9 @@ async function logs(args: string[], io: Io): Promise<number> {
 const isService = (env: NodeJS.ProcessEnv): boolean => Boolean(env.TURNO_MCPD_SERVICE);
 
 async function runDaemon(args: string[], io: Io): Promise<number> {
-  const p = parseFlags(args, { port: { type: "string" } }, 0);
+  const p = parseFlags(args, { port: { type: "string" }, "mcp-input": { type: "string" } }, 0);
+  const input = str(p, "mcp-input");
+  if (input !== undefined && input !== "on" && input !== "off") fail("--mcp-input takes on or off");
   const raw = str(p, "port");
   let port: number | undefined;
   if (raw !== undefined) {
@@ -237,6 +239,7 @@ async function runDaemon(args: string[], io: Io): Promise<number> {
       const d = await startDaemon({
         env: io.env,
         logToStdout: Boolean(process.stdout.isTTY) && !service,
+        ...(input !== undefined ? { mcpInput: input === "on" } : {}),
         ...(port !== undefined ? { port } : {}),
         onHomeGone: () => homeGone?.(),
       });
@@ -497,9 +500,9 @@ const SUBS: Record<string, Sub> = {
     run: logs,
   },
   run: {
-    synopsis: "[--port N]",
+    synopsis: "[--port N] [--mcp-input on|off]",
     summary: "run the gateway in the foreground (what the service runs)",
-    flags: ["--port"],
+    flags: ["--port", "--mcp-input"],
     run: runDaemon,
   },
   token: {

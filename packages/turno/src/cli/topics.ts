@@ -70,6 +70,10 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         "on: clean up the managed Chrome process group when its owner exits (default: off)",
       ],
       [
+        "TURNO_BROWSER_MCP_INPUT",
+        "on: mcpd relays form confirmations and sampling during tool calls from stateless clients (default: off; turno mcp daemon run --mcp-input wins)",
+      ],
+      [
         "TURNO_BROWSER_MAX_BROWSERS",
         "most browsers turno-browser runs at once; more wait in turn (default: `turno browser host set`, or no limit)",
       ],
