@@ -36,6 +36,10 @@ export const MACOS_PATHS = [
   { path: "packages/turno/src/mcpd/instances.ts", why: "a process's folder through lsof where there is no /proc" },
   // Chrome, its profiles and its keyboard.
   { path: "packages/browser/src/browsers.ts", why: "Chrome, Edge, Brave and Chromium .app bundles per platform" },
+  {
+    path: "packages/browser/src/driver-patches/cbor-pipe.ts",
+    why: "reads the browser's name and version from the app's Info.plist on macOS",
+  },
   { path: "packages/browser/src/dock-tile.ts", why: "sets the Dock tile of the identity's Chrome, only on macOS" },
   {
     path: "packages/browser/src/engine-attach.ts",
