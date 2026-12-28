@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import * as pkg from "../src/index.js";
 import { API_VERSION, SESSION_META_KEY, api } from "../src/index.js";
@@ -113,6 +114,13 @@ describe("the public API object", () => {
     expect(Object.isFrozen(api)).toBe(true);
     const named = pkg as unknown as Record<string, unknown>;
     for (const key of MEMBERS) expect(api[key as keyof typeof api], key).toBe(named[key]);
+  });
+
+  it("publishes its API version in package.json, where turno upgrade reads it before installing", () => {
+    const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+      turnoApi?: unknown;
+    };
+    expect(manifest.turnoApi).toEqual(API_VERSION);
   });
 
   it("names the _meta key mcpd puts the client session in", () => {

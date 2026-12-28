@@ -74,16 +74,29 @@ export function registryUrl(env: NodeJS.ProcessEnv, name: string, channel: strin
   return `${base}/${name.replace("/", "%2F")}/${encodeURIComponent(channel)}`;
 }
 
+/** The `turnoApi` field of a turno-browser package.json: its API version, when it publishes one. */
+function readTurnoApi(v: unknown): { major: number; minor: number } | undefined {
+  if (typeof v !== "object" || v === null) return undefined;
+  const { major, minor } = v as Record<string, unknown>;
+  const whole = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+  return whole(major) && whole(minor) ? { major, minor } : undefined;
+}
+
 /**
- * The version of `name`'s dist-tag and the dev dependencies it was published with, or why there is
- * none. Sends nothing but the package name.
+ * The version of `name`'s dist-tag, the dev dependencies it was published with and the API version
+ * it declares (`turnoApi`, turno-browser only), or why there is none. Sends nothing but the package name.
  */
 export async function fetchTag(
   env: NodeJS.ProcessEnv,
   name: string,
   channel: string,
   doFetch: typeof fetch = fetch,
-): Promise<{ version?: string; devDependencies?: Record<string, unknown>; error?: string }> {
+): Promise<{
+  version?: string;
+  devDependencies?: Record<string, unknown>;
+  turnoApi?: { major: number; minor: number };
+  error?: string;
+}> {
   try {
     const res = await doFetch(registryUrl(env, name, channel), {
       headers: { accept: "application/json", "user-agent": `turno/${packageInfo().version}` },
@@ -91,10 +104,15 @@ export async function fetchTag(
     });
     if (!res.ok) return { error: `registry answered HTTP ${res.status}` };
     // The answer becomes part of an install command: accept a plain version only.
-    const json = (await res.json()) as { version?: unknown; devDependencies?: Record<string, unknown> };
+    const json = (await res.json()) as {
+      version?: unknown;
+      devDependencies?: Record<string, unknown>;
+      turnoApi?: unknown;
+    };
     const { devDependencies } = json;
-    if (isSemver(json.version)) return { version: json.version, devDependencies };
-    return { devDependencies, error: "the registry answered with an invalid version" };
+    const turnoApi = readTurnoApi(json.turnoApi);
+    if (isSemver(json.version)) return { version: json.version, devDependencies, turnoApi };
+    return { devDependencies, turnoApi, error: "the registry answered with an invalid version" };
   } catch (err) {
     return { error: (err as Error).message };
   }
