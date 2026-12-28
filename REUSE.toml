@@ -106,3 +106,11 @@ path = "apps/docs/components/site/github-mark.ts"
 precedence = "override"
 SPDX-FileCopyrightText = "GitHub, Inc."
 SPDX-License-Identifier = "LicenseRef-Trademarks"
+
+# Copies of the contributors' GitHub pictures (apps/docs/scripts/contributors.mjs). Each belongs to
+# its person or its author and is not under this project's license.
+[[annotations]]
+path = "apps/docs/public/contributors/**"
+precedence = "override"
+SPDX-FileCopyrightText = "The contributor named in each file, or the picture's author"
+SPDX-License-Identifier = "LicenseRef-Contributor-Pictures"

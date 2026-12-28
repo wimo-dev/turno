@@ -1,6 +1,6 @@
 import { Orb } from "@/components/brand/orb";
 import { REPO } from "@/lib/layout.shared";
-import type { Contributor, ReleaseContributors } from "@/lib/releases";
+import { type Contributor, contributorPicture, type ReleaseContributors } from "@/lib/releases";
 import { releaseText } from "./text";
 
 const GITHUB = "https://github.com";
@@ -21,13 +21,19 @@ function palette(login: string): string {
 }
 
 /**
- * A person's mark: the orb in the palette of their login with its first letter. No picture is
- * fetched; the login written beside it is what names the person, so the orb is decoration.
+ * A person's mark: the orb in the palette of their login around their GitHub picture, or around
+ * the login's first letter when the site has no copy of the picture. The login written beside it
+ * is what names the person, so the orb is decoration and the picture has no text.
  */
 export function PersonOrb({ login, size, className }: { login: string; size: number; className?: string }) {
+  const picture = contributorPicture(login, size);
   return (
     <Orb size={size} cursor={false} className={className ? `${palette(login)} ${className}` : palette(login)}>
-      <b className="d-person-l">{login.charAt(0).toUpperCase()}</b>
+      {picture ? (
+        <img className="d-person-p" src={picture} alt="" width={size} height={size} loading="lazy" decoding="async" />
+      ) : (
+        <b className="d-person-l">{login.charAt(0).toUpperCase()}</b>
+      )}
     </Orb>
   );
 }

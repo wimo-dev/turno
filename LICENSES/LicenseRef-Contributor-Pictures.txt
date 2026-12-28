@@ -1,0 +1,7 @@
+Pictures of contributors
+
+The files marked with this identifier are copies of the GitHub profile pictures of people who
+contributed to this project, shown only to credit them.
+
+They are not covered by the license of this project (Apache-2.0), and nothing in this repository
+grants any right to use them.

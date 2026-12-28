@@ -76,6 +76,16 @@ const config = {
       ...turnoPages(),
     ];
   },
+  // A contributor's picture has a hash of its bytes in its name (scripts/contributors.mjs), so a
+  // browser and the CDN may keep it for good.
+  async headers() {
+    return [
+      {
+        source: "/contributors/:file",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+    ];
+  },
   // The Markdown of each page, for agents and the "copy as Markdown" button (lib/source.ts).
   async rewrites() {
     return [{ source: "/:path*.md", destination: "/llms.mdx/:path*.md" }];

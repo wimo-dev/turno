@@ -534,8 +534,9 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
 }
 
 /* Images: rounded, on a hairline ring. The marks inside a diagram (components/diagrams, which
-   draws its own frame in diagram.module.css) keep their own corners. */
-#nd-page .prose img:not(figure.not-prose *) {
+   draws its own frame in diagram.module.css) keep their own corners, and a person's picture
+   (.d-person-p) keeps its disc and its own line. */
+#nd-page .prose img:not(figure.not-prose *, .d-person-p) {
   border-radius: 16px;
   box-shadow: var(--d-ring);
 }
@@ -1793,6 +1794,22 @@ a.d-card:focus-visible {
   width: 74%;
   height: 74%;
   font: 600 calc(var(--tb-orb-size) * 0.42) / 1 var(--sans);
+}
+/*
+ * The person's picture: a disc inside the orb, which stays around it as a ring in the palette's
+ * colors. The line around the disc parts a pale picture from the orb's highlight.
+ */
+.d-person-p {
+  display: block;
+  width: 86%;
+  height: 86%;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--a) 55%, #0a0620);
+}
+.d-av .d-person-p {
+  width: 84%;
+  height: 84%;
 }
 .d-who-id {
   display: grid;

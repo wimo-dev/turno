@@ -1,5 +1,15 @@
 {
-  "about": "Written by apps/docs/scripts/contributors.mjs from git; do not edit by hand.",
+  "about": "Written by apps/docs/scripts/contributors.mjs from git and from each person's GitHub picture; do not edit by hand.",
+  "avatars": {
+    "mikemikimike": {
+      "small": "/contributors/mikemikimike-64.47961b62.jpg",
+      "large": "/contributors/mikemikimike-208.a10267b7.jpg"
+    },
+    "william-monroy": {
+      "small": "/contributors/william-monroy-64.1a5439fc.png",
+      "large": "/contributors/william-monroy-208.03ac8086.png"
+    }
+  },
   "releases": {
     "turno-cli@0.1.1": {
       "pullRequests": 2,

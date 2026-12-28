@@ -79,7 +79,7 @@ export function releaseKind(version: string): ReleaseKind {
 }
 
 export interface Contributor {
-  /** The GitHub login: the name shown, linked to the profile, and the letter on the person's orb. */
+  /** The GitHub login: the name shown, linked to the profile, and the letter on an orb with no picture. */
   login: string;
   /** Commits in the range that touch the package's folder. */
   commits: number;
@@ -99,4 +99,23 @@ export interface ReleaseContributors {
 export function releaseContributors(page: ReleasePage): ReleaseContributors | undefined {
   const tag = `${PRODUCTS[page.data.product].package}@${page.data.version}`;
   return (contributors.releases as Record<string, ReleaseContributors | undefined>)[tag];
+}
+
+/** A person's picture: the site's own copies of it, by the pixels of each. */
+interface ContributorPictures {
+  small: string;
+  large: string;
+}
+
+/** The orb, in px, up to which the small copy is enough on a dense screen. */
+const SMALL_PICTURE_UP_TO = 32;
+
+/**
+ * The address of a person's GitHub picture for an orb of `size` px: a copy kept in
+ * public/contributors by scripts/contributors.mjs, so the page asks GitHub for nothing.
+ * Undefined for a person with no copy, who is drawn with the login's first letter.
+ */
+export function contributorPicture(login: string, size: number): string | undefined {
+  const pictures = (contributors.avatars as Record<string, ContributorPictures | undefined>)[login];
+  return size <= SMALL_PICTURE_UP_TO ? pictures?.small : pictures?.large;
 }

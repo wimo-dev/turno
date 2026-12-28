@@ -5,7 +5,7 @@ import type { CSSProperties, ReactNode } from "react";
  * data-id and the theme), the dial that keeps turning around it and the agent's cursor inside.
  * It carries the dial from 64 px up and the cursor from 32 px up; below 24 px it has no glow. "s"
  * (28 px) and "l" (188 px) are the two fixed sizes, with their own shadows. Anything passed as
- * children sits at its center (a contributor's initial). Styles: app/brand.css (tb-orb).
+ * children sits at its center (a contributor's picture or initial). Styles: app/brand.css (tb-orb).
  */
 export function Orb({
   size = "s",

@@ -13,6 +13,8 @@ stat:
 changes:
   - date: 2026-12-24
     note: "The example identities are now work, personal and client, with work in the blue palette and client in the red one."
+  - date: 2026-12-28
+    note: "A person's mark on a release page now shows their GitHub picture, from a copy the site keeps. Before, it showed the initial of the login and the site stored no photo."
 ---
 
 turno browser gives a coding agent a browser that is already signed in to your accounts. It began as a part of turno, the toolkit that keeps a session and its context when you switch between your own accounts, and until 2026-12-21 the two shared one site. They no longer do: turno.wimo.dev is the site of turno browser, drawn with a look of its own, and turno has its site at [turno-cli.wimo.dev](https://turno-cli.wimo.dev) with the look it had before. This post says what moved, what each part of the new look means and what it costs: the docs page measured below sends 6.4% more bytes than it did before the redesign, and the blog about 31% fewer.
@@ -80,9 +82,9 @@ The eleven diagrams of the browser docs were redrawn with the same tokens, and e
 
 ## Releases name who made them
 
-A [release page](/releases/browser) ends with the people who made that version: the authors of the commits between the previous tag of that product and this one that touch its package, with the number of commits, and a mark on a first contribution. The accounts of bots are left out. A person is drawn as the mark with the initial of their GitHub login, next to the login; the site stores no photo of anyone.
+A [release page](/releases/browser) ends with the people who made that version: the authors of the commits between the previous tag of that product and this one that touch its package, with the number of commits, and a mark on a first contribution. The accounts of bots are left out. A person is drawn as the mark around their GitHub picture, next to the login. The picture is a copy the site keeps, fetched when the release data is written, so the page asks GitHub for nothing; a person with no copy is drawn with the initial of their login.
 
-The site is built from a shallow clone, so git history is not there at build time. A script reads the commits between the git tags and writes one small file, committed to the repository: GitHub logins, counts and a mark for a first contribution, never a name or an address. A version the script has not read yet has no such block.
+The site is built from a shallow clone, so git history is not there at build time. A script reads the commits between the git tags and writes one small file, committed to the repository with the pictures: GitHub logins, counts, a mark for a first contribution and where each picture is, never a person's name or email address. A version the script has not read yet has no such block.
 
 Above the list of versions, a strip shows when each one came out, a lit orb for a minor version and a small dot for a patch, so the rhythm of releases can be read at a glance.
 
@@ -143,7 +145,7 @@ For each page it fetches the HTML, collects every distinct path under `/_next/st
 
 - It is not the transfer size a browser reports. Response headers are not counted, and nothing comes from a cache, so a file that two pages share counts on both.
 - It counts the files the HTML names, not the files a browser ends up loading. A script, stylesheet or font that is requested only later, by a click or by a stylesheet, is not in it.
-- Images are not counted at all. The landing now shows eleven logo images that it did not have in the first run, 48,025 bytes together as curl downloads them, and they are in none of the numbers above.
+- Images are not counted at all. The landing now shows eleven logo images that it did not have in the first run, 48,025 bytes together as curl downloads them, and they are in none of the numbers above. A release page now also loads the picture of each person who made the version, up to 221,334 bytes for one of them, which is in none of the numbers either.
 - In each run, each page was measured once, and each of its files once, so the numbers carry no range.
 - The first and the third run are about nineteen hours apart, and 29 commits were merged to `main` between them. The redesign and the split are among them; so are the logos, a troubleshooting section for turno browser and changes to the text of docs pages. The script cannot say which commit moved which byte.
 

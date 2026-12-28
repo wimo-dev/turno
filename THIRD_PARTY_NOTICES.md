@@ -53,6 +53,13 @@ and is not covered by this project's license (`LicenseRef-Trademarks` in `REUSE.
 | Steel | `apps/docs/public/browser/logos/steel.png` | Steel |
 | Vercel (for agent-browser) | `apps/docs/public/browser/logos/vercel-labs.png` | Vercel, Inc. |
 
+## Pictures of contributors
+
+`apps/docs/public/contributors` holds copies of contributors' GitHub profile pictures, shown on the
+release pages to credit them. They are not covered by the project's license
+(`LicenseRef-Contributor-Pictures` in `REUSE.toml`, text in
+`LICENSES/LicenseRef-Contributor-Pictures.txt`).
+
 ## npm dependencies
 
 | Package | Version | License | Homepage |

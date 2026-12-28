@@ -399,8 +399,9 @@ After the tags are pushed, give the new turno-browser page its "Who made" block:
 with the full history and every tag (`git fetch --tags`, plus `--unshallow` if the clone is
 shallow), run
 `node apps/docs/scripts/contributors.mjs` and commit `apps/docs/lib/release-contributors.json`
-in a small pull request. Until then the page simply has no such block. A new author needs a
-line in the script's `LOGINS` first.
+and `apps/docs/public/contributors` (the copy of each person's GitHub picture, which the script
+fetches; offline, the script keeps the copies from the last run) in a small pull request. Until
+then the page simply has no such block. A new author needs a line in the script's `LOGINS` first.
 
 The gate is the `npm` environment: the publish job waits until a required reviewer approves the
 deployment on GitHub. Before npm the release tests only what the smoke jobs test; nothing waits
