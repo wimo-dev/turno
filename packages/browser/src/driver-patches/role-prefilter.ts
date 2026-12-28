@@ -23,9 +23,12 @@ import { type DriverPatch, marker } from "./format.js";
  * the elements that a rule giving content can match (by the id, class or tag its selector ends
  * with). A rule it cannot follow (a cross-origin style sheet, nested rules, a selector without an
  * id, class or tag, content on an element itself, an animation of content) makes it look up every
- * element, as without the patch. Styles that a browser extension adds are not in any style sheet
- * the page lists: an extension that gives an element pseudo-element content can make a query with
- * that content in its name miss the element, which is why this setting is off by default.
+ * element, as without the patch. So does every element that can host a shadow tree, and every
+ * child of one: a closed shadow tree's style sheets cannot be read, and its :host and ::slotted()
+ * rules reach those elements. A style sheet that a browser extension adds on its own (not as a
+ * style element in the page) is in no list the page has: an extension that gives an element
+ * pseudo-element content that way can make a query with that content in its name miss the
+ * element, which is why this setting is off by default.
  *
  * The approach comes from Flashwright's roleSelectorEngine.ts, roleUtils.ts and pseudoContent.ts
  * (commit af826c536d4b4cb6447242da65164506e9d1acfd), written again for this version of the script.
@@ -155,6 +158,28 @@ const CONTENT_TAGS = [
   "UL",
   "VAR",
   "WBR",
+];
+
+/** The HTML elements that attachShadow() accepts, besides custom elements (the DOM standard's list). */
+const SHADOW_HOST_TAGS = [
+  "article",
+  "aside",
+  "blockquote",
+  "body",
+  "div",
+  "footer",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "header",
+  "main",
+  "nav",
+  "p",
+  "section",
+  "span",
 ];
 
 /** The tags whose own name the walk follows, from their content. */
@@ -502,12 +527,20 @@ function turnoBuildMatcher(root) {
   return matcher;
 }
 var turnoMatchers = new Map();
+var turnoShadowHostTags = new Set(${JSON.stringify(SHADOW_HOST_TAGS)});
+function turnoMayHostShadow(element) {
+  return element.namespaceURI === "http://www.w3.org/1999/xhtml" && (element.localName.includes("-") || element.hasAttribute("is") || turnoShadowHostTags.has(element.localName));
+}
 function turnoMayHaveContent(element) {
   if (!globalOptions.turnoUtilityWorld || globalOptions.browserNameForWorkarounds !== "chromium")
     return true;
   if (elementSafeTagName(element) === "Q" || element.hasAttribute("part") || element.hasAttribute("exportparts"))
     return true;
   if (element.hasAttribute("style") && (!element.style || element.style.getPropertyValue("content")))
+    return true;
+  // A closed shadow tree's style sheets are out of reach, and its :host and ::slotted() rules
+  // give content to its host and to the host's children: those take the full lookup.
+  if (turnoMayHostShadow(element) || (element.parentElement && turnoMayHostShadow(element.parentElement)))
     return true;
   const root = element.getRootNode();
   if (root.nodeType !== 9 && !(root.nodeType === 11 && root.host))
@@ -577,12 +610,14 @@ function turnoNameCharacters(target, includeHidden) {
     if (!includeHidden && (isElementIgnoredForAria(element) || isElementHiddenForAria(element)))
       return true;
     const tag = elementSafeTagName(element);
+    // aria-label only once the tag is known not to be a form control: inside a name, a control
+    // gives its value, and the full computation reads that before aria-label.
     const label = element.getAttribute("aria-label") || "";
-    if (trimFlatString(label)) {
-      characters += label;
-      return true;
-    }
     if (tag === "SVG" && element.namespaceURI === svg) {
+      if (trimFlatString(label)) {
+        characters += label;
+        return true;
+      }
       for (let child = element.firstElementChild; child; child = child.nextElementSibling) {
         if (elementSafeTagName(child) === "TITLE")
           return false;
@@ -595,6 +630,10 @@ function turnoNameCharacters(target, includeHidden) {
     if (element.namespaceURI !== html || tag.includes("-"))
       return false;
     if (tag === "IMG") {
+      if (trimFlatString(label)) {
+        characters += label;
+        return true;
+      }
       const role = getAriaRole(element) || "";
       if (role === "presentation" || role === "none")
         return content(element);
@@ -602,9 +641,13 @@ function turnoNameCharacters(target, includeHidden) {
       characters += trimFlatString(alt) ? alt : element.getAttribute("title") || "";
       return true;
     }
-    if (!turnoContentTags.has(tag) || element.hasAttribute("title"))
+    if (!turnoContentTags.has(tag))
       return false;
-    if (tag === "BUTTON" && element.labels && element.labels.length)
+    if (trimFlatString(label)) {
+      characters += label;
+      return true;
+    }
+    if (element.hasAttribute("title") || (tag === "BUTTON" && element.labels && element.labels.length))
       return false;
     return content(element);
   };

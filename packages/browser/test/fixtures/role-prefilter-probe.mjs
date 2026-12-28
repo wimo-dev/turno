@@ -1,7 +1,10 @@
 // Runs role queries on pages in a real Google Chrome and prints which elements each one finds, as
 // data-k numbers. With PROBE_PATCHED=1 the driver loads with the role-prefilter patch applied, the
 // way turno-browser's own entry points load it. Arguments: the package's dist folder and a JSON
-// file of { pages: [{ html, queries: [{ role, name?, regex?, flags?, exact?, includeHidden? }] }] }.
+// file of { pages: [{ html, queries: [{ role, name?, regex?, flags?, exact?, includeHidden? } or
+// { selector }] }] }. Each query is read twice: the elements it finds, and its count. Both run in
+// the utility world (evaluateAll() defaults to the isolated context), where the patch reads style
+// sheets.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -34,12 +37,18 @@ try {
     });
     const results = [];
     for (const q of queries) {
-      const options = {};
-      if (q.name !== undefined) options.name = q.regex ? new RegExp(q.name, q.flags ?? "") : q.name;
-      if (q.exact !== undefined) options.exact = q.exact;
-      if (q.includeHidden !== undefined) options.includeHidden = q.includeHidden;
-      const found = await page.getByRole(q.role, options).evaluateAll((els) => els.map((e) => e.getAttribute("data-k")));
-      results.push(found.join(","));
+      let locator;
+      if (q.selector !== undefined) {
+        locator = page.locator(q.selector);
+      } else {
+        const options = {};
+        if (q.name !== undefined) options.name = q.regex ? new RegExp(q.name, q.flags ?? "") : q.name;
+        if (q.exact !== undefined) options.exact = q.exact;
+        if (q.includeHidden !== undefined) options.includeHidden = q.includeHidden;
+        locator = page.getByRole(q.role, options);
+      }
+      const found = await locator.evaluateAll((els) => els.map((e) => e.getAttribute("data-k") ?? "?"));
+      results.push(`${found.join(",")}#${await locator.count()}`);
     }
     out.pages.push(results);
   }

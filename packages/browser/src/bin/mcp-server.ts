@@ -159,8 +159,9 @@ Driver patches (each off by default; doctor and show list the ones on):
                            role queries with a name (getByRole, role= selectors) skip the
                            elements whose names cannot match before computing those names;
                            also TURNO_BROWSER_ROLE_PREFILTER=on. Content that a browser
-                           extension adds before or after an element is not seen, so a query
-                           naming that content can miss the element. Only this server's
+                           extension adds before or after an element with a style sheet of
+                           its own is not seen, so a query naming that content can miss the
+                           element. Only this server's
                            driver is patched; a program that imports turno-browser runs it
                            as shipped
 

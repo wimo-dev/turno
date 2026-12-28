@@ -18,7 +18,11 @@ const probe = join(pkg, "test", "fixtures", "role-prefilter-probe.mjs");
 const reason = chromeUnavailable();
 
 type Query = {
-  role: string;
+  role?: string;
+  /** A role= selector, instead of role and the options. */
+  selector?: string;
+  /** Without the patch, this query finds at least one element: the case is not vacuous. */
+  finds?: boolean;
   name?: string;
   regex?: boolean;
   flags?: string;
@@ -250,6 +254,46 @@ const CASES = `
 </script>
 `;
 
+/**
+ * Names a walk could get wrong: a form control inside a name gives its value, not its aria-label;
+ * a closed shadow tree's :host and ::slotted() rules give content to its host and the host's
+ * children, from style sheets no page script can read.
+ */
+const REGRESSIONS = `
+<h2><input aria-label="Quantity" value="42"></h2>
+<h2>Total <input aria-label="Quantity" value="43"> items</h2>
+<h3><select aria-label="Pick"><option>Red</option><option selected>Blue</option></select></h3>
+<h4><meter aria-label="Level" value="7" min="0" max="10"></meter> level</h4>
+<button><textarea aria-label="Note">Typed</textarea></button>
+<h2 id="closed-host"></h2>
+<div id="closed-slots"><button>Go</button><a href="#">There</a></div>
+<p id="closed-p"><button>Inner</button></p>
+<script>
+  document.getElementById("closed-host").attachShadow({ mode: "closed" }).innerHTML =
+    '<style>:host::before { content: "Prefix" }</style><slot></slot>';
+  document.getElementById("closed-slots").attachShadow({ mode: "closed" }).innerHTML =
+    '<style>::slotted(button)::before { content: "Pre " } ::slotted(a)::after { content: " now" }</style><slot></slot>';
+  document.getElementById("closed-p").attachShadow({ mode: "closed" }).innerHTML =
+    '<style>:host::after { content: "Tail" } ::slotted(*)::before { content: "Slot " }</style><slot></slot>';
+</script>
+`;
+
+/** [role, name, whether it finds an element without the patch, where that is certain]. */
+const REGRESSION_QUERIES: Array<[string, string, boolean]> = [
+  ["heading", "42", true],
+  ["heading", "Total 43 items", true],
+  ["heading", "Blue", true],
+  ["heading", "7 level", true],
+  ["button", "Typed", true],
+  ["heading", "Prefix", true],
+  // Whether ::slotted() takes ::before and ::after depends on the Chrome release: compared only.
+  ["button", "Pre Go", false],
+  ["link", "There now", false],
+  ["button", "Slot Inner", false],
+  ["button", "Go", false],
+  ["button", "Inner", false],
+];
+
 const CASE_NAMES = [
   "Save",
   "save",
@@ -449,6 +493,21 @@ function pagesToProbe(): ProbePage[] {
       ),
     },
   ];
+  pages.push({
+    html: `<!doctype html>${REGRESSIONS}`,
+    queries: [
+      ...REGRESSION_QUERIES.flatMap(([role, name, finds]) => [
+        { role, name, finds },
+        { role, name, exact: true, finds },
+        { role, name, includeHidden: true, finds },
+        { selector: `role=${role}[name=${JSON.stringify(name)}]`, finds },
+        { selector: `role=${role}[name=${JSON.stringify(name)}][include-hidden=true]`, finds },
+      ]),
+      ...["Quantity", "Pick", "Level", "Note", "Red"].flatMap((name) =>
+        ["heading", "button"].map((role) => ({ role, name, includeHidden: true })),
+      ),
+    ],
+  });
   STYLES.forEach((style, i) => {
     pages.push(randomPage(1000 + i, style, false));
     pages.push(randomPage(2000 + i, style, i === 0));
@@ -480,10 +539,11 @@ describe.skipIf(reason !== undefined)(reason ? `role prefilter (skipped: ${reaso
       pages.forEach((page, p) => {
         page.queries.forEach((q, i) => {
           expect(patched.pages[p]![i], `page ${p}, query ${JSON.stringify(q)}`).toBe(plain.pages[p]![i]);
+          if (q.finds) expect(plain.pages[p]![i], `page ${p}, query ${JSON.stringify(q)}`).not.toMatch(/^#/);
         });
       });
       // Not a comparison of empty results: most pages find something for many of their queries.
-      const found = plain.pages.flat().filter((r) => r !== "").length;
+      const found = plain.pages.flat().filter((r) => !r.startsWith("#")).length;
       expect(found).toBeGreaterThan(plain.pages.flat().length / 4);
     } finally {
       rmSync(dir, { recursive: true, force: true });

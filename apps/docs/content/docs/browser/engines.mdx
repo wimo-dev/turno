@@ -102,10 +102,12 @@ once, the patch does not apply, the driver runs as shipped, the server prints on
 and doctor warns. A program that imports turno-browser as a library runs the driver as shipped.
 
 `role-prefilter` reads the page's style sheets to know which elements can get text from CSS
-before or after them, and computes a name only where it can match. A browser extension can add
-such text with styles of its own, which no style sheet of the page lists: a query whose name
-includes text an extension added can then miss the element. That is why it stays off until you
-turn it on.
+before or after them, and computes a name only where it can match. Elements that can hold a
+shadow tree (`div`, `span`, headings, custom elements and a few more) and their children always
+get the full lookup, since a closed shadow tree's style sheets cannot be read. A browser
+extension can add such text with a style sheet of its own, which the page does not list (a
+`<style>` element it puts in the page is listed): a query whose name includes text added that
+way can miss the element. That is why it stays off until you turn it on.
 
 ## Read mode (Lightpanda)
 

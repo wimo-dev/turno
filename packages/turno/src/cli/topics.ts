@@ -83,7 +83,7 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
       ],
       [
         "TURNO_BROWSER_ROLE_PREFILTER",
-        "on: role queries with a name skip the elements whose names cannot match before computing those names; content a browser extension adds before or after an element is not seen (default: off; turno-browser-mcp --role-prefilter wins)",
+        "on: role queries with a name skip the elements whose names cannot match before computing those names; content a browser extension adds before or after an element with a style sheet of its own is not seen (default: off; turno-browser-mcp --role-prefilter wins)",
       ],
       [
         "TURNO_BROWSER_PAGE_SCRIPTS",
