@@ -32,15 +32,18 @@ afterEach(async () => {
   sb.cleanup();
 });
 
-async function startServer(refusal?: string, verifyFlow?: LiveServerOptions["verifyFlow"]): Promise<LiveServer> {
+async function startServer(
+  refusal?: string,
+  options: Pick<LiveServerOptions, "compact" | "log" | "verifyFlow"> = {},
+): Promise<LiveServer> {
   const server = new LiveServer({
+    ...options,
     identity: { id: "work", env: sb.env },
     policy: resolveLive({ enabled: true, wait: "5s" }),
     guard: new VaultGuard(),
     redactor: new Redactor(),
     headless: true,
     viewRefusal: () => refusal,
-    ...(verifyFlow ? { verifyFlow } : {}),
   });
   servers.push(server);
   await server.start();
@@ -92,7 +95,7 @@ describe("the live view server", () => {
     const verification = new Promise<VerificationFinding[]>((resolve) => {
       finishVerification = resolve;
     });
-    const server = await startServer(undefined, () => verification);
+    const server = await startServer(undefined, { verifyFlow: () => verification });
     const url = "https://example.test/start";
     const page = {
       url: () => url,
@@ -122,6 +125,17 @@ describe("the live view server", () => {
     } finally {
       finishVerification([]);
     }
+  });
+
+  it.each([true, false])("controls the startup banner with compact=%s", async (compact) => {
+    let banners = 0;
+    await startServer(undefined, {
+      compact,
+      log: (line) => {
+        if (line.startsWith("live view on ")) banners++;
+      },
+    });
+    expect(banners).toBe(compact ? 0 : 1);
   });
 
   it("listens on 127.0.0.1 and a private socket, and live.json holds no secret", async () => {

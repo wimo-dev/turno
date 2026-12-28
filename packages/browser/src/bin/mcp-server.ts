@@ -45,6 +45,9 @@ Which browser: the identity's identity.json browser (chrome, edge, brave, chromi
 chrome-for-testing or a path; turno-browser set <id> --browser), else Google Chrome. The
 Playwright MCP flags --browser and --executable-path win over identity.json for this server.
 
+  --compact-output auto|on|off
+                           short plain text, auto in agent sessions
+                           (TURNO_BROWSER_COMPACT, default off)
   --identity <id>          use the identity's saved profile (every agent session at once, each
                            in its own tabs, unless the identity's "sharing" is "session" or it
                            attaches to your Chrome)
@@ -234,10 +237,6 @@ Examples:
   turno-browser-mcp --identity work --background --background-idle 30m
   turno-browser-mcp --identity work --virtual-display
   turno-browser-mcp --connect work --headless
-
-  --compact-output auto|on|off
-                           short plain text, auto in agent sessions
-                           (TURNO_BROWSER_COMPACT, default off)
 
 Every other flag is a Playwright MCP flag:
 `;
