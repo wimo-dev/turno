@@ -1,18 +1,18 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { requireSecretStore } from "turno-core/secrets";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BrowserFunctions as BrowserApi } from "../../src/api.js";
 import type { VaultInput } from "../../src/cli/context.js";
 import * as flowCmd from "../../src/cli/flows.js";
+import { identityDir, identityStateDir } from "../../src/ids.js";
+import { readCredential, vaultAdd, vaultSite, vaultTransferIn, vaultTransferOut } from "../../src/vault.js";
+import { type Sandbox, expectMode, sandbox } from "../helpers/sandbox.js";
 import { parseTotpSecret, totp } from "../../src/totp.js";
-import { vaultAdd } from "../../src/vault.js";
 import { flowSecretEnv } from "../helpers/flow-secret-store.js";
-import { identityStateDir } from "../../src/ids.js";
 import { memorySecretStore } from "../helpers/memory-secret-store.js";
-import { type Sandbox, sandbox } from "../helpers/sandbox.js";
 import { cli, ctx, fakeIo, real } from "./helpers.js";
-import { slashes } from "../helpers/programs.js";
+import { fakeProgram, slashes } from "../helpers/programs.js";
 
 /**
  * `record|flows|replay|traces`. The real turno-browser from the workspace runs
@@ -305,31 +305,110 @@ describe("turno-browser flows", () => {
     expect(calls).toEqual(["alpha", "alpha"]);
   });
 
-  it("runs again when referenced vault metadata or a nested flow changes", async () => {
-    const store = memorySecretStore();
-    const { suite, calls } = await suiteFixture();
-    const login = (url: string) =>
-      vaultAdd(
+  it.skipIf(process.platform === "win32")(
+    "runs again when referenced vault metadata or a nested flow changes",
+    async () => {
+      const env = suiteSecretEnv();
+      const { suite, calls } = await suiteFixture();
+      const login = (url: string) =>
+        vaultAdd("work", "mail", { urls: [url], username: "fixture", password: "suite-fixture-value" }, { env });
+      await login("https://example.test/login");
+      saveFlow("work", { ...FLOW, name: "parent", steps: [{ tool: "browser_replay", args: { flow: "alpha" } }] });
+      const args = ["parent", "--only-changed"];
+      expect(await suite(args, env)).toMatchObject({ code: "0", report: { passed: 1 } });
+      expect(await suite(args, env)).toMatchObject({ code: "0", report: { skipped: 1 } });
+      await login("https://other.test/login");
+      expect(await suite(args, env)).toMatchObject({ code: "0", report: { passed: 1 } });
+      saveFlow("work", { ...FLOW, name: "alpha", description: "Nested edit" });
+      expect(await suite(args, env)).toMatchObject({ code: "0", report: { passed: 1 } });
+      expect(calls).toEqual(["parent", "parent", "parent"]);
+      const record = readFileSync(join(identityStateDir("work", sb.env), "flow-runs", "parent.json"), "utf8");
+      expect(JSON.parse(record)).toEqual({ hash: expect.stringMatching(/^[a-f0-9]{64}$/), status: "passed" });
+      expect(record.includes("suite-fixture-value")).toBe(false);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "replays a vault transfer with a password change and the same metadata",
+    async () => {
+      const env = suiteSecretEnv();
+      let passes = true;
+      const { suite, calls } = await suiteFixture(() => passes);
+      const oldValue = "suite-original-fixture";
+      const newValue = "suite-replacement-fixture";
+      await vaultAdd(
         "work",
         "mail",
-        { urls: [url], username: "fixture", password: "suite-fixture-value" },
-        { env: sb.env, store },
+        { urls: ["https://example.test/login"], username: "fixture", password: oldValue },
+        { env },
       );
-    await login("https://example.test/login");
-    saveFlow("work", { ...FLOW, name: "parent", steps: [{ tool: "browser_replay", args: { flow: "alpha" } }] });
-    const args = ["parent", "--only-changed"];
+      const state = identityStateDir("work", env);
+      const key = join(dirname(state), "flow-runs.key");
+      expect(await suite(["alpha", "--detect-flaky"], env)).toMatchObject({ code: "0", report: { passed: 1 } });
+      expect(existsSync(key)).toBe(false);
+      expect(calls.splice(0)).toEqual(["alpha"]);
+      const args = ["alpha", "--only-changed"];
+      expect(await suite(args, env)).toMatchObject({ code: "0", report: { passed: 1 } });
+      const firstKey = readFileSync(key);
+      expect(await suite(args, env)).toMatchObject({ code: "0", report: { skipped: 1 } });
+
+      const metadata = vaultSite("work", "mail", env);
+      const { transfer } = await vaultTransferOut("work", { env });
+      transfer.sites.mail!.credential.password = newValue;
+      await vaultTransferIn("work", transfer, { env });
+      expect(vaultSite("work", "mail", env)).toEqual(metadata);
+      expect((await readCredential("work", "mail", { env })).password === newValue).toBe(true);
+
+      passes = false;
+      expect(await suite(args, env)).toMatchObject({ code: "1", report: { failed: 1, skipped: 0 } });
+      expect(calls).toEqual(["alpha", "alpha"]);
+      expectMode(key, 0o600);
+      expect(firstKey.length).toBe(32);
+      expect(firstKey.equals(readFileSync(key))).toBe(true);
+      const record = readFileSync(join(state, "flow-runs", "alpha.json"), "utf8");
+      expect(JSON.parse(record)).toEqual({ hash: expect.stringMatching(/^[a-f0-9]{64}$/), status: "failed" });
+      expect([oldValue, newValue].some((value) => record.includes(value))).toBe(false);
+    },
+  );
+
+  it("replays after an identity is renamed with its saved inputs and run state", async () => {
+    let passes = true;
+    const { suite, calls } = await suiteFixture(() => passes);
+    const args = ["alpha", "--only-changed"];
     expect(await suite(args)).toMatchObject({ code: "0", report: { passed: 1 } });
-    expect(await suite(args)).toMatchObject({ code: "0", report: { skipped: 1 } });
-    await login("https://other.test/login");
-    expect(await suite(args)).toMatchObject({ code: "0", report: { passed: 1 } });
-    saveFlow("work", { ...FLOW, name: "alpha", description: "Nested edit" });
-    expect(await suite(args)).toMatchObject({ code: "0", report: { passed: 1 } });
-    expect(calls).toEqual(["parent", "parent", "parent"]);
-    const record = readFileSync(join(identityStateDir("work", sb.env), "flow-runs", "parent.json"), "utf8");
-    expect(JSON.parse(record)).toEqual({ hash: expect.stringMatching(/^[a-f0-9]{64}$/), status: "passed" });
-    expect(record.includes("suite-fixture-value")).toBe(false);
+    renameSync(identityDir("work", sb.env), identityDir("renamed", sb.env));
+    renameSync(settingsFile("work"), settingsFile("renamed"));
+    renameSync(flowsFolder("work"), flowsFolder("renamed"));
+    renameSync(identityStateDir("work", sb.env), identityStateDir("renamed", sb.env));
+    expect(existsSync(join(identityStateDir("renamed", sb.env), "flow-runs", "alpha.json"))).toBe(true);
+    passes = false;
+    expect(await suite(args, {}, "renamed")).toMatchObject({ code: "1", report: { failed: 1, skipped: 0 } });
+    expect(calls).toEqual(["alpha", "alpha"]);
   });
 });
+
+function suiteSecretEnv(): NodeJS.ProcessEnv {
+  const helper = fakeProgram(
+    sb.home,
+    "suite-store",
+    `const fs = require("node:fs");
+const [op, key] = process.argv.slice(2);
+const path = process.env.SUITE_FIXTURE_FILE;
+const values = fs.existsSync(path) ? JSON.parse(fs.readFileSync(path, "utf8")) : {};
+if (op === "get") {
+  if (Object.hasOwn(values, key)) process.stdout.write(values[key]);
+} else {
+  if (op === "set") values[key] = fs.readFileSync(0, "utf8");
+  if (op === "remove") delete values[key];
+  fs.writeFileSync(path, JSON.stringify(values), { mode: 0o600 });
+}`,
+  );
+  return {
+    ...sb.env,
+    TURNO_SECRET_STORE: `command:${helper}`,
+    SUITE_FIXTURE_FILE: join(sb.home, "fixture-store.json"),
+  };
+}
 
 async function suiteFixture(passes = () => true) {
   const base = await real();
@@ -344,9 +423,9 @@ async function suiteFixture(passes = () => true) {
       return { ok, text: ok ? "Flow passed" : "A step failed" };
     },
   }).command;
-  const suite = async (args: string[] = [], env: NodeJS.ProcessEnv = {}) => {
+  const suite = async (args: string[] = [], env: NodeJS.ProcessEnv = {}, id = "work") => {
     const io = fakeIo({ ...sb.env, ...env });
-    const code = await run(command.run(["flows", "run", "--identity", "work", "--json", ...args], io));
+    const code = await run(command.run(["flows", "run", "--identity", id, "--json", ...args], io));
     return { code, report: io.lines.length ? JSON.parse(io.lines.join("\n")) : undefined };
   };
   return { suite, calls };

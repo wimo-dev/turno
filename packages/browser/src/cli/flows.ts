@@ -21,7 +21,7 @@ import type { BrowserFunctions } from "../api.js";
 import { playwrightFlow, suppliedFlowValues } from "../flow-playwright.js";
 import { readFlowExportStorage } from "../session-export.js";
 import { vaultSummary, vaultValues } from "../vault.js";
-import { type FlowRunStatus, flowRunHash, readFlowRun, recordFlowRun } from "../flow-runs.js";
+import { type FlowRunStatus, flowRunHasher, readFlowRun, recordFlowRun } from "../flow-runs.js";
 import type { Ctx } from "./context.js";
 import { describeRecord } from "./identity.js";
 import { terminalInput } from "./vault.js";
@@ -257,9 +257,10 @@ async function runSuite(c: Ctx, args: string[], io: Io): Promise<number> {
     }
   };
   const results: SuiteResult[] = [];
+  const hashFor = flowRunHasher(id, io.env, onlyChanged);
   let checkedHolder = false;
   for (const name of names) {
-    const hash = flowRunHash(id, name, io.env);
+    const hash = await hashFor(name);
     if (hash === undefined) return fail(`flow "${name}" was removed while selecting the suite`);
     if (onlyChanged) {
       const previous = readFlowRun(id, name, io.env);
@@ -274,8 +275,9 @@ async function runSuite(c: Ctx, args: string[], io: Io): Promise<number> {
       checkedHolder = true;
     }
     const first = await attempt(name);
-    const retry = !first.ok && detectFlaky && flowRunHash(id, name, io.env) === hash ? await attempt(name) : undefined;
-    const sameInput = flowRunHash(id, name, io.env) === hash;
+    const afterFirst = await hashFor(name);
+    const retry = !first.ok && detectFlaky && afterFirst === hash ? await attempt(name) : undefined;
+    const sameInput = (retry ? await hashFor(name) : afterFirst) === hash;
     const status = !sameInput ? "changed" : first.ok ? "passed" : retry?.ok ? "flaky" : "failed";
     const recorded = onlyChanged && status !== "changed";
     if (onlyChanged && status !== "changed") recordFlowRun(id, name, io.env, { hash, status });

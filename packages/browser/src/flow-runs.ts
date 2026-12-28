@@ -1,11 +1,12 @@
-import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
+import { linkSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { replaceFileSync } from "turno-core/paths";
+import { browserPaths, replaceFileSync } from "turno-core/paths";
+import { type SecretStore, requireSecretStore } from "turno-core/secrets";
 import { type FlowStep, assertFlowName, flowPath } from "./flows.js";
 import { identityStateDir } from "./ids.js";
 import { identitySettingsPath } from "./settings.js";
-import { VAULT_NAMES, vaultSite } from "./vault.js";
+import { VAULT_NAMES, vaultItem, vaultSite } from "./vault.js";
 
 export type FlowRunStatus = "passed" | "failed" | "flaky";
 
@@ -28,6 +29,50 @@ function readIfPresent(file: string): Buffer | undefined {
   }
 }
 
+/** Installs a complete private key, with the first writer winning when suites start together. */
+function flowRunsKey(env: NodeJS.ProcessEnv): Buffer {
+  const dir = browserPaths(env).identityStateDir;
+  const file = join(dir, "flow-runs.key");
+  let key = readIfPresent(file);
+  if (!key) {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const temporary = `${file}.${randomUUID()}.tmp`;
+    try {
+      writeFileSync(temporary, randomBytes(32), { mode: 0o600, flag: "wx", flush: true });
+      linkSync(temporary, file);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    } finally {
+      rmSync(temporary, { force: true });
+    }
+    key = readFileSync(file);
+  }
+  if (key.length !== 32 || (process.platform !== "win32" && (statSync(file).mode & 0o777) !== 0o600))
+    throw new Error("Flow run state needs a private key file with mode 600.");
+  return key;
+}
+
+/** Retry-only suites use a key in memory and leave no cache files. */
+export function flowRunHasher(id: string, env: NodeJS.ProcessEnv, persistent: boolean) {
+  let key: Buffer | undefined;
+  let store: SecretStore | undefined;
+  return (name: string) =>
+    flowRunHash(id, name, env, async (site) => {
+      key ??= persistent ? flowRunsKey(env) : randomBytes(32);
+      store ??= requireSecretStore(env);
+      const item = vaultItem(id, site);
+      let credential: string | undefined;
+      try {
+        credential = await store.get(item);
+      } catch {
+        throw new Error(`Could not read the vault entry "${site}" for this suite.`);
+      }
+      return createHmac("sha256", key)
+        .update(JSON.stringify([item, credential ?? null]))
+        .digest();
+    });
+}
+
 function savedSteps(input: Buffer): FlowStep[] {
   try {
     const data = JSON.parse(input.toString()) as { steps?: FlowStep[] } | null;
@@ -38,8 +83,13 @@ function savedSteps(input: Buffer): FlowStep[] {
   }
 }
 
-/** Hashes the flow, its inputs and the public index metadata of referenced vault sites. */
-export function flowRunHash(id: string, name: string, env: NodeJS.ProcessEnv): string | undefined {
+/** Binds the flow, its inputs and the keyed digests of referenced credentials to the effective identity. */
+async function flowRunHash(
+  id: string,
+  name: string,
+  env: NodeJS.ProcessEnv,
+  fingerprint: (site: string) => Promise<Buffer>,
+): Promise<string | undefined> {
   const flow = readIfPresent(flowPath(id, name, env));
   if (!flow) return undefined;
   const hash = createHash("sha256");
@@ -67,9 +117,14 @@ export function flowRunHash(id: string, name: string, env: NodeJS.ProcessEnv): s
       else add(undefined);
     }
   };
+  add(id);
   add(readIfPresent(identitySettingsPath(id, env)));
   visit(flow, 0);
-  for (const site of [...sites].sort()) add(JSON.stringify([site, vaultSite(id, site, env) ?? null]));
+  for (const site of [...sites].sort()) {
+    const entry = vaultSite(id, site, env);
+    add(JSON.stringify([site, entry ?? null]));
+    if (entry) add(await fingerprint(site));
+  }
   return hash.digest("hex");
 }
 
