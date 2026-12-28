@@ -9,6 +9,7 @@ import { logins, PeopleOrbs } from "./contributors";
 import { packageLabel, releaseDate } from "./data";
 import { Rhythm } from "./rhythm";
 import { releaseText } from "./text";
+import { openHyphens } from "@/components/docs/head-parts";
 
 /**
  * Every release page, newest first, from the pages' frontmatter and text: the latest version of each product as a feature card, the rhythm of releases, then
@@ -151,7 +152,7 @@ function LatestRelease({ page, notes, lang }: { page: ReleasePage; notes: Releas
         </Link>
         {notes.headline ? (
           <p lang={own} className="d-latest-head">
-            {notes.headline}
+            {openHyphens(notes.headline)}
           </p>
         ) : null}
         <p lang={own} className="d-latest-desc">

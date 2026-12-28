@@ -10,13 +10,14 @@
 }
 .title {
   margin: 0;
-  max-width: 12em;
-  font: 400 clamp(44px, 7cqw, 96px) / 1 var(--serif);
-  letter-spacing: -0.03em;
+  max-width: 15em;
+  font: 600 clamp(36px, 5.4cqw, 74px) / 1.02 var(--display);
+  letter-spacing: -0.05em;
   text-wrap: balance;
 }
 .title em {
   color: var(--at);
+  font-style: normal;
 }
 .actions {
   display: flex;
@@ -49,7 +50,8 @@
   padding: 0 10px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--page) 16%, transparent);
-  font: 500 12.5px/1 var(--sans);
+  font: 600 12.5px/1 var(--display);
+  letter-spacing: -0.02em;
 }
 .button {
   display: inline-flex;
@@ -58,7 +60,8 @@
   padding: 0 20px;
   border-radius: 999px;
   box-shadow: inset 0 0 0 1px var(--line);
-  font: 500 14px/1 var(--sans);
+  font: 600 14.5px/1 var(--display);
+  letter-spacing: -0.02em;
   text-decoration: none;
 }
 .legal {

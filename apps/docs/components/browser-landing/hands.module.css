@@ -15,12 +15,13 @@
 }
 .title {
   margin: 0;
-  font: 400 clamp(40px, 5.4cqw, 68px) / 1.02 var(--serif);
-  letter-spacing: -0.02em;
+  font: 600 clamp(32px, 4.2cqw, 52px) / 1.04 var(--display);
+  letter-spacing: -0.04em;
 }
 .title > em {
   display: inline-block;
   color: var(--at);
+  font-style: normal;
 }
 .lead {
   margin: 0;
@@ -58,8 +59,8 @@
 }
 .name {
   margin: 0;
-  font: 400 clamp(28px, 2.9cqw, 38px) / 1.06 var(--serif);
-  letter-spacing: -0.015em;
+  font: 600 clamp(23px, 2.3cqw, 30px) / 1.08 var(--display);
+  letter-spacing: -0.035em;
 }
 .name > span,
 .name > em {
@@ -67,6 +68,7 @@
 }
 .name > em {
   color: var(--at);
+  font-style: normal;
 }
 .body {
   margin: 0;
@@ -91,8 +93,8 @@
   gap: 4px;
 }
 .facts b {
-  font: 400 25px/1.05 var(--serif);
-  letter-spacing: -0.012em;
+  font: 600 20px/1.1 var(--display);
+  letter-spacing: -0.02em;
 }
 .facts span {
   color: var(--muted);
@@ -845,8 +847,8 @@
 }
 .article b {
   color: var(--at);
-  font: 400 36px/0.9 var(--serif);
-  letter-spacing: -0.02em;
+  font: 600 27px/0.95 var(--display);
+  letter-spacing: -0.04em;
 }
 
 @container (max-width: 760px) {

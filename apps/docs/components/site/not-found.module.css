@@ -1,6 +1,6 @@
 /*
  * The page for an address that holds nothing (not-found.tsx): the browser landing's language at a
- * smaller size. The drifting light behind, a mono label, the serif title with its phrase in the
+ * smaller size. The drifting light behind, a mono label, the display title with its phrase in the
  * accent, and the four places as glass cards; the two products wear their identity palettes.
  */
 
@@ -32,13 +32,14 @@
 .title {
   margin: 0;
   max-width: 14ch;
-  font: 400 clamp(44px, 6.4vw, 88px) / 1.02 var(--serif);
-  letter-spacing: -0.02em;
+  font: 600 clamp(36px, 5vw, 68px) / 1.04 var(--display);
+  letter-spacing: -0.05em;
   text-wrap: balance;
 }
 
 .title em {
   color: var(--at);
+  font-style: normal;
 }
 
 .lead {
@@ -94,8 +95,8 @@
 }
 
 .name {
-  font: 400 30px/1.05 var(--serif);
-  letter-spacing: -0.01em;
+  font: 600 24px/1.1 var(--display);
+  letter-spacing: -0.03em;
 }
 
 .text {

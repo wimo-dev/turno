@@ -1,13 +1,14 @@
 import type { Ref } from "react";
 
 /*
- * The wordmark: "turno" in the serif where the o is a globe, as in the launch film, with the
+ * The wordmark: "turno" in the display face where the o is a globe, as in the launch film, with the
  * product word after it ("turno browser"). Its size is the font size of its parent. This is the
  * still form, for the header and the footer; wordmark-motion.tsx animates the same markup.
  * Styles: app/brand.css (tb-wm).
  */
 
-const R = 45.4;
+/* The ring's radius: with its 15-unit stroke the globe fills the 100-unit box, as wide as the face's o. */
+const R = 42.5;
 
 /**
  * The visible meridians of a globe turned by phi radians: six meridians a sixth of a turn apart,
@@ -56,10 +57,10 @@ export function WordmarkParts({
       <span aria-hidden="true" className="tb-wm-o">
         <span className="tb-wm-og">o</span>
         <svg ref={globeRef} className="tb-wm-gg" viewBox="-50 -50 100 100" fill="none" stroke="currentColor" focusable="false">
-          <circle r={R} strokeWidth="9.2" />
-          <path d={`M-${R} 0H${R}`} strokeWidth="6.1" />
+          <circle r={R} strokeWidth="15" />
+          <path d={`M-${R} 0H${R}`} strokeWidth="8" />
           {STILL.map((d, i) => (
-            <path key={i} ref={meridianRefs?.[i]} d={d || undefined} strokeWidth="6.1" />
+            <path key={i} ref={meridianRefs?.[i]} d={d || undefined} strokeWidth="8" />
           ))}
         </svg>
       </span>

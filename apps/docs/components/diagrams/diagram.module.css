@@ -1,6 +1,6 @@
 /*
  * The docs diagrams, in one figure language:
- * a rounded frame on the window color with a serif title, boxes on the page color joined by
+ * a rounded frame on the window color with a display title, boxes on the page color joined by
  * connectors with a falling dot, arrows that turn downward when the columns stack, mono labels,
  * bars on one scale. Text never goes under 12 px. Each figure is a size
  * container, so a drawing reflows by the width it gets, not by the width of the window.
@@ -32,8 +32,8 @@
 .fk {
   margin: 0 0 20px;
   color: var(--ink);
-  font: 400 24px/1.1 var(--serif);
-  letter-spacing: -0.005em;
+  font: 600 19px/1.2 var(--display);
+  letter-spacing: -0.02em;
   text-wrap: balance;
 }
 .fn {
@@ -320,7 +320,8 @@
 }
 .pageTitle {
   color: var(--ink);
-  font: 400 22px/1 var(--serif);
+  font: 600 18px/1 var(--display);
+  letter-spacing: -0.02em;
 }
 .field {
   display: grid;
@@ -590,7 +591,8 @@
 .selfName {
   display: block;
   color: var(--ink);
-  font: 400 28px/1 var(--serif);
+  font: 600 22px/1 var(--display);
+  letter-spacing: -0.02em;
 }
 .selfNote {
   margin-top: 6px;

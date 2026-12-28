@@ -32,7 +32,8 @@
 }
 .tagline em {
   color: var(--ink);
-  font: italic 400 22px/1 var(--serif);
+  font: 600 17px/1 var(--display);
+  letter-spacing: -0.02em;
 }
 
 .top {
@@ -54,8 +55,8 @@
   padding: 0.04em 0 0.12em;
   color: var(--ink);
   text-align: center;
-  font: 400 clamp(56px, 15.8cqw, 236px) / 1 var(--serif);
-  letter-spacing: -0.045em;
+  font: 600 clamp(42px, 11.7cqw, 176px) / 1 var(--display);
+  letter-spacing: -0.055em;
   white-space: nowrap;
   opacity: 0.94;
   user-select: none;
@@ -64,7 +65,7 @@
   mask-image: linear-gradient(180deg, #000 28%, transparent 94%);
 }
 .wm :global(.tb-wm) {
-  letter-spacing: -0.045em;
+  letter-spacing: -0.055em;
 }
 
 .stage {
@@ -952,7 +953,8 @@
   padding: 0 10px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--page) 16%, transparent);
-  font: 500 12.5px/1 var(--sans);
+  font: 600 12.5px/1 var(--display);
+  letter-spacing: -0.02em;
 }
 .docs {
   display: inline-flex;
@@ -961,7 +963,8 @@
   padding: 0 20px;
   border-radius: 999px;
   box-shadow: inset 0 0 0 1px var(--line);
-  font: 500 14px/1 var(--sans);
+  font: 600 14.5px/1 var(--display);
+  letter-spacing: -0.02em;
   text-decoration: none;
 }
 .platforms {
@@ -1096,7 +1099,7 @@
     height: 404px;
   }
   .wm {
-    font-size: 19.4cqw;
+    font-size: 14.5cqw;
   }
   .stage {
     margin-top: 17cqw;

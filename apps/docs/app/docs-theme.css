@@ -1,6 +1,6 @@
 /*
- * The docs pages and their home: three columns on the page color under a drifting light, a serif
- * for titles, round shapes, soft shadows, the accent of the identity for where the reader is, and
+ * The docs pages and their home: three columns on the page color under a drifting light, a display
+ * face for titles, round shapes, soft shadows, the accent of the identity for where the reader is, and
  * a dark code block. Reading comes first: body text keeps its size, its line length and its
  * contrast, and every muted color reads at 4.5:1 or better on both themes.
  *
@@ -372,17 +372,20 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
   color: var(--ink);
 }
 
-/* The title in the serif, the last word in the accent. */
+/* The title in the display face, the last word in the accent. */
 .d-title {
   margin: 18px 0 0;
   color: var(--ink);
-  font: 400 clamp(42px, 7.6vw, 76px) / 1 var(--serif);
+  font: 600 clamp(34px, 5.6vw, 56px) / 1.04 var(--display);
+  /* A little looser than the display rule: at -0.045em the hyphen of a package name touches the o
+     before it. The hyphen itself gets its own air on top of this (tb-hy in app/brand.css). */
   letter-spacing: -0.03em;
   text-wrap: balance;
   overflow-wrap: break-word;
 }
 .d-title em {
   color: var(--at);
+  font-style: normal;
 }
 .d-lead {
   margin: 18px 0 0;
@@ -446,14 +449,14 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
   margin: 18px 0 0;
 }
 
-/* h2: the serif over a hairline across the column. */
+/* h2: the display face over a hairline across the column. */
 #nd-page .prose h2 {
   margin: 64px 0 0;
   padding-top: 28px;
   border-top: 1px solid var(--line);
   color: var(--ink);
-  font: 400 42px/1.05 var(--serif);
-  letter-spacing: -0.02em;
+  font: 600 32px/1.1 var(--display);
+  letter-spacing: -0.04em;
   text-wrap: balance;
 }
 #nd-page .prose > h2:first-child {
@@ -463,10 +466,10 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
   #nd-page .prose h2 {
     margin-top: 52px;
     padding-top: 22px;
-    font-size: 34px;
+    font-size: 26px;
   }
 }
-/* h3 and h4 stay in the sans: the serif is for the page's big steps. */
+/* h3 and h4 stay in the reading sans: the display face is for the page's big steps. */
 #nd-page .prose h3 {
   margin: 40px 0 0;
   color: var(--ink);
@@ -1073,7 +1076,7 @@ a.d-card:focus-visible {
   margin-top: 72px;
 }
 
-/* Previous and next: two cards with a mono label and the name in the serif. */
+/* Previous and next: two cards with a mono label and the name in the display face. */
 .d-pager {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1099,7 +1102,8 @@ a.d-card:focus-visible {
   font: 500 11.5px/1 var(--mono);
 }
 .d-pager-name {
-  font: 400 28px/1.1 var(--serif);
+  font: 600 22px/1.15 var(--display);
+  letter-spacing: -0.02em;
   overflow-wrap: break-word;
 }
 .d-pager-link:hover {
@@ -1117,7 +1121,7 @@ a.d-card:focus-visible {
     display: none;
   }
   .d-pager-name {
-    font-size: 24px;
+    font-size: 19px;
   }
 }
 
@@ -1185,12 +1189,12 @@ a.d-card:focus-visible {
   }
 }
 .d-head-home .d-title {
-  font-size: clamp(56px, 7.4vw, 118px);
-  letter-spacing: -0.045em;
+  /* Sized so that "turno-browser" stays on one line beside the orb, from 1280 px up. */
+  font-size: clamp(44px, 5.8vw, 88px);
 }
 /* A title of a sentence is set smaller than the name of an area. */
 .d-head-home .d-title[data-long] {
-  font-size: clamp(44px, 6.6vw, 84px);
+  font-size: clamp(36px, 5vw, 64px);
   letter-spacing: -0.035em;
 }
 .d-head-home .d-lead {
@@ -1207,13 +1211,13 @@ a.d-card:focus-visible {
   margin-top: 76px;
   padding-top: 0;
   border-top: 0;
-  font-size: 46px;
-  line-height: 1.04;
+  font-size: 36px;
+  line-height: 1.06;
 }
 @media (max-width: 767px) {
   #nd-page[data-home] .prose h2 {
     margin-top: 56px;
-    font-size: 36px;
+    font-size: 28px;
   }
 }
 /* Cards across the wide column: four in a row (.g4), six as two rows of three. */
@@ -1403,7 +1407,7 @@ a.d-card:focus-visible {
   color: var(--ink);
   font: 500 13px/1 var(--mono);
 }
-/* The version number: the serif at 264 px, fading out at its foot. */
+/* The version number in the display face, fading out at its foot. */
 .d-title.d-num {
   margin: 6px 0 0 -0.03em;
   font-size: min(264px, 34cqi);
@@ -1416,14 +1420,15 @@ a.d-card:focus-visible {
 }
 .d-rel-headline {
   margin: -6px 0 0;
-  max-width: 21em;
+  max-width: 27em;
   color: var(--ink);
-  font: 400 clamp(26px, 6cqi, 40px) / 1.12 var(--serif);
-  letter-spacing: -0.015em;
+  font: 600 clamp(22px, 4.6cqi, 31px) / 1.14 var(--display);
+  letter-spacing: -0.03em;
   text-wrap: balance;
 }
 .d-rel-headline em {
   color: var(--at);
+  font-style: normal;
 }
 .d-head-release .d-lead {
   margin-top: 6px;
@@ -1476,7 +1481,8 @@ a.d-card:focus-visible {
   transform: translateY(-2px);
 }
 .d-gt b {
-  font: 400 44px/1 var(--serif);
+  font: 600 32px/1 var(--display);
+  letter-spacing: -0.04em;
 }
 .d-gt span {
   color: var(--muted);
@@ -1561,7 +1567,7 @@ a.d-card:focus-visible {
   }
 }
 
-/* Highlights: each a card with the tag, the serif title, the body, the way to the docs. */
+/* Highlights: each a card with the tag, the display title, the body, the way to the docs. */
 #nd-page .d-hl {
   margin: 22px 0 0;
   padding: 24px 0 0;
@@ -1591,8 +1597,8 @@ a.d-card:focus-visible {
   padding: 0;
   border: 0;
   color: var(--ink);
-  font: 400 34px/1.08 var(--serif);
-  letter-spacing: -0.015em;
+  font: 600 26px/1.12 var(--display);
+  letter-spacing: -0.03em;
   text-wrap: balance;
 }
 .d-hl-body {
@@ -1673,7 +1679,7 @@ a.d-card:focus-visible {
     margin-inline: 18px;
   }
   #nd-page .prose .d-hl-title {
-    font-size: 27px;
+    font-size: 21px;
   }
   .d-hl-body {
     padding-inline: 18px;
@@ -1731,12 +1737,13 @@ a.d-card:focus-visible {
 .d-who-title {
   margin: 0;
   color: var(--ink);
-  font: 400 clamp(36px, 5vw, 54px) / 1.04 var(--serif);
-  letter-spacing: -0.02em;
+  font: 600 clamp(28px, 3.9vw, 42px) / 1.06 var(--display);
+  letter-spacing: -0.04em;
   scroll-margin-top: calc(var(--fd-docs-row-3, 64px) + 32px);
 }
 .d-who-title em {
   color: var(--at);
+  font-style: normal;
 }
 .d-who {
   position: relative;
@@ -1788,7 +1795,7 @@ a.d-card:focus-visible {
   border-radius: 50%;
   background: color-mix(in srgb, var(--a) 70%, #0a0620);
   color: #fff;
-  font: 400 calc(var(--tb-orb-size) * 0.4) / 1 var(--serif);
+  font: 600 calc(var(--tb-orb-size) * 0.36) / 1 var(--display);
 }
 .d-av .d-person-l {
   width: 74%;
@@ -1818,13 +1825,13 @@ a.d-card:focus-visible {
 }
 .d-who-login {
   color: var(--ink);
-  font: 400 28px/1 var(--serif);
-  letter-spacing: -0.015em;
+  font: 600 22px/1 var(--display);
+  letter-spacing: -0.02em;
   text-decoration: none;
   overflow-wrap: anywhere;
 }
 .d-who-people[data-single] .d-who-login {
-  font-size: 38px;
+  font-size: 30px;
 }
 .d-who-login:hover {
   color: var(--at);
@@ -1865,7 +1872,7 @@ a.d-card:focus-visible {
     --tb-orb-size: 76px !important;
   }
   .d-who-people[data-single] .d-who-login {
-    font-size: 30px;
+    font-size: 24px;
   }
 }
 
@@ -1938,8 +1945,8 @@ a.d-card:focus-visible {
 .d-latest-num {
   margin: 0 0 -0.11em -0.03em;
   color: var(--ink);
-  font: 400 min(196px, 38cqi) / 0.86 var(--serif);
-  letter-spacing: -0.05em;
+  font: 600 min(136px, 26cqi) / 0.9 var(--display);
+  letter-spacing: -0.055em;
   white-space: nowrap;
   -webkit-mask-image: linear-gradient(180deg, #000 30%, transparent 96%);
   mask-image: linear-gradient(180deg, #000 30%, transparent 96%);
@@ -1958,8 +1965,8 @@ a.d-card:focus-visible {
 }
 .d-latest-head {
   margin: 0;
-  font: 400 31px/1.14 var(--serif);
-  letter-spacing: -0.01em;
+  font: 600 24px/1.18 var(--display);
+  letter-spacing: -0.03em;
   text-wrap: balance;
 }
 .d-latest-desc {
@@ -1994,7 +2001,7 @@ a.d-card:focus-visible {
     border-top: 1px solid var(--line);
   }
   .d-latest-head {
-    font-size: 26px;
+    font-size: 20px;
   }
 }
 
@@ -2161,11 +2168,12 @@ a.d-card:focus-visible {
   padding: 0;
   border: 0;
   color: var(--ink);
-  font: 400 46px/1.04 var(--serif);
-  letter-spacing: -0.02em;
+  font: 600 36px/1.06 var(--display);
+  letter-spacing: -0.04em;
 }
 .d-rl-h em {
   color: var(--at);
+  font-style: normal;
 }
 .d-rl-filter {
   display: flex;
@@ -2174,7 +2182,7 @@ a.d-card:focus-visible {
 }
 @media (max-width: 767px) {
   #nd-page .prose .d-rl-h {
-    font-size: 36px;
+    font-size: 28px;
   }
 }
 /* The rows the filter leaves out. */
@@ -2282,11 +2290,11 @@ a.d-card:focus-visible {
 #nd-page .prose .d-rc-v {
   margin: 0;
   color: var(--ink);
-  font: 400 58px/0.95 var(--serif);
-  letter-spacing: -0.03em;
+  font: 600 40px/1 var(--display);
+  letter-spacing: -0.04em;
 }
 #nd-page .prose .d-row[data-k="patch"] .d-rc-v {
-  font-size: 40px;
+  font-size: 28px;
 }
 .d-rc-name {
   display: block;
@@ -2353,10 +2361,10 @@ a.d-card:focus-visible {
     border-radius: 18px;
   }
   #nd-page .prose .d-rc-v {
-    font-size: 44px;
+    font-size: 30px;
   }
   #nd-page .prose .d-row[data-k="patch"] .d-rc-v {
-    font-size: 32px;
+    font-size: 22px;
   }
   .d-rc-desc {
     font-size: 15px;

@@ -42,11 +42,11 @@
   align-items: center;
   gap: 10px;
   color: var(--ink);
-  font-size: 24px;
+  font-size: 20px;
   text-decoration: none;
 }
 .brand .wordmark {
-  letter-spacing: -0.01em;
+  letter-spacing: -0.035em;
 }
 
 /* The search: a black notch hanging from the top edge, between the two ends of the bar. */
@@ -206,7 +206,7 @@
     display: none;
   }
   .brand {
-    font-size: 22px;
+    font-size: 19px;
   }
   .notch {
     flex: none;

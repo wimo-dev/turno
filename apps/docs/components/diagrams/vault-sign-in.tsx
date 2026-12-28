@@ -1,5 +1,6 @@
 import s from "./diagram.module.css";
 import { DiagramFrame } from "./frame";
+import { openHyphens } from "@/components/docs/head-parts";
 
 /**
  * A vault sign-in in three columns (docs/browser/vault): the OS secret store, the sign-in page
@@ -49,7 +50,7 @@ export function VaultSignIn() {
             <span className={`tb-url ${s.url}`}>https://mail.example.com/login</span>
           </div>
           <div className={s.page}>
-            <span className={s.pageTitle}>sign-in page</span>
+            <span className={s.pageTitle}>{openHyphens("sign-in page")}</span>
             {FIELDS.map(([name, value, masked]) => (
               <div key={name} className={s.field}>
                 {name}

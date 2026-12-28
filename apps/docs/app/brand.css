@@ -27,6 +27,14 @@
   border: 0;
 }
 
+/* A hyphen inside a title, a heading or a list title (openHyphens in
+   components/docs/head-parts.tsx). The display face has no kerning for it, so at the tracking of
+   a title it sits 0.01em from the letter before it: this opens that to about 0.04em and leaves
+   the tracking of the letters alone. */
+.tb-hy {
+  margin-inline: 0.03em;
+}
+
 /* The identity orb ------------------------------------------------------------------------ */
 
 /* A lit sphere in the colors of the identity. Its size is --tb-orb-size; the shadows scale with
@@ -103,17 +111,19 @@
 
 /* The wordmark ---------------------------------------------------------------------------- */
 
-/* "turno" in the serif, where the o is a globe. Its size is the font size of its parent. */
+/* "turno" in the display face, where the o is a globe. Its size is the font size of its parent. */
 .tb-wm {
   display: inline-block;
-  font: 400 1em/1 var(--serif);
-  letter-spacing: -0.04em;
+  font: 600 1em/1 var(--display);
+  letter-spacing: -0.05em;
   white-space: nowrap;
 }
+/* The o's place: the advance of the face's o, with the globe over its outline (0.526em wide, on
+   the baseline, 0.85em under the top of a line of height 1). */
 .tb-wm-o {
   position: relative;
   display: inline-block;
-  width: 0.5em;
+  width: 0.576em;
   text-align: center;
 }
 .tb-wm-og {
@@ -123,10 +133,10 @@
 }
 .tb-wm-gg {
   position: absolute;
-  left: 0;
-  top: 0.3365em;
-  width: 0.5em;
-  height: 0.5em;
+  left: 0.025em;
+  top: 0.339em;
+  width: 0.526em;
+  height: 0.526em;
   overflow: visible;
   transform-origin: 50% 50%;
 }
@@ -308,7 +318,8 @@
   border-radius: 999px;
   box-shadow: inset 0 0 0 1px var(--line);
   color: var(--muted);
-  font: 500 13.5px/1 var(--sans);
+  font: 600 13.5px/1 var(--display);
+  letter-spacing: -0.02em;
   transition:
     background 0.25s,
     color 0.25s;

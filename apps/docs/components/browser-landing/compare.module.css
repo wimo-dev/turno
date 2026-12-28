@@ -19,8 +19,8 @@
 }
 .title {
   margin: 0;
-  font: 400 clamp(40px, 5.4cqw, 68px) / 1.02 var(--serif);
-  letter-spacing: -0.02em;
+  font: 600 clamp(32px, 4.2cqw, 52px) / 1.04 var(--display);
+  letter-spacing: -0.04em;
 }
 .title > span,
 .title > em {
@@ -28,6 +28,7 @@
 }
 .title > em {
   color: var(--at);
+  font-style: normal;
 }
 .lead {
   margin: 0;
@@ -193,7 +194,8 @@
   align-items: center;
   gap: 9px;
   color: var(--at);
-  font: 400 22px/1 var(--serif);
+  font: 600 18px/1 var(--display);
+  letter-spacing: -0.02em;
 }
 .coreMark {
   display: grid;
@@ -308,7 +310,8 @@
 }
 .own > th {
   color: var(--at);
-  font: 400 22px/1.1 var(--serif);
+  font: 600 18px/1.1 var(--display);
+  letter-spacing: -0.02em;
 }
 .own > td {
   color: var(--ink);

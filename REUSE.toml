@@ -19,7 +19,7 @@ SPDX-License-Identifier = "Apache-2.0 AND OFL-1.1 AND MIT AND CC-BY-4.0"
 [[annotations]]
 path = "apps/docs/app/og/_fonts/**"
 precedence = "override"
-SPDX-FileCopyrightText = "2022 The Instrument Serif Project Authors"
+SPDX-FileCopyrightText = "2023 The Host Grotesk Project Authors (https://github.com/Element-Type/HostGrotesk)"
 SPDX-License-Identifier = "OFL-1.1"
 
 [[annotations]]

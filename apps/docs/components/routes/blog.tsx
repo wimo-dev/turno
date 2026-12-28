@@ -22,8 +22,8 @@ import { type SourcePage, source } from "@/lib/source";
 /*
  * The blog's own pages: the site's header over the list of
  * posts, or over a post (its head and cover across the page, then the text beside a rail with
- * its contents and its number, then its end). The text reads in Geist, headings in Instrument
- * Serif. The content comes from content/blog through the same loader as the docs, so search,
+ * its contents and its number, then its end). The text reads in Geist, headings in Host
+ * Grotesk. The content comes from content/blog through the same loader as the docs, so search,
  * llms.txt and the Markdown copies keep the posts. Styles: app/blog.css and app/blog-figures.css.
  */
 

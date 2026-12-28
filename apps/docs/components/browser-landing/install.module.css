@@ -15,11 +15,12 @@
 }
 .title {
   margin: 0;
-  font: 400 clamp(40px, 5.4cqw, 68px) / 1.02 var(--serif);
-  letter-spacing: -0.02em;
+  font: 600 clamp(32px, 4.2cqw, 52px) / 1.04 var(--display);
+  letter-spacing: -0.04em;
 }
 .title em {
   color: var(--at);
+  font-style: normal;
 }
 .tabs {
   display: flex;
@@ -126,7 +127,8 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--a) 30%, transparent);
 }
 .promptTitle {
-  font: 400 26px/1.1 var(--serif);
+  font: 600 21px/1.15 var(--display);
+  letter-spacing: -0.02em;
 }
 .promptText {
   margin: 0;
@@ -142,5 +144,6 @@
   border-radius: 999px;
   background: var(--ink);
   color: var(--page);
-  font: 500 14px/1 var(--sans);
+  font: 600 14.5px/1 var(--display);
+  letter-spacing: -0.02em;
 }

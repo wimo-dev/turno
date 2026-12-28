@@ -22,8 +22,10 @@ import { Install } from "@/components/install";
 import { Highlight } from "@/components/releases/highlight";
 import { ReleaseList } from "@/components/releases/release-list";
 import { Upgrade } from "@/components/releases/upgrade";
+import { openHyphensIn } from "@/components/docs/head-parts";
 
 const MdxImage = defaultMdxComponents.img;
+const MdxH2 = defaultMdxComponents.h2;
 
 export function getMDXComponents(components?: MDXComponents) {
   return {
@@ -31,6 +33,9 @@ export function getMDXComponents(components?: MDXComponents) {
     // The site has a handful of images, so they load with the page: a lazy one stays blank in
     // print and in full-page captures until it is scrolled to.
     img: (props: ComponentProps<typeof MdxImage>) => <MdxImage {...props} loading="eager" />,
+    // A section heading is set in the display face: its hyphens get their air (openHyphensIn).
+    // The id, the link to it and the contents rail come from the source, so they stay the same.
+    h2: (props: ComponentProps<typeof MdxH2>) => <MdxH2 {...props}>{openHyphensIn(props.children)}</MdxH2>,
     // Fenced code: the dark block for commands and files, the light one
     // for what a command prints (components/docs/code-block.tsx).
     pre: DocsPre,

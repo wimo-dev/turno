@@ -11,6 +11,7 @@ import { Figure } from "./figure";
 import { PostHeading } from "./heading";
 import { PostList } from "./post-list";
 import { PostTable } from "./scroll-edges";
+import { openHyphensIn } from "@/components/docs/head-parts";
 
 // The site's image, narrowed to the <img> props a Markdown image has.
 const MdxImage = getMDXComponents().img as ComponentType<ComponentProps<"img">>;
@@ -51,7 +52,12 @@ function Paragraph({ children, ...props }: ComponentProps<"p">) {
 export function blogMDXComponents(page: SourcePage, lang: string) {
   return getMDXComponents({
     a: createRelativeLink(source, page),
-    h2: (props: ComponentProps<"h2">) => <PostHeading as="h2" {...props} />,
+    // The h2 is set in the display face, so its hyphens get their air; the h3 is in the sans.
+    h2: (props: ComponentProps<"h2">) => (
+      <PostHeading as="h2" {...props}>
+        {openHyphensIn(props.children)}
+      </PostHeading>
+    ),
     h3: (props: ComponentProps<"h3">) => <PostHeading as="h3" {...props} />,
     pre: PostCode,
     table: PostTable,

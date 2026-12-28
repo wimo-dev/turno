@@ -14,12 +14,13 @@
 }
 .title {
   margin: 0;
-  font: 400 clamp(40px, 5.4cqw, 68px) / 1.02 var(--serif);
-  letter-spacing: -0.02em;
+  font: 600 clamp(32px, 4.2cqw, 52px) / 1.04 var(--display);
+  letter-spacing: -0.04em;
 }
 .title em,
 .panelTitle em {
   color: var(--at);
+  font-style: normal;
 }
 .lead {
   margin: 0;
@@ -54,7 +55,8 @@
     0 24px 50px -30px var(--a);
 }
 .cardName {
-  font: 400 26px/1.05 var(--serif);
+  font: 600 21px/1.1 var(--display);
+  letter-spacing: -0.02em;
 }
 .cardProblem {
   color: var(--muted);
@@ -192,8 +194,8 @@
 }
 .panelTitle {
   margin: 0;
-  font: 400 clamp(32px, 3.6cqw, 48px) / 1.04 var(--serif);
-  letter-spacing: -0.015em;
+  font: 600 clamp(26px, 2.9cqw, 38px) / 1.06 var(--display);
+  letter-spacing: -0.04em;
 }
 .body {
   margin: 0;

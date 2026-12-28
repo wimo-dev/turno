@@ -7,7 +7,7 @@ import s from "./not-found.module.css";
 /*
  * The page for an address that holds nothing, in each language: app/(en)/not-found.tsx and
  * app/es/not-found.tsx catch a page's notFound() and, through the catch-all routes beside them,
- * every unmatched address under their language. Inside the site header and footer, a serif title
+ * every unmatched address under their language. Inside the site header and footer, a display title
  * with its phrase in the accent and four glass cards: turno browser's home page, its docs and the
  * blog, and the site of turno, the sibling tool.
  */

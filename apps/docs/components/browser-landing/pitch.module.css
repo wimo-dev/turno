@@ -16,8 +16,8 @@
   align-items: center;
   gap: 120px;
   margin: 0;
-  font: 400 clamp(38px, 6.2cqw, 84px) / 1.04 var(--serif);
-  letter-spacing: -0.025em;
+  font: 600 clamp(30px, 4.8cqw, 64px) / 1.06 var(--display);
+  letter-spacing: -0.045em;
 }
 .beat {
   display: flex;
@@ -34,6 +34,7 @@
 }
 em.line {
   color: var(--at);
+  font-style: normal;
 }
 .muted {
   color: var(--muted);

@@ -2,6 +2,7 @@ import { Orb } from "@/components/brand/orb";
 import { REPO } from "@/lib/layout.shared";
 import { type Contributor, contributorPicture, type ReleaseContributors } from "@/lib/releases";
 import { releaseText } from "./text";
+import { openHyphens } from "@/components/docs/head-parts";
 
 const GITHUB = "https://github.com";
 
@@ -87,7 +88,7 @@ export function ContributorsBlock({
               </a>
               <div className="d-who-id">
                 <a className="d-who-login" href={profileUrl(person.login)} aria-label={t.onGitHub(person.login)}>
-                  @{person.login}
+                  @{openHyphens(person.login)}
                 </a>
                 <div className="d-who-pills">
                   <span className="tb-pill tb-pill-a tb-pill-m">{t.commits(person.commits)}</span>

@@ -1,6 +1,7 @@
 import { Orb } from "@/components/brand/orb";
 import s from "./diagram.module.css";
 import { DiagramFrame } from "./frame";
+import { openHyphens } from "@/components/docs/head-parts";
 
 /**
  * Your machine as a boundary (docs/browser/what-leaves-your-machine): what never leaves stays
@@ -44,7 +45,7 @@ export function MachineBoundary() {
           <div className={s.row}>
             <Orb size={46} cursor={false} />
             <div>
-              <span className={s.selfName}>turno-browser</span>
+              <span className={s.selfName}>{openHyphens("turno-browser")}</span>
               <div className={s.selfNote}>no account, no server of its own and no telemetry</div>
             </div>
           </div>

@@ -25,21 +25,25 @@ const MOTIF: Record<Tag, "orb" | "box"> = {
 };
 
 /**
- * About how wide a stat is in Instrument Serif, in em: the cover sizes the number by it so a
+ * About how wide a stat is in Host Grotesk at 600, in em: the cover sizes the number by it so a
  * short one is large and a long one still fits (app/blog.css divides the cover's width by it).
  */
 function ems(value: string): number {
   let width = 0;
   for (const ch of value) {
-    if (/\d/.test(ch)) width += 0.5;
-    else if (ch === "." || ch === ",") width += 0.25;
-    else if (ch === " ") width += 0.3;
-    else if (ch === "%") width += 0.7;
-    else if (ch === "-" || ch === "+") width += 0.4;
-    else if (/[A-Z]/.test(ch)) width += 0.75;
-    else width += 0.5;
+    if (/\d/.test(ch)) width += 0.6;
+    else if (ch === "." || ch === ",") width += 0.18;
+    else if (ch === " ") width += 0.26;
+    else if (ch === "%") width += 0.81;
+    else if (ch === "-") width += 0.44;
+    else if ("+\u2212<>~".includes(ch)) width += 0.54;
+    else if (ch === "W") width += 0.96;
+    else if (ch === "M") width += 0.82;
+    else if (/[A-Z]/.test(ch)) width += 0.62;
+    else if (ch === "m" || ch === "w") width += 0.85;
+    else width += 0.52;
   }
-  return Math.max(1.5, Math.round(width * 100) / 100);
+  return Math.max(1.8, Math.round(width * 100) / 100);
 }
 
 /**

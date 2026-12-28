@@ -14,11 +14,12 @@
 }
 .title {
   margin: 0;
-  font: 400 clamp(40px, 5.4cqw, 68px) / 1.02 var(--serif);
-  letter-spacing: -0.02em;
+  font: 600 clamp(32px, 4.2cqw, 52px) / 1.04 var(--display);
+  letter-spacing: -0.04em;
 }
 .title em {
   color: var(--at);
+  font-style: normal;
 }
 .lead {
   margin: 0;
@@ -119,7 +120,8 @@
   font: 500 12.5px/1 var(--sans);
 }
 .liveName {
-  font: 400 19px/1 var(--serif);
+  font: 600 16px/1 var(--display);
+  letter-spacing: -0.02em;
 }
 .effects {
   display: inline-flex;
@@ -193,7 +195,8 @@
   gap: 6px 12px;
 }
 .formTitle {
-  font: 400 30px/1.05 var(--serif);
+  font: 600 24px/1.1 var(--display);
+  letter-spacing: -0.03em;
 }
 .formSub {
   color: var(--muted);
@@ -462,7 +465,8 @@
   gap: 9px;
 }
 .cardName {
-  font: 400 18px/1 var(--serif);
+  font: 600 15px/1 var(--display);
+  letter-spacing: -0.02em;
 }
 .start {
   align-self: flex-start;
@@ -558,10 +562,12 @@
 }
 .textTitle {
   margin: 0;
-  font: 400 30px/1.1 var(--serif);
+  font: 600 24px/1.12 var(--display);
+  letter-spacing: -0.03em;
 }
 .textTitle em {
   color: var(--at);
+  font-style: normal;
 }
 .textBody {
   margin: 0;

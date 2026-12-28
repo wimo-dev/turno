@@ -36,7 +36,8 @@
   background: linear-gradient(135deg, var(--a2), var(--a) 60%, var(--a3));
 }
 .formTitle {
-  font: 400 26px/1.1 var(--serif);
+  font: 600 21px/1.15 var(--display);
+  letter-spacing: -0.02em;
 }
 
 /* signed in: the repository */

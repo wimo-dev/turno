@@ -5,6 +5,7 @@ import { type PostPage, postPages } from "@/lib/blog";
 import { Cover } from "./cover";
 import { postPalette, TAG_ORDER, TAG_PALETTE, TagChip } from "./tags";
 import { blogText } from "./text";
+import { openHyphens } from "@/components/docs/head-parts";
 
 /**
  * Every post, newest first, from the posts' frontmatter: the latest
@@ -101,7 +102,7 @@ function Feature({ page, lang }: { page: PostPage; lang: string }) {
             {releaseDate(date, lang)}
           </time>
         </div>
-        <h2 className="b-feat-title">{title}</h2>
+        <h2 className="b-feat-title">{openHyphens(title)}</h2>
         {description ? <p className="b-feat-dek">{description}</p> : null}
         <div className="b-feat-foot">
           {measured ? (
@@ -138,7 +139,7 @@ export function PostCard({ page, lang, side = false }: { page: PostPage; lang: s
             </time>
           )}
         </div>
-        <h3 className="b-card-title">{title}</h3>
+        <h3 className="b-card-title">{openHyphens(title)}</h3>
         {description ? <p className="b-card-dek">{description}</p> : null}
       </div>
       <Cover page={page} kind={side ? "side" : "card"} />
@@ -156,7 +157,7 @@ function PostRow({ page, lang }: { page: PostPage; lang: string }) {
           {shortDate(date, lang)}
         </time>
         <span className="b-row-main">
-          <span className="b-row-title">{title}</span>
+          <span className="b-row-title">{openHyphens(title)}</span>
           <span className="b-row-tags">
             {tags.map((tag) => (
               <TagChip key={tag} tag={tag} />

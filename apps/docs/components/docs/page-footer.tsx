@@ -5,6 +5,7 @@ import type { FooterProps } from "fumadocs-ui/layouts/docs/page";
 import { useFooterItems } from "fumadocs-ui/utils/use-footer-items";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { openHyphensIn } from "@/components/docs/head-parts";
 
 const TEXT: Record<string, { previous: string; next: string; label: string }> = {
   en: { previous: "previous", next: "next", label: "Pages around this one" },
@@ -14,7 +15,7 @@ const TEXT: Record<string, { previous: string; next: string; label: string }> = 
 /**
  * The foot of a page: the previous and next pages inside the current area (useFooterItems reads
  * the sidebar of the area the page is in), as two cards with a mono label and the
- * name in the serif, or the items the page passes instead; then what the page passes as children
+ * name in the display face, or the items the page passes instead; then what the page passes as children
  * (the edit link of components/routes/docs-page.tsx).
  */
 export function PageFooter({ items, children }: FooterProps) {
@@ -36,7 +37,7 @@ export function PageFooter({ items, children }: FooterProps) {
               <span className="d-pager-dir">
                 <span aria-hidden>←</span> {t.previous}
               </span>
-              <span className="d-pager-name">{previous.name}</span>
+              <span className="d-pager-name">{openHyphensIn(previous.name)}</span>
             </Link>
           ) : (
             <span aria-hidden className="d-pager-empty" />
@@ -46,7 +47,7 @@ export function PageFooter({ items, children }: FooterProps) {
               <span className="d-pager-dir">
                 {t.next} <span aria-hidden>→</span>
               </span>
-              <span className="d-pager-name">{next.name}</span>
+              <span className="d-pager-name">{openHyphensIn(next.name)}</span>
             </Link>
           ) : (
             <span aria-hidden className="d-pager-empty" />

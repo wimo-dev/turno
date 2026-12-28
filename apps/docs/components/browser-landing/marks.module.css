@@ -36,5 +36,6 @@
 }
 .letters {
   color: #15141d;
-  font: 400 21px/1 var(--serif);
+  font: 600 17px/1 var(--display);
+  letter-spacing: -0.02em;
 }

@@ -7,11 +7,11 @@ import type { ReactNode } from "react";
  * The site's social card, 1200x630, made when the site is built: one for each post
  * (app/og/blog/[slug]/card.png) and one for the list of posts (app/og/blog/card.png). It is the
  * redesign in small, on the dark page (app/global.css, .dark): the washes of an identity palette
- * behind, the orb and the wordmark at the top, the title in Instrument Serif, a post's `stat`
+ * behind, the orb and the wordmark at the top, the title in Host Grotesk, a post's `stat`
  * large in the accent when it has one, and a line of small facts in mono at the foot. A post
  * takes the palette of its first tag (components/blog/tags.tsx); the list takes work's.
- * Fonts are files read at build time: Geist from the geist package, Instrument Serif from
- * app/og/_fonts (SIL Open Font License, its OFL.txt beside it).
+ * Fonts are files read at build time: Geist from the geist package, Host Grotesk (its 600 cut)
+ * from app/og/_fonts (SIL Open Font License, its OFL.txt beside it).
  */
 
 const PAGE = "#0b0b12";
@@ -34,7 +34,7 @@ export function cardPalette(className: string): CardPalette {
 }
 
 const GEIST = join(process.cwd(), "node_modules/geist/dist/fonts");
-const SERIF = join(process.cwd(), "app/og/_fonts/InstrumentSerif-Regular.ttf");
+const DISPLAY = join(process.cwd(), "app/og/_fonts/HostGrotesk-SemiBold.ttf");
 
 /** The orb of public/icon.svg, painted in a palette: a lit sphere with the agent's cursor. */
 export function CardOrb({ size, palette }: { size: number; palette: CardPalette }) {
@@ -72,17 +72,17 @@ export function CardOrb({ size, palette }: { size: number; palette: CardPalette 
   );
 }
 
-/** The wordmark: "turn" in the serif and the o as a globe, placed as app/brand.css places it (tb-wm). */
+/** The wordmark: "turn" in the display face and the o as a globe, placed as app/brand.css places it (tb-wm). */
 function CardWordmark({ size }: { size: number }) {
-  const r = 45.4;
+  const r = 42.5;
   return (
-    <div style={{ display: "flex", alignItems: "flex-start", fontFamily: "Instrument Serif", fontSize: size, lineHeight: 1, letterSpacing: "-0.04em", color: INK }}>
+    <div style={{ display: "flex", alignItems: "flex-start", fontFamily: "Host Grotesk", fontWeight: 600, fontSize: size, lineHeight: 1, letterSpacing: "-0.05em", color: INK }}>
       <span>turn</span>
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="-50 -50 100 100" width={size * 0.5} height={size * 0.5} fill="none" stroke={INK} style={{ marginTop: size * 0.3365 }}>
-        <circle r={r} strokeWidth="9.2" />
-        <path d={`M-${r} 0H${r}`} strokeWidth="6.1" />
-        <path d={`M0-${r}A${(r * 0.5).toFixed(2)} ${r} 0 0 1 0 ${r}`} strokeWidth="6.1" />
-        <path d={`M0-${r}A${(r * 0.5).toFixed(2)} ${r} 0 0 0 0 ${r}`} strokeWidth="6.1" />
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="-50 -50 100 100" width={size * 0.526} height={size * 0.526} fill="none" stroke={INK} style={{ marginTop: size * 0.339, marginLeft: size * 0.025 }}>
+        <circle r={r} strokeWidth="15" />
+        <path d={`M-${r} 0H${r}`} strokeWidth="8" />
+        <path d={`M0-${r}A${(r * 0.5).toFixed(2)} ${r} 0 0 1 0 ${r}`} strokeWidth="8" />
+        <path d={`M0-${r}A${(r * 0.5).toFixed(2)} ${r} 0 0 0 0 ${r}`} strokeWidth="8" />
       </svg>
     </div>
   );
@@ -102,11 +102,11 @@ export async function blogCard({
   foot: ReactNode;
   palette?: CardPalette;
 }) {
-  const [regular, mono, serif] = await Promise.all([readFile(join(GEIST, "geist-sans/Geist-Regular.ttf")), readFile(join(GEIST, "geist-mono/GeistMono-Regular.ttf")), readFile(SERIF)]);
+  const [regular, mono, display] = await Promise.all([readFile(join(GEIST, "geist-sans/Geist-Regular.ttf")), readFile(join(GEIST, "geist-mono/GeistMono-Regular.ttf")), readFile(DISPLAY)]);
   const p = PALETTES[palette];
-  // A long title steps down so it stays within three lines beside a stat.
-  const size = headline.length > 70 ? 62 : headline.length > 40 ? 74 : 88;
-  const statSize = stat ? (stat.value.length > 6 ? 96 : stat.value.length > 4 ? 120 : 150) : 0;
+  // A long title steps down in size.
+  const size = headline.length > 70 ? 50 : headline.length > 40 ? 60 : 72;
+  const statSize = stat ? (stat.value.length > 6 ? 70 : stat.value.length > 4 ? 88 : 112) : 0;
 
   return new ImageResponse(
     <div style={{ width: "100%", height: "100%", display: "flex", position: "relative", background: PAGE, color: INK, fontFamily: "Geist" }}>
@@ -120,10 +120,13 @@ export async function blogCard({
           <div style={{ display: "flex", marginLeft: 8, padding: "8px 16px", borderRadius: 999, background: "rgba(242, 240, 250, 0.07)", fontFamily: "Geist Mono", fontSize: 22, color: MUTED }}>{kicker}</div>
         </div>
         <div style={{ display: "flex", gap: 56, alignItems: "flex-end" }}>
-          <div style={{ display: "flex", flexGrow: 1, flexBasis: 0, fontFamily: "Instrument Serif", fontSize: size, lineHeight: 1.04, letterSpacing: "-0.02em", textWrap: "balance" }}>{headline}</div>
+          {/* The tracking stops at -0.02em: the face has no kerning for a hyphen, and this renderer
+              lays a span out as a box of its own, so the hyphen of a package name cannot get the
+              margin it has on the site (tb-hy in app/brand.css). */}
+          <div style={{ display: "flex", flexGrow: 1, flexBasis: 0, fontFamily: "Host Grotesk", fontWeight: 600, fontSize: size, lineHeight: 1.04, letterSpacing: "-0.02em", textWrap: "balance" }}>{headline}</div>
           {stat ? (
             <div style={{ display: "flex", flexDirection: "column", width: 330 }}>
-              <div style={{ display: "flex", fontFamily: "Instrument Serif", fontSize: statSize, whiteSpace: "nowrap", lineHeight: 0.9, letterSpacing: "-0.03em", color: p.at }}>{stat.value}</div>
+              <div style={{ display: "flex", fontFamily: "Host Grotesk", fontWeight: 600, fontSize: statSize, whiteSpace: "nowrap", lineHeight: 0.9, letterSpacing: "-0.05em", color: p.at }}>{stat.value}</div>
               <div style={{ display: "flex", marginTop: 14, fontSize: 22, lineHeight: 1.3, color: MUTED }}>{stat.label}</div>
             </div>
           ) : null}
@@ -137,7 +140,7 @@ export async function blogCard({
       fonts: [
         { name: "Geist", data: regular, weight: 400, style: "normal" },
         { name: "Geist Mono", data: mono, weight: 400, style: "normal" },
-        { name: "Instrument Serif", data: serif, weight: 400, style: "normal" },
+        { name: "Host Grotesk", data: display, weight: 600, style: "normal" },
       ],
     },
   );

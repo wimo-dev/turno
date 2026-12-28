@@ -8,7 +8,7 @@ import type { ChapterId, MomentId } from "./data";
  * types of this file.
  */
 
-/** A heading or line with one part set apart (italic in the accent, or muted). */
+/** A heading or line with one part set apart (in the accent, or muted). */
 export interface Marked {
   before: string;
   em: string;
