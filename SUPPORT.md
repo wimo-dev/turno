@@ -8,3 +8,5 @@
 
 turno is maintained by one person in their spare time. There is no paid support and no
 response-time promise outside security reports.
+
+Maintainers read new issues and pull requests and answer the ones they can act on.

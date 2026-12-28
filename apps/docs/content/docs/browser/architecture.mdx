@@ -1,0 +1,37 @@
+---
+title: "Architecture"
+description: "The turno packages, the path from an MCP call to Chrome, and the files behind an identity."
+---
+
+## Packages
+
+| Package | What it owns | Source |
+| --- | --- | --- |
+| `turno-core` | Shared path resolution, process helpers and access to the system credential store. | `packages/core/src/paths.ts`, `packages/core/src/process.ts`, `packages/core/src/secrets.ts` |
+| `turno-browser` | The browser CLI and MCP server, browser engines, identities and tools for working with pages. | `packages/browser/src/cli/main.ts`, `packages/browser/src/bin/mcp-server.ts`, `packages/browser/src/engine.ts` |
+| `turno-cli` | The `turno` command, agent profiles and account setup, the status line, and the optional `mcpd` gateway that routes MCP calls to configured servers. | `packages/turno/src/cli/main.ts`, `packages/turno/src/mcpd/gateway.ts` |
+| `turno-fonts` | The font files and checksums used by `turno ui install` for the status line. | `packages/fonts/index.js`, `packages/turno/src/ui/fonts.ts` |
+
+## From a tool call to the page
+
+```text
+MCP client → stdio server → tool host → engine → Chrome tab
+MCP client → stdio relay → background server → tool host → engine → Chrome tab
+turno-browser do ────────→ background server → tool host → engine → Chrome tab
+```
+
+The direct MCP server receives calls over stdio. With `--connect <id>`, the stdio process relays the calls to the identity's background server. The `turno-browser do` command also uses that background server. The background server runs as `turno-browser-mcp --background` and serves sessions over a local socket or a token-authenticated loopback connection. Windows beta uses a named pipe in place of a Unix socket. Sessions reaching the same background server share its browser. See `packages/browser/src/bin/mcp-server.ts`, `packages/browser/src/connect.ts`, `packages/browser/src/client.ts` and `packages/browser/src/background.ts`.
+
+The host handles the MCP tool request, applies the configured identity policy, and selects the session's tab. When a tool first needs a browser, the host asks the engine for a context. The default engine launches a separate Chrome process with the identity's persistent profile. In attach mode the engine connects to a running Chrome and uses a tab opened for the agent. A page action such as `browser_navigate` drives the tab through the browser automation layer. The host sends the tool result back through the same MCP connection. See `packages/browser/src/host.ts`, `packages/browser/src/engine.ts` and `packages/browser/src/engine-attach.ts`.
+
+## Identity files
+
+On macOS and Linux, the default data root is `~/.local/share/turno` and the default state root is `~/.local/state/turno`. On Windows beta they are `%LOCALAPPDATA%\turno\data` and `%LOCALAPPDATA%\turno\state`. The roots respect `TURNO_DATA_DIR` and `TURNO_STATE_DIR` first, then `XDG_DATA_HOME` and `XDG_STATE_HOME` with `turno` appended. See `packages/core/src/paths.ts`.
+
+| Path | Contents | Source |
+| --- | --- | --- |
+| `<data>/browser/identities/<id>/` | The Chrome user data directory for an identity, including its cookies and site storage. | `packages/browser/src/ids.ts` |
+| `<data>/browser/identities/<id>.json` | The identity's settings. | `packages/browser/src/settings.ts` |
+| `<data>/browser/identities/<id>.vault.json` | The vault's site index. Credentials live in the system credential store. | `packages/browser/src/vault.ts` |
+| `<data>/browser/flows/<id>/` | Saved flows for the identity. | `packages/browser/src/flows.ts` |
+| `<state>/browser/identities/<id>/` | Runtime state outside the profile, including the background server's `server.json`, session health and reputation records. | `packages/browser/src/ids.ts`, `packages/browser/src/background.ts`, `packages/browser/src/health.ts`, `packages/browser/src/reputation.ts` |

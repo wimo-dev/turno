@@ -4,6 +4,8 @@ Thanks for helping. turno is maintained by one person, so the process below exis
 review time for the changes that matter. Read [GOVERNANCE.md](GOVERNANCE.md) for how decisions
 are made and [AI_POLICY.md](AI_POLICY.md) if you use AI tools.
 
+Maintainers read new issues and pull requests and answer the ones they can act on.
+
 ## What is welcome
 
 - **Bug reports** with the issue form: version, OS, Node, which package, which agent.
