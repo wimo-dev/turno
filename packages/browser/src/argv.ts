@@ -346,8 +346,13 @@ function withoutDriverSettings(args: string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
-    if (DRIVER_PATCH_SETTINGS.includes(arg)) i++;
-    else if (!DRIVER_PATCH_SETTINGS.some((s) => arg.startsWith(`${s}=`))) out.push(arg);
+    const setting = DRIVER_PATCH_SETTINGS.find((s) => arg === s || arg.startsWith(`${s}=`));
+    if (!setting) {
+      out.push(arg);
+      continue;
+    }
+    const value = arg === setting ? args[++i] : arg.slice(setting.length + 1);
+    if (value !== "on" && value !== "off") throw new Error(`${setting} takes on or off`);
   }
   return out;
 }

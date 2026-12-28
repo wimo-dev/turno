@@ -30,8 +30,8 @@ if (script) {
 } else if (head === "mcp") {
   await run(fileURLToPath(new URL("dist/bin/mcp.js", pkg)), rest);
 } else {
-  const { main } = await import(new URL("dist/cli/main.js", pkg).href);
-  process.exitCode = await main(process.argv.slice(2));
+  const { startCli } = await import(new URL("dist/cli/main.js", pkg).href);
+  process.exitCode = await startCli(process.argv.slice(2));
 }
 
 /**

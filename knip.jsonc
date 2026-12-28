@@ -24,7 +24,9 @@
       "entry": ["src/index.ts", "src/page.ts", "src/challenge.ts", "src/engine-api.ts", "src/bin/mcp.ts", "src/cli/main.ts", "src/snapshot-compact.ts", "test/**/*.test.ts"],
       "project": ["src/**/*.ts", "test/**/*.ts"],
       // The camoufox engine loads the user's own playwright-core at run time; never a dependency.
-      "ignoreDependencies": ["playwright-core"]
+      "ignoreDependencies": ["playwright-core"],
+      // The optional process guard sets the Linux core limit through the system command.
+      "ignoreBinaries": ["prlimit"]
     },
     "packages/core": {
       "entry": ["src/index.ts", "src/paths.ts", "src/secrets.ts", "src/process.ts", "src/memory.ts", "src/cli/*.ts", "test/**/*.test.ts"],

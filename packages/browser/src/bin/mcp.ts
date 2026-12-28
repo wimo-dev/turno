@@ -17,6 +17,8 @@ process.argv.splice(2, process.argv.length - 2, ...taken.rest);
 // reason when it does not. Only the ones that apply are hooked.
 const enabled = enabledDriverPatches(process.env);
 if (enabled.length) {
+  const { limitServerCoreDumps } = await import("../driver-patches/orphan-guard.js");
+  limitServerCoreDumps(process.env);
   const { driverPatchesAtStart } = await import("../driver-patches/report.js");
   installDriverHook(driverPatchesAtStart(enabled, "turno-browser-mcp"));
 }

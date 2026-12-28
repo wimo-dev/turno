@@ -63,6 +63,10 @@ export const MACOS_PATHS = [
   { path: "packages/browser/test/helpers/chrome.ts", why: "where the browser tests find Chrome on each platform" },
   { path: "packages/turno/test/browser-do-chrome.test.ts", why: "its own table of where Chrome is on each platform" },
   // Launchers.
+  {
+    path: "packages/browser/src/driver-patches/orphan-guard.ts",
+    why: "starts a watchdog in Chrome's macOS process group",
+  },
   { path: "packages/turno/src/cli/commands/open.ts", why: "opens a Chrome profile with open -a on macOS" },
   { path: "packages/turno/src/cli/launchers.ts", why: "the turno-open launcher: open on macOS, xdg-open on Linux" },
   { path: "packages/browser/src/cli/app-window.ts", why: "app windows through open -n -b <bundle>" },

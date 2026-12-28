@@ -95,6 +95,7 @@ export function renderHelp(io: Io, cli: BrowserCli): string[] {
       ["--json", "machine output, on commands that read (--json=fields lists the fields)"],
       ["--dry-run", "say what a command that writes would do, and do nothing"],
       ["--no-input", "never ask a question (also TURNO_NO_INPUT=1)"],
+      ["--orphan-guard on|off", "clean up Chrome if this process dies (also TURNO_BROWSER_ORPHAN_GUARD=on)"],
       ["--color auto|always|never", "colors in the output (also NO_COLOR, TURNO_COLOR)"],
       ["--version", `the ${PROGRAM} version`],
     ]),
@@ -293,17 +294,32 @@ function isEntry(): boolean {
   }
 }
 
-if (isEntry()) {
+export async function startCli(args: string[]): Promise<number> {
   // Before the first command module loads, so it and everything it imports come from the cache.
   enableCompileCache();
-  // A driver patch is on only through its TURNO_BROWSER_* variable here; the hook loads only then,
-  // so a command that never starts a browser does not pay for it.
-  if (Object.entries(process.env).some(([name, value]) => name.startsWith("TURNO_BROWSER_") && value === "on")) {
-    const { enabledDriverPatches, installDriverHook } = await import("../driver-patches/hook.js");
+  const separator = args.indexOf("--");
+  const ownArgs = separator < 0 ? args : args.slice(0, separator);
+  if (
+    ownArgs.some((arg) => arg === "--orphan-guard" || arg.startsWith("--orphan-guard=")) ||
+    Object.entries(process.env).some(([name, value]) => name.startsWith("TURNO_BROWSER_") && value === "on")
+  ) {
+    const { enabledDriverPatches, installDriverHook, takeDriverArgs } = await import("../driver-patches/hook.js");
+    const { limitServerCoreDumps, orphanGuardPatch } = await import("../driver-patches/orphan-guard.js");
+    const taken = takeDriverArgs(ownArgs, process.env, [orphanGuardPatch]);
+    if (taken.problems.length) {
+      process.stderr.write(`${PROGRAM}: ${taken.problems.join("\n")}\n`);
+      return Exit.usage;
+    }
+    args = separator < 0 ? taken.rest : [...taken.rest, ...args.slice(separator)];
+    limitServerCoreDumps(process.env);
     const { driverPatchesAtStart } = await import("../driver-patches/report.js");
     installDriverHook(driverPatchesAtStart(enabledDriverPatches(process.env), PROGRAM));
   }
-  main(process.argv.slice(2)).then(
+  return main(args);
+}
+
+if (isEntry()) {
+  startCli(process.argv.slice(2)).then(
     (code) => {
       process.exitCode = code;
     },

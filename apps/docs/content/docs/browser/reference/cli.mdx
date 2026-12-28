@@ -104,6 +104,8 @@ Flags of every command
   --dry-run                  say what a command that writes would do, and do
                              nothing
   --no-input                 never ask a question (also TURNO_NO_INPUT=1)
+  --orphan-guard on|off      clean up Chrome if this process dies (also
+                             TURNO_BROWSER_ORPHAN_GUARD=on)
   --color auto|always|never  colors in the output (also NO_COLOR, TURNO_COLOR)
   --version                  the turno-browser version
 
@@ -1409,6 +1411,12 @@ Input (wins over the identity's identity.json):
                            the edge light and a notch, drawn the same way.
                            fast: nothing drawn
   --cursor <auto|on|off>   deprecated: use --presence (on is visual, off is fast, auto is auto)
+
+Process lifetime:
+  --orphan-guard <on|off>  clean up launched Chrome if the server dies (Linux and macOS),
+                           and limit core dumps for Chrome on both and the server on Linux.
+                           Off by default. Also TURNO_BROWSER_ORPHAN_GUARD=on. Linux needs
+                           prlimit. Windows beta uses the existing process cleanup.
 
 Results:
   --verify-flows <on|off>  on: check read-only steps once when a named or taught flow is
