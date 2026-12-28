@@ -4,14 +4,14 @@
   "description": "Shared building blocks of turno-cli and turno-browser: XDG paths, the OS secret store (macOS Keychain, Linux Secret Service, Windows DPAPI), process helpers and the command line toolkit.",
   "license": "Apache-2.0",
   "author": "William Frank Monroy Mamani (https://github.com/william-monroy)",
-  "homepage": "https://turno-cli.wimo.dev",
+  "homepage": "https://github.com/wimo-dev/turno-browser",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/wimo-dev/turno.git",
+    "url": "git+https://github.com/wimo-dev/turno-browser.git",
     "directory": "packages/core"
   },
   "bugs": {
-    "url": "https://github.com/wimo-dev/turno/issues"
+    "url": "https://github.com/wimo-dev/turno-browser/issues"
   },
   "type": "module",
   "engines": {

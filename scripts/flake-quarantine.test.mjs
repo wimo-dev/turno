@@ -111,12 +111,12 @@ test("only bot markers count and a failed history read prevents posting", () => 
     if (args.includes("--paginate")) return JSON.stringify([comments, []]);
     posts.push(args.at(-1));
   };
-  postWarnings([warning, warning], gh);
+  postWarnings([warning, warning], gh, "wimo-dev/turno");
   assert.equal(posts[0].split("<!-- quarantine:").length, 2);
   const key = Buffer.from(JSON.stringify([entry.file, entry.name, warning.expiry])).toString("base64url");
   assert.ok(posts[0].includes(`<!-- quarantine:${key} -->`));
   comments.push({ user: { login: "alice" }, body: posts[0] });
-  postWarnings([warning], gh);
+  postWarnings([warning], gh, "wimo-dev/turno");
   assert.equal(posts.length, 2);
   comments.push({ user: { login: "github-actions[bot]" }, body: posts[0] });
   const next = [
@@ -124,20 +124,44 @@ test("only bot markers count and a failed history read prevents posting", () => 
     { ...warning, name: "second" },
     { ...warning, name: "third" },
   ];
-  postWarnings(next, gh);
+  postWarnings(next, gh, "wimo-dev/turno");
   assert.ok(!posts[2].includes(entry.name));
   assert.match(posts[2], /second.*third/s);
   comments.push({ user: comments[1].user, body: posts[2] });
-  postWarnings(next, gh);
+  postWarnings(next, gh, "wimo-dev/turno");
   assert.equal(posts.length, 3);
   let calls = 0;
   assert.throws(
     () =>
-      postWarnings(next, () => {
-        calls++;
-        throw new Error("read failed");
-      }),
+      postWarnings(
+        next,
+        () => {
+          calls++;
+          throw new Error("read failed");
+        },
+        "wimo-dev/turno",
+      ),
     /read failed/,
   );
   assert.equal(calls, 1);
+});
+
+test("quarantine links and warning destinations support both repository names", () => {
+  assert.throws(() => postWarnings([warning], null, "other/turno"), /Unexpected quarantine repository/);
+  for (const repo of ["wimo-dev/turno", "wimo-dev/turno-browser"]) {
+    const base = `https://github.com/${repo}`;
+    const item = { ...entry, tracking: `${base}/issues/1`, pr: `${base}/pull/2` };
+    assert.deepEqual(quarantineProblems([item], on("2026-12-20")), []);
+    const calls = [];
+    postWarnings(
+      [warning],
+      (args) => {
+        calls.push(args);
+        return "[]";
+      },
+      repo,
+    );
+    assert.equal(calls.length, 2);
+    for (const args of calls) assert.ok(args.includes(`repos/${repo}/issues/665/comments`));
+  }
 });

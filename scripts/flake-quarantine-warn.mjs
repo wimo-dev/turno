@@ -2,9 +2,11 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const endpoint = "repos/wimo-dev/turno/issues/665/comments";
-
-export function postWarnings(entries, gh) {
+export function postWarnings(entries, gh, repo) {
+  if (repo !== "wimo-dev/turno" && repo !== "wimo-dev/turno-browser") {
+    throw new Error("Unexpected quarantine repository");
+  }
+  const endpoint = `repos/${repo}/issues/665/comments`;
   if (!entries.length) return;
   const pages = JSON.parse(gh(["api", "--paginate", "--slurp", endpoint]));
   const history = pages
@@ -28,5 +30,9 @@ export function postWarnings(entries, gh) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  postWarnings(JSON.parse(readFileSync(0, "utf8")), (args) => execFileSync("gh", args, { encoding: "utf8" }));
+  postWarnings(
+    JSON.parse(readFileSync(0, "utf8")),
+    (args) => execFileSync("gh", args, { encoding: "utf8" }),
+    process.env.GITHUB_REPOSITORY,
+  );
 }

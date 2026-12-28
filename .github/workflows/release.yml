@@ -21,7 +21,8 @@ name: release
 #   publish  downloads the tarballs, attests them and publishes with npm trusted publishing.
 #            No checkout, no install, no cache, runs in the protected "npm" environment,
 #            with Harden-Runner blocking every host outside its allow list (as in tag).
-#            Trusted publishing stages each version; a maintainer approves it on npmjs.com.
+#            The npm environment reviewer approves the run before publication.
+#            Whoever runs step 3 follows docs/RELEASING.md.
 #   tag      creates the git tags and GitHub releases of what was published.
 #   standalone  after a turno-browser release, the standalone executables (standalone.yml),
 #            built from the tarball that was published and uploaded to its GitHub release. It

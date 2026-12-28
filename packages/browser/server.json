@@ -4,7 +4,7 @@
   "title": "turno-browser",
   "description": "A browser your agents use with your accounts. Light on your machine; the model never sees passwords.",
   "repository": {
-    "url": "https://github.com/wimo-dev/turno",
+    "url": "https://github.com/wimo-dev/turno-browser",
     "source": "github",
     "subfolder": "packages/browser"
   },

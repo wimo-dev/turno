@@ -457,7 +457,7 @@ For turno-core, when the "chore(release): version packages" pull request first b
    turno-core has no dependencies, so there is no shrinkwrap to write. This first version has
    no provenance; every later one does.
 2. On npmjs.com, package `turno-core`, Settings:
-   - Trusted publisher: GitHub Actions, organization `wimo-dev`, repository `turno`, workflow
+   - Trusted publisher: GitHub Actions, organization `wimo-dev`, repository `turno-browser`, workflow
      `release.yml`, environment `npm` (the same as the other packages).
    - Publishing access: "Require two-factor authentication and disallow tokens".
 3. Check that it worked: `npm view turno-core@0.1.0 version`.

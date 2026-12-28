@@ -2,7 +2,7 @@
   {
     "file": "packages/browser/test/sensitive-chrome.test.ts",
     "name": "sensitive fields on real Chrome > never shows a password or one-time code the person typed, and refuses the agent's typing into one",
-    "tracking": "https://github.com/wimo-dev/turno/issues/895",
+    "tracking": "https://github.com/wimo-dev/turno-browser/issues/895",
     "pr": null,
     "added": "2026-12-27"
   }
