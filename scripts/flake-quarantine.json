@@ -12,5 +12,12 @@
     "tracking": "https://github.com/wimo-dev/turno-browser/issues/665",
     "pr": null,
     "added": "2026-12-28"
+  },
+  {
+    "file": "packages/browser/test/agent-cursor-chrome.test.ts",
+    "name": "the agent cursor on real Chrome > strokes down to a click's target at presence visual, never in a batch's steps, and adds nothing at fast",
+    "tracking": "https://github.com/wimo-dev/turno-browser/issues/665",
+    "pr": null,
+    "added": "2026-12-28"
   }
 ]
