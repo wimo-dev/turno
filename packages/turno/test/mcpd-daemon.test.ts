@@ -8,7 +8,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { main } from "../src/cli/main.js";
 import { finishUpgrade } from "../src/cli/commands/upgrade.js";
-import { localTime } from "../src/cli/commands/mcpd.js";
+import { downReasons, localTime } from "../src/cli/commands/mcpd.js";
 import { collectChecks } from "../src/cli/commands/doctor.js";
 import { Journal } from "../src/core/journal.js";
 import { fetchLatest, isSemver } from "../src/core/update.js";
@@ -180,6 +180,18 @@ describe("single instance and port policy", () => {
       unknown: "lsof did not answer within 0.3 s",
     });
     expect(Date.now() - t0).toBeLessThan(3000);
+  });
+
+  it("says in mcpd status why it is down when nothing can name the port's owner, not that another user holds it", async () => {
+    const { port } = await listen();
+    sb.write(".config/turno/config.toml", `[mcpd]\nport = ${port}\n`);
+    // With a gateway token, an owner of another user would be told to rotate it.
+    sb.write(".local/state/turno/mcpd.token", "master-token-value-123456\n", 0o600);
+    const reasons = await downReasons({ ...sb.env, PATH: "" }, { platform: "freebsd" });
+    expect(reasons[0]).toBe(
+      `turno cannot tell who holds port ${port}: lsof is not installed or not on PATH; try again; if it keeps happening, check that lsof runs here, or move mcpd: turno config set mcpd.port <port>, then turno mcp sync`,
+    );
+    expect(reasons.join("\n")).not.toMatch(/another user|rotate/);
   });
 
   it("says turno cannot tell who holds the port, not that another user does, when nothing can name it", async () => {

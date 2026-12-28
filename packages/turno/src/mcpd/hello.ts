@@ -377,7 +377,6 @@ export function verifiedFetch(
 /** Rotating the token is the advice whenever a process that is not mcpd held the port. */
 export const ROTATE_HINT = "turno mcp token rotate && turno mcp sync";
 
-/** What to tell the user about a port mcpd does not hold: one line and the command that helps. */
 /**
  * Why nothing could name a port's owner, and what to do, when that is the case. Callers still
  * send it nothing, but say turno cannot tell who holds the port instead of calling it another
@@ -391,6 +390,7 @@ export function unknownHolder(owner: PortOwner): { reason: string; hint: string 
   };
 }
 
+/** What to tell the user about a port mcpd does not hold: one line and the command that helps. */
 export function holderProblem(
   port: number,
   v: Exclude<McpdVerdict, { state: "ours" } | { state: "down" }>,

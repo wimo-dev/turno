@@ -41,17 +41,22 @@ function mb(bytes: number): string {
 }
 
 /** Why mcpd is down, as far as the files and the port can tell (also shown by `turno status`). */
-export async function downReasons(env: NodeJS.ProcessEnv): Promise<string[]> {
+export async function downReasons(
+  env: NodeJS.ProcessEnv,
+  opts: { platform?: NodeJS.Platform } = {},
+): Promise<string[]> {
   const { daemonFiles, isMcpdProcess, loadConfigSafe, readLock, readStartError, readToken } = await import(
     "../../mcpd/state.js"
   );
   const { describeOwner, portOwner } = await import("../../mcpd/peerpid.js");
-  const { ROTATE_HINT } = await import("../../mcpd/hello.js");
+  const { ROTATE_HINT, unknownHolder } = await import("../../mcpd/hello.js");
   const out: string[] = [];
   const port = loadConfigSafe(env).config.mcpd.port;
-  const owner = await portOwner(port, { env });
+  const owner = await portOwner(port, { env, ...(opts.platform ? { platform: opts.platform } : {}) });
   const uid = process.getuid?.();
-  if (owner && uid !== undefined && owner.uid !== uid && readToken(env, () => {}))
+  const unknown = owner ? unknownHolder(owner) : undefined;
+  if (unknown) out.push(`turno cannot tell who holds port ${port}: ${unknown.reason}; ${unknown.hint}`);
+  else if (owner && uid !== undefined && owner.uid !== uid && readToken(env, () => {}))
     out.push(
       `port ${port} is held by ${describeOwner(owner)}, which is not your mcpd (it runs as another user, or the system cannot say who); if it held the port while an older turno ran, rotate the gateway token: ${ROTATE_HINT}`,
     );
