@@ -154,7 +154,7 @@ test("macos scope: the command reads NUL-separated paths and prints the reason, 
 const SCOPE_HEADER = `  macos-scope:
     name: macos scope
     if: (github.event_name == 'pull_request' || github.event_name == 'merge_group')
-    runs-on: \${{ vars.LINUX_RUNNER_ROUTE == 'self-hosted' && github.repository == 'wimo-dev/turno' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'wimo-dev/turno' && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-linux-self-hosted' || 'ubuntu-latest' }}
+    runs-on: \${{ vars.LINUX_RUNNER_ROUTE == 'self-hosted' && (github.repository == 'wimo-dev/turno' || github.repository == 'wimo-dev/turno-browser') && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-linux-self-hosted' || 'ubuntu-latest' }}
     permissions:
       contents: read # check out the code and diff it against the base
     outputs:

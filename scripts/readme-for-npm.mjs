@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const REPO = "wimo-dev/turno";
+const REPO = "wimo-dev/turno-browser";
 const BLOB = `https://github.com/${REPO}/blob/main/`;
 const RAW = `https://raw.githubusercontent.com/${REPO}/main/`;
 const IMAGE = /\.(png|gif|svg|jpe?g|webp)$/i;

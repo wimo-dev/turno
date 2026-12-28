@@ -84,13 +84,14 @@ jobs:
 
   # The version pull request's runs wait on the approval for outside contributors, since the
   # workflow token pushed its branch (actor github-actions[bot]). This approves them, and only
-  # them: head repository wimo-dev/turno, head branch changeset-release/main and actor
+  # them: head repository matching this repository (wimo-dev/turno or wimo-dev/turno-browser),
+  # head branch changeset-release/main and actor
   # github-actions[bot], all three (scripts/approve-version-runs.mjs). Every other run keeps the
   # fork policy. No install and no project code: the script imports Node's own modules.
   approve-version-runs:
     name: approve the version pull request's runs
     needs: version
-    if: needs.version.outputs.has-changesets == 'true' && github.repository == 'wimo-dev/turno'
+    if: needs.version.outputs.has-changesets == 'true' && (github.repository == 'wimo-dev/turno' || github.repository == 'wimo-dev/turno-browser')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

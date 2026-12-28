@@ -25,7 +25,7 @@ export const PRODUCTS = [
 
 /** Where turno's docs say how to update turno, which also updates turno-browser. */
 const CLI_UPDATE = `${PAGE_SITES.cli.site}/docs/get-started/install#update`;
-const REPO = "https://github.com/wimo-dev/turno";
+const REPO = "https://github.com/wimo-dev/turno-browser";
 
 /**
  * The entries of a CHANGELOG section by kind, each as { hash, text }: the commit of its

@@ -7,11 +7,14 @@ test("relative links become GitHub URLs, images go to raw", () => {
   const md =
     '[b](BENCHMARKS.md) ![d](docs/assets/demo.gif) <img src="docs/assets/logo-light.svg"> [x](https://a.b) [v](#vendor-terms)';
   const out = absolutize(md);
-  assert.match(out, /\(https:\/\/github\.com\/wimo-dev\/turno\/blob\/main\/BENCHMARKS\.md\)/);
-  assert.match(out, /\(https:\/\/raw\.githubusercontent\.com\/wimo-dev\/turno\/main\/docs\/assets\/demo\.gif\)/);
+  assert.match(out, /\(https:\/\/github\.com\/wimo-dev\/turno-browser\/blob\/main\/BENCHMARKS\.md\)/);
   assert.match(
     out,
-    /src="https:\/\/raw\.githubusercontent\.com\/wimo-dev\/turno\/main\/docs\/assets\/logo-light\.svg"/,
+    /\(https:\/\/raw\.githubusercontent\.com\/wimo-dev\/turno-browser\/main\/docs\/assets\/demo\.gif\)/,
+  );
+  assert.match(
+    out,
+    /src="https:\/\/raw\.githubusercontent\.com\/wimo-dev\/turno-browser\/main\/docs\/assets\/logo-light\.svg"/,
   );
   assert.match(out, /\(https:\/\/a\.b\)/);
   assert.match(out, /\(#vendor-terms\)/);

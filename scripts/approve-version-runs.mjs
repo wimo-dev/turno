@@ -4,7 +4,7 @@
 // github-actions[bot] as actor and wait on the repository's approval for outside contributors
 // (conclusion action_required, no job, no environment): POST /actions/runs/{id}/approve starts
 // them. A run is approved only when all of these hold (versionRun):
-//   - its head repository is wimo-dev/turno, never a fork's,
+//   - its head repository matches the active repository, never a fork's,
 //   - its head branch is changeset-release/main,
 //   - its actor and the actor that triggered it are github-actions[bot].
 // A branch name alone never counts, since a fork can name its branch the same. Every other run
@@ -20,7 +20,7 @@ import { execFileSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
-export const HOME_REPO = "wimo-dev/turno";
+const HOME_REPOS = new Set(["wimo-dev/turno", "wimo-dev/turno-browser"]);
 export const VERSION_BRANCH = "changeset-release/main";
 export const BOT = "github-actions[bot]";
 const POLL_MS = 15_000;
@@ -31,10 +31,11 @@ const QUIET_MS = 60_000;
 export const waiting = (run) => run.conclusion === "action_required" || run.status === "action_required";
 
 /** Whether `run` is the version pull request's own, by all three conditions. */
-export function versionRun(run) {
+export function versionRun(run, repo) {
   return (
     run.event === "pull_request" &&
-    run.head_repository?.full_name === HOME_REPO &&
+    HOME_REPOS.has(repo) &&
+    run.head_repository?.full_name === repo &&
     run.head_branch === VERSION_BRANCH &&
     run.actor?.login === BOT &&
     run.triggering_actor?.login === BOT
@@ -56,10 +57,11 @@ export async function approveVersionRuns({
   now = Date.now,
   log = console.log,
 }) {
-  if (repo !== HOME_REPO) throw new Error(`only ${HOME_REPO} approves its version pull request's runs, not ${repo}`);
-  const owner = HOME_REPO.split("/")[0];
+  if (!HOME_REPOS.has(repo))
+    throw new Error(`only ${[...HOME_REPOS].join(" or ")} approves its version pull request's runs, not ${repo}`);
+  const owner = repo.split("/")[0];
   const pulls = api(`repos/${repo}/pulls?head=${owner}:${encodeURIComponent(VERSION_BRANCH)}&state=open`);
-  const head = pulls.find((pr) => pr.head?.repo?.full_name === HOME_REPO)?.head.sha;
+  const head = pulls.find((pr) => pr.head?.repo?.full_name === repo)?.head.sha;
   if (!head) return "no version pull request is open";
   const query = `branch=${encodeURIComponent(VERSION_BRANCH)}&event=pull_request&head_sha=${head}&per_page=100`;
   const seen = new Set();
@@ -73,10 +75,10 @@ export async function approveVersionRuns({
     for (const run of runs.filter((run) => !seen.has(run.id))) {
       seen.add(run.id);
       lastNew = now();
-      if (versionRun(run)) ours += 1;
+      if (versionRun(run, repo)) ours += 1;
     }
     for (const run of runs.filter((run) => waiting(run) && !approved.has(run.id) && !refused.has(run.id))) {
-      if (!versionRun(run)) {
+      if (!versionRun(run, repo)) {
         log(`left for a person: ${run.name} ${run.html_url}`);
         refused.add(run.id);
         continue;

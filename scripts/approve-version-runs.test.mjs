@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { approveVersionRuns, BOT, HOME_REPO, VERSION_BRANCH, versionRun, waiting } from "./approve-version-runs.mjs";
+import { approveVersionRuns, BOT, VERSION_BRANCH, versionRun, waiting } from "./approve-version-runs.mjs";
 
+const HOME_REPO = "wimo-dev/turno";
 const head = "a".repeat(40);
 /** A run of the version pull request as the API shows it while it waits for approval. */
 const run = (fields) => ({
@@ -20,23 +21,31 @@ const run = (fields) => ({
   ...fields,
 });
 
+test("version runs must belong to the active repository under either name", () => {
+  for (const repo of ["wimo-dev/turno", "wimo-dev/turno-browser", "someone/turno"]) {
+    const candidate = run({ head_repository: { full_name: repo } });
+    assert.equal(versionRun(candidate, repo), repo !== "someone/turno");
+    assert.equal(versionRun(candidate, HOME_REPO), repo === HOME_REPO);
+  }
+});
+
 test("only the version pull request's own runs match: repository, branch and actor all at once", () => {
-  assert.equal(versionRun(run()), true);
+  assert.equal(versionRun(run(), HOME_REPO), true);
   // A fork that names its branch changeset-release/main is refused, whoever opened it.
-  assert.equal(versionRun(run({ head_repository: { full_name: "someone/turno" } })), false);
+  assert.equal(versionRun(run({ head_repository: { full_name: "someone/turno" } }), HOME_REPO), false);
   assert.equal(
-    versionRun(run({ head_repository: { full_name: "someone/turno" }, actor: { login: "someone" } })),
+    versionRun(run({ head_repository: { full_name: "someone/turno" }, actor: { login: "someone" } }), HOME_REPO),
     false,
   );
-  assert.equal(versionRun(run({ head_repository: null })), false);
+  assert.equal(versionRun(run({ head_repository: null }), HOME_REPO), false);
   // The right repository, but another branch or another actor.
-  assert.equal(versionRun(run({ head_branch: "changeset-release/main-x" })), false);
-  assert.equal(versionRun(run({ head_branch: "feature" })), false);
-  assert.equal(versionRun(run({ actor: { login: "someone" } })), false);
-  assert.equal(versionRun(run({ triggering_actor: { login: "someone" } })), false);
-  assert.equal(versionRun(run({ actor: { login: "github-actions" } })), false);
+  assert.equal(versionRun(run({ head_branch: "changeset-release/main-x" }), HOME_REPO), false);
+  assert.equal(versionRun(run({ head_branch: "feature" }), HOME_REPO), false);
+  assert.equal(versionRun(run({ actor: { login: "someone" } }), HOME_REPO), false);
+  assert.equal(versionRun(run({ triggering_actor: { login: "someone" } }), HOME_REPO), false);
+  assert.equal(versionRun(run({ actor: { login: "github-actions" } }), HOME_REPO), false);
   // Another event on the same branch.
-  assert.equal(versionRun(run({ event: "pull_request_target" })), false);
+  assert.equal(versionRun(run({ event: "pull_request_target" }), HOME_REPO), false);
   assert.equal(waiting(run()), true);
   assert.equal(waiting(run({ conclusion: "success" })), false);
 });
@@ -144,7 +153,7 @@ test("release.yml: the approve job runs after version, only in this repository, 
   assert.match(job, /\n {4}needs: version\n/);
   assert.match(
     job,
-    /\n {4}if: needs\.version\.outputs\.has-changesets == 'true' && github\.repository == 'wimo-dev\/turno'\n/,
+    /\n {4}if: needs\.version\.outputs\.has-changesets == 'true' && \(github\.repository == 'wimo-dev\/turno' \|\| github\.repository == 'wimo-dev\/turno-browser'\)\n/,
   );
   const permissions = /\n {4}permissions:\n((?: {6}.*\n)+)/.exec(job)[1].trim().split("\n");
   assert.deepEqual(

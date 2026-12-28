@@ -10,14 +10,17 @@ const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url)
  * lower-cased first; ==, !=, &&, || and fromJSON of a literal then mean the same. That makes the
  * case of the expression's own strings invisible here: GitHub ignores it too.
  */
-function runner(expr, { event, variable, input, headRepo = "wimo-dev/turno", author = "someone" }) {
+function runner(
+  expr,
+  { event, variable, input, repository = "wimo-dev/turno", headRepo = repository, author = "someone" },
+) {
   const js = expr
     .replace(/'[^']*'/g, (literal) => literal.toLowerCase())
     .replace(/fromJSON\('([^']*)'\)/g, "$1")
     .replace(/contains\(/g, "has(");
   const low = (value) => value?.toLowerCase();
   const pr = { head: { repo: { full_name: low(headRepo) } }, user: { login: low(author) } };
-  const github = { event_name: event, event: { pull_request: pr } };
+  const github = { repository: low(repository), event_name: event, event: { pull_request: pr } };
   const has = (list, item) => list.includes(item);
   const run = new Function("github", "vars", "inputs", "has", `return (${js});`);
   return run(github, { MACOS_RUNNER: low(variable) }, { macos_runner: low(input) }, has);
@@ -39,6 +42,9 @@ test("ci.yml: the macOS runner by variable, by the run-by-hand input, never the 
 
   const air = "turno-macos-air";
   const gh = "macos-latest";
+  const renamed = { event: "pull_request", variable: "air", repository: "wimo-dev/turno-browser" };
+  assert.equal(runner(expr, renamed), air);
+  assert.equal(runner(expr, { ...renamed, headRepo: "wimo-dev/turno" }), gh);
   for (const event of ["push", "merge_group", "schedule", "pull_request"]) {
     for (const [variable, want] of [
       [undefined, gh],
