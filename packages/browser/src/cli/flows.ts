@@ -21,6 +21,7 @@ import type { BrowserFunctions } from "../api.js";
 import { playwrightFlow, suppliedFlowValues } from "../flow-playwright.js";
 import { readFlowExportStorage } from "../session-export.js";
 import { vaultSummary, vaultValues } from "../vault.js";
+import { type FlowRunStatus, flowRunHash, readFlowRun, recordFlowRun } from "../flow-runs.js";
 import type { Ctx } from "./context.js";
 import { describeRecord } from "./identity.js";
 import { terminalInput } from "./vault.js";
@@ -45,6 +46,7 @@ export const FLOWS_JSON = jsonOutput([
   "todos",
   "dryRun",
 ]);
+const FLOW_SUITE_JSON = jsonOutput(["identity", "passed", "failed", "flaky", "skipped", "flows"]);
 /** `replay --json`. */
 export const REPLAY_JSON = jsonOutput(["identity", "flow", "ok", "report"]);
 /** `traces <id> --json`: one element per recording. */
@@ -123,6 +125,8 @@ function stepLine(step: Flow["steps"][number]): string {
 }
 
 export async function flows(c: Ctx, args: string[], io: Io): Promise<number> {
+  if (args[0] === "run" && args.some((arg) => arg === "--identity" || arg.startsWith("--identity=")))
+    return runSuite(c, args.slice(1), io);
   const mod = c.api;
   const p = parseFlags(args, FLOWS_FLAGS, 2);
   const id = needIdentity(c, p.positionals[0], "flows", io);
@@ -209,6 +213,94 @@ export async function flows(c: Ctx, args: string[], io: Io): Promise<number> {
   for (const l of s.table([head, ...rows], { columns: [{}, { align: "right" }, {}, { drop: 1 }] })) io.out(l);
   if (list.some((f) => f.params.some((x) => x.sensitive))) io.out(s.muted("* sensitive: no value is saved"));
   return Exit.ok;
+}
+
+const SUITE_FLAGS: FlagSpec = {
+  identity: { type: "string" },
+  headless: { type: "boolean" },
+  "only-changed": { type: "boolean" },
+  "detect-flaky": { type: "boolean" },
+  "allow-flaky": { type: "boolean" },
+  ...JSON_FLAG,
+};
+
+type SuiteResult =
+  | { name: string; status: "skipped"; previous: FlowRunStatus; attempts: 0 }
+  | { name: string; status: FlowRunStatus; attempts: number; reports: string[]; recorded: boolean };
+
+async function runSuite(c: Ctx, args: string[], io: Io): Promise<number> {
+  const mod = c.api;
+  const p = parseFlags(args, SUITE_FLAGS);
+  const id = needIdentity(c, str(p, "identity"), "flows run", io);
+  const onlyChanged = bool(p, "only-changed") || io.env.TURNO_BROWSER_ONLY_CHANGED === "on";
+  const detectFlaky = bool(p, "detect-flaky") || io.env.TURNO_BROWSER_DETECT_FLAKY === "on";
+  const allowFlaky = bool(p, "allow-flaky") || io.env.TURNO_BROWSER_ALLOW_FLAKY === "on";
+  const names = p.positionals.length
+    ? [...new Set(p.positionals)]
+    : mod
+        .listFlows(id, io.env)
+        .filter((flow) => !flow.auto)
+        .map((flow) => flow.name)
+        .sort();
+  for (const name of names) mod.readFlow(id, name, io.env);
+  const attempt = async (name: string) => {
+    try {
+      return await mod.replayFlow(id, name, { headless: bool(p, "headless"), env: io.env });
+    } catch (error) {
+      return { ok: false, text: error instanceof Error ? error.message : "The replay could not run." };
+    }
+  };
+  const results: SuiteResult[] = [];
+  let checkedHolder = false;
+  for (const name of names) {
+    const hash = flowRunHash(id, name, io.env);
+    if (hash === undefined) return fail(`flow "${name}" was removed while selecting the suite`);
+    if (onlyChanged) {
+      const previous = readFlowRun(id, name, io.env);
+      if (previous?.hash === hash) {
+        results.push({ name, status: "skipped", previous: previous.status, attempts: 0 });
+        continue;
+      }
+    }
+    if (!checkedHolder) {
+      const holder = mod.inUseBy(id, io.env);
+      if (holder) return fail(holder);
+      checkedHolder = true;
+    }
+    const first = await attempt(name);
+    const retry = !first.ok && detectFlaky && flowRunHash(id, name, io.env) === hash ? await attempt(name) : undefined;
+    const recorded = flowRunHash(id, name, io.env) === hash;
+    const status = first.ok ? "passed" : retry?.ok && recorded ? "flaky" : "failed";
+    if (recorded) recordFlowRun(id, name, io.env, { hash, status });
+    const reports = retry ? [first.text, retry.text] : [first.text];
+    results.push({ name, status, attempts: reports.length, reports, recorded });
+  }
+
+  const count = (status: SuiteResult["status"]) => results.filter((result) => result.status === status).length;
+  const summary = {
+    passed: count("passed"),
+    failed: count("failed"),
+    flaky: count("flaky"),
+    skipped: count("skipped"),
+  };
+  if (bool(p, "json")) emit(io, p, FLOW_SUITE_JSON, { identity: `browser:${id}`, ...summary, flows: results });
+  else {
+    for (const result of results) {
+      if (result.status === "skipped") io.out(`${result.name} skipped (last run ${result.previous})`);
+      else {
+        io.out(`${result.name} ${result.status} (${result.attempts} attempts)`);
+        if (!result.recorded)
+          io.out("  Flow or identity settings changed during replay. Run it again to record the result.");
+        if (result.status !== "passed") for (const report of result.reports) io.err(report);
+      }
+    }
+    io.out(`${summary.passed} passed, ${summary.failed} failed, ${summary.flaky} flaky, ${summary.skipped} skipped`);
+  }
+  const failed = results.some((result) => {
+    const status = result.status === "skipped" ? result.previous : result.status;
+    return status === "failed" || (status === "flaky" && !allowFlaky);
+  });
+  return failed ? Exit.failure : Exit.ok;
 }
 
 const REPLAY_FLAGS: FlagSpec = {

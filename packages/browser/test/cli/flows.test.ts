@@ -231,7 +231,97 @@ describe("turno-browser flows", () => {
     saveFlow("work", { ...FLOW, name: "code", params: [{ name: "key", sensitive: true }], steps: [key] });
     expect((await browser(["flows", "work", "code"])).out).toMatch(/1\. browser_press_key \{key\}/);
   });
+
+  it("runs changed flows after a flow edit or an identity settings edit", async () => {
+    const { suite, calls } = await suiteFixture();
+    expect(await suite()).toMatchObject({ code: "0", report: { passed: 2, skipped: 0 } });
+    expect(calls.splice(0)).toEqual(["alpha", "beta"]);
+    expect(await suite(["--only-changed"])).toMatchObject({ code: "0", report: { passed: 0, skipped: 2 } });
+    expect(calls).toEqual([]);
+
+    saveFlow("work", { ...FLOW, name: "alpha", description: "Changed", updated: FLOW.updated });
+    expect(await suite(["--only-changed"])).toMatchObject({ code: "0", report: { passed: 1, skipped: 1 } });
+    expect(calls.splice(0)).toEqual(["alpha"]);
+
+    writeFileSync(settingsFile("work"), JSON.stringify({ locale: "en-US" }));
+    expect(await suite([], { TURNO_BROWSER_ONLY_CHANGED: "on" })).toMatchObject({
+      code: "0",
+      report: { passed: 2, skipped: 0 },
+    });
+    expect(calls).toEqual(["alpha", "beta"]);
+  });
+
+  it("retries failed flows once, reports flaky runs and keeps failures separate", async () => {
+    const outcomes = [false, true, false, false, false, true, false, true];
+    const { suite, calls } = await suiteFixture(() => outcomes.shift() ?? false);
+    expect(await suite(["alpha"])).toMatchObject({ code: "1", report: { failed: 1, flaky: 0 } });
+    expect(calls.splice(0)).toEqual(["alpha"]);
+    expect(await suite(["alpha", "--detect-flaky"])).toMatchObject({ code: "0", report: { passed: 1 } });
+    expect(calls.splice(0)).toEqual(["alpha"]);
+    expect(await suite(["beta", "--detect-flaky", "--allow-flaky"])).toMatchObject({
+      code: "1",
+      report: { failed: 1, flaky: 0, flows: [{ name: "beta", status: "failed", attempts: 2 }] },
+    });
+    expect(calls.splice(0)).toEqual(["beta", "beta"]);
+    expect(await suite(["alpha"], { TURNO_BROWSER_DETECT_FLAKY: "on" })).toMatchObject({
+      code: "1",
+      report: { failed: 0, flaky: 1, flows: [{ name: "alpha", status: "flaky", attempts: 2 }] },
+    });
+    expect(calls.splice(0)).toEqual(["alpha", "alpha"]);
+    expect(await suite(["alpha", "--only-changed", "--allow-flaky"])).toMatchObject({
+      code: "0",
+      report: { flows: [{ name: "alpha", status: "skipped", previous: "flaky", attempts: 0 }] },
+    });
+    expect(calls).toEqual([]);
+    expect(await suite(["alpha", "--detect-flaky"], { TURNO_BROWSER_ALLOW_FLAKY: "on" })).toMatchObject({
+      code: "0",
+      report: { failed: 0, flaky: 1, flows: [{ name: "alpha", status: "flaky", attempts: 2 }] },
+    });
+    expect(calls).toEqual(["alpha", "alpha"]);
+  });
+
+  it("keeps flows for an identity named run", async () => {
+    await browser(["add", "run"]);
+    saveFlow("run");
+    expect((await browser(["flows", "run", "sign-in"])).out).toContain("browser_login");
+  });
+
+  it("keeps an edited flow eligible when its input changed during replay", async () => {
+    let edit = true;
+    const { suite, calls } = await suiteFixture(() => {
+      if (edit) saveFlow("work", { ...FLOW, name: "alpha", description: "Edited during replay" });
+      return !edit;
+    });
+    expect(await suite(["alpha", "--only-changed", "--detect-flaky"])).toMatchObject({
+      code: "1",
+      report: { flows: [{ name: "alpha", status: "failed", attempts: 1, recorded: false }] },
+    });
+    edit = false;
+    expect(await suite(["alpha", "--only-changed"])).toMatchObject({ code: "0", report: { passed: 1 } });
+    expect(calls).toEqual(["alpha", "alpha"]);
+  });
 });
+
+async function suiteFixture(passes = () => true) {
+  const base = await real();
+  base.addIdentity("work", sb.env);
+  for (const name of ["alpha", "beta", "auto-example"]) saveFlow("work", { ...FLOW, name });
+  const calls: string[] = [];
+  const command = cli({
+    ...base,
+    async replayFlow(_id, name) {
+      calls.push(name);
+      const ok = passes();
+      return { ok, text: ok ? "Flow passed" : "A step failed" };
+    },
+  }).command;
+  const suite = async (args: string[] = [], env: NodeJS.ProcessEnv = {}) => {
+    const io = fakeIo({ ...sb.env, ...env });
+    const code = await run(command.run(["flows", "run", "--identity", "work", "--json", ...args], io));
+    return { code, report: io.lines.length ? JSON.parse(io.lines.join("\n")) : undefined };
+  };
+  return { suite, calls };
+}
 
 describe("turno-browser replay", () => {
   async function withFake() {
