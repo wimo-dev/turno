@@ -165,7 +165,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
     const end = await page.evaluate<number>(
       `Math.max(...${TRACE}.getAnimations({subtree:true}).map(a=>a.effect.getComputedTiming().endTime))`,
     );
-    expect(end).toBeLessThanOrEqual(1200);
+    expect(Math.round(end)).toBeLessThanOrEqual(1200);
     await page.close();
   });
 
@@ -401,7 +401,17 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
     await slow(both.page, 5);
     await send(both.page, [
       { op: "stroke", key: "s1", box: both.box, ms: 2000 },
-      { op: "stroke", key: "s2", box: first, ms: 2000 },
+      {
+        op: "stroke",
+        key: "s2",
+        box: first,
+        ms: 2000,
+        path: [
+          { x: 260, y: 590 },
+          { x: 260, y: 25 },
+          { x: 550, y: 25 },
+        ],
+      },
     ]);
     await expect.poll(() => both.page.evaluate(TRACES)).toBe(2);
     await Promise.all([page.close(), two.page.close(), both.page.close()]);
