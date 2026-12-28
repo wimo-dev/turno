@@ -18,8 +18,8 @@ import { type Display, startXvfb, xvfbMissing } from "./helpers/xvfb.js";
  * `browser_close` of a session that holds the browser's last tab, against a real Google Chrome with
  * a window (on a virtual display), where closing the last window makes Chrome quit: with
  * `"sharing": "tabs"` a blank tab that is nobody's stays, Chrome stays open and the next
- * navigation runs at once, with or without a pause; with `"sharing": "session"` Chrome closes, as
- * before. Through the built server as an agent runs it (no session id, so the direct session), and
+ * navigation runs at once, with or without a pause; headless, where Chrome stays up with no tab,
+ * the close leaves none, as before; with `"sharing": "session"` Chrome closes, as before. Through the built server as an agent runs it (no session id, so the direct session), and
  * in process where the test reads the tab list. Chrome runs on a profile in the sandbox HOME.
  */
 
@@ -78,9 +78,13 @@ afterEach(async () => {
   sb.cleanup();
 });
 
-async function start(sharing: "tabs" | "session", maxTabs?: number): Promise<{ client: Client; host: SharedHost }> {
+async function start(
+  sharing: "tabs" | "session",
+  maxTabs?: number,
+  headless = false,
+): Promise<{ client: Client; host: SharedHost }> {
   const config = await upstream().tools.resolveCLIConfigForMCP(
-    { browser: "chrome", userDataDir: join(sb.home, "profile"), headless: false, outputDir: join(sb.home, "output") },
+    { browser: "chrome", userDataDir: join(sb.home, "profile"), headless, outputDir: join(sb.home, "output") },
     {},
   );
   config.browser.launchOptions.chromiumSandbox = true;
@@ -181,6 +185,20 @@ describe.skipIf(reason)(`browser_close of the last tab with a window${reason ? `
     }
     // The cap of one tab closed nothing: the kept tab was nobody's, then the session's only tab.
     for (const text of texts) expect(text).not.toContain("closed the least recently used tab");
+  }, 120_000);
+
+  it("headless, leaves no tab, as before: the tab list is empty and the next navigation runs", async () => {
+    const { client, host } = await start("tabs", undefined, true);
+    for (let i = 1; i <= 2; i++) {
+      const nav = await call(client, "browser_navigate", { url: `${web.url}/p${i}` });
+      expect(nav.isError, nav.text).toBe(false);
+      expect(nav.text).toContain(`Page URL: ${web.url}/p${i}`);
+      expect(await host.tabs()).toMatchObject([{ url: `${web.url}/p${i}`, session: A }]);
+      const closed = await call(client, "browser_close");
+      expect(closed.isError, closed.text).toBe(false);
+      expect(closed.text).toContain("Closed 1 tab of this session");
+      expect(await host.tabs()).toEqual([]);
+    }
   }, 120_000);
 
   it(`with "sharing": "session", browser_close still closes Chrome, and the next call opens it again`, async () => {

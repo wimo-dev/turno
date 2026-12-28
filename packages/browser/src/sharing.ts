@@ -44,7 +44,8 @@ import {
  *   tab opened for it would hold nothing to run on. (`browser_run_code_unsafe` gets one: its code
  *   can navigate it.)
  * - `browser_close` closes only the session's tabs: the browser stays for the others. When they
- *   are its last tabs, a blank tab that is nobody's stays in their place, so the browser stays open.
+ *   are its last tabs and Chrome has a window, a blank tab that is nobody's stays in their place,
+ *   so the browser stays open; headless, it stays open with none.
  */
 
 export type SharingMode = "session" | "tabs";
@@ -65,6 +66,11 @@ export interface TabSharingOptions {
   now?: () => number;
   /** A line for the server's log (stderr). */
   log: (line: string) => void;
+  /**
+   * Whether `browser_close` keeps the browser's last tab: a Chrome with a window quits when its last
+   * window closes. A headless one stays up with no tab, so there a close may leave none.
+   */
+  keepLastTab?: boolean;
 }
 
 /** The closing of an ended session's tabs (`tabLocks.ended: "close"`). */
@@ -348,18 +354,24 @@ export class TabSharing {
 
   /** `browser_close` of one session: closes its tabs and lets go of them; the browser stays. */
   async close(session: string): Promise<ToolResult> {
-    const pages = this.locks.releaseSession(session).filter((p) => !p.isClosed());
-    // The browser's last tab stays, as when a session ends: headed Chrome quits once its last
-    // window closes, and a call that comes before Playwright reports the browser gone finds one
-    // that opens no tab. So a blank tab opens first. No session opened, used or holds it, so it is
-    // nobody's in the tab list and in the tab cap, and the next session that needs a tab starts in
-    // it (`pick`) instead of opening another.
+    // The session holds its tabs until they are closed: a session waiting for one, or selecting
+    // it by number, never gets a tab that is about to close under it.
+    const pages = this.locks.heldBy(session).filter((p) => !p.isClosed());
+    // With a window, the browser's last tab stays, as when a session ends: Chrome quits once its
+    // last window closes, and a call that comes before Playwright reports the browser gone finds
+    // one that opens no tab. So a blank tab opens first. No session opened, used or holds it, so it
+    // is nobody's in the tab list and in the tab cap, and the next session that needs a tab starts
+    // in it (`pick`) instead of opening another.
     const others = this.options.context.pages().filter((p) => !p.isClosed() && !pages.includes(p));
-    if (pages.length && !others.length)
+    if (this.options.keepLastTab && pages.length && !others.length)
       await this.options.context.newPage().catch((error: unknown) => {
         this.options.log(`could not open a blank tab to keep the browser open: ${(error as Error).message}`);
       });
-    for (const page of pages) await page.close().catch(() => {});
+    try {
+      for (const page of pages) await page.close().catch(() => {});
+    } finally {
+      this.locks.releaseSession(session);
+    }
     this.working.delete(session);
     await this.dropView(session);
     const n = pages.length;
@@ -584,6 +596,11 @@ export class TabSharing {
     } catch (error) {
       if (error instanceof TabLockedError) return error.message;
       throw error;
+    }
+    // The session that held it closed it while this call waited (`browser_close`).
+    if (page.isClosed()) {
+      this.locks.release(page);
+      return `${what} was closed while this call waited for it. Call browser_tabs with action "list" to see the open tabs.`;
     }
     this.usedBy.set(page, session);
     this.usedAt.set(page, (this.options.now ?? Date.now)());

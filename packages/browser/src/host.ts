@@ -1791,6 +1791,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           root: { backend, config: sessionConfig },
           policy: { ...DEFAULT_TAB_LOCKS, ...tuning.tabLocks, ...this.host.tabLocks },
           log: (line) => process.stderr.write(`turno-browser-mcp: ${line}\n`),
+          keepLastTab: seenWindow,
           createView: async () => {
             const config = viewConfig(forViews);
             const view = new BrowserBackend(config, launched.context, tools, {});
