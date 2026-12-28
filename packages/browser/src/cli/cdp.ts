@@ -44,7 +44,7 @@ export async function cdp(c: Ctx, args: string[], io: Io): Promise<number> {
     io.out(`Closing the CDP endpoint for "${id}".`);
     return 0;
   }
-  if (!program) return fail(`Pass a program after --. Example: ${c.names.browser} cdp ${id} -- node client.mjs`);
+  if (!program) return fail("Pass a program after --.");
   const rawIdle = str(p, "idle");
   const idleMs = rawIdle === undefined ? DEFAULT_IDLE : rawIdle === "0" ? 0 : parseDuration(rawIdle);
   if (idleMs === undefined || !Number.isFinite(idleMs) || idleMs < 0 || idleMs > 2_147_483_647)

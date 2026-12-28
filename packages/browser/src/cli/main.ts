@@ -19,7 +19,6 @@ import {
   withoutAsk,
   wrap,
 } from "turno-core/cli";
-import { cdpEnabled } from "../cdp-gate.js";
 import { enableCompileCache } from "../compile-cache.js";
 import { isValidIdentityId } from "../ids.js";
 import { PACKAGE_VERSION } from "../runtime-stats.js";
@@ -284,11 +283,12 @@ export async function main(args: string[], io: Io = defaultIo()): Promise<number
       io.out(script.trimEnd());
       return Exit.ok;
     }
+    const cdpCommand = head === "cdp" && (await import("../cdp-gate.js")).cdpEnabled(io.env);
     // `<id> <action>`, the short form of `do <id> <action>`: the table's own test (`help` is handled below).
     if (
       head !== undefined &&
       head !== "help" &&
-      (head !== "cdp" || !cdpEnabled(io.env)) &&
+      !cdpCommand &&
       tail[0] !== undefined &&
       !SUBCOMMANDS.includes(head) &&
       isValidIdentityId(head)

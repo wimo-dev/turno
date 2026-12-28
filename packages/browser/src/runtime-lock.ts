@@ -101,7 +101,7 @@ export function stopCommand(pid: number, platform: NodeJS.Platform = process.pla
 export function inUseMessage(id: string, lock: RuntimeLock, platform: NodeJS.Platform = process.platform): string {
   const pids = `pid ${lock.nodePid}${lock.chromePid ? `, Chrome pid ${lock.chromePid}` : ""}`;
   if (lock.holder === "cdp") {
-    return `browser identity "${id}" has an open CDP endpoint (${pids}). Close it with ${names().browser} cdp ${id} --close or Ctrl+C in its terminal.`;
+    return `browser identity "${id}" has an open CDP endpoint (${pids}). Press Ctrl+C in the terminal that opened it.`;
   }
   if (lock.holder === "login") {
     return `browser identity "${id}" is in use by ${names().browser} login (${pids}) since ${lock.startedAt}. Close that Chrome window to finish the login, then try again.`;
