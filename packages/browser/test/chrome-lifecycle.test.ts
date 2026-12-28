@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -247,6 +247,31 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
           process.kill(server, "SIGTERM");
         }
       }
+    },
+    60_000,
+  );
+
+  it.skipIf(process.platform === "win32").each([
+    { mode: 0o755, setting: "on", env: "off", flags: ["--profile-permissions", "on"], warnings: 1 },
+    { mode: 0o700, setting: "on", env: "on", flags: [], warnings: 0 },
+    { mode: 0o755, setting: "off", env: "on", flags: ["--profile-permissions", "off"], warnings: 0 },
+  ])(
+    "checks profile permissions with the setting $setting",
+    async ({ mode, setting, env, flags, warnings }) => {
+      const id = "permissions";
+      const dir = profileDir(id);
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      chmodSync(dir, mode);
+      const r = await start(id, { TURNO_BROWSER_PROFILE_PERMISSIONS: env }, flags);
+      await navigate(r);
+      const lines = r
+        .stderr()
+        .split("\n")
+        .filter((line) => line.includes("profile permissions:"));
+      expect(lines).toHaveLength(warnings);
+      if (warnings) expect(lines[0]).toContain(`Run chmod 700 ${dir}`);
+      expect(statSync(dir).mode & 0o777).toBe(mode);
+      console.log(`profile mode 0${mode.toString(8)}, setting ${setting}: warnings=${lines.length}`);
     },
     60_000,
   );

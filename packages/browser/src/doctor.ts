@@ -47,6 +47,11 @@ import {
 } from "./engine-camoufox.js";
 import { findProfileChrome, sweepOrphan } from "./lifecycle.js";
 import { VERIFIED_PATCHRIGHT, patchrightCoreVersion } from "./patchright.js";
+import {
+  PROFILE_PERMISSIONS_SKIP,
+  profilePermissionFindings,
+  profilePermissionsEnabled,
+} from "./profile-permissions.js";
 import { type AgentOptionsProblem, launchChrome } from "./chrome-launch.js";
 import { totalMemory } from "./memory.js";
 import { readChallenges, summarizeChallenges } from "./reputation.js";
@@ -702,6 +707,14 @@ function identityChecks(
   const area = `identity ${id}`;
   const out: DoctorCheck[] = [];
   const add = (c: Omit<DoctorCheck, "area">) => out.push({ area, ...c });
+
+  if (profilePermissionsEnabled(undefined, env))
+    for (const finding of profilePermissionFindings(id, env, platform, camoufoxProfileDir(id, env)))
+      add({
+        level: "warn",
+        text: `profile permissions: ${finding.path}: ${finding.reason}`,
+        ...(finding.fix ? { fix: finding.fix } : { manual: `check that your account can inspect ${finding.path}` }),
+      });
 
   const { path, settings, problems } = checkIdentitySettings(id, env);
   if (problems.length) {
@@ -1426,6 +1439,8 @@ async function collect(
     await memoryCheck(opts.memory ?? memoryPressureProbe()),
   );
   const ids = identityIds(env);
+  if (platform === "win32" && profilePermissionsEnabled(undefined, env))
+    checks.push({ area: "identities", level: "info", text: PROFILE_PERMISSIONS_SKIP });
   checks.push(
     ...engineChecks({ ...opts, procTable: procs }, env, ids),
     patchrightCheck((opts.patchrightVersion ?? patchrightCoreVersion)()),

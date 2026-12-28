@@ -1,6 +1,6 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { type BuiltArgv, buildArgv, extractVerifyFlows } from "../argv.js";
+import { type BuiltArgv, buildArgv, extractProfilePermissions, extractVerifyFlows } from "../argv.js";
 import { CURSOR_DEPRECATED } from "../presence.js";
 import { type BackgroundFlags, extractBackground, serveBackground, sharingOf } from "../background.js";
 import { takeCompact } from "../compact-output.js";
@@ -12,6 +12,7 @@ import { COVER_OFF_LINE, captureCoverSetting, strictCapturesSetting } from "../c
 import { nearestSetting } from "../nearest.js";
 import { changeWaitsSetting } from "../step-wait.js";
 import { VERIFY_FLOWS_ENV } from "../verify-flow.js";
+import { PROFILE_PERMISSIONS_ENV } from "../profile-permissions.js";
 import { watchStdinCalls } from "../last-used.js";
 import { installShutdownGuard, sweepOrphan } from "../lifecycle.js";
 import { namesFor, useNames } from "../names.js";
@@ -53,6 +54,9 @@ Playwright MCP flags --browser and --executable-path win over identity.json for 
                            attaches to your Chrome)
   --allow-http-identity    allow --port or --host together with --identity; the server then
                            binds to 127.0.0.1 only. Any local process can use that browser.
+  --profile-permissions <on|off>
+                           warn about shared or differently owned identity folders and vault
+                           files before launch. Off by default. Also TURNO_BROWSER_PROFILE_PERMISSIONS=on.
 
   TURNO_BROWSER_IDLE=15m   close Chrome after this long without a tool call (headed too); the
                            next call opens it again with the same profile. "0" keeps it open.
@@ -270,7 +274,9 @@ let serverArgs: string[];
 try {
   const verification = extractVerifyFlows(process.argv.slice(2));
   if (verification.value) process.env[VERIFY_FLOWS_ENV] = verification.value;
-  serverArgs = verification.rest;
+  const permissions = extractProfilePermissions(verification.rest);
+  if (permissions.value) process.env[PROFILE_PERMISSIONS_ENV] = permissions.value;
+  serverArgs = permissions.rest;
   const flags = help ? {} : extractConnect(serverArgs);
   connect = flags.connect;
   connectArgs = flags.serverArgs ?? [];

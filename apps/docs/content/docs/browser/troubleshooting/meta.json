@@ -4,6 +4,7 @@
   "root": true,
   "pages": [
     "index",
+    "profile-permissions",
     "ssh-session",
     "no-display",
     "virtual-display-no-xvfb",

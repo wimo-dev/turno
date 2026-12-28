@@ -11,6 +11,14 @@
 export const BROWSER = "packages/browser/src/doctor.ts";
 
 export const DOCTOR_CHECKS = [
+  {
+    id: "browser-profile-permissions",
+    source: BROWSER,
+    match: "profile permissions:",
+    title: "Identity path permissions need attention",
+    why: "The optional check looks at the identity's profile and data folders and its vault index. It reports access for group or other accounts, different ownership, or an unreadable path.",
+    fix: "Run the command shown in the warning. Use mode 700 for a folder and mode 600 for the vault index. The check prints actions for you to run.",
+  },
   // turno browser doctor
   {
     id: "browser-ssh-session",

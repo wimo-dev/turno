@@ -1267,7 +1267,8 @@ Examples:
 
 ```text
 Usage:
-  turno-browser doctor [--fix] [--no-launch] [--json]
+  turno-browser doctor [--fix] [--no-launch] [--profile-permissions
+      <on|off>] [--json]
     check the browsers, a test launch and every identity (browser, settings,
     lock, sign-in), with fixes
 
@@ -1343,6 +1344,9 @@ Playwright MCP flags --browser and --executable-path win over identity.json for 
                            attaches to your Chrome)
   --allow-http-identity    allow --port or --host together with --identity; the server then
                            binds to 127.0.0.1 only. Any local process can use that browser.
+  --profile-permissions <on|off>
+                           warn about shared or differently owned identity folders and vault
+                           files before launch. Off by default. Also TURNO_BROWSER_PROFILE_PERMISSIONS=on.
 
   TURNO_BROWSER_IDLE=15m   close Chrome after this long without a tool call (headed too); the
                            next call opens it again with the same profile. "0" keeps it open.

@@ -317,6 +317,10 @@ export function extractVerifyFlows(args: string[]) {
   return extractOnOff(args, "--verify-flows");
 }
 
+export function extractProfilePermissions(args: string[]) {
+  return extractOnOff(args, "--profile-permissions");
+}
+
 /** Removes `--identity <id>` / `--identity=<id>` from args and returns the id. */
 export function extractIdentity(args: string[]): { identity?: string; rest: string[] } {
   const rest: string[] = [];
@@ -376,7 +380,8 @@ export function playwrightFlags(rawArgs: string[]): string[] {
     (args, flag) => extractOnOff(args, flag).rest,
     afterLive,
   );
-  const rest = withoutDriverSettings(extractVerifyFlows(afterOwn).rest);
+  const afterVerification = extractVerifyFlows(afterOwn).rest;
+  const rest = withoutDriverSettings(extractProfilePermissions(afterVerification).rest);
   const turno = [ALLOW_HTTP_IDENTITY, VIRTUAL_DISPLAY, "--background", "--background-idle"];
   const args = rest.filter((a, i) => !turno.includes(a.split("=")[0]!) && rest[i - 1] !== "--background-idle");
   if (!hasAny(args, EXTERNAL_BROWSER) && !hasFlag(args, "--browser")) args.push("--browser", "chrome");

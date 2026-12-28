@@ -1657,7 +1657,12 @@ export async function set(c: Ctx, id: string, args: string[], io: Io): Promise<n
   return code;
 }
 
-const DOCTOR_FLAGS: FlagSpec = { fix: { type: "boolean" }, "no-launch": { type: "boolean" }, ...JSON_FLAG };
+const DOCTOR_FLAGS: FlagSpec = {
+  fix: { type: "boolean" },
+  "no-launch": { type: "boolean" },
+  "profile-permissions": { type: "string" },
+  ...JSON_FLAG,
+};
 
 const SECTIONS: [string, (area: string) => boolean][] = [
   ["Browsers", (a) => a === "chrome"],
@@ -1671,8 +1676,11 @@ export async function doctor(c: Ctx, args: string[], io: Io): Promise<number> {
   const m = c.api;
   const p = parseFlags(args, DOCTOR_FLAGS, 0);
   const json = bool(p, "json");
+  const permissions = str(p, "profile-permissions");
+  if (permissions !== undefined && permissions !== "on" && permissions !== "off")
+    return fail("--profile-permissions takes on or off");
   const report = await m.runDoctor({
-    env: io.env,
+    env: permissions === undefined ? io.env : { ...io.env, TURNO_BROWSER_PROFILE_PERMISSIONS: permissions },
     fix: bool(p, "fix"),
     launch: !bool(p, "no-launch"),
     servers: c.host.servers?.(io.env) ?? [],

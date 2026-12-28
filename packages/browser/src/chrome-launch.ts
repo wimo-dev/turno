@@ -9,6 +9,7 @@ import { playwrightFlags } from "./argv.js";
 import { backgroundOptionsPath } from "./background-state.js";
 import type { ServedIdentity } from "./doctor.js";
 import { names } from "./names.js";
+import { reportProfilePermissions } from "./profile-permissions.js";
 import { type McpConfig, playwright, upstream } from "./upstream.js";
 
 /**
@@ -162,6 +163,7 @@ export async function launchChromeWith<O extends object, C>(
   at: LaunchFor,
   options: O,
 ): Promise<C> {
+  if (at.id !== undefined) reportProfilePermissions(at.id, at.env, dir);
   return namingOptOut(chromium.launchPersistentContext(dir, await chromeLaunchOptions(options, at)));
 }
 

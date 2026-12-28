@@ -5,13 +5,14 @@ import { droppedChromeDefaults, storagePartitioningArgs } from "./chrome-feature
 import { launchConfigured, isChromeForTestingOnLinux } from "./chrome-launch.js";
 import { headlessDisplayArgs, primaryDisplay } from "./display.js";
 import { type AttachTarget, createAttachEngine, parseAttachTarget } from "./engine-attach.js";
-import { createCamoufoxEngine } from "./engine-camoufox.js";
+import { camoufoxProfileDir, createCamoufoxEngine } from "./engine-camoufox.js";
 import { capsEngineClash } from "./defaults.js";
 import { createLightpandaEngine } from "./engine-lightpanda.js";
 import { type ProfileChrome, findProfileChrome, startedChromePid, waitForEndingChrome } from "./lifecycle.js";
 import { chromeProxy, chromeUserAgent, pinUserAgent, verifyCoherence } from "./network-chrome.js";
 import { type ResolvedProxy, componentUpdatesEngineClash, networkEngineClash } from "./network.js";
 import { policyEngineClash } from "./policy.js";
+import { reportProfilePermissions } from "./profile-permissions.js";
 import { type BrowserId, type ResolvedBrowser, launchedBrowser, resolveBrowser } from "./browsers.js";
 import { acquireRuntimeLock } from "./runtime-lock.js";
 import { applyPermissions, permissionsEngineClash } from "./permissions.js";
@@ -748,6 +749,13 @@ export function createEngine(config: McpConfig, flags: EngineFlags = {}, fallbac
     flags,
     launch: async (request) => {
       const engine = choose(request.identity);
+      const identity = request.identity;
+      if (identity)
+        reportProfilePermissions(
+          identity.id,
+          identity.env,
+          engine.id === "camoufox" ? camoufoxProfileDir(identity.id, identity.env) : undefined,
+        );
       const settings = request.identity ? readIdentitySettings(request.identity.id, request.identity.env) : undefined;
       const record = settings?.record;
       // A flag can pick an engine that identity.json's other keys do not go with: refused here,
