@@ -1,5 +1,21 @@
 # turno-cli
 
+## 0.14.5
+
+### Patch Changes
+
+- d83ad0b: turno-browser and turno-browser-mcp keep Node's compile cache in the user cache dir ($XDG_CACHE_HOME/turno, as turno does), so a later start skips compiling the modules it loads. NODE_DISABLE_COMPILE_CACHE turns it off.
+  
+  With NODE_COMPILE_CACHE set, turno and turno-browser leave the cache to Node, which no longer falls back to the shared temp dir when that folder cannot be used.
+- 245155b: turno doctor --security no longer shows a negative age for an mcpd token whose file time is ahead of the clock.
+- dc480c8: turno browser login, session export and import, and clear-site also follow the launch options of the identity's server block in mcp.toml, and a Chrome that cannot start on this system says which existing option the agent's browser takes for it.
+- 95d14c8: turno-browser-mcp takes `--nearest on` (or `TURNO_BROWSER_NEAREST=on`). It is off by default. With it on, an error for a target that is not on the page, such as a ref from an older snapshot or a selector that matches nothing, also lists up to 3 elements of the page now whose role and accessible name come nearest to it, each with its ref and the reason it is listed. The list comes from one page snapshot taken only on that error and limited to 500 ms; when the page does not answer in time, the error comes back as before. It shows role, name and ref only, never the value of a field. When a server has it on, `turno browser doctor` and `turno browser show <id>` say so.
+- fcb21e8: A presence layer, off by default: `turno-browser set <id> --presence balanced` lights the window's edge in the identity's color while an agent works, `--presence visual` also draws the named cursor in the page, and `--color <name>` pins that color; `cursor` keeps working as an alias of `presence`.
+- 1822184: The README now says turno-browser's Windows support is in beta.
+- Updated dependencies [fcb21e8]
+- Updated dependencies [5a18b51]
+  - turno-core@0.8.0
+
 ## 0.14.4
 
 ### Patch Changes

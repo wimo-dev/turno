@@ -1,5 +1,15 @@
 # turno-core
 
+## 0.8.0
+
+### Minor Changes
+
+- fcb21e8: A presence layer, off by default: `turno-browser set <id> --presence balanced` lights the window's edge in the identity's color while an agent works, `--presence visual` also draws the named cursor in the page, and `--color <name>` pins that color; `cursor` keeps working as an alias of `presence`.
+
+### Patch Changes
+
+- 5a18b51: `turno-browser vault add` on a site the vault already holds now changes only what the command sets: the site's passkeys, TOTP secret and other fields stay, and the command lists what it kept. Before, it dropped the TOTP secret and the fields it was not given, and it dropped the passkeys when the vault index no longer listed them. `--replace` writes the username, password, TOTP secret and fields anew and still keeps the passkeys (`vault passkey rm` removes those); when it drops a TOTP secret or a field it names it and asks for a yes on the terminal, or takes `--yes`. A secret store item that cannot be read, or that is gone while the index lists more than a password, is no longer taken for an empty one: `vault add` and `vault passkey add` store nothing and name `--replace`, which writes the item anew after the same yes. `import --with-vault` also keeps this machine's passkeys when the index no longer lists the site, and leaves an item it cannot read as it is. On libsecret, a miss (a normal exit 1 with nothing on stdout) that prints only GLib warnings is a miss, so a site's first add, a sign-in and an import plan still work where secret-tool prints a warning on every call; any other failed read, another exit code or a signal included, is an error, never an empty item. A write that fails on libsecret, DPAPI or a secret helper leaves the stored item as it was; on the Keychain, which deletes before it writes, the old item goes back, and the error says so when it cannot. A secret helper's errors name only the operation and its exit status, never what the helper printed. The messages about a missing or unreadable item name `vault add --replace` or `vault rm`.
+
 ## 0.7.4
 
 ### Patch Changes
