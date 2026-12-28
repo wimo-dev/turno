@@ -6,6 +6,16 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    ignore:
+      # Fumadocs 17 brings in a package whose license metadata fails dependency review.
+      - dependency-name: "fumadocs-*"
+        update-types: ["version-update:semver-major"]
+      # TypeScript 7 does not expose the compiler API that the docs and cli-site generators import.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+      # Knip 6.57.0 reports 18 unused exports and 3 unused types.
+      - dependency-name: "knip"
+        versions: [">6.44.2"]
     groups:
       dependencies:
         patterns: ["*"]

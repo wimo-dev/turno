@@ -642,10 +642,7 @@ export interface EngineFlags {
 
 /** The engine one launch uses, before the config decides between `chrome` and `upstream`. */
 export type EngineChoice =
-  | { kind: "default" }
-  | { kind: "lightpanda" }
-  | { kind: "camoufox" }
-  | { kind: "attach"; target: AttachTarget };
+  { kind: "default" } | { kind: "lightpanda" } | { kind: "camoufox" } | { kind: "attach"; target: AttachTarget };
 
 /**
  * Flags first, then identity.json. A flag of either kind replaces both keys of identity.json:

@@ -69,7 +69,7 @@ release pages to credit them. They are not covered by the project's license
 | Package | Version | License | Homepage |
 |---|---|---|---|
 | @hono/node-server | 2.1.6 | MIT | https://github.com/honojs/node-server |
-| @modelcontextprotocol/sdk | 1.32.2 | MIT | https://modelcontextprotocol.io |
+| @modelcontextprotocol/sdk | 1.32.3 | MIT | https://modelcontextprotocol.io |
 | accepts | 2.0.0 | MIT | https://github.com/jshttp/accepts#readme |
 | ajv | 8.20.0 | MIT | https://ajv.js.org |
 | ajv-formats | 3.0.1 | MIT | https://github.com/ajv-validator/ajv-formats#readme |
@@ -153,8 +153,8 @@ release pages to credit them. They are not covered by the project's license
 | side-channel-weakmap | 1.0.2 | MIT | https://github.com/ljharb/side-channel-weakmap#readme |
 | smol-toml | 1.9.1 | BSD-3-Clause | https://github.com/squirrelchat/smol-toml#readme |
 | statuses | 2.0.2 | MIT | https://github.com/jshttp/statuses#readme |
-| tldts | 7.6.7 | MIT | https://github.com/remusao/tldts#readme |
-| tldts-core | 7.6.7 | MIT | https://github.com/remusao/tldts#readme |
+| tldts | 7.6.10 | MIT | https://github.com/remusao/tldts#readme |
+| tldts-core | 7.6.10 | MIT | https://github.com/remusao/tldts#readme |
 | toidentifier | 1.0.1 | MIT | https://github.com/component/toidentifier#readme |
 | type-is | 2.1.0 | MIT | https://github.com/jshttp/type-is#readme |
 | unpipe | 1.0.0 | MIT | https://github.com/stream-utils/unpipe#readme |

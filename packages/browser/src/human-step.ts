@@ -152,8 +152,7 @@ export function requestHumanTool(): TurnoTool {
 
 /** What a call asks for: a new step, or more waiting for the open one (`continue`). */
 export type StepCall =
-  | { kind: "start"; params: StepParams; waitMs: number }
-  | { kind: "continue"; step: true | string; waitMs: number };
+  { kind: "start"; params: StepParams; waitMs: number } | { kind: "continue"; step: true | string; waitMs: number };
 
 /** A call's arguments, or why they are not a call of the tool. */
 export function parseStepCall(raw: Record<string, unknown>): StepCall | { error: string } {
@@ -328,15 +327,7 @@ export class StepBanner {
 
 /** Why a step ended. */
 export type StepEnd =
-  | "done"
-  | "url"
-  | "url-changed"
-  | "selector"
-  | "settled"
-  | "resumed"
-  | "closed"
-  | "timeout"
-  | "cancelled";
+  "done" | "url" | "url-changed" | "selector" | "settled" | "resumed" | "closed" | "timeout" | "cancelled";
 
 /** An end the step does not see in the page itself: a passkey prompt that settled (`passkey.ts`). */
 export interface StepSettle {

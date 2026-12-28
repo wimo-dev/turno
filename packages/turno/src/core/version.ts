@@ -27,17 +27,7 @@ export function packageInfo(): PackageInfo {
 }
 
 type InstallMethod =
-  | "npm"
-  | "pnpm"
-  | "yarn"
-  | "bun"
-  | "volta"
-  | "brew"
-  | "npx"
-  | "pnpm-dlx"
-  | "bunx"
-  | "source"
-  | "unknown";
+  "npm" | "pnpm" | "yarn" | "bun" | "volta" | "brew" | "npx" | "pnpm-dlx" | "bunx" | "source" | "unknown";
 
 export interface Install {
   method: InstallMethod;

@@ -3,16 +3,7 @@
  * calls this on every render, so it stays free of file reads and heavy imports.
  */
 export type TerminalId =
-  | "warp"
-  | "vscode"
-  | "cursor"
-  | "iterm2"
-  | "apple-terminal"
-  | "ghostty"
-  | "wezterm"
-  | "kitty"
-  | "alacritty"
-  | "orca";
+  "warp" | "vscode" | "cursor" | "iterm2" | "apple-terminal" | "ghostty" | "wezterm" | "kitty" | "alacritty" | "orca";
 
 const BY_PROGRAM: Record<string, TerminalId> = {
   WarpTerminal: "warp",

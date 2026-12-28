@@ -23,8 +23,7 @@ const CWD_B64 = /^[A-Za-z0-9_-]+$/;
 const PID = /^[1-9][0-9]*$/;
 
 export type GatewayHeaders =
-  | { ok: true; token: string; headers: Record<string, string> }
-  | { ok: false; reason: string };
+  { ok: true; token: string; headers: Record<string, string> } | { ok: false; reason: string };
 
 /**
  * The headers a session of `profile` sends to the gateway, once the process on `port` (default:
