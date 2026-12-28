@@ -296,7 +296,7 @@ describe.skipIf(reason !== undefined)(
         .not.toContain("Recording a flow");
     });
 
-    // Two Chrome sessions: on an Intel Mac runner each takes up to 8 s to start.
+    // Two Chrome sessions, each slow to start on an Intel Mac runner.
     it("strokes down to a click's target at presence visual, never in a batch's steps, and adds nothing at fast", async () => {
       const web = await site();
       onTestFinished(() => web.close());
