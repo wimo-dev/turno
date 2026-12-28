@@ -1995,8 +1995,11 @@ a.d-card:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A block, not the pill's inline flex, so a phrase longer than the card ends in an ellipsis. */
 .d-rc .d-terms > li {
+  display: block;
   height: 26px;
+  line-height: 26px;
 }
 
 /* The rhythm of releases, a strip of dots on a time line. */
@@ -2223,6 +2226,8 @@ a.d-card:focus-visible {
 .d-rc {
   position: relative;
   display: grid;
+  /* One column that can shrink: a long pill must not widen the card past a narrow screen. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   min-width: 0;
   padding: 22px 26px;
