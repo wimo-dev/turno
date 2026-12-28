@@ -13,6 +13,7 @@ import {
   type LiveFile,
   type LivePolicy,
   PauseGate,
+  RELAY_STOP_BY,
   type PauseHold,
   type TabState,
   describeChanges,
@@ -576,6 +577,13 @@ export class LiveServer implements BrowserWatch {
     const b = this.heldBrowser;
     this.heldBrowser = undefined;
     b?.onResume?.();
+    this.pushState();
+    return true;
+  }
+
+  stopStep(since: number): boolean {
+    if (!this.gate.stopStep(since)) return false;
+    this.stage.paused({ by: RELAY_STOP_BY, step: false });
     this.pushState();
     return true;
   }

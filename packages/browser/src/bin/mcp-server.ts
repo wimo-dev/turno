@@ -14,6 +14,7 @@ import { nearestSetting } from "../nearest.js";
 import { changeWaitsSetting } from "../step-wait.js";
 import { VERIFY_FLOWS_ENV } from "../verify-flow.js";
 import { PROFILE_PERMISSIONS_ENV } from "../profile-permissions.js";
+import { relaySetting } from "../relay.js";
 import { watchStdinCalls } from "../last-used.js";
 import { installShutdownGuard, sweepOrphan } from "../lifecycle.js";
 import { namesFor, useNames } from "../names.js";
@@ -163,6 +164,8 @@ Results:
                            saved. The save result marks missing and unverified steps.
                            Off by default. Also TURNO_BROWSER_VERIFY_FLOWS=on.
   --fast-actions <on|off>  combine target reads before actions (default off)
+  --relay <on|off>         relay person-step notices and limited replies through your ntfy server
+                           (default: off, also TURNO_BROWSER_RELAY=on; the flag wins)
   --nearest <on|off>       on: an error for a target that is not on the page (a stale ref, a
                            selector that matches nothing) also lists up to 3 elements of the
                            page now with a similar role and name, each with its ref. Costs one
@@ -439,6 +442,7 @@ await runHost(built.args, {
   strictCaptures: strictCapturesSetting(built.strictCaptures, identity?.env ?? process.env),
   captureCover,
   fastActions: fastActionsSetting(built.fastActions, identity?.env ?? process.env),
+  relay: relaySetting(built.relay, identity?.env ?? process.env),
   ...(background.background && identity
     ? {
         serve: async (host) => {

@@ -11,8 +11,10 @@ import {
   style,
 } from "turno-core/cli";
 import type { BrowserFunctions } from "../api.js";
+import { RELAY_STOP_BY } from "../live.js";
 import { type Ctx, openInBrowser } from "./context.js";
 import { needIdentity } from "./flows.js";
+import { inAgentSession } from "./vault-export.js";
 
 /**
  * `live|pause|resume <id>`: the live view and take-over of the turno-browser-mcp
@@ -128,6 +130,8 @@ export async function resume(c: Ctx, args: string[], io: Io): Promise<number> {
   const id = needIdentity(c, p.positionals[0], "resume", io);
   const before = await mod.liveStatus(id, io.env);
   if (!before) return notServing(c, id, io);
+  if (before.paused?.by === RELAY_STOP_BY && inAgentSession(io.env))
+    return fail("The person stopped the agent via the relay. Resume from your own terminal or the live view.");
   const status = await mod.liveResume(id, io.env);
   if (bool(p, "json")) {
     emit(io, p, LIVE_JSON, status);

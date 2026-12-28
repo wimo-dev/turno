@@ -102,6 +102,7 @@ export interface TabState {
 /** What a held call learns when the gate lets it go. */
 export type GateOutcome =
   | { kind: "open" }
+  | { kind: "stopped" }
   | {
       kind: "resumed";
       pausedMs: number;
@@ -137,11 +138,13 @@ export interface PauseHold {
 
 /** How long a held call waits past the end of a person step, for the step to clean up. */
 const STEP_SLACK_MS = 10_000;
+export const RELAY_STOP_BY = "the person via the relay";
 
 interface Pause {
   since: number;
   by: string;
   step: boolean;
+  stopped?: boolean;
   until: number | undefined;
   before: Promise<TabState[]>;
   inputs: number;
@@ -201,6 +204,26 @@ export class PauseGate {
   /** Calls waiting for the user now. */
   get held(): number {
     return this.waiting;
+  }
+
+  get stopped(): boolean {
+    return this.pause?.stopped === true;
+  }
+
+  extendStep(since: number, until: number): void {
+    const p = this.pause;
+    if (p?.since === since && p.step && until > (p.until ?? 0)) p.until = until;
+  }
+
+  /** Keep the browser paused while failing calls that were already waiting for the step. */
+  stopStep(since: number): boolean {
+    const p = this.pause;
+    if (!p?.step || p.since !== since) return false;
+    p.stopped = true;
+    p.step = false;
+    p.by = RELAY_STOP_BY;
+    p.release();
+    return true;
   }
 
   /** Starts a pause; false when one is already on. `before` is the tabs as the agent left them. */
@@ -266,6 +289,7 @@ export class PauseGate {
   async wait(waitMs: number, signal?: AbortSignal): Promise<GateOutcome> {
     const p = this.pause;
     if (!p) return { kind: "open" };
+    if (p.stopped) return { kind: "stopped" };
     if (signal?.aborted) return { kind: "aborted" };
     this.waiting++;
     // A person step holds every call until it ends, however long the live wait is.
@@ -277,7 +301,19 @@ export class PauseGate {
         p.done.then(() => "resumed" as const),
         new Promise<"timeout">((r) => {
           // Each call waits the whole time: a call that arrives late in a pause is held as long.
-          timer = setTimeout(() => r("timeout"), holdMs);
+          let until = p.until;
+          const expire = () => {
+            if (p.until !== until && p.until !== undefined) {
+              until = p.until;
+              const left = until - this.now() + STEP_SLACK_MS;
+              if (left > 0) {
+                timer = setTimeout(expire, left);
+                return;
+              }
+            }
+            r("timeout");
+          };
+          timer = setTimeout(expire, holdMs);
         }),
         new Promise<"aborted">((r) => {
           onAbort = () => r("aborted");
@@ -285,6 +321,7 @@ export class PauseGate {
         }),
       ]);
       if (outcome === "aborted") return { kind: "aborted" };
+      if (p.stopped) return { kind: "stopped" };
       const pausedMs = this.now() - p.since;
       const auto = p.idleMs !== undefined;
       if (outcome === "timeout") return { kind: "timeout", pausedMs, by: p.by, step: p.step, auto };

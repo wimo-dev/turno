@@ -43,6 +43,7 @@ import { BACKGROUND_JSON, backgroundCommand } from "./background.js";
 import { HOST_JSON, hostCommand } from "./host.js";
 import { SESSIONS_JSON, TABS_JSON, tabsCommand } from "./tabs.js";
 import { secretCommand } from "./secret.js";
+import { relayCommand } from "./relay.js";
 import { SETUP_DETAILS, SETUP_JSON, setup } from "./setup.js";
 import { STATUS_JSON, status } from "./status.js";
 import { INIT_DETAILS, INIT_JSON, INIT_SYNOPSIS, init } from "./init.js";
@@ -653,6 +654,12 @@ function subcommands(c: Ctx): Record<string, Sub> {
           synopsis: "set|has|list|remove <item>",
           ownHelp: true,
           run: (args, io) => secretCommand(c).run(args, io),
+        },
+        relay: {
+          summary: "configure a relay for person-step notifications",
+          synopsis: "ntfy|status|test|off",
+          ownHelp: true,
+          run: (args, io) => relayCommand(c).run(args, io),
         },
       }
     : {};

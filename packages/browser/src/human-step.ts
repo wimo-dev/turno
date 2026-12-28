@@ -14,6 +14,7 @@ import { names } from "./names.js";
 import type { VaultGuard } from "./redact.js";
 import type { TurnoTool } from "./tools.js";
 import { DEFAULT_STEP_WAIT_MS, MAX_STEP_WAIT_MS, type StepInfo, parseWaitMs } from "./step-wait.js";
+import type { RelayAnswer, RelayTurn } from "./relay.js";
 import { type UiLocale, uiStrings } from "./ui-strings.js";
 import type { ToolResult, ToolSchema } from "./upstream.js";
 import { upstream } from "./upstream.js";
@@ -373,6 +374,8 @@ export type StepEnd =
   | "resumed"
   | "closed"
   | "timeout"
+  | "skipped"
+  | "stopped"
   | "cancelled";
 
 /** An end the step does not see in the page itself: a passkey prompt that settled (`passkey.ts`). */
@@ -394,6 +397,7 @@ export interface StepRun {
   liveInputs: number;
   targetClicked: boolean;
   notice?: string;
+  relayNote?: string;
   /** The page of the step's tab family that shows dialogs as the step ends, with them. */
   dialogs?: ShownDialogs;
 }
@@ -415,6 +419,10 @@ export interface StepDeps {
   window: boolean;
   json: boolean;
   signal?: AbortSignal;
+  relay?: {
+    open(deadline: () => number, onAnswer: (answer: RelayAnswer) => void): RelayTurn;
+    atMachine(timeoutMs: number): void;
+  };
   /** Tells a client that asked for progress that the step still waits. */
   progress?: (elapsedMs: number, message: string) => void;
   /** The session's current tab when the step ends. */
@@ -596,7 +604,7 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
   }
 
   const began = now();
-  const deadline = began + params.timeoutMs;
+  let deadline = began + params.timeoutMs;
   const before = await watch.tabStates();
   const startUrl = page.url();
   // A read that fails counts, as a script that ran there.
@@ -679,7 +687,31 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
     );
   page.on("close", interrupt);
   deps.signal?.addEventListener("abort", interrupt);
-  const expiry = setTimeout(interrupt, Math.max(0, deadline - now()));
+  let expiry = setTimeout(interrupt, Math.max(0, deadline - now()));
+  let relayEnd: "skipped" | "stopped" | undefined;
+  const relay =
+    mine !== undefined && ours() && !deps.signal?.aborted && now() < deadline
+      ? deps.relay?.open(
+          () => deadline,
+          (answer) => {
+            if (!ours() || ended || relayEnd || page.isClosed() || deps.signal?.aborted || now() >= deadline) return;
+            if (answer === "on_it") {
+              params.timeoutMs = MAX_STEP_TIMEOUT_MS;
+              deadline = began + MAX_STEP_TIMEOUT_MS;
+              clearTimeout(expiry);
+              expiry = setTimeout(interrupt, Math.max(0, deadline - now()));
+              watch.gate.extendStep(mine, deadline);
+              deps.relay?.atMachine(MAX_STEP_TIMEOUT_MS);
+              kick();
+              return;
+            }
+            if (answer === "stop" && !watch.stopStep?.(mine)) return;
+            relayEnd = answer === "skip" ? "skipped" : "stopped";
+            interrupt();
+            kick();
+          },
+        )
+      : undefined;
   /** A read of the banner that has not come back: the page shows a dialog. */
   let held: Promise<void> | undefined;
   /** Resolves once the step's tab family shows a dialog (at once when it shows one now). */
@@ -720,7 +752,8 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
       const seen = waits?.kicks;
       await read();
       const paused = watch.gate.paused;
-      if (page.isClosed()) ended = "closed";
+      if (relayEnd) ended = relayEnd;
+      else if (page.isClosed()) ended = "closed";
       else if (deps.signal?.aborted) ended = "cancelled";
       else if (!paused || paused.since !== mine) ended = "resumed";
       else if (deps.settle?.settled()) ended = "settled";
@@ -769,9 +802,10 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
   } catch (error) {
     // Never leave the browser held: the calls waiting for the step go on.
     deps.released?.();
-    if (ours()) watch.resume();
+    if (ours() && !watch.gate.stopped) watch.resume();
     throw error;
   } finally {
+    relay?.close();
     page.off("request", onRequest);
     waits?.stop();
     page.off("domcontentloaded", kick);
@@ -799,7 +833,7 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
   }
   const liveInputs = watch.gate.inputsOf(mine);
   deps.released?.();
-  if (ours()) watch.resume();
+  if (ours() && ended !== "stopped") watch.resume();
   const current = deps.currentPage() ?? (page.isClosed() ? undefined : page);
   const { lines } = describeChanges(
     before,
@@ -821,6 +855,7 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
     liveInputs,
     targetClicked: totals.targetClicked,
     ...(count ? { notice: noticeIn("en") } : {}),
+    ...(relay?.note() ? { relayNote: relay.note() } : {}),
     ...(dialogs?.dialogs.length ? { dialogs } : {}),
   };
 }
@@ -835,6 +870,7 @@ export function stillWaiting(
   const text = [
     "### Person step still open",
     `Step ${step.id} (${step.info.by}) has waited ${formatPause(elapsedMs)}; it times out in ${formatPause(left)} unless it ends first. The person is asked: ${JSON.stringify(step.info.instruction)}`,
+    ...(step.info.relayAtMachine ? ["The person answered via the relay that they will act at the machine."] : []),
     `The banner is still up and every browser call waits until the step ends. Call ${HUMAN_STEP_TOOL} with ${JSON.stringify(next)} (or { "continue": "${step.id}" }) to keep waiting for it.`,
   ].join("\n");
   const data = {
@@ -844,6 +880,7 @@ export function stillWaiting(
     instruction: step.info.instruction,
     waitedMs: elapsedMs,
     timeoutMs: step.info.timeoutMs,
+    ...(step.info.relayAtMachine ? { relayAtMachine: true } : {}),
     next: { tool: HUMAN_STEP_TOOL, arguments: next },
   };
   return { text, data };
@@ -881,6 +918,10 @@ function endText(ended: StepEnd, params: StepParams): string {
       return `nothing ended the step within ${formatPause(params.timeoutMs)}`;
     case "cancelled":
       return "the call was cancelled";
+    case "skipped":
+      return "the person skipped the step via the relay. Leave this action to the person and continue without it, or stop if it is required";
+    case "stopped":
+      return "the person stopped the agent via the relay. The browser stays paused until the person resumes at the machine";
   }
 }
 
@@ -915,10 +956,11 @@ export function stepResult(o: {
   liveInputs: number;
   targetClicked?: boolean;
   notice?: string | undefined;
+  relayNote?: string | undefined;
   dialogs?: ShownDialogs | undefined;
   json: boolean;
 }): ToolResult {
-  const isError = o.ended === "timeout" || o.ended === "cancelled";
+  const isError = o.ended === "timeout" || o.ended === "cancelled" || o.ended === "skipped" || o.ended === "stopped";
   const why = endText(o.ended, o.params);
   if (o.json) {
     const payload = {
@@ -934,6 +976,7 @@ export function stepResult(o: {
       liveViewInputs: o.liveInputs,
       ...(o.targetClicked !== undefined ? { targetClicked: o.targetClicked } : {}),
       ...(o.notice ? { notice: o.notice } : {}),
+      ...(o.relayNote ? { relay: o.relayNote } : {}),
       ...(o.dialogs?.dialogs.length
         ? {
             dialogs: o.dialogs.dialogs.map((d) => ({
@@ -950,6 +993,7 @@ export function stepResult(o: {
   const out = [isError ? "### Error" : "### Person step"];
   out.push(`The step ended after ${formatPause(o.waitedMs)}: ${why}.`);
   if (o.notice) out.push(`The person was told: ${o.notice}`);
+  if (o.relayNote) out.push(o.relayNote);
   if (o.url !== undefined) out.push(`Current tab: ${o.url}${o.title ? ` (${JSON.stringify(o.title)})` : ""}`);
   const where = o.dialogs?.own ? "The step's tab" : `Another page of the step's tab family (${o.dialogs?.url})`;
   for (const d of o.dialogs?.dialogs ?? [])

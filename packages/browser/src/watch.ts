@@ -33,6 +33,7 @@ export interface BrowserWatch {
   pause(by: string, front?: boolean, hold?: PauseHold): Promise<boolean>;
   /** Ends the pause and lets the held calls go; false when there was none. */
   resume(): boolean;
+  stopStep?(since: number): boolean;
   /** A person step that holds the browser now has `cue`: the live view shows it again. */
   recue?(cue: HumanCue): void;
 }

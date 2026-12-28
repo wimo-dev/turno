@@ -45,7 +45,7 @@ const SECTIONS: readonly { title: string; commands: readonly string[] }[] = [
   { title: "Connect an agent", commands: ["setup"] },
   { title: "Sign-ins and sessions", commands: ["vault", "secret", "export", "import", "scrub", "clear-site"] },
   { title: "Flows and recordings", commands: ["record", "teach", "flows", "replay", "traces"] },
-  { title: "Watch and take over", commands: ["live", "pause", "resume"] },
+  { title: "Watch and take over", commands: ["live", "pause", "resume", "relay"] },
   { title: "From the shell", commands: ["do", "tabs", "sessions", "background"] },
   { title: "Checks", commands: ["status", "host", "doctor", "reputation", "bandwidth", "bench"] },
 ];
@@ -149,6 +149,7 @@ export const SUBCOMMANDS: readonly string[] = [
   "live",
   "pause",
   "resume",
+  "relay",
   "export",
   "import",
   "remove",

@@ -408,3 +408,22 @@ With the other settings:
 - Natural language actions and captcha solving: held like any call; a `browser_act` run that the
   pause meets stops before its next step and says which steps ran.
 - Recordings: see above; screenshots are taken only after the agent's actions, never of yours.
+
+## Use your own ntfy relay
+
+An owned browser with the live view enabled can send a person-step notice to your ntfy server. The notice shows your machine label, the remaining wait, a short reference and three buttons. The relay server and anyone who can read the announcement topic can see its reply codes.
+
+Store the relay account's token and configure the relay from your own terminal.
+
+```sh
+turno-browser secret set relay-ntfy
+turno-browser relay ntfy https://relay.example.test --label laptop --token keychain:relay-ntfy
+```
+
+Use a dedicated account on your relay. Give it write access to the announcement topic and read access to the reply topic. Give your phone's account read access to the announcement topic and subscribe to it. Allow anonymous writes on the reply topic and restrict reads on both topics. Use the topic names printed by setup. The phone sends only the selected reply code when you tap a button. [ntfy action buttons](https://docs.ntfy.sh/publish/#action-buttons)
+
+Use `turno-browser relay test` to check the connection. For real person steps, enable the relay in the browser server with `--relay on` or `TURNO_BROWSER_RELAY=on`. The flag takes precedence. Run `turno-browser relay off` to remove the relay configuration.
+
+- **At the machine** keeps the step open and extends its wait up to the person-step limit.
+- **Skip** ends the step and tells the agent to leave the action for you.
+- **Stop** ends the step and refuses browser calls on that server until you resume at the machine. Use Resume in the live view or `turno-browser resume <id>` from your terminal.

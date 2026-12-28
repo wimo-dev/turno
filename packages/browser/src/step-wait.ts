@@ -35,6 +35,7 @@ export interface StepInfo {
   by: string;
   instruction: string;
   timeoutMs: number;
+  relayAtMachine?: boolean;
 }
 
 export class OpenStep<R> {

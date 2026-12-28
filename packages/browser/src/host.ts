@@ -114,6 +114,7 @@ import { SidePanel } from "./side-panel.js";
 import { appWindowCommand } from "./cli/app-window.js";
 import { type LastClick, classifyClick, lastClickRefusal, unreadClickRefusal } from "./last-click.js";
 import { Notifier, RunWatch, notifyOffByEnv } from "./notify.js";
+import { openConfiguredRelayTurn, relaySetting } from "./relay.js";
 import { MemoryWatch } from "./memory.js";
 import { PACKAGE_VERSION, runtimeReport } from "./runtime-stats.js";
 import { PageActivity } from "./page-activity.js";
@@ -376,6 +377,7 @@ export interface HostOptions {
   captureCover?: boolean;
   privateNetwork?: PrivateNetwork;
   fastActions?: boolean;
+  relay?: boolean;
 }
 
 export interface Host {
@@ -1253,6 +1255,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       stockTypes: ReadonlyMap<string, string>;
       providers?: Providers;
       live?: LiveServer;
+      relay: boolean;
       /** identity.json `policy` as the server started (`policy.ts`). */
       policy?: IdentityPolicy;
       typeCodes: boolean;
@@ -2126,6 +2129,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // the end is done, as the end drops the session's view of the tabs, a call's tabs with it.
     await this.ends.settled(session, signal);
     const json = !!(args._meta as { json?: boolean } | undefined)?.json;
+    if (this.watch.gate.stopped && !(name === HUMAN_STEP_TOOL && args.continue))
+      return errorResult(
+        "The person stopped the agent via the relay. Resume at the machine before calling again.",
+        json,
+      );
     args = workspaceArgs(args);
     // A level in the call's `_meta.humanize` holds for everything the call does (`human-input.ts`).
     const asked = callHumanizeLevel(args);
@@ -3415,6 +3423,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     }
     this.pending();
     const outcome = await watch.gate.wait(watch.waitMs, signal);
+    if (outcome.kind === "stopped")
+      return errorResult(
+        "The person stopped the agent via the relay. Resume at the machine before calling again.",
+        json,
+      );
     if (outcome.kind === "timeout")
       return errorResult(
         outcome.auto
@@ -4854,6 +4867,14 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const hold: { step?: OpenStep<StepResultOf>; since?: number; released: boolean } = { released: false };
     // The step runs on its own: a call that stops waiting leaves it up for the next one.
     const stop = new AbortController();
+    const info = {
+      by: HUMAN_STEP_TOOL,
+      instruction: params.instruction,
+      timeoutMs: params.timeoutMs,
+      relayAtMachine: false,
+    };
+    const env = this.host.identity?.env;
+    const relay = this.host.relay && this.host.live && env && !launched.userBrowser;
     const run = runStep(params, {
       ...(banner ? { banner } : {}),
       changes: this.host.changeWaits,
@@ -4865,6 +4886,20 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       window: !headless && !launched.userBrowser,
       json,
       signal: stop.signal,
+      ...(relay && env
+        ? {
+            relay: {
+              open: (deadline, onAnswer) =>
+                openConfiguredRelayTurn(env, deadline, onAnswer, (token) =>
+                  this.host.redactor.add(token, "relay token"),
+                ),
+              atMachine: (timeoutMs) => {
+                info.timeoutMs = timeoutMs;
+                info.relayAtMachine = true;
+              },
+            },
+          }
+        : {}),
       currentPage: () => stock.currentPage(),
       locale: running.locale,
       cue: click ? "last-click" : this.challengeUrls.get(page) === page.url() ? "captcha" : "step",
@@ -4881,11 +4916,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         return shown ? { url: shown.url(), own: shown === p, dialogs: this.openDialogs.get(shown) ?? [] } : undefined;
       },
     });
-    const step = this.steps.open(
-      { by: HUMAN_STEP_TOOL, instruction: params.instruction, timeoutMs: params.timeoutMs },
-      settledStep(params, run),
-      () => stop.abort(),
-    );
+    const step = this.steps.open(info, settledStep(params, run), () => stop.abort());
     if ("busy" in step) return errorResult(stepBusyMessage(step.busy, Date.now() - step.busy.began), json);
     hold.step = step;
     this.stepHold = hold;
@@ -6130,6 +6161,7 @@ export function createHost(options: HostOptions): Host {
     captureCover: options.captureCover ?? captureCoverSetting(undefined),
     captureHolds,
     fastActions: options.fastActions ?? fastActionsSetting(undefined),
+    relay: options.relay ?? relaySetting(undefined, options.identity?.env ?? process.env),
     ...(given ? { caps: given } : {}),
     ...(live ? { live } : {}),
     ...(options.identity ? { identity: options.identity } : {}),
@@ -6519,6 +6551,7 @@ export async function runHost(
     captureCover?: boolean;
     blockPrivate?: PrivateNetworkOptions;
     fastActions?: boolean;
+    relay?: boolean;
     /**
      * Serves the host instead of stdio or `--port` (`--background`). Such a server has no client
      * on stdin, so upstream's watchdog, which exits when stdin closes, is not installed.
@@ -6540,6 +6573,7 @@ export async function runHost(
     compact,
     blockPrivate,
     fastActions,
+    relay,
   } = options;
   const serveWith = options.serve;
   const Command = utils.program.constructor;
@@ -6582,6 +6616,7 @@ export async function runHost(
         ...(captureCover !== undefined ? { captureCover } : {}),
         ...(privateNetwork ? { privateNetwork } : {}),
         ...(fastActions !== undefined ? { fastActions } : {}),
+        ...(relay !== undefined ? { relay } : {}),
       });
       if (serveWith) await serveWith(host);
       else await serve(host);

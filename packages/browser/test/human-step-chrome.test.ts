@@ -9,10 +9,12 @@ import { type StepReport, type StepView, humanStepOverlay, humanStepWait } from 
 import { StepBanner } from "../src/human-step.js";
 import { addIdentity } from "../src/identities.js";
 import { liveLink, liveStatus } from "../src/live-client.js";
+import { configureRelay } from "../src/relay.js";
 import { SESSION_META_KEY } from "../src/session.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
 import { LOG_WORDS, NOTCH_WORDS } from "./helpers/notch-words.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
+import { fakeRelay } from "./helpers/relay.js";
 import { chromeEnv } from "../src/settings.js";
 
 /**
@@ -541,6 +543,71 @@ async function stepStarted(id: string): Promise<void> {
 }
 
 describe.skipIf(reason)(`browser_request_human with a real Chrome${reason ? ` (skipped: ${reason})` : ""}`, () => {
+  it.skipIf(process.platform === "win32")(
+    "applies relay answers without performing the browser action",
+    async () => {
+      const web = await site();
+      const relay = await fakeRelay();
+      onTestFinished(async () => {
+        await Promise.all([web.close(), relay.close()]);
+      });
+      const helper = sb.write(
+        "relay-helper",
+        '#!/bin/sh\nif [ "$1/$2" = get/fixture ]; then printf fixture-value; fi\n',
+        0o700,
+      );
+      sb.env.TURNO_SECRET_STORE = `command:${helper}`;
+      configureRelay(sb.env, relay.server, "laptop", "fixture");
+      addIdentity("work", sb.env);
+      const client = await start("work", ["--live", "--relay", "on"]);
+      await call(client, "browser_navigate", { url: `${web.url}/terms` });
+      const view = await openView("work");
+      const step = {
+        instruction: "Accept the terms.",
+        target: "#accept",
+        requireHumanClick: true,
+        waitMs: 1_000,
+        until: { timeoutMs: 15_000 },
+      };
+      expect((await call(client, "browser_request_human", step)).text).toContain("Person step still open");
+      const first = await until(
+        () => relay.publishes.find((notice) => notice.actions)?.actions,
+        (actions) => !!actions,
+      );
+      await relay.answer(first![0]!.body);
+      const acknowledged = await call(client, "browser_request_human", {
+        continue: true,
+        waitMs: 1_000,
+        _meta: { json: true },
+      });
+      expect(JSON.parse(acknowledged.text)).toMatchObject({ waiting: true, relayAtMachine: true, timeoutMs: 600_000 });
+      await relay.answer(first![1]!.body);
+      const skipped = await call(client, "browser_request_human", { continue: true, _meta: { json: true } });
+      expect(JSON.parse(skipped.text)).toMatchObject({ ended: "skipped", targetClicked: false });
+
+      expect((await call(client, "browser_request_human", step)).text).toContain("Person step still open");
+      const last = await until(
+        () => relay.publishes.filter((notice) => notice.actions)[1]?.actions,
+        (actions) => !!actions,
+      );
+      const other = call(client, "browser_snapshot", {}, "other-session");
+      await until(
+        () => liveStatus("work", sb.env),
+        (status) => status?.waiting === 1,
+      );
+      await relay.answer(last![2]!.body, 1);
+      const stopped = await call(client, "browser_request_human", { continue: true, _meta: { json: true } });
+      expect(JSON.parse(stopped.text)).toMatchObject({ ended: "stopped", targetClicked: false });
+      expect(await other).toMatchObject({ error: true, text: expect.stringContaining("stopped the agent") });
+      expect((await call(client, "browser_snapshot")).error).toBe(true);
+      await view.resume();
+      const snapshot = await call(client, "browser_snapshot");
+      expect(snapshot.error).toBe(false);
+      expect(snapshot.text).not.toContain("Accepted");
+    },
+    60_000,
+  );
+
   it("ends when the URL changes, holds another session's call, and removes the banner", async () => {
     const web = await site();
     onTestFinished(() => web.close());
