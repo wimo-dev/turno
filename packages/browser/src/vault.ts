@@ -1441,7 +1441,7 @@ export class VaultRedaction {
 }
 
 /** What changes when the vault index is written (each write replaces the file), or "none". */
-function indexStamp(id: string, env: NodeJS.ProcessEnv): string {
+export function indexStamp(id: string, env: NodeJS.ProcessEnv): string {
   try {
     const st = statSync(vaultPath(id, env));
     return `${st.ino}:${st.size}:${st.mtimeMs}`;

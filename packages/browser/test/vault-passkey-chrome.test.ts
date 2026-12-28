@@ -403,6 +403,16 @@ describe.skipIf(reason !== undefined)(
       process.stdout.write(`plain click median: ${((timings[9]! + timings[10]!) / 2).toFixed(1)} ms\n`);
     }, 90_000);
 
+    it("allows login immediately after a plain click", async () => {
+      await call("browser_navigate", { url: `${rp.site}/settings` });
+      const plain = await refOf("Plain click");
+      await call("browser_click", { element: "Plain click", target: plain });
+      const ref = await refOf("Confirm with passkey");
+      const login = await call("browser_login", { site: "local", method: "passkey", ref, _meta: { json: true } });
+      expect(login.error, login.text).toBe(false);
+      expect(passkeyOf(login.text)).toBe("used");
+    }, 90_000);
+
     it("answers a passkey request on a settings page", async () => {
       const before = (await stored("alice")).signCount;
       await call("browser_navigate", { url: `${rp.site}/settings` });

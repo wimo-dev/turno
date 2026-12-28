@@ -130,6 +130,7 @@ export function parseReport(raw: unknown): PasskeyReport | undefined {
 interface ProbeState {
   pending: Set<string>;
   armed: boolean;
+  cancelEnabled: boolean;
   /** Resolves with the reports not taken yet, once there is one or the wrapper is taken off. */
   next(): Promise<{ events: unknown[]; pending: number; armed: boolean }>;
   arm(): void;
@@ -172,6 +173,7 @@ function armProbe({
   const state: ProbeState = {
     pending: new Set<string>(),
     armed: false,
+    cancelEnabled: true,
     next: () =>
       new Promise((resolve) => {
         const done = () => resolve({ events: events.splice(0), pending: state.pending.size, armed: state.armed });
@@ -179,6 +181,7 @@ function armProbe({
         else wake = done;
       }),
     arm() {
+      state.cancelEnabled = true;
       for (const op of ops) if (wrapped[op] && proto[op] === originals[op]) proto[op] = wrapped[op];
       state.armed = true;
     },
@@ -224,7 +227,7 @@ function armProbe({
         }
         const request = call[0] as { publicKey?: { rpId?: unknown } } | undefined;
         const rpId = typeof request?.publicKey?.rpId === "string" ? request.publicKey.rpId : location.hostname;
-        const cancel = op === "get" && !!request?.publicKey && cancelRps?.includes(rpId);
+        const cancel = state.cancelEnabled && op === "get" && !!request?.publicKey && cancelRps?.includes(rpId);
         const result = cancel
           ? Promise.reject(new DOMException("The request was cancelled", "NotAllowedError"))
           : (Reflect.apply(target, self, call) as Promise<unknown>);
@@ -294,6 +297,8 @@ export interface PasskeyProbe {
     only?: (frame: Frame) => boolean,
     o?: { ms?: number; onStep?: (step: ArmStep) => void },
   ): Promise<() => void>;
+  /** Stops cancelling requests in this page without removing its wrapper. */
+  disableCancellation(page: Page): Promise<void>;
   /** Whether a request is still pending in what a frame shows now. */
   pending: PasskeyPending;
 }
@@ -558,6 +563,19 @@ export function createPasskeyProbe(
         throw new PasskeyArmTimeout(ms, mainLate.step);
       }
       return release;
+    },
+    async disableCancellation(page) {
+      await Promise.all(
+        [...frames.values()]
+          .filter((armed) => armed.page === page)
+          .map((armed) =>
+            armed.handle
+              .evaluate((state) => {
+                if (state) state.cancelEnabled = false;
+              })
+              .catch(() => {}),
+          ),
+      );
     },
     async pending(frame, id) {
       const armed = frames.get(frame);

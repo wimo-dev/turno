@@ -240,6 +240,7 @@ import {
   VaultRedaction,
   type VaultSite,
   originAllowed,
+  indexStamp,
   readCredential,
   vaultList,
   rpIdCovers,
@@ -1162,6 +1163,14 @@ class SessionBackend extends EventEmitter implements ServerBackend {
    */
   private readonly created = new Map<string, { opener: string; at: number; closed?: boolean }>();
   private readonly vaultClickNotes = new Set<string>();
+  private readonly vaultClickProbes = new Set<{
+    page: Page;
+    key: string;
+    stamp: string;
+    rps: Map<string, Set<string>>;
+    probe: PasskeyProbe;
+  }>();
+  private vaultClickCache?: { stamp: string; sites: { site: VaultSite; rps: string[] }[] };
   /** Pages of a Chromium browser, whose protocol says whether a popup still reaches its opener. */
   private readonly chromiumPages = new WeakSet<Page>();
   /** Called each time a page opens a dialog (the call watchdog listens while a call runs). */
@@ -3326,6 +3335,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         this.pending();
         if (typeof armed === "string") return errorResult(armed, json);
         const disarm = armed;
+        if (name === "browser_login") {
+          const page = await this.currentPageOf(key);
+          await Promise.all(
+            [...this.vaultClickProbes].filter((p) => p.page === page).map((p) => p.probe.disableCancellation(p.page)),
+          );
+        }
         const clickWatch = name === "browser_click" ? await this.watchVaultClick(key) : undefined;
         let result: ToolResult;
         try {
@@ -3447,42 +3462,61 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       passkeyUnavailable(running?.authenticators, this.host.policy, running?.launched.engine)
     )
       return undefined;
-    const options = { env: identity.env, ...(this.host.vaultStore ? { store: this.host.vaultStore } : {}) };
-    const sites = (await vaultList(identity.id, options)).sites.filter(
-      (site) => site.stored && site.passkeys && allowedFor(site, this.host.policy)(page.url()),
-    );
+    const stamp = indexStamp(identity.id, identity.env);
+    if (this.vaultClickCache?.stamp !== stamp) {
+      const options = { env: identity.env, ...(this.host.vaultStore ? { store: this.host.vaultStore } : {}) };
+      const sites: { site: VaultSite; rps: string[] }[] = [];
+      for (const site of (await vaultList(identity.id, options)).sites) {
+        if (!site.stored || !site.passkeys) continue;
+        const credential = await readCredential(identity.id, site.site, options);
+        sites.push({ site, rps: (credential.passkeys ?? []).filter((p) => !p.revoked).map((p) => p.rpId) });
+      }
+      this.vaultClickCache = { stamp, sites };
+    }
     const rps = new Map<string, Set<string>>();
-    for (const site of sites) {
-      const credential = await readCredential(identity.id, site.site, options);
+    for (const { site, rps: siteRps } of this.vaultClickCache.sites) {
+      if (!allowedFor(site, this.host.policy)(page.url())) continue;
       for (const frame of page.frames()) {
         if (!allowedFor(site, this.host.policy)(frame.url())) continue;
         const host = new URL(frame.url()).hostname;
-        for (const passkey of credential.passkeys ?? []) {
-          if (passkey.revoked || !rpIdCovers(passkey.rpId, host)) continue;
+        for (const rpId of siteRps) {
+          if (!rpIdCovers(rpId, host)) continue;
           const origins = rps.get(new URL(frame.url()).origin) ?? new Set<string>();
-          origins.add(passkey.rpId);
+          origins.add(rpId);
           rps.set(new URL(frame.url()).origin, origins);
         }
       }
     }
     if (!rps.size) return undefined;
-    const probe = createPasskeyProbe(
-      (report) => {
-        if (report.op === "get" && report.phase === "start" && report.cancelledByVaultClick) {
-          this.vaultClickNotes.add(key);
-        }
-      },
-      3000,
-      undefined,
-      (frame) => {
-        try {
-          return [...(rps.get(new URL(frame.url()).origin) ?? [])];
-        } catch {
-          return [];
-        }
-      },
+    let entry = [...this.vaultClickProbes].find(
+      (item) => item.page === page && item.key === key && item.stamp === stamp,
     );
-    const disarm = await probe.arm(page, (frame) => {
+    if (!entry) {
+      for (const previous of this.vaultClickProbes) {
+        if (previous.page === page) await previous.probe.disableCancellation(page);
+      }
+      const current = { page, key, stamp, rps, probe: undefined as unknown as PasskeyProbe };
+      current.probe = createPasskeyProbe(
+        (report) => {
+          if (report.op === "get" && report.phase === "start" && report.cancelledByVaultClick)
+            this.vaultClickNotes.add(key);
+        },
+        3000,
+        undefined,
+        (frame) => {
+          try {
+            return [...(current.rps.get(new URL(frame.url()).origin) ?? [])];
+          } catch {
+            return [];
+          }
+        },
+      );
+      entry = current;
+      this.vaultClickProbes.add(entry);
+      page.once("close", () => this.vaultClickProbes.delete(current));
+    }
+    entry.rps = rps;
+    const disarm = await entry.probe.arm(page, (frame) => {
       try {
         return rps.has(new URL(frame.url()).origin);
       } catch {
