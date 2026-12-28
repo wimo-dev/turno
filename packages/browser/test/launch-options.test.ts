@@ -675,6 +675,9 @@ describe("launch calls in src", () => {
     // Reads where the browsers are installed.
     "browsers.ts": (line) =>
       line.trim() === 'const { registry } = (require("patchright-core/lib/coreBundle") as CoreRegistry).registry;',
+    // Loads Playwright's image codecs (pngjs, jpeg-js) to paint screenshot covers, no browser type.
+    "capture-mask.ts": (line) =>
+      line.trim() === 'codecs ??= createRequire(import.meta.url)("patchright-core/lib/utilsBundle") as Codecs;',
     // Attach to the person's Chrome, or to Lightpanda.
     "engine-attach.ts": (line) => /connectOverCDP/.test(line),
     "engine-lightpanda.ts": (line) => /connectOverCDP/.test(line),
@@ -723,6 +726,9 @@ describe("launch calls in src", () => {
     expect(OBTAIN.test('browser.browserType().name() === "chromium"')).toBe(false);
     expect(MAY_OBTAIN["upstream.ts"]?.('export const types = () => require("patchright-core");')).toBe(false);
     expect(MAY_OBTAIN["bench.ts"]?.('  const c = chromiumOf(await importResolved("playwright-core"));')).toBe(false);
+    expect(
+      MAY_OBTAIN["capture-mask.ts"]?.('const c = createRequire(import.meta.url)("patchright-core").chromium;'),
+    ).toBe(false);
   });
 
   it("name launchPersistentContext and launchServer only in the helper", () => {
