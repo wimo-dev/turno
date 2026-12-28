@@ -82,6 +82,7 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         "on: report identity path permissions in doctor and at launch (default: off)",
       ],
       ["TURNO_BROWSER_BLOCK_PRIVATE", "on: refuse browser proxy connections to restricted addresses (default: off)"],
+      ["TURNO_BROWSER_FAST_ACTIONS", "on: use one target inspection for action cover checks (default: off)"],
       [
         "TURNO_BROWSER_MAX_BROWSERS",
         "most browsers turno-browser runs at once; more wait in turn (default: `turno browser host set`, or no limit)",
