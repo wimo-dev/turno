@@ -28,6 +28,8 @@ class FakePage extends EventEmitter {
   /** Page side waits started, and the most out at once. */
   waitCalls = 0;
   mostOut = 0;
+  /** Held page side waits, answered by the test (`held: true`): the version they wait from, and how to answer. */
+  held: { since: number; answer: (moved: boolean) => void }[] | undefined;
   private readonly frame = {};
 
   isClosed() {
@@ -50,7 +52,7 @@ class FakePage extends EventEmitter {
     arg: { cmd?: { op: string; view?: StepView }; doc?: string; since?: number; ms?: number },
   ) {
     if (arg.cmd) {
-      this.reads++;
+      if (arg.cmd.op === "banner") this.reads++;
       const report: StepReport = {
         doc: "doc-1",
         shown: true,
@@ -64,6 +66,8 @@ class FakePage extends EventEmitter {
       return report;
     }
     this.waitCalls++;
+    const held = this.held;
+    if (held) return await new Promise<boolean>((answer) => held.push({ since: arg.since!, answer }));
     if (arg.doc !== "doc-1" || arg.since !== this.version) return true;
     return await new Promise<boolean>((resolve) => {
       const end = (v: boolean) => {
@@ -202,6 +206,31 @@ describe("change waits of a person step", () => {
     const done = await out;
     expect("error" in done ? done.error : done.ended).toBe("selector");
     expect(page.waiters.size).toBe(0);
+  });
+
+  it("a late answer to an earlier version's wait does not end the wait from the next version", async () => {
+    const page = new FakePage();
+    page.held = [];
+    const out = run(page, params({ selector: "#late" }), { changes: true });
+    const settle = () => new Promise((r) => setTimeout(r, 30));
+    await settle();
+    expect(page.held.map((w) => w.since)).toEqual([0]);
+    // The page changed, and a URL change woke the step: it reads version 1 and waits from it.
+    page.version = 1;
+    page.emit("framenavigated", page.mainFrame());
+    await settle();
+    expect(page.held.map((w) => w.since)).toEqual([0, 1]);
+    const reads = page.reads;
+    // The wait from version 0 answers now: the round that waits from version 1 goes on waiting.
+    page.held[0]!.answer(true);
+    await settle();
+    expect(page.reads).toBe(reads);
+    // Its own answer ends it.
+    page.visible = true;
+    page.held[1]!.answer(true);
+    const done = await out;
+    expect("error" in done ? done.error : done.ended).toBe("selector");
+    expect(page.reads).toBe(reads + 2);
   });
 
   it("page side: 50 waits from one version all end on the next change, none left", async () => {
