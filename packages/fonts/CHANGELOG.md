@@ -1,5 +1,11 @@
 # turno-fonts
 
+## 0.1.4
+
+### Patch Changes
+
+- de129f3: Links point to the wimo-dev/turno-browser repository.
+
 ## 0.1.3
 
 ### Patch Changes

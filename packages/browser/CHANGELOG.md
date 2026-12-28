@@ -1,5 +1,29 @@
 # turno-browser
 
+## 0.29.0
+
+### Minor Changes
+
+- 1f545f6: turno-browser-mcp takes `--role-prefilter on` (or `TURNO_BROWSER_ROLE_PREFILTER=on`): role queries with a name skip the elements whose names cannot match before computing those names. It is off unless you turn it on, because a query that names text a browser extension adds before or after an element, with a style sheet of its own, can miss that element. `turno-browser doctor` and `turno-browser show <id>` list it when an mcp.toml server turns it on, and doctor warns when it cannot apply to the installed driver, in which case the driver runs as shipped.
+- 1a6c904: With `windowColor` on, the Dock tile of the identity's Chrome on macOS takes the identity's color while it runs, in the `login` window too, whenever the window shows turno's color: a profile with a theme color of its own, or one signed in to Chrome, keeps Chrome's tile, and a headless Chrome sets none. When Chrome does not take the tile, or does not answer within 5 seconds, the log says so in one line and Chrome starts as usual; other systems are unchanged.
+- bb8c345: The side panel has a new design.
+- 0da2b57: Export a saved flow as a Playwright test with vault references resolved at run time and TODO steps for manual translation. Off by default. Enable with `--flow-export on` or `TURNO_BROWSER_FLOW_EXPORT=on` and choose a file with `--playwright`.
+- 14f28f3: At `presence: visual` and `balanced` a notch replaces the badge: a dark element that hangs from the top edge and changes shape with the state. It names the identity next to an orb in its colors, shows two orbs and the agent with the count when other sessions are at work, and `Thinking` with three dots between calls. At `balanced` it is the bare orb while the agent works, and grows when a person is needed. With reduced motion nothing in it moves. In English and Spanish.
+  
+  - It hangs where it covers the fewest links, buttons and fields, as near the middle as it gets, slides beside the element the agent acts on when that is under it, and hangs from the bottom edge where the whole top band is controls.
+  - At `visual` it says what each call does: `Opening` with the host, `Reading the page`, `Clicking` and `Typing` with the element the agent named, never a typed value.
+  - While a `browser_login` runs it shows a padlock and `Signing in · the agent never sees the password` on each of its steps.
+  - Under `Your turn` it says what the person's step asks; under `You have the controls`, the rule that hands the browser back, with a ring that empties over the seconds the agent waits after the person's last input; under `Looks stuck`, the target and how many times the step failed.
+  - While a session records a flow it adds a red dot and the steps kept so far, and once a run ends it says `Done` with the run's steps and seconds.
+  
+  At `off` (the default), `auto` and `fast` nothing changes: the page gets no element, style or listener of the notch, and the cursor sends the same batches and protocol calls as before.
+- e7a6da8: Update the presence stroke, pointer and session labels.
+
+### Patch Changes
+
+- 1658fca: Clarify how to clear an identity presence setting.
+- 67b664a: Accept action flags before the action in do commands.
+
 ## 0.28.2
 
 ### Patch Changes

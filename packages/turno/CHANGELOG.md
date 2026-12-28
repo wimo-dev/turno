@@ -1,5 +1,14 @@
 # turno-cli
 
+## 0.14.7
+
+### Patch Changes
+
+- 1f545f6: turno-browser-mcp takes `--role-prefilter on` (or `TURNO_BROWSER_ROLE_PREFILTER=on`): role queries with a name skip the elements whose names cannot match before computing those names. It is off unless you turn it on, because a query that names text a browser extension adds before or after an element, with a style sheet of its own, can miss that element. `turno-browser doctor` and `turno-browser show <id>` list it when an mcp.toml server turns it on, and doctor warns when it cannot apply to the installed driver, in which case the driver runs as shipped.
+- 5f40bc2: `turno help environment` lists `TURNO_BROWSER_FLOW_EXPORT` and `TURNO_BROWSER_FLOW_PARAMS`, which the Playwright export of a saved flow reads.
+- de129f3: Links point to the wimo-dev/turno-browser repository.
+- aeecde6: On some Macs, `turno browser do` and other commands that use the gateway refused with "port <port> is held by a process (pid 131072), which is not your mcpd" and exit 5, even though the gateway was your own. turno read the pid from the wrong netstat column on those macOS releases. It now reads the column netstat's header names. When neither netstat nor lsof can name who holds the port (lsof missing, too slow, or listing nothing), turno still sends it nothing, but says it cannot tell and why, instead of calling it another user's.
+
 ## 0.14.6
 
 ### Patch Changes
