@@ -9,9 +9,11 @@
 //
 // Options:
 //   --a <config>          configuration A (default: default)
-//   --b <config>          configuration B; with it every task runs in both, in pairs, and the
-//                         one that goes first alternates by round
-//   --rounds <n>          runs of each task per configuration (default 3)
+//   --b <config>          compare A and B in strict A, B order for every task and round
+//   --jsonl <file>        raw runs, one per line. A/B defaults to <out>.jsonl or a new
+//                         eval-<pid>.jsonl. The file must be new. Group CPU and memory
+//                         cover the task after warmup, with null for unavailable counters.
+//   --rounds <n>          runs of each task per configuration (default 15 for A/B, 3 otherwise)
 //   --tasks <a,b>         only these tasks
 //   --smoke               only the smoke tasks, one round (unless --rounds is given)
 //   --config-file <file>  more configurations, a JSON list (see bench/browser/lib/configs.mjs)
@@ -69,7 +71,7 @@
 // so they spend that subscription, and they never run in CI (CI set). Scripted runs are the
 // default and need no model.
 
-import { writeFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 import { cpus, totalmem } from "node:os";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -77,6 +79,7 @@ import { parseArgs } from "node:util";
 import { actionVisibility, auditActions, clickTimings } from "./lib/audit.mjs";
 import { isHeaded, knownConfigs, readConfigsFile, resolveConfig, taskConfig } from "./lib/configs.mjs";
 import { startSite } from "./lib/fixtures.mjs";
+import { cgroupMeter } from "./lib/resources.mjs";
 import { runInfo } from "./lib/run-info.mjs";
 import {
   DEFAULT_BIN,
@@ -87,7 +90,7 @@ import {
   startServer,
   warmUp,
 } from "./lib/server.mjs";
-import { median, paired, schedule } from "./lib/stats.mjs";
+import { defaultRounds, median, paired, schedule } from "./lib/stats.mjs";
 import { TASKS, pickTasks } from "./lib/tasks.mjs";
 
 const { values } = parseArgs({
@@ -100,6 +103,7 @@ const { values } = parseArgs({
     "config-file": { type: "string" },
     headed: { type: "boolean", default: false },
     json: { type: "boolean", default: false },
+    jsonl: { type: "string" },
     out: { type: "string" },
     seed: { type: "string", default: "1" },
     driver: { type: "string" },
@@ -140,8 +144,9 @@ if (values.list) {
 const thinkMs = Number(values.think);
 if (!Number.isInteger(thinkMs) || thinkMs < 0 || thinkMs > 60_000)
   fail("--think must be a whole number of ms from 0 to 60000");
-const rounds = Number(values.rounds ?? (values.smoke ? 1 : 3));
-if (!Number.isInteger(rounds) || rounds < 1 || rounds > 100) fail("--rounds must be a whole number from 1 to 100");
+const requested = values.rounds === undefined ? (values.smoke ? 1 : undefined) : Number(values.rounds);
+if (requested !== undefined && (!Number.isInteger(requested) || requested < 1 || requested > 100))
+  fail("--rounds must be a whole number from 1 to 100");
 if (configs.length === 2 && configs[0].name === configs[1].name) {
   // An A/A run: the differences show this machine's noise. B gets its own label in the report.
   configs[1] = { ...configs[1], name: `${configs[1].name}-b` };
@@ -265,6 +270,7 @@ async function runOne({ task, config, round }) {
     const ctx = { agent, site };
     const tools = driver ? (await server.client.listTools()).tools : undefined;
     const cpuMeter = await cpuSampler(server.pid, server.home);
+    const resources = cgroupMeter();
     const t0 = performance.now();
     let failure;
     let usage;
@@ -285,6 +291,7 @@ async function runOne({ task, config, round }) {
       failure = String(err?.message ?? err);
     }
     const wallMs = Math.round(performance.now() - t0);
+    const cgroup = resources();
     const cpu = await cpuMeter.stop();
     const check = failure
       ? { ok: false, detail: failure }
@@ -304,6 +311,7 @@ async function runOne({ task, config, round }) {
       status: check.ok ? "ok" : "failed",
       ...(check.detail ? { detail: check.detail } : {}),
       wallMs,
+      cgroup,
       callMs: Math.round(agent.steps.reduce((n, s) => n + s.ms, 0) * 10) / 10,
       ...(phases ? { phases } : {}),
       ...(cpu ? { cpu } : {}),
@@ -334,20 +342,32 @@ async function runOne({ task, config, round }) {
 
 const startedAt = new Date();
 const run = runInfo({ bins: Object.fromEntries(configs.map((c) => [c.name, c.bin ?? DEFAULT_BIN])) });
+const rounds = requested ?? defaultRounds(configs);
 const plan = schedule(tasks, configs, rounds);
+const raw = values.jsonl ?? (configs.length === 2 ? `${values.out ?? `eval-${process.pid}`}.jsonl` : undefined);
+if (raw !== undefined) {
+  if (values.out && resolve(raw) === resolve(values.out)) fail("--jsonl and --out need separate paths");
+  writeFileSync(raw, "", { flag: "wx", mode: 0o600 });
+  log(`eval: raw runs in ${raw}`);
+}
 const unsupported = new Map();
 const results = [];
 log(
   `eval: ${tasks.length} task(s) x ${configs.length} configuration(s) x ${rounds} round(s), ${values.headed ? "headed" : "headless"}`,
 );
+function record(row) {
+  const result = { cgroup: null, ...row };
+  if (raw !== undefined) appendFileSync(raw, `${JSON.stringify(result)}\n`);
+  results.push(result);
+}
 for (const [i, item] of plan.entries()) {
   if (unsupported.has(item.config.name)) {
-    results.push({ task: item.task.id, config: item.config.name, round: item.round, status: "unsupported" });
+    record({ task: item.task.id, config: item.config.name, round: item.round, status: "unsupported" });
     continue;
   }
   const r = await runOne(item);
   if (r.status === "unsupported") unsupported.set(item.config.name, r.detail);
-  results.push(r);
+  record(r);
   const what =
     r.status === "ok" || r.status === "failed"
       ? `${r.status === "ok" ? "ok" : `FAILED (${r.detail})`} ${r.wallMs} ms, ${r.calls} calls, ~${r.tokens} tokens, ${r.peakMiB} MiB${Number.isFinite(r.model?.costUsd) ? `, $${r.model.costUsd.toFixed(4)}` : ""}`

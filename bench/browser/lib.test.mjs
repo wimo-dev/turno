@@ -30,13 +30,20 @@ test("median handles odd, even, empty and non-finite input", () => {
   assert.equal(median([1, Number.NaN, 3]), 2);
 });
 
-test("schedule alternates which configuration goes first, round by round", () => {
+test("schedule keeps A and B alternating across round boundaries", () => {
   const plan = schedule(["t1", "t2"], ["A", "B"], 3);
   assert.deepEqual(
     plan.map((p) => `${p.round}${p.task}${p.config}`),
-    ["0t1A", "0t1B", "0t2A", "0t2B", "1t1B", "1t1A", "1t2B", "1t2A", "2t1A", "2t1B", "2t2A", "2t2B"],
+    ["0t1A", "0t1B", "0t2A", "0t2B", "1t1A", "1t1B", "1t2A", "1t2B", "2t1A", "2t1B", "2t2A", "2t2B"],
   );
   assert.equal(schedule(["t"], ["A"], 2).length, 2);
+  assert.equal(
+    schedule(["t"], ["A", "B"])
+      .map((x) => x.config)
+      .join(""),
+    "AB".repeat(15),
+  );
+  assert.equal(schedule(["t"], ["A"]).length, 3);
 });
 
 test("paired compares runs of the same round and counts which side was lower", () => {

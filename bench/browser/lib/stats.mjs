@@ -9,17 +9,15 @@ export function median(values) {
   return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
 }
 
-/**
- * The order of every run: for each round, every task in the given order, and for each task
- * both configs. The config that goes first alternates from one round to the next (A B, then
- * B A), so a slow start, a warm disk cache or a machine that heats up weighs on both sides
- * the same.
- */
-export function schedule(tasks, configs, rounds) {
+export function defaultRounds(configs) {
+  return configs.length === 2 ? 15 : 3;
+}
+
+/** Keep each task's A and B adjacent, including across round boundaries. */
+export function schedule(tasks, configs, rounds = defaultRounds(configs)) {
   const out = [];
   for (let round = 0; round < rounds; round++) {
-    const order = round % 2 === 0 ? configs : [...configs].reverse();
-    for (const task of tasks) for (const config of order) out.push({ round, task, config });
+    for (const task of tasks) for (const config of configs) out.push({ round, task, config });
   }
   return out;
 }
