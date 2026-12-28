@@ -126,7 +126,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
   const slicesOf = (page: Page) =>
     page.evaluate(() => (window as unknown as { __slices: { steps: number; looks: number }[] }).__slices);
 
-  it("selects the nearest three along an upward path regardless of document order", async () => {
+  it("lights every crossed block in path order regardless of document order", async () => {
     const { page, box } = await rows(
       rowsOf(
         '<blockquote class="b" style="top:560px">last</blockquote><blockquote class="b" style="top:455px">first</blockquote>',
@@ -147,11 +147,38 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
     await expect
       .poll(async () => (await overlay(page)).stroke?.boxes)
       .toEqual([
+        { x: 20, y: 560 },
         { x: 20, y: 520 },
         { x: 20, y: 480 },
         { x: 20, y: 455 },
         { x: box.x, y: box.y },
       ]);
+    await page.close();
+  });
+
+  it("bounds the full sweep at 1200 ms and skips oversized blocks", async () => {
+    const { page, box } = await rows(
+      rowsOf('<blockquote class="b" style="width:790px;height:340px;top:10px">large</blockquote>'),
+    );
+    await send(page, [{ op: "stroke", key: "s1", box, ms: 4000 }]);
+    await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(10);
+    const end = await page.evaluate<number>(
+      `Math.max(...${TRACE}.getAnimations({subtree:true}).map(a=>a.effect.getComputedTiming().endTime))`,
+    );
+    expect(end).toBeLessThanOrEqual(1200);
+    await page.close();
+  });
+
+  it("centers a monogram beside the unchanged short label without an image", async () => {
+    const { page } = await rows();
+    await send(page, [
+      { op: "actor", key: "s1", name: "Terminal", label: "Terminal", color: "#123456" },
+      { op: "move", key: "s1", x: 100, y: 100, ms: 0 },
+    ]);
+    expect(
+      await page.evaluate(`(()=>{const c=${GLOBAL}.cursors.get("s1"),slot=c.pill.firstElementChild,mark=slot.firstElementChild
+    return [slot.offsetWidth,slot.offsetHeight,mark.offsetWidth,mark.offsetHeight,mark.textContent,c.pill.lastChild.textContent,c.label,c.name,c.color,c.pill.querySelector("img"),getComputedStyle(c.pill).alignItems]})()`),
+    ).toEqual([16, 16, 14, 14, "T", "Terminal", "Terminal", "Terminal", "#123456", null, "center"]);
     await page.close();
   });
 
@@ -176,7 +203,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
         { x: 200, y: 420 },
       ]);
     expect(await page.evaluate(`${TRACE}.getAnimations({subtree:true}).map(a=>a.effect.getTiming().duration)`)).toEqual(
-      [360, 360, 360, 360],
+      [120, 120, 120, 120],
     );
     await send(page, [{ op: "ripple", key: "s1", x: 260, y: 435, trail: box }]);
     expect(await page.evaluate(`${TRACE}.lastElementChild.querySelector("b").getAnimations().length`)).toBe(0);
@@ -198,7 +225,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
       { op: "light", colors: ["#808080", "#f0f0f0", "#0a0a0a"] },
       { op: "stroke", key: "s1", box, ms: 1000 },
     ]);
-    await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(3);
+    await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(10);
     expect(await page.evaluate(`${TRACE}.querySelector("b").style.backgroundColor`)).toBe(expected);
     await page.close();
   });
@@ -206,16 +233,16 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
   it("looks only at the elements near the target, however long the page, and skips hidden ones and SVGs", async () => {
     const { page, box } = await rows(`<b></b>`.repeat(30000) + ROWS);
     await send(page, [{ op: "stroke", key: "s1", box, ms: 2000 }]);
-    await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(3);
+    await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(10);
     expect((await overlay(page)).stroke.looked).toBeLessThanOrEqual(4000);
     const hidden = `<div hidden>${"<i></i>".repeat(30000)}</div><svg>${"<path d='M0 0h1'/>".repeat(5000)}</svg>`;
     const between = await rows(rowsOf(hidden));
     await send(between.page, [{ op: "stroke", key: "s1", box: between.box, ms: 2000 }]);
-    await expect.poll(async () => (await overlay(between.page)).stroke?.drawn).toBe(3);
+    await expect.poll(async () => (await overlay(between.page)).stroke?.drawn).toBe(10);
     // After the target too, a hidden subtree is one step: the <head> and it, not its 5,000 children.
     const after = await rows(`${ROWS}<div hidden>${"<i></i>".repeat(5000)}</div>`);
     await send(after.page, [{ op: "stroke", key: "s1", box: after.box, ms: 2000 }]);
-    await expect.poll(async () => (await overlay(after.page)).stroke?.drawn).toBe(3);
+    await expect.poll(async () => (await overlay(after.page)).stroke?.drawn).toBe(10);
     expect((await overlay(after.page)).stroke.skipped).toBe(2);
     await Promise.all([page.close(), between.page.close(), after.page.close()]);
     // Hidden siblings are skipped one at a time, each against the slice's deadline: 30,000 stop it
@@ -223,7 +250,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
     // which holds its style) still let it reach the rows.
     for (const [n, drawn] of [
       [30000, 0],
-      [5000, 3],
+      [5000, 10],
     ] as const) {
       const siblings = await rows(rowsOf("<i hidden></i>".repeat(n)));
       await countSlices(siblings.page);
@@ -249,9 +276,10 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
         `<ul>${[0, 1, 2, 3, 4, 5].map(item).join("")}</ul>`,
     );
     await send(page, [{ op: "stroke", key: "s1", box, ms: 2000 }]);
-    await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(3);
+    await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(9);
     expect((await overlay(page)).stroke.boxes).toEqual([
-      ...[1, 2, 3].map((i) => ({ x: 20, y: 220 + i * 40 })),
+      ...[0, 1, 2, 3, 4].map((i) => ({ x: 20, y: 10 + i * 40 })),
+      ...[0, 1, 2, 3].map((i) => ({ x: 20, y: 220 + i * 40 })),
       { x: box.x, y: box.y },
     ]);
     await page.close();
@@ -270,7 +298,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
     await slow(page, 5);
     await countSlices(page);
     await send(page, [{ op: "stroke", key: "s1", box, ms: 2000 }]);
-    await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(3);
+    await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(10);
     // A look of 5 ms ends a slice of 4, so each slice makes one such look, however busy the machine.
     expect(Math.max(...(await slicesOf(page)).map((c) => c.looks))).toBe(1);
     // While input waits it looks at nothing, and a search that outlasts the stroke draws nothing.
@@ -344,18 +372,18 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
     // A new stroke replaces the drawing still there, once it has found its blocks.
     await page.evaluate(`${GLOBAL}.stroke = undefined`);
     await send(page, [{ op: "stroke", key: "s1", box, ms: 2000 }]);
-    await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(3);
+    await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(10);
     expect(await page.evaluate(TRACES)).toBe(1);
     await page.close();
   });
 
-  it("draws a line found late for 360 ms at least, and an older search never replaces a newer stroke", async () => {
+  it("draws a line found late for 120 ms at least, and an older search never replaces a newer stroke", async () => {
     const { page, box } = await rows();
     await slow(page, 5);
     await send(page, [{ op: "stroke", key: "s1", box, ms: 300 }]);
-    await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(3);
+    await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(10);
     const end = `${TRACE}.getAnimations({ subtree: true }).map((a) => a.effect.getComputedTiming().endTime)`;
-    expect(Math.max(...(await page.evaluate<number[]>(end)))).toBeGreaterThanOrEqual(360);
+    expect(Math.max(...(await page.evaluate<number[]>(end)))).toBeGreaterThanOrEqual(120);
     // The target's search looks at sixteen slow blocks; the button's, ahead of 1,500 empty elements, at none.
     const top = `<button id="top" style="position: absolute; left: 500px; top: 10px; width: 100px; height: 30px">Top</button>`;
     const two = await rows(top + "<b></b>".repeat(1500) + ROWS);
@@ -382,7 +410,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
   it("paints its line of light over the blocks", async () => {
     const { page, box } = await rows();
     await send(page, [{ op: "stroke", key: "s1", box, ms: 4000 }]);
-    await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(3);
+    await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(10);
     // The layer's own timer takes the drawing away, so removing the layer clears it.
     expect(await page.evaluate(`${GLOBAL}.timers.has("trace:s1")`)).toBe(true);
     // Every block's line held where it shows most, then row 9's strip read back.
@@ -391,7 +419,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
       a.pause();
       a.currentTime = t.delay + t.duration * 0.4;
     }).length`);
-    expect(held).toBe(8);
+    expect(held).toBe(22);
     const png = (await page.screenshot({ clip: { x: 14, y: 10 + 9 * 40 - 4, width: 320, height: 34 } })).toString(
       "base64",
     );
@@ -457,12 +485,12 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
           });
         }
       }
-      // The same search given the time to end, whatever the machine: three blocks, then the target.
+      // The same search given the time to end, whatever the machine: the crossed blocks, then the target.
       let timed: { drawn: number; looked: number } | undefined;
       if (stroke) {
         const box = (await page.locator("#t0").boundingBox())!;
         await send(page, [{ op: "stroke", key: "s1", box, ms: 4000 }]);
-        await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(3);
+        await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBeGreaterThan(3);
         timed = (await overlay(page)).stroke;
         expect((await overlay(page)).stroke.boxes.at(-1)).toEqual({ x: box.x, y: box.y });
       }
@@ -478,7 +506,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
     expect(stroked.waits).toEqual(plain.waits);
     expect(stroked.waits.every((ms) => ms > 0)).toBe(true);
     const done = stroked.finds.filter((f) => f.drawn);
-    for (const f of done) expect(f.drawn).toBeLessThanOrEqual(3);
+    expect(done.some((f) => f.drawn > 3)).toBe(true);
     expect(stroked.timed?.looked).toBeLessThanOrEqual(4000);
     expect(Math.max(...stroked.finds.map((f) => f.looked))).toBeLessThanOrEqual(4000);
     const find = stroked.finds.map((f) => f.findMs);
@@ -570,7 +598,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
     await new Promise((r) => setTimeout(r, 500));
     expect((await overlay(page)).strokes).toBe(0);
     await act();
-    await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(3);
+    await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(10);
     expect((await overlay(page)).strokes).toBe(1);
     await page.close();
   });

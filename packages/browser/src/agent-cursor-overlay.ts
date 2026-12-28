@@ -17,7 +17,7 @@
  * at the edge. No `@property` (ignored in a shadow tree, and visible to the page on the document).
  * With reduced motion it stands still.
  *
- * When an action arrives, a short line of light follows the last three blocks on the pointer path
+ * When an action arrives, a short line of light follows all crossed blocks on the pointer path
  * and lands on the target (`stroke`).
  * It animates opacity and transform alone.
  *
@@ -112,7 +112,7 @@ export type OverlayCommand =
   /** The light alone, with no arrow, badge or marks (`presence: balanced`, where Chrome draws the marks); the notch keeps its orb. */
   | { op: "only"; on: boolean }
   /** `identity`: the identity the browser is, which the notch names (sent with the notch only). */
-  | { op: "actor"; key: string; label: string; name: string; color: string; identity?: string }
+  | { op: "actor"; mark?: string | undefined; key: string; label: string; name: string; color: string; identity?: string }
   | { op: "move"; key: string; x: number; y: number; ms: number }
   /**
    * `kind`: the action the element is the target of; the Chrome-drawn cursor colors its box by it.
@@ -193,10 +193,12 @@ export interface OverlayReport {
  */
 export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
   // The global the overlay keeps its parts under, in the utility world only.
+  const strokeTiming = { block: 120, maxRun: 1200, trail: 600, minStep: 20, landing: 0.3 };
   const GLOBAL = "__turnoAgentCursor";
   type Cursor = {
     el: HTMLElement;
     pill: HTMLElement;
+    mark?: string | undefined;
     label: string;
     name: string;
     color: string;
@@ -311,7 +313,9 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     .yours .dot{border-radius:50%;width:7px;height:7px;background:currentColor}
     .cursor{position:fixed;left:0;top:0;transform:translate(var(--x),var(--y));transition:transform var(--ms) cubic-bezier(.22,.61,.36,1),opacity .4s ease;will-change:transform}
     .cursor svg{display:block;overflow:visible;filter:drop-shadow(0 2px 4px rgba(0,0,0,.19))}
-    .pill{position:absolute;left:14px;top:16px;padding:3px 8px;font-size:11px;font-weight:500;border-radius:999px;background:var(--c);color:#fff;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+    .chip{display:grid;place-items:center;width:16px;height:16px;background:#fff;color:#222;border-radius:50%}
+    .chip>*{width:14px;height:14px;object-fit:contain;font:600 10px/14px system-ui;text-align:center}
+    .pill{display:flex;align-items:center;gap:4px;position:absolute;left:14px;top:16px;padding:2px 8px 2px 2px;font-size:11px;font-weight:500;border-radius:999px;background:var(--c);color:#fff;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.2)}
     .fx .pill{left:auto;right:calc(100% - 4px)}
     .fy .pill{top:auto;bottom:calc(100% - 6px)}
     .idle .cursor{opacity:.6}
@@ -617,7 +621,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       const y = Math.max(r.top, 4);
       const w = Math.min(r.right, vw - 4) - x;
       const h = Math.min(r.bottom, vh - 4) - y;
-      if (w >= 18 && h >= 10 && w * h <= vw * vh * 0.5) found.push({ e, x, y, w, h });
+      if (w >= 18 && h >= 10 && r.width * r.height <= vw * vh * 0.5) found.push({ e, x, y, w, h });
     };
     // A subtree with no box (`display: contents` has none but shows its children) or an SVG is
     // skipped whole: the walk yields its root, not shown, and goes on past it.
@@ -715,17 +719,18 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
         { x, y: 0 },
         { x, y: to.y + to.height / 2 },
       ];
-      // Walk backwards until three distinct blocks have been crossed. Clip each
+      // Visit each crossed block once in pointer order. Clip each
       // segment against the box on both axes to order hits within one step.
       const before: Block[] = [];
-      for (let i = points.length - 1; i > 0 && before.length < 3; i--) {
-        const a = points[i]!,
-          b = points[i - 1]!;
+      const seen = new Set<Block>();
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1]!,
+          b = points[i]!;
         const dx = b.x - a.x,
           dy = b.y - a.y;
         const hits: { block: Block; enter: number }[] = [];
         for (const block of blocks) {
-          if (block.e === at || at?.contains(block.e) || before.includes(block)) continue;
+          if (block.e === at || at?.contains(block.e) || seen.has(block)) continue;
           const left = block.x - a.x,
             right = left + block.w,
             top = block.y - a.y,
@@ -736,8 +741,8 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
           if (enter <= exit) hits.push({ block, enter });
         }
         for (const hit of hits.sort((a, b) => a.enter - b.enter)) {
-          before.unshift(hit.block);
-          if (before.length === 3) break;
+          before.push(hit.block);
+          seen.add(hit.block);
         }
       }
       const list = [...before, { x: to.x, y: to.y, w: to.width, h: to.height }];
@@ -749,8 +754,9 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       trace.className = "trace";
       trace.dataset.key = key;
       const color = strokeColor(key);
-      const one = 360;
-      const step = Math.max(55, (run - one * 0.3) / Math.max(before.length, 1));
+      const { block: one, maxRun, minStep, landing } = strokeTiming;
+      const count = Math.max(before.length, 1);
+      const step = Math.min(one, (maxRun - one) / count, Math.max(minStep, (run - one * landing) / count));
       for (const [i, b] of list.entries()) {
         const seg = document.createElement("div");
         seg.className = "seg";
@@ -781,7 +787,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       }
       parts.shell.append(trace);
       // The ring waiting for it shows as the line reaches the target.
-      later(`land:${key}`, (list.length - 1) * step + one * 0.3, () => {
+      later(`land:${key}`, (list.length - 1) * step + one * landing, () => {
         const r = parts.rings.get(key);
         if (r?.classList.contains("wait")) showRing(key, r);
       });
@@ -1222,11 +1228,25 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
         break;
       case "actor": {
         const c = cursorFor(cmd.key);
+        if (c.label !== cmd.label || c.mark !== cmd.mark) {
+          const chip = document.createElement("span");
+          chip.className = "chip";
+          if (cmd.mark?.startsWith("data:image/")) {
+            const image = document.createElement("img");
+            image.src = cmd.mark;
+            chip.append(image);
+          } else {
+            const letter = document.createElement("span");
+            letter.textContent = Array.from(cmd.label)[0] ?? "";
+            chip.append(letter);
+          }
+          c.pill.replaceChildren(chip, cmd.label);
+          c.mark = cmd.mark;
+        }
         c.label = cmd.label;
         c.name = cmd.name;
         c.color = cmd.color;
         if (parts.notch) parts.notch.identity = cmd.identity ?? "";
-        c.pill.textContent = cmd.label;
         c.el.style.setProperty("--c", cmd.color);
         break;
       }
@@ -1311,8 +1331,8 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
             background: strokeColor(cmd.key),
           });
           parts.shell.append(tail);
-          tail.animate([{ opacity: 0.22 }, { opacity: 0 }], { duration: 600, fill: "both" }).onfinish = () =>
-            tail.remove();
+          tail.animate([{ opacity: 0.22 }, { opacity: 0 }], { duration: strokeTiming.trail, fill: "both" }).onfinish =
+            () => tail.remove();
         }
         const dot = document.createElement("div");
         dot.className = "ripple";
