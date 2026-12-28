@@ -296,6 +296,7 @@ describe.skipIf(reason !== undefined)(
         .not.toContain("Recording a flow");
     });
 
+    // Two Chrome sessions: on an Intel Mac runner each takes up to 8 s to start.
     it("strokes down to a click's target at presence visual, never in a batch's steps, and adds nothing at fast", async () => {
       const web = await site();
       onTestFinished(() => web.close());
@@ -318,7 +319,7 @@ describe.skipIf(reason !== undefined)(
       await call(fast, "browser_navigate", { url: web.url });
       await call(fast, "browser_click", { element: "Sign in", target: "#go" });
       expect(await evaluate<boolean>(fast, "() => '__turnoAgentCursor' in window")).toBe(false);
-    });
+    }, 60_000);
 
     it("strokes no step of a batch with one session at a time too", async () => {
       const web = await site();
