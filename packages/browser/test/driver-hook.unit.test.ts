@@ -242,12 +242,15 @@ describe("where the hook goes", () => {
     const cache = launcher.indexOf("enableCompileCache();");
     const take = launcher.indexOf("takeDriverArgs(process.argv.slice(2), process.env)");
     const splice = launcher.indexOf("process.argv.splice(2");
+    const atStart = launcher.indexOf('driverPatchesAtStart(enabled, "turno-browser-mcp")');
     const hook = launcher.indexOf("installDriverHook(");
     const server = launcher.indexOf('await import("./mcp-server.js")');
     expect(cache).toBeGreaterThan(-1);
     expect(take).toBeGreaterThan(cache);
     expect(splice).toBeGreaterThan(take);
+    // The start line checks each patch against the driver file, and only those that apply are hooked.
     expect(hook).toBeGreaterThan(splice);
+    expect(atStart).toBeGreaterThan(splice);
     expect(server).toBeGreaterThan(hook);
     // No static import may load the server or the driver before the hook.
     expect(launcher.match(/^import .*$/gm)).toEqual(['import { enableCompileCache } from "../compile-cache.js";']);
@@ -258,5 +261,8 @@ describe("where the hook goes", () => {
     const block = main.slice(main.indexOf("if (isEntry()) {"));
     expect(block.indexOf("installDriverHook(")).toBeGreaterThan(-1);
     expect(block.indexOf("installDriverHook(")).toBeLessThan(block.indexOf("main(process.argv.slice(2))"));
+    expect(
+      block.indexOf("installDriverHook(driverPatchesAtStart(enabledDriverPatches(process.env), PROGRAM))"),
+    ).toBeGreaterThan(-1);
   });
 });

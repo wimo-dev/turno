@@ -13,5 +13,11 @@ if (taken.problems.length > 0) {
   process.exit(2);
 }
 process.argv.splice(2, process.argv.length - 2, ...taken.rest);
-installDriverHook(enabledDriverPatches(process.env));
+// Each patch that is on gets a start line: on when it applies to the installed driver, off with the
+// reason when it does not. Only the ones that apply are hooked.
+const enabled = enabledDriverPatches(process.env);
+if (enabled.length) {
+  const { driverPatchesAtStart } = await import("../driver-patches/report.js");
+  installDriverHook(driverPatchesAtStart(enabled, "turno-browser-mcp"));
+}
 await import("./mcp-server.js");

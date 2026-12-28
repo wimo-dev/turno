@@ -16,6 +16,11 @@ header keeps the upstream license notice and says what turno changed. Playwright
 "This software contains code derived from the Puppeteer project
 (https://github.com/puppeteer/puppeteer), available under the Apache 2.0 license."
 
+turno-browser's driver patches (packages/browser/src/driver-patches/) edit lib/coreBundle.js of
+patchright-core (Copyright (c) Microsoft Corporation, under the Apache License 2.0) in memory, as
+turno-browser loads it, only when a person turns a patch on. The file on disk is not changed, its
+license notices are kept, and each edit carries a "turno: <id>" marker naming the patch.
+
 Third-party npm dependencies are installed from the registry with their own
 licenses; THIRD_PARTY_NOTICES.md lists them.
 
