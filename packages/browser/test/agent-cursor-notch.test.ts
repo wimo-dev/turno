@@ -51,7 +51,7 @@ describe("what the notch says a call does", () => {
   it("says signing in on every step of a sign-in, and lets the light go only when the sign-in ends", async () => {
     const cursor = new AgentCursor({ title: "claude-code", notch: true });
     const { page, busy } = fakePage();
-    await cursor.signIn(page, "s1", true);
+    cursor.signIn(page, "s1", true);
     // A step of the sign-in types into the password field: the notch still says signing in.
     await cursor.begin(page, "s1", undefined, false, { kind: "type", object: "Password" });
     await cursor.end(page, "s1");
@@ -59,7 +59,7 @@ describe("what the notch says a call does", () => {
       { op: "busy", key: "s1", on: true, doing: { kind: "login", object: "" } },
       { op: "busy", key: "s1", on: true, doing: { kind: "login", object: "" } },
     ]);
-    await cursor.signIn(page, "s1", false);
+    cursor.signIn(page, "s1", false);
     await cursor.begin(page, "s1", undefined, false, { kind: "type", object: "Search" });
     expect(busy.slice(2)).toEqual([
       { op: "busy", key: "s1", on: false },
@@ -67,18 +67,46 @@ describe("what the notch says a call does", () => {
     ]);
   });
 
+  it("lets a sign-in go on without waiting for the page to draw it", async () => {
+    const cursor = new AgentCursor({ title: "claude-code", notch: true });
+    const sent: OverlayCommand[] = [];
+    let drawn = 0;
+    // The renderer holds every drawing for a second.
+    const page = {
+      isClosed: () => false,
+      url: () => "https://example.test/",
+      evaluate: async (_fn: unknown, commands: OverlayCommand[]) => {
+        sent.push(...commands);
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        drawn++;
+        return { reducedMotion: false, width: 800, height: 600, state: {} };
+      },
+    } as unknown as Page;
+    const started = performance.now();
+    expect(cursor.signIn(page, "s1", true)).toBeUndefined();
+    cursor.signIn(page, "s1", false);
+    expect(performance.now() - started).toBeLessThan(100);
+    // Both drawings were asked for and neither has finished: the sign-in did not wait for them.
+    expect(sent.filter((c) => c.op === "busy")).toEqual([
+      { op: "busy", key: "s1", on: true, doing: { kind: "login", object: "" } },
+      { op: "busy", key: "s1", on: false },
+    ]);
+    expect(drawn).toBe(0);
+    await vi.waitFor(() => expect(drawn).toBe(2), { timeout: 3_000 });
+  });
+
   it("says a passkey sign-in, lets a sign-in that never settles go after its bound, and forgets an ended session", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       const cursor = new AgentCursor({ title: "claude-code", notch: true });
       const { page, busy } = fakePage();
-      await cursor.signIn(page, "s1", true, undefined, true);
+      cursor.signIn(page, "s1", true, undefined, true);
       expect(busy.at(-1)).toEqual({ op: "busy", key: "s1", on: true, doing: { kind: "login", object: "passkey" } });
       // The login hangs: three minutes on, a step of the session says what it does again.
       vi.advanceTimersByTime(181_000);
       await cursor.begin(page, "s1", undefined, false, { kind: "click", object: "Next" });
       expect(busy.at(-1)).toEqual({ op: "busy", key: "s1", on: true, doing: { kind: "click", object: "Next" } });
-      await cursor.signIn(page, "s2", true);
+      cursor.signIn(page, "s2", true);
       cursor.forget("s2");
       await cursor.end(page, "s2");
       expect(busy.at(-1)).toEqual({ op: "busy", key: "s2", on: false });

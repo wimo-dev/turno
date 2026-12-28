@@ -3858,14 +3858,14 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             : undefined;
         const signing = session ?? DIRECT_SESSION;
         const passkey = (parsed.params as { method?: unknown }).method === "passkey";
-        await signer?.signIn(stock?.currentPage(), signing, true, this.clients.get(signing), passkey);
+        signer?.signIn(stock?.currentPage(), signing, true, this.clients.get(signing), passkey);
         let handled: ToolResult;
         try {
           handled = await (pin && scriptView
             ? onPinned(pin, scriptView.backend, () => tool.handle(context, parsed.params))
             : tool.handle(context, parsed.params));
         } finally {
-          detach(signer?.signIn(stock?.currentPage(), signing, false));
+          signer?.signIn(stock?.currentPage(), signing, false);
         }
         // A flow starts or ends being recorded: the notch says so at once, not at the next step.
         if (this.showsNotch && name === "browser_record") {

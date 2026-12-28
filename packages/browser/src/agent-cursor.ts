@@ -591,16 +591,22 @@ export class AgentCursor {
    * A sign-in from the vault (`browser_login`) begins or ends for session `key`: while it runs, the
    * notch says so on every step it takes, and the agent never gets the values it fills. `passkey`:
    * it signs in with a passkey. A sign-in that never settles holds the light `SIGN_IN_HOLD_MS` at most.
+   * The state changes at once; the drawing goes on its own, so the sign-in never waits on the page's
+   * renderer, and a drawing that fails is logged and the sign-in goes on.
    */
-  async signIn(page: Page | undefined, key: string, on: boolean, client?: string, passkey = false): Promise<void> {
+  signIn(page: Page | undefined, key: string, on: boolean, client?: string, passkey = false): void {
     if (!this.notch) return;
+    let drawn: Promise<void>;
     if (on) {
       this.signingIn.set(key, { since: Date.now(), passkey });
-      await this.begin(page, key, client);
+      drawn = this.begin(page, key, client);
     } else {
       this.signingIn.delete(key);
-      await this.end(page, key);
+      drawn = this.end(page, key);
     }
+    drawn.catch((err: unknown) => {
+      process.stderr.write(`turno-browser-mcp: the sign-in notch did not draw: ${String(err)}\n`);
+    });
   }
 
   /** The sign-in session `key` is in, unless it has held longer than `SIGN_IN_HOLD_MS`. */
