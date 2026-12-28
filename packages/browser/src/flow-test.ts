@@ -7,6 +7,20 @@ import { type VaultSite, originAllowed, readCredential, vaultSite } from "./vaul
 
 const ACTION_MS = 5_000;
 
+function requirePrivatePlaywright(): void {
+  const debug = (process.env.DEBUG ?? "").split(/[\s,]+/);
+  if (
+    debug.some(
+      (pattern) =>
+        !pattern.startsWith("-") &&
+        (pattern.startsWith("pw:") || (pattern.includes("*") && "pw:".startsWith(pattern.split("*")[0]!))),
+    )
+  )
+    throw new Error(
+      "Playwright debug logging prints values. Run without DEBUG to use vault values or sensitive parameters.",
+    );
+}
+
 /** Select a visible element by its saved locators, keeping the handle tied to its document. */
 export async function flowTarget(
   page: Page,
@@ -87,6 +101,7 @@ export async function flowFillSecret(
   param: string,
   submit: boolean,
 ): Promise<void> {
+  requirePrivatePlaywright();
   const ref = paramValue(param);
   if (!ref.startsWith("keychain:") || ref.length === "keychain:".length)
     throw new Error(`Flow parameter "${param}" needs a keychain:<item> reference.`);
@@ -120,6 +135,7 @@ export async function flowVaultLogin(
   key: string,
   method: "auto" | "password",
 ): Promise<"submitted" | "pressed" | undefined> {
+  requirePrivatePlaywright();
   const found = vaultSite(id, key);
   if (!found) throw new Error(`Add "${key}" to the vault for "${id}" before running this test.`);
   const policy = readIdentitySettings(id)?.policy;

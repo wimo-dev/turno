@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { requireSecretStore } from "turno-core/secrets";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BrowserFunctions as BrowserApi } from "../../src/api.js";
 import type { VaultInput } from "../../src/cli/context.js";
@@ -135,6 +136,22 @@ describe("turno-browser flows", () => {
         { env: sb.env },
       );
       const token = "0179a0233df8a6c68541d09e781520fa";
+      const halves = [password.slice(0, 11), password.slice(11)];
+      const thirds = [password.slice(0, 7), password.slice(7, 14), password.slice(14)];
+      const short = ["le", "5f", "2s"];
+      const supplied = ["stored-first", "stored-second"];
+      sb.env.TURNO_BROWSER_FLOW_PARAMS = JSON.stringify({ password: "keychain:export-reference" });
+      await requireSecretStore(sb.env).set("export-reference", supplied.join(""));
+      await vaultAdd(
+        "work",
+        "short",
+        {
+          urls: ["https://example.com"],
+          username,
+          password: short.join(""),
+        },
+        { env: sb.env },
+      );
       saveFlow("work", {
         ...FLOW,
         steps: [
@@ -146,6 +163,10 @@ describe("turno-browser flows", () => {
           { tool: "browser_wait_for", args: { text: code } },
           { tool: "browser_navigate", args: { url: `https://example.com/reset/${token}` } },
           { tool: "browser_navigate", args: { url: "https://example.com/next?view=private#section" } },
+          ...[...halves, ...thirds, ...short].map((text) => ({ tool: "browser_wait_for", args: { text } })),
+          { tool: "browser_navigate", args: { url: `https://example.com/${halves[0]}` } },
+          { tool: "browser_wait_for", args: { text: halves[1] } },
+          ...supplied.map((text) => ({ tool: "browser_wait_for", args: { text } })),
         ],
       });
       const file = join(sb.home, "sign-in.spec.ts");
@@ -163,6 +184,11 @@ describe("turno-browser flows", () => {
       for (const step of [4, 5, 6]) expect(source).toContain(`TODO Step ${step} (browser_wait_for)`);
       expect(source).toContain("TODO Step 7 (browser_navigate)");
       expect(source).toContain('await page.goto("https://example.com/next");');
+      for (let i = 9; i <= 20; i++) expect(source).toContain(`TODO Step ${i} (`);
+      expect([...halves, ...thirds, ...short, ...supplied].some((part) => source.includes(JSON.stringify(part)))).toBe(
+        false,
+      );
+      expect(source.includes(`https://example.com/${halves[0]}`)).toBe(false);
       expect([username, password, seed, code, token, "view=private", "#section"].some((v) => source.includes(v))).toBe(
         false,
       );

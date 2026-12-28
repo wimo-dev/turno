@@ -1,3 +1,4 @@
+import { requireSecretStore } from "turno-core/secrets";
 import { flowLoginProblem } from "./flow-test.js";
 import { type Flow, type FlowParam, type FlowStep, paramRefs } from "./flows.js";
 import { Redactor } from "./redact.js";
@@ -53,13 +54,13 @@ function containsSensitive(value: unknown, vault: VaultValues, mask: Redactor): 
   return false;
 }
 
-function exportMask(vault: VaultValues, storage?: StorageState): Redactor {
+function exportMask(vault: VaultValues, storage?: StorageState) {
   const mask = new Redactor();
   vault.redactInto(mask);
+  const values: string[] = [];
   if (storage) {
-    const values = storage.cookies.flatMap((cookie) =>
-      cookieMaskReason(cookie) ? [cookie.value, ...secretStrings(cookie.value)] : [],
-    );
+    for (const cookie of storage.cookies)
+      if (cookieMaskReason(cookie)) values.push(cookie.value, ...secretStrings(cookie.value));
     for (const origin of storage.origins) {
       for (const { name, value } of origin.localStorage) {
         if (maskStorageValue(name, value) !== value) values.push(value);
@@ -68,7 +69,41 @@ function exportMask(vault: VaultValues, storage?: StorageState): Redactor {
     }
     mask.maskStream(values, MASK);
   }
-  return mask;
+  return { mask, values };
+}
+
+function literalsOf(lines: string[]): string[] {
+  return [...lines.join("\n").matchAll(/"(?:[^"\\]|\\.)*"/g)].map(([json]) => {
+    const literal = JSON.parse(json) as string;
+    try {
+      return decodeURIComponent(literal);
+    } catch {
+      return literal;
+    }
+  });
+}
+
+/** Reads explicitly supplied references for the export check. */
+export async function suppliedFlowValues(flow: Flow, env: NodeJS.ProcessEnv): Promise<string[]> {
+  if (!env.TURNO_BROWSER_FLOW_PARAMS || !flow.params.some((param) => param.sensitive)) return [];
+  let values: Args | undefined;
+  try {
+    values = record(JSON.parse(env.TURNO_BROWSER_FLOW_PARAMS));
+  } catch {
+    throw new Error("TURNO_BROWSER_FLOW_PARAMS must contain a JSON object.");
+  }
+  if (!values) throw new Error("TURNO_BROWSER_FLOW_PARAMS must contain a JSON object.");
+  const items = flow.params.flatMap(({ name, sensitive }) => {
+    const value = Object.hasOwn(values, name) ? values[name] : undefined;
+    return sensitive && typeof value === "string" && value.startsWith("keychain:")
+      ? [value.slice("keychain:".length)]
+      : [];
+  });
+  if (!items.length) return [];
+  const store = requireSecretStore(env);
+  return (await Promise.all(items.map((item) => store.get(item)))).filter(
+    (value): value is string => value !== undefined,
+  );
 }
 
 function targetOf(step: FlowStep, path = "target"): string | undefined {
@@ -128,7 +163,7 @@ function fill(
   return [
     `const field = await flowTarget(page, ${target});`,
     `await field.fill(${expression});`,
-    ...(submit ? ['await field.press("Enter");'] : []),
+    ...(submit ? ["await field.press('Enter');"] : []),
   ];
 }
 
@@ -224,9 +259,9 @@ function stepSource(
       if (time !== undefined && (typeof time !== "number" || !(time > 0 && time <= 30))) return optionTodo();
       const timeout = time === undefined ? "" : `, timeout: ${time * 1000}`;
       if (args.textGone === undefined && text(args.text))
-        return [`await page.getByText(${quote(args.text)}).first().waitFor({ state: "visible"${timeout} });`];
+        return [`await page.getByText(${quote(args.text)}).first().waitFor({ state: 'visible'${timeout} });`];
       if (args.text === undefined && text(args.textGone))
-        return [`await page.getByText(${quote(args.textGone)}).first().waitFor({ state: "hidden"${timeout} });`];
+        return [`await page.getByText(${quote(args.textGone)}).first().waitFor({ state: 'hidden'${timeout} });`];
       if (args.text === undefined && args.textGone === undefined && typeof time === "number")
         return [`await new Promise<void>((resolve) => setTimeout(resolve, ${time * 1000}));`];
       return optionTodo();
@@ -283,13 +318,16 @@ export function playwrightFlow(
   env: NodeJS.ProcessEnv,
   vault: VaultValues,
   storage?: StorageState,
+  supplied: readonly string[] = [],
 ): { source: string; todos: number } {
-  const mask = exportMask(vault, storage);
+  const { mask, values } = exportMask(vault, storage);
+  for (const value of supplied) mask.addMasked(value, MASK);
+  values.push(...supplied);
   const params = new Map(flow.params.map((param) => [param.name, param]));
   const keepSubmit = flow.steps.some((step) => step.signInSubmit);
   const body: string[] = [];
   let todos = 0;
-  for (const [index, step] of flow.steps.entries()) {
+  const steps = flow.steps.map((step, index) => {
     const tool =
       /^browser_[a-z0-9_]+$/.test(step.tool) && !containsSensitive(step.tool, vault, mask) ? step.tool : "unknown tool";
     const title = `Step ${index + 1} (${tool})`;
@@ -302,6 +340,30 @@ export function playwrightFlow(
     )
       ? todo("replace the saved sensitive value with a reference.")
       : generated;
+    return { step, tool, title, lines };
+  });
+  const literals = steps.flatMap(({ lines }, index) =>
+    Array.isArray(lines) ? literalsOf(lines).map((value) => ({ value, index })) : [],
+  );
+  literals.unshift({ value: flow.name, index: -1 });
+  const fragments = new Set<number>();
+  // Check unwrapped path pieces too, while keeping the original URL in the ordered scan.
+  for (const { value, index } of literals) {
+    const url = webUrl(value);
+    if (url && vault.literalFragments(url.pathname.split("/"), values).size) fragments.add(index);
+  }
+  // Recheck after removing steps because that can put other fragments next to each other.
+  for (;;) {
+    const active = literals.filter(({ index }) => !fragments.has(index));
+    const hits = vault.literalFragments(
+      active.map(({ value }) => value),
+      values,
+    );
+    if (!hits.size) break;
+    for (const hit of hits) fragments.add(active[hit]!.index);
+  }
+  for (const [index, { step, tool, title, lines: generated }] of steps.entries()) {
+    const lines = fragments.has(index) ? todo("replace the saved sensitive value with a reference.") : generated;
     if (!Array.isArray(lines)) {
       const note = `TODO ${title}: ${lines.todo}`;
       body.push(`  // ${note}`, `  await test.step(${quote(title)}, () => { throw new Error(${quote(note)}); });`, "");
@@ -324,7 +386,7 @@ export function playwrightFlow(
     'process.env.PLAYWRIGHT_NO_COPY_PROMPT = "1";',
     'test.use({ trace: "off", screenshot: "off", video: "off", actionTimeout: 5_000 });',
     "",
-    `test(${quote(containsSensitive(flow.name, vault, mask) ? "Exported flow" : flow.name)}, async (${helpers.length || body.some((line) => line.includes("page.")) ? "{ page }" : ""}) => {`,
+    `test(${quote(fragments.has(-1) || containsSensitive(flow.name, vault, mask) ? "Exported flow" : flow.name)}, async (${helpers.length || body.some((line) => line.includes("page.")) ? "{ page }" : ""}) => {`,
     // Preserve the helper's ESM loading in CommonJS test projects.
     ...(helpers.length ? [`  const { ${helpers.join(", ")} } = await import("turno-browser/flow-test");`] : []),
     ...(keepSubmit ? ['  let loginEnter: "submitted" | "pressed" | undefined;'] : []),

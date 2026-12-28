@@ -1301,6 +1301,35 @@ export class VaultValues {
     return this.passwords.some((v) => v === typed || v === trimmed || (v.length >= MIN_INNER && typed.includes(v)));
   }
 
+  /** Which exported literals contain or can be joined to recover known values. */
+  literalFragments(literals: readonly string[], extra: readonly string[]): Set<number> {
+    const values = new Set([
+      ...this.sites.flatMap((site) => [site.username ?? "", ...(site.keys ?? [])]),
+      ...this.passwords,
+      ...extra,
+    ]);
+    const joined = literals.join("");
+    const hits = new Set<number>();
+    let offset = 0;
+    const ranges = literals.map((literal) => {
+      const start = offset;
+      offset += literal.length;
+      return { start, end: offset };
+    });
+    for (const value of values) {
+      if (value.length < MIN_INNER) continue;
+      for (const [index, literal] of literals.entries()) {
+        if (literal.length >= MIN_INNER && (value.includes(literal) || literal.includes(value))) hits.add(index);
+      }
+      for (let at = joined.indexOf(value); at !== -1; at = joined.indexOf(value, at + 1)) {
+        for (const [index, range] of ranges.entries()) {
+          if (range.start < at + value.length && range.end > at) hits.add(index);
+        }
+      }
+    }
+    return hits;
+  }
+
   /** True when a name or selector a flow would keep shows one of these values (a user name in any case). */
   shows(text: string): boolean {
     if (this.redactor.covers(text)) return true;

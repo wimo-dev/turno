@@ -117,6 +117,7 @@ it.skipIf(unavailable)(
       { tool: "browser_wait_for", args: { text: storage } },
       { tool: "browser_tabs", args: { action: "new" } },
     ]);
+    save("vault-only", [steps[0]!, steps[2]!]);
 
     mkdirSync(join(sb.home, "node_modules", "@playwright"), { recursive: true });
     symlinkSync(pkg, join(sb.home, "node_modules", "turno-browser"), "junction");
@@ -139,6 +140,7 @@ it.skipIf(unavailable)(
     expect(hits(source)).toBe(0);
     expect(source).not.toContain("TODO");
     const failingSource = await exportFlow("inspect");
+    expect(hits(await exportFlow("vault-only"))).toBe(0);
     expect({ cookie: failingSource.includes(cookie), storage: failingSource.includes(storage) }).toEqual({
       cookie: false,
       storage: false,
@@ -153,8 +155,8 @@ it.skipIf(unavailable)(
   use: { browserName: "chromium", launchOptions: { executablePath: ${JSON.stringify(chromeExecutable())} } },
 };`,
     );
-    const playwright = async (name: string) => {
-      const options = { cwd: sb.home, env: { ...env, DEBUG: "pw:api" }, timeout: 60_000 };
+    const playwright = async (name: string, debug?: string) => {
+      const options = { cwd: sb.home, env: { ...env, DEBUG: debug }, timeout: 60_000, maxBuffer: 16 * 1024 * 1024 };
       const args = [
         require.resolve("@playwright/test/cli"),
         "test",
@@ -188,8 +190,18 @@ it.skipIf(unavailable)(
     expect(
       files.reduce((count, entry) => count + hits(readFileSync(join(entry.parentPath, entry.name), "utf8")), 0),
     ).toBe(0);
+    for (const [debug, name] of [
+      ["pw:*", "signed-in"],
+      ["pw:protocol", "vault-only"],
+    ] as const) {
+      const refused = await playwright(name, debug);
+      expect(refused.code).toBe(1);
+      expect(refused.stdout).toContain("Run without DEBUG");
+      expect(hits(refused.stdout + refused.stderr)).toBe(0);
+    }
+    expect(signedIn).toBe(1);
     console.log("Cookie and storage text became 2 TODOs, 0 stored values in the export.");
-    console.log("Playwright debug output had 0 fixture values for both the passing and failing runs.");
+    console.log("Both Playwright debug modes stopped before filling, with 0 fixture values in their output.");
     console.log("1 form accepted, 1 intentional failure, 0 fixture values in test results.");
   },
   90_000,

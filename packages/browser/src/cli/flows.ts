@@ -18,7 +18,7 @@ import {
 } from "turno-core/cli";
 import { tildify } from "turno-core/paths";
 import type { BrowserFunctions } from "../api.js";
-import { playwrightFlow } from "../flow-playwright.js";
+import { playwrightFlow, suppliedFlowValues } from "../flow-playwright.js";
 import { readFlowExportStorage } from "../session-export.js";
 import { vaultSummary, vaultValues } from "../vault.js";
 import type { Ctx } from "./context.js";
@@ -147,7 +147,8 @@ export async function flows(c: Ctx, args: string[], io: Io): Promise<number> {
       io.env,
       flow.steps.flatMap((step) => [step.url, step.args.url]),
     );
-    const { source, todos } = playwrightFlow(flow, id, io.env, vault, storage);
+    const supplied = await suppliedFlowValues(flow, io.env);
+    const { source, todos } = playwrightFlow(flow, id, io.env, vault, storage, supplied);
     const dryRun = bool(p, "dry-run");
     if (!dryRun) writePlaywright(playwright, source);
     if (bool(p, "json")) emit(io, p, FLOW_EXPORT_JSON, { file: playwright, todos, dryRun });
