@@ -19,7 +19,7 @@ const require = createRequire(join(root, "packages/browser/package.json"));
 const sdk = (path) => import(pathToFileURL(require.resolve(`@modelcontextprotocol/sdk/${path}`)).href);
 const { Client } = await sdk("client/index.js");
 const { StdioClientTransport } = await sdk("client/stdio.js");
-const { chromium } = await import(pathToFileURL(require.resolve("patchright-core")).href);
+const { chromium } = require("patchright-core");
 const site = await startSite();
 const home = mkdtempSync(join(tmpdir(), "turno-paired-actions-"));
 const profile = join(home, "profile");
