@@ -8,7 +8,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { jsonWeight } from "./lib/stats.mjs";
+import { estimateTokens, jsonWeight } from "./lib/stats.mjs";
 
 const version = "0.0.88";
 const browser = fileURLToPath(new URL("../../packages/browser/", import.meta.url));
@@ -33,6 +33,14 @@ export function measureTools(tools) {
   return { count: tools.length, ...jsonWeight(tools), tools: rows };
 }
 
+export function measureResponses(replies) {
+  const bytes = replies.reduce((sum, reply) => sum + jsonWeight(reply).bytes, 0);
+  return {
+    ...measureTools(replies.flatMap((reply) => reply.result.tools)),
+    response: { bytes, tokens: estimateTokens(bytes) },
+  };
+}
+
 async function list(dir, profile) {
   const require = createRequire(join(browser, "package.json"));
   const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
@@ -55,15 +63,21 @@ async function list(dir, profile) {
       env: { HOME: home, PATH: home, TMPDIR: home, ...(local ? env : {}) },
     });
     await client.connect(transport);
-    const tools = [];
+    // Capture the JSON-RPC envelope before the SDK normalizes tool schemas.
+    const replies = [];
+    const receive = transport.onmessage;
+    transport.onmessage = (message, extra) => {
+      if (Array.isArray(message.result?.tools)) replies.push(message);
+      receive(message, extra);
+    };
     let cursor;
     do {
       const page = await client.listTools(cursor ? { cursor } : {});
-      tools.push(...page.tools);
+      if (!page.tools.length && !cursor) throw new Error(`Empty tools/list from ${pkg.name}`);
       cursor = page.nextCursor;
     } while (cursor);
-    if (!tools.length) throw new Error(`Empty tools/list from ${pkg.name}`);
-    return { server: pkg.name, version: pkg.version, profile, ...measureTools(tools) };
+    if (!replies.length) throw new Error("Missing tools/list response");
+    return { server: pkg.name, version: pkg.version, profile, ...measureResponses(replies) };
   } finally {
     try {
       await client.close();
@@ -78,12 +92,15 @@ function markdown(reports) {
   const lines = [
     "# tools/list",
     "",
-    "Totals include the JSON array delimiters. Token counts are rounded up separately for each row and total.",
+    "Response includes the JSON-RPC envelope. Array counts only result.tools, including delimiters.",
+    "Each token count is compact JSON UTF-8 bytes divided by four, rounded up. Stdio newlines are excluded.",
+    "Sampling enables optional tools through client capabilities. Local agent discovery is disabled.",
     "",
-    "| Server (profile) | Tools | Bytes | Tokens |",
-    "|---|---:|---:|---:|",
+    "| Server (profile) | Tools | Response bytes | Response tokens | Array bytes | Array tokens |",
+    "|---|---:|---:|---:|---:|---:|",
   ];
-  for (const r of reports) lines.push(`| ${label(r)} | ${r.count} | ${r.bytes} | ${r.tokens} |`);
+  for (const r of reports)
+    lines.push(`| ${label(r)} | ${r.count} | ${r.response.bytes} | ${r.response.tokens} | ${r.bytes} | ${r.tokens} |`);
   for (const r of reports) {
     lines.push("", `## ${label(r)}`, "", "| Tool | Bytes | Tokens |", "|---|---:|---:|");
     for (const t of r.tools) lines.push(`| ${t.name} | ${t.bytes} | ${t.tokens} |`);
@@ -96,7 +113,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     values: { json, md },
   } = parseArgs({ options: { json: { type: "string" }, md: { type: "string" } } });
   if (!json || !md || resolve(json) === resolve(md)) throw new Error("Pass separate --json and --md output files");
-  const reports = [await list(browser, "default"), await list(browser, "sampling"), await list(external, "default")];
+  const reports = [
+    await list(browser, "default"),
+    await list(browser, "sampling"),
+    await list(external, "default"),
+    await list(external, "sampling"),
+  ];
   writeFileSync(json, `${JSON.stringify(reports, null, 2)}\n`);
   writeFileSync(md, markdown(reports));
 }

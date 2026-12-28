@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { profileOptions, measureTools } from "./tools-weight.mjs";
+import { profileOptions, measureTools, measureResponses } from "./tools-weight.mjs";
 
 test("counts UTF-8 bytes for each definition and the whole array, largest first", () => {
   const small = { name: "a" };
@@ -29,4 +29,14 @@ test("the two local profiles differ only in the client's sampling capability", (
   assert.equal(off.env.TURNO_BROWSER_ACT_CLI, "off");
   assert.deepEqual(on, { ...off, capabilities: { sampling: {} } });
   assert.throws(() => profileOptions("unknown"), /profile/);
+});
+
+test("counts the full response separately from the definitions", () => {
+  const tools = [{ name: "a" }];
+  const reply = { jsonrpc: "2.0", id: 1, result: { tools } };
+  const bytes = Buffer.byteLength(JSON.stringify(reply));
+  assert.deepEqual(measureResponses([reply]), {
+    ...measureTools(tools),
+    response: { bytes, tokens: Math.ceil(bytes / 4) },
+  });
 });
