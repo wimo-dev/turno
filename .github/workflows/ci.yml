@@ -547,6 +547,21 @@ jobs:
         if: steps.scope.outputs.run == 'true'
       - run: cargo test --locked
         if: steps.scope.outputs.run == 'true'
+      # The static build the npm package turno-browser-native-linux-x64 ships (release.yml's
+      # native job builds both architectures the same way): no shared library, within 20 MB.
+      - name: Static musl build
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --locked --release --target x86_64-unknown-linux-musl
+          bin=target/x86_64-unknown-linux-musl/release/turno-input
+          if readelf -d "$bin" | grep -q NEEDED || readelf -l "$bin" | grep -q INTERP; then
+            echo "$bin links shared libraries" >&2
+            exit 1
+          fi
+          size=$(stat -c %s "$bin")
+          if [ "$size" -gt 20971520 ]; then echo "$bin is $size bytes, over 20 MB" >&2; exit 1; fi
+          echo "$bin: $size bytes, static"
       # The license query reads every target's crates and fetches nothing (--frozen), and the build
       # above fetched only this platform's: fetch them all first.
       - name: Fetch the crates of every target

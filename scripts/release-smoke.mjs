@@ -5,6 +5,8 @@
 // (bench/browser/lib/fixtures.mjs) on 127.0.0.1 and localhost:
 //   node scripts/release-smoke.mjs <prefix> start      the CLI and the MCP server start
 //   node scripts/release-smoke.mjs <prefix> critical   navigate, snapshot, read, type, click, login
+//   node scripts/release-smoke.mjs <prefix> native     turno-input came with turno-browser and checks out
+//                                                     (when release/plan.json has turno-browser or them)
 // Login reads an invented credential from a vault kept in files of the throwaway HOME, through a
 // secret helper (TURNO_SECRET_STORE=command:), never from a Keychain or the Secret Service. The
 // expected version is packages/browser/package.json of the checkout, the version commit.
@@ -19,8 +21,8 @@ import { startSite } from "../bench/browser/lib/fixtures.mjs";
 import { refOf } from "../bench/browser/lib/tasks.mjs";
 
 const [prefixArg, mode] = process.argv.slice(2);
-if (!prefixArg || !["start", "critical"].includes(mode)) {
-  console.error("usage: node scripts/release-smoke.mjs <prefix> start|critical");
+if (!prefixArg || !["start", "critical", "native"].includes(mode)) {
+  console.error("usage: node scripts/release-smoke.mjs <prefix> start|critical|native");
   process.exit(2);
 }
 const prefix = resolve(prefixArg);
@@ -130,8 +132,26 @@ async function critical() {
   }
 }
 
+/**
+ * The native package of this machine came with turno-browser as an optional dependency, and the
+ * installed turno-browser allows its binary: same version, the digest its native.json records.
+ * Running it needs an X display, which the runner has not; the native job checked the build.
+ */
+async function native() {
+  const plan = JSON.parse(readFileSync("release/plan.json", "utf8"));
+  if (!plan.some((p) => p.name === "turno-browser" || p.name.startsWith("turno-browser-native-"))) {
+    console.log("ok neither turno-browser nor a native package in this release");
+    return;
+  }
+  const { nativeHelper } = await import(pathToFileURL(join(pkgDir, "dist", "native.js")).href);
+  const helper = nativeHelper();
+  if (helper.state !== "ok") throw new Error(`turno-input is ${helper.state}: ${helper.reason}`);
+  if (helper.version !== version) throw new Error(`turno-input ${helper.version} is not ${version}`);
+  console.log(`ok turno-input ${helper.version} (${helper.target}) at ${helper.path}, sha256 ${helper.sha256}`);
+}
+
 try {
-  await (mode === "start" ? start() : critical());
+  await (mode === "start" ? start() : mode === "native" ? native() : critical());
   console.log(`release smoke (${mode}): turno-browser ${version} passed`);
 } catch (error) {
   console.error(`release smoke (${mode}): ${error.message}`);

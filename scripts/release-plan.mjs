@@ -16,6 +16,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkPacked } from "./native-dist.mjs";
 
 /**
  * Package folders in publish order: each after the workspace packages it depends on. Dev
@@ -178,6 +179,10 @@ function main() {
     plan.push({ name: pkg.name, version: pkg.version, tag: pre ? pre[1] : "latest", tarball, sha256 });
     console.log(`pack ${pkg.name}@${pkg.version} -> ${tarball}`);
   }
+  // A native package without its binary, or a turno-browser whose native.json disagrees with
+  // the native tarballs of this plan, stops the release here (native-dist.mjs).
+  const native = checkPacked(out, plan);
+  if (native.length) throw new Error(`native packages:\n${native.join("\n")}`);
   const stray = strayTarballs(plan, readdirSync(out));
   if (stray.length) throw new Error(`${out} holds tarballs the plan does not list: ${stray.join(", ")}`);
   writeFileSync(join(out, "plan.json"), `${JSON.stringify(plan, null, 2)}\n`);

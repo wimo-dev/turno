@@ -13,6 +13,8 @@ packages/browser/LICENSE
 packages/browser/NOTICE
 packages/core/LICENSE
 packages/core/NOTICE
+packages/browser-native-*/LICENSE
+packages/browser-native-*/NOTICE
 *.tgz
 
 # Written by scripts/shrinkwrap.mjs when a package is packed
@@ -34,3 +36,7 @@ bench/browser/.cache/
 
 # Build output of the native input helper
 native/turno-input/target/
+
+# Staged by the release workflow from its native build: the binary and its crate licenses
+packages/browser-native-*/bin/
+packages/browser-native-*/THIRD_PARTY_LICENSES.txt

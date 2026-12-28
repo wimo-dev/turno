@@ -61,7 +61,12 @@ jobs:
         id: pack
         run: |
           mkdir -p "$RUNNER_TEMP/tarballs"
-          for dir in core browser turno; do (cd "packages/$dir" && pnpm pack --pack-destination "$RUNNER_TEMP/tarballs"); done
+          # turno-browser's optional turno-input packages too: pnpm and yarn stop on an optional
+          # dependency the registry does not have. They are packed without the binary, which only
+          # the release builds; turno-browser then reports turno-input as not in use.
+          for dir in core browser browser-native-linux-x64 browser-native-linux-arm64 turno; do
+            (cd "packages/$dir" && pnpm pack --pack-destination "$RUNNER_TEMP/tarballs")
+          done
           ls -l "$RUNNER_TEMP/tarballs"
       - name: npm install --global
         if: ${{ !cancelled() && steps.pack.outcome == 'success' }}

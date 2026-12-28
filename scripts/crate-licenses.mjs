@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The license texts of what the turno-input binaries contain, for the four release targets: the
+// The license texts of what the turno-input binaries contain, for the release targets: the
 // crates linked into turno-input, and the Rust standard library with what it links. Proc macros
 // are left out: none of their code is in a binary. The release workflow attaches the result to
 // each turno-input release as THIRD_PARTY_LICENSES.txt, so the texts describe the binaries they
@@ -24,6 +24,9 @@ const TARGETS = [
   "x86_64-apple-darwin",
   "x86_64-unknown-linux-gnu",
   "aarch64-unknown-linux-gnu",
+  // The static binaries of the npm packages turno-browser-native-linux-* (release.yml).
+  "x86_64-unknown-linux-musl",
+  "aarch64-unknown-linux-musl",
 ];
 const LICENSE_FILE = /^(licen[cs]e|copying|notice|unlicense)/i;
 // The folders of the standard library's sources with license files of their own, relative to

@@ -113,7 +113,12 @@ function checkTree(cwd, source, packed) {
   try {
     writeFileSync(
       join(tmp, "package.json"),
-      JSON.stringify({ name: pkg.name, version: pkg.version, dependencies: pkg.dependencies ?? {} }),
+      JSON.stringify({
+        name: pkg.name,
+        version: pkg.version,
+        dependencies: pkg.dependencies ?? {},
+        optionalDependencies: pkg.optionalDependencies ?? {},
+      }),
     );
     writeFileSync(join(tmp, FILE), text);
     execFileSync("npm", ["ls", "--package-lock-only", "--all", "--offline", "--json"], {

@@ -18,7 +18,7 @@ set -euo pipefail
 manager=${1:?usage: install-smoke.sh <npm|pnpm|bun|yarn|npx|pnpm-dlx|bunx> <tarball folder>}
 tarballs=$(cd "${2:?usage: install-smoke.sh <manager> <tarball folder>}" && pwd)
 cli=$(ls "$tarballs"/turno-cli-*.tgz)
-browser=$(ls "$tarballs"/turno-browser-*.tgz)
+browser=$(ls "$tarballs"/turno-browser-[0-9]*.tgz) # not turno-browser-native-*
 version=$(tar -xzOf "$cli" package/package.json | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/turno-install-smoke.XXXXXX")

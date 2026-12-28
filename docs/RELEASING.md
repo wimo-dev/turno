@@ -229,6 +229,20 @@ to `main`, in these jobs:
    per-task table. If the extra tokens are in the tasks the change touched and nothing else
    moved, merge the version pull request anyway and say in it which change accounts for the
    difference. The next version is then measured against the new baseline on npm.
+   **native** (after that pull request is merged, when the release has the native packages,
+   which changesets versions with turno-browser): builds turno-input for Linux x64 and arm64, each
+   on a GitHub runner of its architecture (`ubuntu-24.04`, `ubuntu-24.04-arm`), from the commit
+   `release-commit.mjs` finds, as a static musl binary (no shared library, so no glibc floor). It
+   fails when the binary links a shared library or is over 20 MB, and uploads each binary with
+   its sha256, its crate licenses and the commit. No `id-token` and no secrets. The build job
+   checks that commit, and `scripts/native-dist.mjs stage` checks each digest, before it copies
+   the binaries into `packages/browser-native-linux-*`. turno-browser's prepack then records
+   their versions and digests in its `dist/native.json`, and `release-plan.mjs` stops when a
+   packed native package has no executable binary or turno-browser's record disagrees with the
+   native tarballs of the same plan. turno-browser accepts a binary only when its package has its
+   version and the bytes have the recorded digest (`packages/browser/src/native.ts`);
+   `turno browser doctor` reports it on Linux. The smoke on Linux x64 checks that npm installed
+   the native package with turno-browser and that it checks out.
 2. **build** (after that pull request is merged): `scripts/release-commit.mjs` finds, for each
    public package whose version is not on npm yet, the last commit that changed the `version`
    field of its `package.json` (the version commit), and the job checks out that commit. So a
@@ -466,6 +480,23 @@ For turno-core, when the "chore(release): version packages" pull request first b
    publishes turno-browser and turno-cli, whose shrinkwraps lock turno-core at 0.1.0.
 
 Releases after that need nothing by hand. The same steps apply to any other new package.
+
+The native packages (`turno-browser-native-linux-x64` and `-arm64`) carry a binary only the
+release workflow builds, so their first version on npm is a placeholder: `0.0.0`, with no binary,
+published by hand only to create the package. Nothing installs it: turno-browser asks for its own
+exact version, and refuses a package of another version anyway. Before merging the version pull
+request that first bumps them, for each of the two, from an empty folder, signed in with
+`npm login`:
+
+```sh
+name=turno-browser-native-linux-x64   # then turno-browser-native-linux-arm64
+printf '{"name":"%s","version":"0.0.0","description":"Placeholder: the release workflow publishes the real versions.","license":"Apache-2.0","repository":{"type":"git","url":"git+https://github.com/wimo-dev/turno.git"}}\n' "$name" > package.json
+npm publish --access public --provenance=false
+npm deprecate "$name@0.0.0" "placeholder; install turno-browser instead"
+```
+
+Then set the trusted publisher and publishing access as in step 2, and check with
+`npm view <name> versions`.
 
 ## Supply chain
 

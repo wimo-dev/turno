@@ -60,13 +60,17 @@
     "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/bin/mcp.js dist/cli/main.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "prepack": "pnpm run build && node ../../scripts/shrinkwrap.mjs . && node ../../scripts/readme-for-npm.mjs README.md && cp ../../LICENSE ../../NOTICE ."
+    "prepack": "pnpm run build && node ../../scripts/shrinkwrap.mjs . && node ../../scripts/native-dist.mjs manifest . && node ../../scripts/readme-for-npm.mjs README.md && cp ../../LICENSE ../../NOTICE ."
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
     "patchright-core": "1.66.1",
     "tldts": "7.6.7",
     "turno-core": "workspace:*"
+  },
+  "optionalDependencies": {
+    "turno-browser-native-linux-arm64": "workspace:*",
+    "turno-browser-native-linux-x64": "workspace:*"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",

@@ -82,6 +82,7 @@ import { NEAREST_MS, nearestSetting } from "./nearest.js";
 import { enabledDriverPatches, settingEnv } from "./driver-patches/hook.js";
 import { DRIVER_PATCHES } from "./driver-patches/index.js";
 import { driverPatchOutcomes, serverDriverPatches, unavailableReason } from "./driver-patches/report.js";
+import { type NativeHelper, nativeHelper, nativePackageName, nativeTarget } from "./native.js";
 
 /**
  * `turno browser doctor`: what a browser identity needs to work, one check per row,
@@ -179,6 +180,8 @@ export interface DoctorOptions {
   driverSource?: () => string;
   /** The X displays running here, like `:99`, from their sockets (tests inject them); Linux only. */
   xDisplays?: () => string[];
+  /** Where turno-input is and whether it may run (tests inject one); default: `nativeHelper()`. */
+  native?: () => NativeHelper;
 }
 
 /** One mcp.toml server of an identity, as mcpd runs it. */
@@ -492,6 +495,41 @@ function codeHelperCheck(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): Doc
       },
     ];
   }
+}
+
+/**
+ * turno-input, the input helper of the optional native package (Linux only): whether it is
+ * installed and has the digest this release recorded. Absent is not a problem: nothing needs it
+ * yet. A mismatch is a failure, because turno-browser refuses to run that binary.
+ */
+function nativeCheck(platform: NodeJS.Platform, native: () => NativeHelper = nativeHelper): DoctorCheck[] {
+  if (platform !== "linux") return [];
+  let n: NativeHelper;
+  try {
+    n = native();
+  } catch (err) {
+    // nativeHelper reports what it finds; anything it throws is still the refused row, never a crash.
+    const target = nativeTarget(platform, process.arch) ?? "linux-x64";
+    n = { state: "mismatch", target, reason: (err as Error).message };
+  }
+  if (n.state === "ok")
+    return [
+      {
+        area: "system",
+        level: "ok",
+        text: `turno-input ${n.version} (${n.target}): its SHA-256 is the one this release recorded`,
+      },
+    ];
+  if (n.state === "absent") return [{ area: "system", level: "info", text: `turno-input not in use: ${n.reason}` }];
+  return [
+    {
+      area: "system",
+      level: "fail",
+      text: `turno-input refused: ${n.reason}`,
+      fix: `npm install --global turno-browser@${PACKAGE_VERSION}`,
+      manual: `reinstall turno-browser so npm installs ${nativePackageName(n.target)} at the same version, with optional dependencies on`,
+    },
+  ];
 }
 
 /** Which secret store holds the vault and the keychain: items on this machine, and where. */
@@ -1400,6 +1438,7 @@ async function collect(
     ...fontCheck(platform, opts.fontFamilies),
     secretStoreCheck(env, platform, opts),
     ...codeHelperCheck(env, platform),
+    ...nativeCheck(platform, opts.native),
     await memoryCheck(opts.memory ?? memoryPressureProbe()),
   );
   const ids = identityIds(env);
