@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MultiMatch } from "../src/multi-match.js";
-import { onePassByEnv, Redactor, variantsOf } from "../src/redact.js";
+import { onePassByEnv, Redactor, variantsOf, wellFormed } from "../src/redact.js";
 
 /** A seeded generator (mulberry32), so a failing case can be run again. */
 function rng(seed: number) {
@@ -36,7 +36,7 @@ const MARK_PIECES = [
   "lt: ",
 ];
 const UNICODE = ["é", "ñ", "日本", "😀", "\u{E000}", "\u00A0", "\n", "\t"];
-/** Lone surrogates: in texts only, since a masked value with one throws in both redactors (`encodeURIComponent`). */
+/** UTF-16 code units without their pair, in texts and (their own test below) in masked values. */
 const LONE = ["\uD800", "\uDC00"];
 
 function token(r: Rng, min: number, max: number, alphabet = ALNUM): string {
@@ -92,7 +92,7 @@ function text(r: Rng, values: string[], size: number): string {
     let part: string;
     switch (r.int(14)) {
       case 0:
-        part = `https://app.example.com/cb?session=${encodeURIComponent(v)}&page=${r.int(9)}`;
+        part = `https://app.example.com/cb?session=${encodeURIComponent(wellFormed(v))}&page=${r.int(9)}`;
         break;
       case 1:
         part = `https://api.example.com/v1?access_token=${token(r, 20, 40)}&id=${r.int(999)} `;
@@ -250,6 +250,28 @@ describe("the one-pass redactor in lockstep with the current one", () => {
     // neither is in the text as given.
     const run = "xZq8Lw3Vn5Rt2Zq8L";
     expect(same(run)).toBe("x[[masked][masked]");
+  });
+
+  it("writes the same text when masked values hold a UTF-16 code unit without its pair", () => {
+    for (let seed = 300; seed < 340; seed++) {
+      const r = rng(seed);
+      const { both, same } = pair(seed % 2 === 0 ? 4 : undefined);
+      const values: string[] = [];
+      for (let i = 0; i < 12; i++) {
+        const v = value(r, values);
+        const at = r.int(v.length + 1);
+        values.push(r.next() < 0.5 ? `${v.slice(0, at)}${r.pick(LONE)}${v.slice(at)}` : v);
+      }
+      both((x) => x.maskStream(values.slice(0, 6), "[masked]"));
+      both((x) => x.maskLive(values.slice(6, 9), "[masked]"));
+      for (const v of values.slice(9)) both((x) => x.addMasked(v, "[masked]", false));
+      // The forms a page writes: as stored, with U+FFFD in place of the unit, and percent-encoded.
+      const forms = values.flatMap((v) => [v, wellFormed(v)]);
+      for (let t = 0; t < 3; t++) {
+        const input = `${text(r, forms, 1_500)} https://app.example.com/cb?v=${encodeURIComponent(wellFormed(r.pick(forms)))}`;
+        expect(() => same(input), `seed ${seed}, text ${t}`).not.toThrow();
+      }
+    }
   });
 
   it("writes the same text when the masked values are over the search's budget", () => {
