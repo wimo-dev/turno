@@ -1,4 +1,5 @@
-import { type Browser, chromium } from "patchright-core";
+import { type Server, createServer } from "node:http";
+import { type Browser, type CDPSession, type Page, chromium } from "patchright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PageActivity } from "../src/page-activity.js";
 import { chromeEnv } from "../src/settings.js";
@@ -7,8 +8,9 @@ import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 /**
  * The person's own input in the agent's window, against a real Google Chrome (headless): trusted
- * clicks, keys and scrolls after the agent's call count, a page script's synthetic ones do not,
- * and the page cannot see the listeners.
+ * clicks, keys and scrolls after the agent's call count, in the top document and in frames, of
+ * another site too, a frame that appeared after the last read included; a page script's synthetic
+ * events and the focus it moves do not, and the page cannot see the listeners.
  */
 
 const reason = chromeUnavailable();
@@ -18,7 +20,12 @@ describe.skipIf(reason)(`page activity with a real Chrome${reason ? ` (skipped: 
   let browser: Browser;
   beforeAll(async () => {
     home = sandbox();
-    browser = await chromium.launch({ channel: "chrome", headless: true, env: chromeEnv(home.env) });
+    browser = await chromium.launch({
+      channel: "chrome",
+      headless: true,
+      chromiumSandbox: true,
+      env: chromeEnv(home.env),
+    });
   });
   afterAll(async () => {
     await browser?.close();
@@ -84,4 +91,139 @@ describe.skipIf(reason)(`page activity with a real Chrome${reason ? ` (skipped: 
     expect(performance.now() - t0).toBeLessThan(3_000);
     await page.close();
   }, 30_000);
+
+  describe("in frames", () => {
+    let top: Server;
+    let cross: Server;
+    let topUrl: string;
+    let crossUrl: string;
+    const listen = async (server: Server, host: string) => {
+      await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+      return `http://${host}:${(server.address() as { port: number }).port}`;
+    };
+    beforeAll(async () => {
+      // Two sites: the page on 127.0.0.1, its frame on localhost (a target of its own in Chrome).
+      cross = createServer((_req, res) => {
+        res.setHeader("content-type", "text/html");
+        res.end('<body style="margin:0"><button id="in" style="width:300px;height:150px">inside</button></body>');
+      });
+      crossUrl = await listen(cross, "localhost");
+      top = createServer((_req, res) => {
+        res.setHeader("content-type", "text/html");
+        res.end(
+          `<body style="margin:0">
+           <iframe id="same" srcdoc="<body style='margin:0'><button id='b'>same</button></body>" style="position:absolute;left:0;top:0;width:300px;height:150px;border:0"></iframe>
+           <iframe id="cross" src="${crossUrl}/one" style="position:absolute;left:0;top:160px;width:300px;height:150px;border:0"></iframe>
+           <button id="top" style="position:absolute;left:0;top:320px;width:300px;height:150px">top</button>
+           <script>window.addLate = () => { const f = document.createElement("iframe"); f.src = "${crossUrl}/late"; f.style = "position:absolute;left:0;top:480px;width:300px;height:150px;border:0"; document.body.append(f); };</script>
+           </body>`,
+        );
+      });
+      topUrl = await listen(top, "127.0.0.1");
+    });
+    afterAll(async () => {
+      await new Promise((r) => top?.close(r));
+      await new Promise((r) => cross?.close(r));
+    });
+
+    /** A page with both frames loaded, and a CDP session that sends input outside any call, as a person's. */
+    async function framed(): Promise<{ page: Page; person: CDPSession }> {
+      const page = await browser.newPage();
+      await page.goto(`${topUrl}/`, { waitUntil: "load" });
+      expect(page.frames().map((f) => f.url())).toContain(`${crossUrl}/one`);
+      return { page, person: await page.context().newCDPSession(page) };
+    }
+    const click = async (person: CDPSession, x: number, y: number) => {
+      for (const type of ["mousePressed", "mouseReleased"] as const)
+        await person.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+    };
+    const key = async (person: CDPSession) => {
+      await person.send("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", text: "a" });
+      await person.send("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA" });
+    };
+    /** What reads hand out until `want` inputs came, or 2 s passed. */
+    async function collect(activity: PageActivity, page: Page, after: number, want: number): Promise<number> {
+      let count = 0;
+      for (let i = 0; i < 40 && count < want; i++) {
+        const seen = await activity.since(page, after);
+        if (seen) count += seen.count;
+        else await new Promise((r) => setTimeout(r, 50));
+      }
+      return count;
+    }
+    const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+    it("does not count focus a page script moves into a frame, or onto the frame itself", async () => {
+      const { page } = await framed();
+      const activity = new PageActivity();
+      await activity.arm(page);
+      const after = Date.now();
+      await page.evaluate("document.getElementById('same').contentDocument.getElementById('b').focus()", undefined, {
+        isolatedContext: false,
+      });
+      await pause(300);
+      expect(await activity.since(page, after)).toBeUndefined();
+      await page.evaluate(
+        "document.getElementById('top').focus(); document.getElementById('same').focus()",
+        undefined,
+        {
+          isolatedContext: false,
+        },
+      );
+      await pause(300);
+      expect(await activity.since(page, after)).toBeUndefined();
+      await page.evaluate(
+        "document.getElementById('top').focus(); document.getElementById('cross').focus()",
+        undefined,
+        {
+          isolatedContext: false,
+        },
+      );
+      await pause(300);
+      expect(await activity.since(page, after)).toBeUndefined();
+      await page.close();
+    });
+
+    it("counts the person's click and key inside a frame of another site, and in the top document", async () => {
+      const { page, person } = await framed();
+      const activity = new PageActivity();
+      await activity.arm(page);
+      const after = Date.now();
+      await click(person, 50, 200);
+      await key(person);
+      expect(await collect(activity, page, after, 2)).toBe(2);
+      await click(person, 50, 380);
+      expect(await collect(activity, page, after, 1)).toBe(1);
+      expect(await activity.since(page, after)).toBeUndefined();
+      await page.close();
+    });
+
+    it("counts the person's click in a frame of another site that appeared after the last read", async () => {
+      const { page, person } = await framed();
+      const activity = new PageActivity();
+      await activity.arm(page);
+      const after = Date.now();
+      const late = page.waitForEvent("framenavigated", (f) => f.url() === `${crossUrl}/late`);
+      await page.evaluate("window.addLate()", undefined, { isolatedContext: false });
+      await (await late).waitForLoadState("load");
+      // As soon as a person could see it; no read in between.
+      await pause(150);
+      await click(person, 50, 520);
+      expect(await collect(activity, page, after, 1)).toBe(1);
+      await page.close();
+    });
+
+    it("does not count the agent's own click inside a frame, taken in by the arm after its call", async () => {
+      const { page } = await framed();
+      const activity = new PageActivity();
+      await activity.arm(page);
+      await page.mouse.click(50, 200);
+      await page.mouse.click(50, 40);
+      await activity.arm(page);
+      const after = Date.now();
+      await pause(300);
+      expect(await activity.since(page, after)).toBeUndefined();
+      await page.close();
+    });
+  });
 });
