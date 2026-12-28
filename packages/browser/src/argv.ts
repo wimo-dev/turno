@@ -2,6 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { browserPaths as paths } from "turno-core/paths";
+import { DRIVER_PATCH_SETTINGS } from "./driver-patches/settings.js";
 import { HUMANIZE_LEVELS, type HumanizeLevel } from "./humanize.js";
 import { assertIdentityId, identityDir } from "./identities.js";
 import type { EngineFlags } from "./engine.js";
@@ -333,6 +334,17 @@ function defaultTempDir(): string {
   return mkdtempSync(join(tmpdir(), "turno-browser-"));
 }
 
+/** Args without the driver patches' `--<setting> <value>` / `--<setting>=<value>`. */
+function withoutDriverSettings(args: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (DRIVER_PATCH_SETTINGS.includes(arg)) i++;
+    else if (!DRIVER_PATCH_SETTINGS.some((s) => arg.startsWith(`${s}=`))) out.push(arg);
+  }
+  return out;
+}
+
 /**
  * The Playwright MCP flags among a server's arguments, turno's own taken out, with `--browser chrome`
  * added where `buildArgv` adds it: what the agent's config resolves from (`chrome-launch.ts`).
@@ -341,7 +353,9 @@ export function playwrightFlags(rawArgs: string[]): string[] {
   // A bridge (`--connect`) runs no browser: the background server it starts does.
   const own = rawArgs.some((a) => a === "--connect" || a.startsWith("--connect=")) ? [] : rawArgs;
   const afterTuning = extractTuning(extractIdentity(own).rest).rest;
-  const rest = extractLive(extractEngine(afterTuning).rest).rest;
+  // Every option turno-browser-mcp takes out before the agent's parser runs (buildArgv, and the
+  // driver patches' settings in bin/mcp.ts): one left in makes that parser refuse the arguments.
+  const rest = withoutDriverSettings(extractNearest(extractLive(extractEngine(afterTuning).rest).rest).rest);
   const turno = [ALLOW_HTTP_IDENTITY, VIRTUAL_DISPLAY, "--background", "--background-idle"];
   const args = rest.filter((a, i) => !turno.includes(a.split("=")[0]!) && rest[i - 1] !== "--background-idle");
   if (!hasAny(args, EXTERNAL_BROWSER) && !hasFlag(args, "--browser")) args.push("--browser", "chrome");

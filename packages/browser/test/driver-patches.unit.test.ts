@@ -12,6 +12,7 @@ import {
   sha256,
 } from "../src/driver-patches/format.js";
 import { DRIVER_PATCHES } from "../src/driver-patches/index.js";
+import { DRIVER_PATCH_SETTINGS } from "../src/driver-patches/settings.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(readFileSync(join(here, "..", "package.json"), "utf8")) as {
@@ -26,6 +27,12 @@ function pinnedFile(): { path: string; version: string } {
   const version = (requireFromPackage(`${DRIVER_FILE.package}/package.json`) as { version: string }).version;
   return { path, version };
 }
+
+describe("the patches' settings", () => {
+  it("are listed for argv.ts, in the same order, so a registration's flags drop them", () => {
+    expect(DRIVER_PATCHES.map((p) => p.setting)).toEqual(DRIVER_PATCH_SETTINGS);
+  });
+});
 
 describe("the pinned driver file", () => {
   it("is the version turno-browser depends on, with the recorded hash", () => {

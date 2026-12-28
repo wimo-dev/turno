@@ -273,6 +273,32 @@ describe("with the agent's browser opted out", () => {
     expect(stderr.mock.calls.filter(([t]) => String(t).includes("could not be read"))).toEqual([]);
   });
 
+  it("registrations with the server's own on/off options keep the default", async () => {
+    addIdentity("work", sb.env);
+    addIdentity("eq", sb.env);
+    register({
+      "browser-work": { args: ["--identity", "work", "--nearest", "on"] },
+      "browser-eq": { args: ["--identity", "eq", "--nearest=off", "--headless"] },
+    });
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    expect(await identityLaunches("work")).toEqual([true, true, true, true]);
+    expect(await identityLaunches("eq")).toEqual([true, true, true, true]);
+    expect(stderr.mock.calls.filter(([t]) => String(t).includes("could not be read"))).toEqual([]);
+  });
+
+  it("drops each driver patch's setting from a registration's flags, in both spellings", async () => {
+    const { playwrightFlags } = await import("../src/argv.js");
+    const { DRIVER_PATCH_SETTINGS } = await import("../src/driver-patches/settings.js");
+    for (const setting of DRIVER_PATCH_SETTINGS) {
+      expect(playwrightFlags(["--identity", "work", setting, "on", "--headless"])).toEqual([
+        "--headless",
+        "--browser",
+        "chrome",
+      ]);
+      expect(playwrightFlags([`${setting}=off`, "--headless"])).toEqual(["--headless", "--browser", "chrome"]);
+    }
+  });
+
   it("a bridge to the background server counts only through what that server ran with", async () => {
     addIdentity("work", sb.env);
     register({ "browser-work": { args: ["--connect", "work", "--headless"] } });
