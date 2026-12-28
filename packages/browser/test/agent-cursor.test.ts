@@ -1,3 +1,4 @@
+import { HumanInput } from "../src/human-input.js";
 import type { Page } from "patchright-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BrowserDrawnCursor } from "../src/agent-cursor-cdp.js";
@@ -69,12 +70,14 @@ describe("the glide and the geometry", () => {
     expect(inView({ x: 790, y: 590, width: 100, height: 40 }, view)).toBe(true);
   });
 
-  it("labels a cursor with the client's name and the identity", () => {
-    expect(cursorLabel("Claude Code", "work")).toBe("Claude Code · work");
-    expect(cursorLabel("  ", undefined)).toBe("Agent");
+  it("labels a cursor with the short name alone", () => {
+    expect(cursorLabel("Claude Code")).toBe("Claude");
+    expect(cursorLabel("  ")).toBe("Agent");
   });
 
   it("names the agents people know by the client name they send, and keeps any other as sent", () => {
+    expect(agentName("turno-browser-do")).toBe("Terminal");
+    expect(cursorLabel(agentName("Other Client"))).toBe("Other Client");
     expect(agentName("claude-code")).toBe("Claude Code");
     expect(agentName("claude-code (2)")).toBe("Claude Code (2)");
     expect(agentName("codex-mcp-client")).toBe("Codex");
@@ -140,16 +143,16 @@ describe("AgentCursor", () => {
     const cursor = new AgentCursor({ title: "Claude Code", identity: "work" });
     const a = cursor.actor("s1");
     const b = cursor.actor("s2");
-    expect(a).toMatchObject({ name: "Claude Code", label: "Claude Code · work", color: CURSOR_COLORS[0] });
-    expect(b).toMatchObject({ name: "Claude Code (2)", label: "Claude Code (2) · work", color: CURSOR_COLORS[1] });
+    expect(a).toMatchObject({ name: "Claude Code", label: "Claude", color: CURSOR_COLORS[0] });
+    expect(b).toMatchObject({ name: "Claude Code (2)", label: "Claude 2", color: CURSOR_COLORS[1] });
     expect(cursor.actor("s1")).toBe(a);
   });
 
   it("names a session after its own agent when the call says it, numbering two of the same", () => {
     const cursor = new AgentCursor({ title: "turno-mcpd", identity: "work" });
-    expect(cursor.actor("s1", "claude-code").label).toBe("Claude Code · work");
+    expect(cursor.actor("s1", "claude-code").label).toBe("Claude");
     expect(cursor.actor("s2", "codex-mcp-client")).toMatchObject({ name: "Codex", color: CURSOR_COLORS[1] });
-    expect(cursor.actor("s3", "claude-code").label).toBe("Claude Code (2) · work");
+    expect(cursor.actor("s3", "claude-code").label).toBe("Claude 2");
   });
 
   it("lights the edge in the identity's palette, and stays off Chrome's pages and turno's own", async () => {
@@ -601,9 +604,9 @@ describe("the stroke that searches down to the target", () => {
   const box = { x: 100, y: 100, width: 120, height: 40 };
   const strokes = (ops: OverlayCommand[]) => ops.filter((c) => c.op === "stroke");
 
-  it("runs for the arrow's glide at visual, 260 ms at least, and never without a glide, for reduced motion or unset", () => {
-    expect(strokeMs("every", { glide: 300, reduced: false })).toBe(300);
-    expect(strokeMs("every", { glide: 140, reduced: false })).toBe(260);
+  it("runs for the arrow's glide at visual, 360 ms at least, and never without a glide, for reduced motion or unset", () => {
+    expect(strokeMs("every", { glide: 300, reduced: false })).toBe(360);
+    expect(strokeMs("every", { glide: 140, reduced: false })).toBe(360);
     expect(strokeMs("every", { glide: 0, reduced: false })).toBe(0);
     expect(strokeMs("every", { glide: 300, reduced: true })).toBe(0);
     expect(strokeMs(undefined, { glide: 300, reduced: false })).toBe(0);
@@ -691,17 +694,25 @@ describe("the stroke that searches down to the target", () => {
     }
   });
 
-  it("at visual strokes after the input when the arrow followed humanize's path, and a failed action leaves the page's stroke", async () => {
-    const cursor = new AgentCursor({ title: "Codex", sleep: async () => {}, stroke: "every" });
+  it("starts the visual stroke on the first humanized move and never repeats it after input", async () => {
+    const cursor = new AgentCursor({ title: "Agent", stroke: "every" });
     const p = fakePage();
-    Object.assign(p.page, { mouse: { move: async () => {} }, keyboard: {} });
+    Object.assign(p.page, {
+      mouse: { move: async () => {} },
+      keyboard: {},
+      url: () => "",
+      viewportSize: () => ({ width: 800, height: 600 }),
+    });
     const input = new CursorInput(cursor, true);
     await cursor.begin(p.page, "s1");
-    await input.wrapTab({ page: p.page }).page.mouse.move(150, 110);
+    const human = new HumanInput({ level: "light", seed: 3 }, { sleep: async () => {} });
+    await human.travel(input.wrapTab({ page: p.page }).page, { x: 150, y: 110 }, 40, "light", undefined, box);
+    expect(strokes(p.batches.flat())).toHaveLength(1);
+    expect(p.batches.find((batch) => strokes(batch).length)?.some((op) => op.op === "move")).toBe(true);
     await input.wrapLocator(fakeLocator().locator, p.page).click();
-    await vi.waitFor(() =>
-      expect(strokes(p.batches.flat())).toEqual([{ op: "stroke", key: "s1", box, ms: FIRST_STROKE_MS }]),
-    );
+    expect(strokes(p.batches.flat())).toHaveLength(1);
+  });
+  it("leaves a failed balanced action's stroke for the next click", async () => {
     // At balanced a first click that fails strokes nothing, and the next click has the page's stroke.
     const chrome = new BrowserDrawnCursor({ title: "Codex", light: true, stroke: "first" });
     const q = fakeChromePage();
@@ -740,7 +751,7 @@ describe("the stroke that searches down to the target", () => {
     expect(strokes(plain.ops)).toEqual([]);
     const wait = stroked.waits[0]!;
     expect(wait).toBeGreaterThan(0);
-    const ms = Math.max(260, wait);
+    const ms = Math.max(360, wait);
     expect(strokes(stroked.ops)).toEqual([{ op: "stroke", key: "s1", box, ms }]);
     // It rides in the glide's batch, so it starts with the glide while the host waits.
     const glide = stroked.batches.find((b) => strokes(b).length > 0);

@@ -98,7 +98,10 @@ const PAGE = `<title>cursor</title>
 <script>
   const log = { clicks: 0, hosts: 0, visibility: [], animations: 0 };
   // Kept in a data attribute: the observer below watches only children and style.
-  const save = () => { document.body.dataset.log = JSON.stringify(log); };
+  const save = () => {
+    const host = document.querySelector("turno-agent-cursor");
+    if (host) log.exposed = !!(log.exposed || host.shadowRoot || host.childNodes.length || host.textContent || window.__turnoAgentCursor || document.querySelector(".pill,.trace,.seg"));
+    document.body.dataset.log = JSON.stringify(log); };
   document.getElementById("go").addEventListener("click", () => { log.clicks++; save(); });
   new MutationObserver((records) => {
     for (const r of records) {
@@ -124,6 +127,7 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
 
 interface PageLog {
   clicks: number;
+  exposed?: boolean;
   hosts: number;
   visibility: string[];
   animations: number;
@@ -205,9 +209,10 @@ describe.skipIf(reason !== undefined)(
       const log = await pageLog(client);
       expect(log.clicks).toBe(1);
       expect(log.hosts).toBe(1);
+      expect(log.exposed).toBe(false);
       const state = await overlayState(client);
       expect(state?.connected).toBe(true);
-      expect(state?.cursors).toEqual(["Cursor Test Agent · drawn"]);
+      expect(state?.cursors).toEqual(["Cursor Test Agent"]);
 
       const after = await call(client, "browser_snapshot");
       expect(after).not.toMatch(/turno|at work|Cursor Test Agent/);
@@ -380,7 +385,7 @@ describe.skipIf(reason !== undefined)(
       await call(client, "browser_click", { element: "Sign in", target: refOf(snapshot, "Sign in") });
       expect((await pageLog(client)).clicks).toBe(1);
       const state = await drawn(client);
-      const arrow = state?.cursors.find((c) => c.label === "Cursor Test Agent · human");
+      const arrow = state?.cursors.find((c) => c.label === "Cursor Test Agent");
       // Many steps of a curved path, ending inside the button (left 300, top 200, 160 by 44).
       expect(arrow?.moves).toBeGreaterThanOrEqual(5);
       expect(arrow?.x).toBeGreaterThanOrEqual(300);
@@ -481,9 +486,9 @@ describe.skipIf(reason !== undefined)(
       const seenByB = await drawn(client, B);
       await waiting;
       expect(seenByB?.badge).toBe("team · Codex +1");
-      expect(seenByB?.cursors.map((c) => c.label)).toContain("Codex · team");
-      expect((await drawn(client, A))?.cursors.map((c) => c.label)).toContain("Claude Code · team");
-      expect((await drawn(client, C))?.cursors.map((c) => c.label)).toContain("Claude Code (2) · team");
+      expect(seenByB?.cursors.map((c) => c.label)).toContain("Codex");
+      expect((await drawn(client, A))?.cursors.map((c) => c.label)).toContain("Claude");
+      expect((await drawn(client, C))?.cursors.map((c) => c.label)).toContain("Claude 2");
       // Nobody else at work: no count.
       expect((await drawn(client, B))?.badge).toBe("team");
     }, 60_000);
