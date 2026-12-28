@@ -1,6 +1,6 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { type BuiltArgv, buildArgv } from "../argv.js";
+import { type BuiltArgv, buildArgv, extractVerifyFlows } from "../argv.js";
 import { CURSOR_DEPRECATED } from "../presence.js";
 import { type BackgroundFlags, extractBackground, serveBackground, sharingOf } from "../background.js";
 import { extractConnect, runConnect } from "../connect.js";
@@ -9,6 +9,7 @@ import { lightpandaCookieJar, sweepOrphanLightpandas } from "../engine-lightpand
 import { runHost } from "../host.js";
 import { nearestSetting } from "../nearest.js";
 import { changeWaitsSetting } from "../step-wait.js";
+import { VERIFY_FLOWS_ENV } from "../verify-flow.js";
 import { watchStdinCalls } from "../last-used.js";
 import { installShutdownGuard, sweepOrphan } from "../lifecycle.js";
 import { namesFor, useNames } from "../names.js";
@@ -123,6 +124,9 @@ Input (wins over the identity's identity.json):
   --cursor <auto|on|off>   deprecated: use --presence (on is visual, off is fast, auto is auto)
 
 Results:
+  --verify-flows <on|off>  on: check read-only steps once when a named or taught flow is
+                           saved. The save result marks missing and unverified steps.
+                           Off by default. Also TURNO_BROWSER_VERIFY_FLOWS=on.
   --nearest <on|off>       on: an error for a target that is not on the page (a stale ref, a
                            selector that matches nothing) also lists up to 3 elements of the
                            page now with a similar role and name, each with its ref. Costs one
@@ -222,8 +226,12 @@ if (help) process.stdout.write(`${HELP}\n`);
 
 let connect: string | undefined;
 let connectArgs: string[] = [];
+let serverArgs: string[];
 try {
-  const flags = help ? {} : extractConnect(process.argv.slice(2));
+  const verification = extractVerifyFlows(process.argv.slice(2));
+  if (verification.value) process.env[VERIFY_FLOWS_ENV] = verification.value;
+  serverArgs = verification.rest;
+  const flags = help ? {} : extractConnect(serverArgs);
   connect = flags.connect;
   connectArgs = flags.serverArgs ?? [];
 } catch (err) {
@@ -243,7 +251,7 @@ if (connect !== undefined) {
 let built: BuiltArgv;
 let background: BackgroundFlags;
 try {
-  background = extractBackground(process.argv.slice(2));
+  background = extractBackground(serverArgs);
   built = buildArgv(background.rest);
   if (background.background && built.identity === undefined)
     throw new Error("--background needs --identity <id>: it serves one identity's browser");

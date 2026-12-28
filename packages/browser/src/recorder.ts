@@ -35,6 +35,7 @@ import { DEFAULT_ACTION_TIMEOUT_MS, type ElementInfo, type TargetRead, TargetRea
 import { VaultValues, vaultValues } from "./vault.js";
 import type { TurnoTool } from "./tools.js";
 import { type ToolSchema, upstream } from "./upstream.js";
+import { type VerificationStep, verificationLines, verifyFlowsEnabled, verifySavedFlow } from "./verify-flow.js";
 
 /**
  * Flow recording. While a session records (the agent called `browser_record`, or the
@@ -214,6 +215,7 @@ export interface Slot {
 export interface PendingStep {
   step: FlowStep;
   slots: Slot[];
+  verificationOnly?: true;
   /** Why the action must not run: a selector the cache knows finds another element now. */
   refused?: string;
 }
@@ -318,6 +320,8 @@ export class FlowRecorder {
   private overwrite = false;
   private auto: Draft | undefined;
   private suspended = 0;
+  private verification: VerificationStep[] | undefined;
+  private readChecks = 0;
   /**
    * The vault's values, read once per named recording (and once for the identity's own). A read
    * that failed stands for `VAULT_RETRY_MS`, then the next step reads again.
@@ -360,6 +364,8 @@ export class FlowRecorder {
     if (!overwrite && existsSync(flowPath(this.identity.id, name, this.identity.env)))
       throw new FlowError(`flow "${name}" exists; pass overwrite: true to replace it, or pick another name`);
     this.named = new Draft(name, description);
+    this.verification = verifyFlowsEnabled(this.identity.env) ? [] : undefined;
+    this.readChecks = 0;
     this.overwrite = overwrite;
     // Read again for this recording, from its start: a site added to the vault since counts.
     void this.loadVault();
@@ -413,7 +419,10 @@ export class FlowRecorder {
   }
 
   /** Saves the named flow, with `sensitive` parameters' values dropped. */
-  stop(sensitive: readonly string[] = [], description?: string): { flow: Flow; file: string } {
+  stop(
+    sensitive: readonly string[] = [],
+    description?: string,
+  ): { flow: Flow; file: string; verification?: VerificationStep[] } {
     const draft = this.named;
     if (!draft) throw new FlowError("no flow is being recorded; start one with action start");
     const unknown = sensitive.filter((s) => !draft.params.some((p) => p.name === s));
@@ -434,14 +443,19 @@ export class FlowRecorder {
       throw new FlowError(`flow "${flow.name}" was saved by someone else meanwhile; stop with another name`);
     const file = writeFlow(this.identity.id, flow, this.identity.env);
     this.named = undefined;
+    const verification = this.verification?.map((entry) =>
+      entry.readCheck ? entry : { ...entry, step: flow.steps[entry.number - 1]! },
+    );
+    this.verification = undefined;
     // Not held past the recording: the next one (or the identity's own) reads them again.
     this.dropVault();
-    return { flow, file };
+    return { flow, file, ...(verification ? { verification } : {}) };
   }
 
   cancel(): boolean {
     const had = this.named !== undefined;
     this.named = undefined;
+    this.verification = undefined;
     this.dropVault();
     return had;
   }
@@ -465,8 +479,14 @@ export class FlowRecorder {
     args: Record<string, unknown>,
     page: Page | undefined,
     reads: TargetReads = new TargetReads(),
+    includeRead = false,
   ): Promise<PendingStep | undefined> {
-    if (!this.active || !recordsTool(tool, args)) return undefined;
+    const verificationOnly =
+      includeRead &&
+      this.verification !== undefined &&
+      this.readChecks < MAX_FLOW_STEPS &&
+      (tool === "browser_snapshot" || tool === "browser_read" || tool === "browser_extract");
+    if (!this.active || (!verificationOnly && !recordsTool(tool, args))) return undefined;
     const { element: _element, startElement: _start, endElement: _end, ...rest } = args;
     const step: FlowStep = { tool, args: structuredClone(rest) };
     const slots: Slot[] = [];
@@ -476,7 +496,9 @@ export class FlowRecorder {
     const paths =
       tool === "browser_fill_form" && Array.isArray(args.fields)
         ? (args.fields as unknown[]).map((_, i) => `fields.${i}.target`)
-        : (TARGETS[tool] ?? []);
+        : tool === "browser_read" && typeof args.target === "string" && args.target
+          ? ["target"]
+          : (TARGETS[tool] ?? []);
     const describedBy: Record<string, string | undefined> = {
       target: args.element as string | undefined,
       startTarget: args.startElement as string | undefined,
@@ -564,12 +586,17 @@ export class FlowRecorder {
     }
     const url = page ? savedPageUrl(page.url(), this.redactor, vault) : undefined;
     if (url) step.url = url;
-    return { step, slots, ...(refused ? { refused } : {}) };
+    return { step, slots, ...(verificationOnly ? { verificationOnly: true } : {}), ...(refused ? { refused } : {}) };
   }
 
   /** Keeps a captured step after its tool worked, and what each of its targets was. */
   commit(pending: PendingStep): void {
     if (!this.active) return;
+    if (pending.verificationOnly) {
+      if (this.verification && this.readChecks < MAX_FLOW_STEPS)
+        this.verification.push({ step: pending.step, number: ++this.readChecks, readCheck: true });
+      return;
+    }
     for (const target of Object.values(pending.step.targets ?? {}))
       if (target.fingerprint)
         // A CSS path also under its plain form: the selector an agent or a shell writes again.
@@ -579,7 +606,7 @@ export class FlowRecorder {
             l.kind === "css" && l.selector.startsWith("css=") ? [l.selector, l.selector.slice(4)] : [l.selector],
           ),
         );
-    this.named?.add(pending);
+    if (this.named?.add(pending)) this.verification?.push({ step: pending.step, number: this.named.steps.length });
     if (this.autoFlows()) this.commitAuto(pending);
   }
 
@@ -664,18 +691,23 @@ export function recordTool(): TurnoTool {
         ]);
       }
       if (action === "stop") {
-        const { flow, file } = recorder.stop(
+        const { flow, file, verification } = recorder.stop(
           (params.sensitive as string[] | undefined) ?? [],
           params.description as string | undefined,
         );
         const params_ = flow.params.map(
           (p) => `- ${p.name}${p.sensitive ? " (sensitive: not saved, give it at replay)" : ` (default kept)`}`,
         );
+        const report =
+          verification && ctx.verifyFlow
+            ? await ctx.verifyFlow(flow, verification).catch(() => verifySavedFlow(flow, undefined, verification))
+            : undefined;
         return text([
           `Saved flow "${flow.name}" with ${flow.steps.length} step${flow.steps.length === 1 ? "" : "s"} to ${file}.`,
           ...flow.steps.map((s, i) => `${i + 1}. ${describeStep(s)}`),
           ...(params_.length ? ["Parameters:", ...params_] : []),
           `Run it again with browser_replay {"flow": "${flow.name}"}.`,
+          ...(report ? verificationLines(report) : []),
         ]);
       }
       if (action === "cancel")

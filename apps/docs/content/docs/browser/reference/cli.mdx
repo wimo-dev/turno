@@ -1412,6 +1412,9 @@ Input (wins over the identity's identity.json):
   --cursor <auto|on|off>   deprecated: use --presence (on is visual, off is fast, auto is auto)
 
 Results:
+  --verify-flows <on|off>  on: check read-only steps once when a named or taught flow is
+                           saved. The save result marks missing and unverified steps.
+                           Off by default. Also TURNO_BROWSER_VERIFY_FLOWS=on.
   --nearest <on|off>       on: an error for a target that is not on the page (a stale ref, a
                            selector that matches nothing) also lists up to 3 elements of the
                            page now with a similar role and name, each with its ref. Costs one

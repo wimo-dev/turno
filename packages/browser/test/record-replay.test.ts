@@ -4,11 +4,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { CreateMessageRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { scriptOriginsFile } from "../src/agent-code.js";
 import { actionCachePath } from "../src/fingerprint.js";
 import { flowsDir, listFlows, readFlow, writeFlow } from "../src/flows.js";
 import { addIdentity } from "../src/identities.js";
+import { liveTeach } from "../src/live-client.js";
 import { listRecordings, recordingsDir, tracesTmpDir, zipTexts } from "../src/recordings.js";
 import { SESSION_META_KEY } from "../src/session.js";
 import { writeIdentitySettings } from "../src/settings.js";
@@ -50,16 +52,25 @@ afterEach(async () => {
   sb.cleanup();
 });
 
-async function start(id: string): Promise<Client> {
+async function start(id: string, flags: string[] = [], sample?: () => string): Promise<Client> {
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [bin, "--identity", id, "--headless"],
+    args: [bin, "--identity", id, "--headless", ...flags],
     env: sb.env as Record<string, string>,
     cwd: sb.home,
     stderr: "pipe",
   });
   running.push(transport);
-  const client = new Client({ name: "record-replay", version: "0.0.0" });
+  const client = new Client(
+    { name: "record-replay", version: "0.0.0" },
+    { capabilities: sample ? { sampling: {} } : {} },
+  );
+  if (sample)
+    client.setRequestHandler(CreateMessageRequestSchema, async () => ({
+      role: "assistant",
+      model: "test-client-model",
+      content: { type: "text", text: sample() },
+    }));
   await client.connect(transport);
   return client;
 }
@@ -175,6 +186,79 @@ async function site(): Promise<{ url: string; posted: string[]; variant: { v: Va
 describe.skipIf(reason !== undefined)(
   reason ? `record and replay on real Chrome (skipped: ${reason})` : "record and replay on real Chrome",
   () => {
+    it.each([true, false])(
+      "checks saved flow targets with verification set to %s",
+      async (enabled) => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        addIdentity("verify", sb.env);
+        const client = await start("verify", enabled ? ["--verify-flows", "on"] : []);
+        expect((await call(client, "browser_record", { action: "start", name: "check" })).error).toBe(false);
+        expect((await call(client, "browser_navigate", { url: `${web.url}/login` })).error).toBe(false);
+        const snapshot = (await call(client, "browser_snapshot")).text;
+        const target = ref(snapshot, "button", "Sign in");
+        expect((await call(client, "browser_read", { target })).error).toBe(false);
+        expect((await call(client, "browser_click", { element: "Sign in", target })).error).toBe(false);
+        expect(web.posted).toHaveLength(1);
+        web.variant.v = "renamed";
+        const saved = await call(client, "browser_record", { action: "stop" });
+        expect(saved.error).toBe(false);
+        expect(readFlow("verify", "check", sb.env).steps.map((step) => step.tool)).toEqual([
+          "browser_navigate",
+          "browser_click",
+        ]);
+        expect(web.posted).toHaveLength(1);
+        if (enabled) {
+          expect(saved.text).toContain("Step 1 (browser_navigate): verified");
+          expect(saved.text).toMatch(/Read check \d+ \(browser_read\): missing/);
+          expect(saved.text).toContain("Step 2 (browser_click): unverified");
+        } else expect(saved.text).not.toContain("Read-only verification");
+        console.log(
+          `flow saved, verification ${enabled ? "on: 1 missing read target, 1 skipped action" : "off: no report"}; 0 additional posts`,
+        );
+      },
+      60_000,
+    );
+
+    it("checks a recorded extraction once with the client's sampling model", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("verify", sb.env);
+      writeIdentitySettings("verify", { act: {} }, sb.env);
+      let samples = 0;
+      const client = await start("verify", ["--verify-flows", "on"], () =>
+        JSON.stringify({ data: ++samples === 1 ? { heading: "Sign in" } : null }),
+      );
+      expect((await call(client, "browser_record", { action: "start", name: "extract-check" })).error).toBe(false);
+      expect((await call(client, "browser_navigate", { url: `${web.url}/login` })).error).toBe(false);
+      expect((await call(client, "browser_extract", { instruction: "read the heading" })).error).toBe(false);
+      const saved = await call(client, "browser_record", { action: "stop" });
+      expect(saved.error).toBe(false);
+      expect(saved.text).toMatch(/Read check \d+ \(browser_extract\): missing/);
+      expect(samples).toBe(2);
+      expect(readFlow("verify", "extract-check", sb.env).steps.map((step) => step.tool)).toEqual(["browser_navigate"]);
+      console.log("extraction verified: 1 additional sample, 1 missing result");
+    }, 60_000);
+
+    it("attaches verification to a taught flow when it is saved", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("verify", sb.env);
+      const client = await start("verify", ["--verify-flows", "on", "--live"]);
+      const url = `${web.url}/login`;
+      expect((await call(client, "browser_navigate", { url })).error).toBe(false);
+      await liveTeach("verify", "start", sb.env, { name: "taught-check", url });
+      const saved = await liveTeach("verify", "save", sb.env);
+      expect(saved).toMatchObject({
+        phase: "saved",
+        name: "taught-check",
+        verification: [{ number: 1, tool: "browser_navigate", status: "verified" }],
+      });
+      expect(readFlow("verify", "taught-check", sb.env).steps).toHaveLength(1);
+      expect(web.posted).toHaveLength(0);
+      console.log("taught flow saved: 1 verified navigation, 0 posts");
+    }, 60_000);
+
     it("records a sign-in without its password, replays it from the secret store when the page changed, and reports a step it cannot find", async () => {
       const web = await site();
       onTestFinished(() => web.close());

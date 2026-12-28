@@ -28,7 +28,8 @@ import { names } from "./names.js";
 import { type UiLocale, fill, uiStrings } from "./ui-strings.js";
 import { TOOL_KINDS } from "./live-effects.js";
 import type { PanelOffer } from "./side-panel.js";
-import { AUTO_PREFIX, FlowError, MAX_FLOW_STEPS, assertFlowName, flowPath } from "./flows.js";
+import { AUTO_PREFIX, type Flow, FlowError, MAX_FLOW_STEPS, assertFlowName, flowPath } from "./flows.js";
+import { type VerificationFinding, verifySavedFlow } from "./verify-flow.js";
 import { type TaughtEdit, type TaughtView, TeachSession } from "./teach.js";
 import { type BrowserWatch, titleOf } from "./watch.js";
 
@@ -121,6 +122,7 @@ export interface LiveServerOptions {
   policy: LivePolicy;
   guard: VaultGuard;
   redactor: Redactor;
+  verifyFlow?: (flow: Flow, context: BrowserContext | undefined) => Promise<VerificationFinding[]>;
   /** The secret store teach mode reads the vault's values from (tests inject a fake); default: this machine's. */
   vaultStore?: SecretStore;
   headless: boolean;
@@ -240,7 +242,7 @@ export class LiveServer implements BrowserWatch {
   /** A teach mode that is starting (the agent's pause first): a second start is refused meanwhile. */
   private teachStarting = false;
   /** The last flow teach mode saved, until the next one starts. */
-  private taught: { name: string; steps: number; file: string } | undefined;
+  private taught: Omit<Extract<TeachState, { phase: "saved" }>, "phase"> | undefined;
   private cast: { page: Page; cdp: CDPSession; download: (d: { suggestedFilename(): string }) => void } | undefined;
   private casting: Promise<void> = Promise.resolve();
   private hidden = false;
@@ -991,7 +993,14 @@ export class LiveServer implements BrowserWatch {
       overwrite: overwrite || t.overwrite,
       ...(description ? { description } : {}),
     });
-    this.taught = { name: flow.name, steps: flow.steps.length, file };
+    const saved = { name: flow.name, steps: flow.steps.length, file };
+    if (this.o.verifyFlow) {
+      const verification = await this.o
+        .verifyFlow(flow, this.browser?.context)
+        .catch(() => verifySavedFlow(flow, undefined));
+      if (this.teaching !== t) return;
+      this.taught = { ...saved, verification };
+    } else this.taught = saved;
     this.o.log?.(`"${this.o.identity.id}" teach mode saved flow "${flow.name}" (${flow.steps.length} steps)`);
     await this.endTeach();
   }
@@ -1236,7 +1245,7 @@ export type TeachState =
       /** The vault's values could not all be read from the secret store as teach mode started. */
       vaultUnread?: true;
     }
-  | { phase: "saved"; name: string; steps: number; file: string };
+  | { phase: "saved"; name: string; steps: number; file: string; verification?: VerificationFinding[] };
 
 type TeachWords = ReturnType<typeof uiStrings>["live"]["teach"];
 

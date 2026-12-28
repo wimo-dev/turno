@@ -12,6 +12,7 @@ import {
   style,
 } from "turno-core/cli";
 import { tildify } from "turno-core/paths";
+import { verificationLines } from "../verify-flow.js";
 import type { TeachState } from "../live-server.js";
 import type { Ctx } from "./context.js";
 import { needIdentity } from "./flows.js";
@@ -26,6 +27,7 @@ import { needIdentity } from "./flows.js";
  */
 
 export const TEACH_JSON = jsonOutput(["identity", "phase", "name", "steps", "file"]);
+const TEACH_VERIFIED_JSON = jsonOutput(["identity", "phase", "name", "steps", "file", "verification"]);
 
 const TEACH_FLAGS: FlagSpec = {
   name: { type: "string" },
@@ -77,12 +79,14 @@ export async function teach(c: Ctx, args: string[], io: Io): Promise<number> {
   const s = style(io);
   const show = (state: TeachState): number => {
     if (json) {
-      emit(io, p, TEACH_JSON, {
+      const output = state.phase === "saved" && state.verification ? TEACH_VERIFIED_JSON : TEACH_JSON;
+      emit(io, p, output, {
         identity: `browser:${id}`,
         phase: state.phase,
         name: "name" in state ? state.name : null,
         steps: state.phase === "saved" ? state.steps : "steps" in state ? state.steps.length : 0,
         file: state.phase === "saved" ? tildify(state.file, io.env) : null,
+        ...(state.phase === "saved" && state.verification ? { verification: state.verification } : {}),
       });
     } else {
       io.out(describe(state));
@@ -92,6 +96,8 @@ export async function teach(c: Ctx, args: string[], io: Io): Promise<number> {
             `${tildify(state.file, io.env)}; the agent runs it with browser_replay, you with ${c.names.browser} replay ${id} ${state.name}`,
           ),
         );
+      if (state.phase === "saved" && state.verification)
+        for (const line of verificationLines(state.verification)) io.out(line);
     }
     return Exit.ok;
   };

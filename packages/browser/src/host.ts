@@ -146,6 +146,8 @@ import { NavigationGuard } from "./policy-guard.js";
 import { PaceGate } from "./pace-gate.js";
 import { PaceRoute, paceLines, tagSource, untag } from "./pace-route.js";
 import { FlowRecorder, type PendingStep } from "./recorder.js";
+import type { Flow } from "./flows.js";
+import { type VerificationStep, type VerifyExtraction, verifyFlowsEnabled, verifySavedFlow } from "./verify-flow.js";
 import { DEFAULT_ACTION_TIMEOUT_MS, type Deadline, TargetReads, within } from "./target-read.js";
 import { writesSettled } from "./write-queue.js";
 import { DIALOG_NOTE, Recording, changesNothing, engineMoves, tracesTmpDir } from "./recordings.js";
@@ -496,6 +498,7 @@ const calls = new AsyncLocalStorage<CallState>();
  */
 interface CallState {
   started: number;
+  tool?: string;
   limit?: ScriptLimit;
   part?: string;
   dialogCutoff?: ReturnType<typeof dialogRecheck>;
@@ -2189,6 +2192,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     };
     const state: CallState = {
       started: performance.now(),
+      tool: name,
       ...(typeof limit === "number" ? {} : { limit, dialogCutoff: dialogRecheck(dialogs) }),
       ...(this.touchesBrowser(name) && (!this.launched?.isOpen() || this.sharing?.hasTab(key) === false)
         ? { opensFrom: Date.now() }
@@ -3919,7 +3923,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         }
       }
       await recording?.beforeCall();
-      const context = {
+      const context: Parameters<TurnoTool["handle"]>[0] = {
         config: this.host.config,
         clientInfo,
         ...(browserContext ? { browserContext } : {}),
@@ -3975,6 +3979,18 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             }
           : {}),
       };
+      if (
+        name === "browser_record" &&
+        parsed.params.action === "stop" &&
+        this.host.identity &&
+        verifyFlowsEnabled(this.host.identity.env)
+      ) {
+        const extractor = this.host.turno.get("browser_extract");
+        const extract: VerifyExtraction | undefined = extractor
+          ? (page, input, signal) => this.verifyExtraction(extractor, context, page, input, signal)
+          : undefined;
+        context.verifyFlow = (flow, entries) => this.verifyRecording(flow, entries, signal, extract);
+      }
       const pin = script.pin;
       // The page the script runs on: the pinned one, or the current tab.
       const scriptPage = () => pin?.page ?? stock?.currentPage();
@@ -3993,6 +4009,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       // The watcher stops on every way out, a throw before the call's promise exists included.
       try {
         await scope?.writes?.ready();
+        const readProbe =
+          (name === "browser_read" || name === "browser_extract") &&
+          stock &&
+          this.host.identity &&
+          verifyFlowsEnabled(this.host.identity.env)
+            ? await recorder?.capture(name, parsed.params, stock.currentPage(), undefined, true).catch(() => undefined)
+            : undefined;
         // The call's mark, as for a stock action (`stockAction`): nothing awaited between it and the tool.
         const over = refuseEnded(name, args, true);
         if (over) return errorResult(over, json);
@@ -4019,6 +4042,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           detach(this.current?.then((running) => running?.cursor?.setRecording(signing, steps)));
         }
         result = (scriptView ? await this.withheldScript(name, scriptPage(), json) : undefined) ?? handled;
+        if (!result.isError && readProbe) recorder?.commit(readProbe);
         // A script may have read or set a session cookie or storage item: its value joins the
         // redactor before the result leaves, as after a stock call.
         if (SCRIPT_TOOLS.has(name) && browserContext) {
@@ -4455,6 +4479,57 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     }
   }
 
+  private async verifyRecording(
+    flow: Flow,
+    entries: readonly VerificationStep[],
+    signal?: AbortSignal,
+    extract?: VerifyExtraction,
+  ) {
+    const running = await this.current?.catch(() => undefined);
+    const network = this.host.config.network;
+    const mayVerify =
+      running?.launched.engine === "chrome" &&
+      !running.launched.userBrowser &&
+      !this.host.policy?.allowedDomains &&
+      !network?.allowedOrigins?.length &&
+      !network?.blockedOrigins?.length &&
+      !backendContext(running.backend)?.routes().length &&
+      ![...this.rewrites.values()].some((rules) => rules.size > 0);
+    const done = mayVerify ? running.idle?.begin() : undefined;
+    try {
+      return await verifySavedFlow(flow, mayVerify ? running.launched.context : undefined, entries, signal, extract);
+    } finally {
+      done?.();
+    }
+  }
+
+  private async verifyExtraction(
+    extractor: TurnoTool,
+    context: Parameters<TurnoTool["handle"]>[0],
+    page: Page,
+    args: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<"verified" | "missing" | "unverified"> {
+    const stock: StockAccess = {
+      schemas: new Map(),
+      formatError: String,
+      currentPage: () => page,
+      page: async () => ({ url: page.url(), title: await page.title() }),
+      call: async (name) => {
+        if (name !== "browser_snapshot" || signal.aborted) throw new Error("Verification reads snapshots only");
+        return { content: [{ type: "text", text: `### Snapshot\n${await page.ariaSnapshot({ mode: "ai" })}` }] };
+      },
+    };
+    const undo = maskSnapshots(page, (fields) => this.noteFields(page, fields));
+    try {
+      const result = await extractor.handle({ ...context, stock, signal }, args);
+      if (!result.isError) return "verified";
+      return textOf(result).includes("the model did not find it on the page") ? "missing" : "unverified";
+    } finally {
+      undo();
+    }
+  }
+
   /**
    * Before a stock call: the flow step it may become (`recorder.ts`), and a trace stopped and
    * saved before a value goes into a secret field, as before a vault fill (`recordings.ts`).
@@ -4488,7 +4563,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // A recorded flow keeps a URL's credentials masked, as the agent read them: not on disk.
     const pending =
       recorder?.active && !codes
-        ? await recorder.capture(name, withUrlsMasked(args, this.host.redactor), page, reads).catch(() => undefined)
+        ? await recorder
+            .capture(name, withUrlsMasked(args, this.host.redactor), page, reads, calls.getStore()?.tool === name)
+            .catch(() => undefined)
         : undefined;
     const secretHook = this.secretHook(recording);
     if (secretHook && page && (name === "browser_type" || name === "browser_fill_form")) {
@@ -6045,6 +6122,19 @@ function liveServerFor(
     policy,
     guard,
     redactor,
+    ...(verifyFlowsEnabled(identity.env)
+      ? {
+          verifyFlow: (flow, context) =>
+            verifySavedFlow(
+              flow,
+              settings()?.policy?.allowedDomains ||
+                options.config.network?.allowedOrigins?.length ||
+                options.config.network?.blockedOrigins?.length
+                ? undefined
+                : context,
+            ),
+        }
+      : {}),
     ...(options.vaultStore ? { vaultStore: options.vaultStore } : {}),
     headless: options.config.browser.launchOptions?.headless === true,
     // Before a launch, the engine identity.json and the flags would pick.

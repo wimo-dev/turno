@@ -290,7 +290,7 @@ function extractLive(args: string[]): { live?: LiveFlags; rest: string[] } {
   return out.live !== undefined || out.waitMs !== undefined ? { live: out, rest } : { rest };
 }
 
-/** Removes `<flag> <on|off>` from args and returns its last value, checked (`--nearest`, `--change-waits`). */
+/** Removes `<flag> <on|off>` from args and returns its last value, checked. */
 function extractOnOff(args: string[], flag: string): { value?: "on" | "off"; rest: string[] } {
   const rest: string[] = [];
   let value: "on" | "off" | undefined;
@@ -306,6 +306,10 @@ function extractOnOff(args: string[], flag: string): { value?: "on" | "off"; res
     i += given.used - 1;
   }
   return value ? { value, rest } : { rest };
+}
+
+export function extractVerifyFlows(args: string[]) {
+  return extractOnOff(args, "--verify-flows");
 }
 
 /** Removes `--identity <id>` / `--identity=<id>` from args and returns the id. */
@@ -359,7 +363,7 @@ export function playwrightFlags(rawArgs: string[]): string[] {
   // driver patches' settings in bin/mcp.ts): one left in makes that parser refuse the arguments.
   const afterLive = extractLive(extractEngine(afterTuning).rest).rest;
   const afterOwn = extractOnOff(extractOnOff(afterLive, "--nearest").rest, "--change-waits").rest;
-  const rest = withoutDriverSettings(afterOwn);
+  const rest = withoutDriverSettings(extractVerifyFlows(afterOwn).rest);
   const turno = [ALLOW_HTTP_IDENTITY, VIRTUAL_DISPLAY, "--background", "--background-idle"];
   const args = rest.filter((a, i) => !turno.includes(a.split("=")[0]!) && rest[i - 1] !== "--background-idle");
   if (!hasAny(args, EXTERNAL_BROWSER) && !hasFlag(args, "--browser")) args.push("--browser", "chrome");

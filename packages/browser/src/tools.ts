@@ -1,4 +1,6 @@
 import type { BrowserContext, Page } from "patchright-core";
+import type { Flow } from "./flows.js";
+import type { VerificationFinding, VerificationStep } from "./verify-flow.js";
 import { actTool, extractTool, observeTool } from "./act.js";
 import type { ActFallback } from "./act-chain.js";
 import type { ActModel, Sampler } from "./act-model.js";
@@ -107,6 +109,7 @@ interface TurnoToolContext {
   vault?: VaultAccess;
   /** The session's flow recorder; set by the host when it serves an identity. */
   recorder?: FlowRecorder;
+  verifyFlow?: (flow: Flow, entries: readonly VerificationStep[]) => Promise<VerificationFinding[]>;
   /**
    * How a flow types a sensitive or secret-store value into `page` (`type` is the step's stock
    * call): the page is held like a page browser_login filled, a recording or the live view stops
