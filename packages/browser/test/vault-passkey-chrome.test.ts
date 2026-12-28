@@ -389,6 +389,17 @@ describe.skipIf(reason !== undefined)(
       expect((await stored("alice")).signCount).toBe(before);
     }, 90_000);
 
+    it("drops a delayed hint when the tab leaves the site", async () => {
+      await call("browser_navigate", { url: `${rp.site}/settings` });
+      const ref = await refOf("Confirm later");
+      await call("browser_click", { element: "Confirm later", target: ref });
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      const next = await call("browser_navigate", { url: `${rp.other}/signin` });
+      expect(next.text).not.toContain("this page asks for a passkey: call browser_login with method passkey");
+      const back = await call("browser_navigate", { url: `${rp.site}/settings` });
+      expect(back.text).not.toContain("this page asks for a passkey: call browser_login with method passkey");
+    }, 90_000);
+
     it("measures plain clicks on a vault site", async () => {
       await call("browser_navigate", { url: `${rp.site}/settings` });
       const ref = await refOf("Plain click");

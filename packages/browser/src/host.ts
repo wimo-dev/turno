@@ -249,6 +249,7 @@ import {
   vaultTotpHosts,
 } from "./vault.js";
 import { VaultAuthenticators } from "./virtual-authenticator.js";
+import { VaultClickWatches } from "./vault-click-watch.js";
 import { allowedFor, passkeyUnavailable, recordedLoginMethod } from "./login-passkey.js";
 import { NOT_SUBMITTED } from "./login-tool.js";
 import {
@@ -1162,13 +1163,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
    * The opener is kept because Chrome may stop reporting it once the opener closes.
    */
   private readonly created = new Map<string, { opener: string; at: number; closed?: boolean }>();
-  private readonly vaultClickNotes = new Set<string>();
-  private readonly vaultClickProbes = new Set<{
+  private readonly vaultClickNotes = new Map<string, { page: Page; origins: Set<string>; clear(): void }>();
+  private readonly vaultClickProbes = new VaultClickWatches<{
     page: Page;
-    key: string;
-    stamp: string;
     rps: Map<string, Set<string>>;
+    origins: Set<string>;
     probe: PasskeyProbe;
+    dispose(): Promise<void>;
   }>();
   private vaultClickCache?: { stamp: string; sites: { site: VaultSite; rps: string[] }[] };
   /** Pages of a Chromium browser, whose protocol says whether a popup still reaches its opener. */
@@ -2687,7 +2688,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       // not allow) still says how the passkey prompt went.
       const notes = (await this.current?.catch(() => undefined))?.passkeys?.takeNotes() ?? [];
       result = withPasskeyNotes(result, notes, json);
-      if (this.vaultClickNotes.delete(session ?? DIRECT_SESSION))
+      const clickNote = this.vaultClickNotes.get(session ?? DIRECT_SESSION);
+      if (clickNote) clickNote.clear();
+      const notePage = clickNote ? await this.currentPageOf(session ?? DIRECT_SESSION) : undefined;
+      if (clickNote && notePage === clickNote.page && clickNote.origins.has(originOf(notePage.url()) ?? ""))
         result = withTrailer(
           result,
           "Hint",
@@ -3338,7 +3342,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         if (name === "browser_login") {
           const page = await this.currentPageOf(key);
           await Promise.all(
-            [...this.vaultClickProbes].filter((p) => p.page === page).map((p) => p.probe.disableCancellation(p.page)),
+            this.vaultClickProbes
+              .values()
+              .filter((p) => p.page === page)
+              .map((p) => p.probe.disableCancellation(p.page)),
           );
         }
         const clickWatch = name === "browser_click" ? await this.watchVaultClick(key) : undefined;
@@ -3474,6 +3481,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       this.vaultClickCache = { stamp, sites };
     }
     const rps = new Map<string, Set<string>>();
+    const origins = new Set<string>();
     for (const { site, rps: siteRps } of this.vaultClickCache.sites) {
       if (!allowedFor(site, this.host.policy)(page.url())) continue;
       for (const frame of page.frames()) {
@@ -3481,25 +3489,20 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         const host = new URL(frame.url()).hostname;
         for (const rpId of siteRps) {
           if (!rpIdCovers(rpId, host)) continue;
-          const origins = rps.get(new URL(frame.url()).origin) ?? new Set<string>();
-          origins.add(rpId);
-          rps.set(new URL(frame.url()).origin, origins);
+          const frameRps = rps.get(new URL(frame.url()).origin) ?? new Set<string>();
+          frameRps.add(rpId);
+          rps.set(new URL(frame.url()).origin, frameRps);
+          for (const origin of site.origins) origins.add(origin);
         }
       }
     }
     if (!rps.size) return undefined;
-    let entry = [...this.vaultClickProbes].find(
-      (item) => item.page === page && item.key === key && item.stamp === stamp,
-    );
-    if (!entry) {
-      for (const previous of this.vaultClickProbes) {
-        if (previous.page === page) await previous.probe.disableCancellation(page);
-      }
-      const current = { page, key, stamp, rps, probe: undefined as unknown as PasskeyProbe };
+    const entry = await this.vaultClickProbes.replace(page, key, stamp, () => {
+      const current = { page, rps, origins, probe: undefined as unknown as PasskeyProbe, dispose: async () => {} };
       current.probe = createPasskeyProbe(
         (report) => {
           if (report.op === "get" && report.phase === "start" && report.cancelledByVaultClick)
-            this.vaultClickNotes.add(key);
+            this.noteVaultClick(key, page, current.origins);
         },
         3000,
         undefined,
@@ -3510,12 +3513,16 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             return [];
           }
         },
+        true,
       );
-      entry = current;
-      this.vaultClickProbes.add(entry);
-      page.once("close", () => this.vaultClickProbes.delete(current));
-    }
+      current.dispose = async () => {
+        await current.probe.disableCancellation(page);
+        await current.probe.dispose(page);
+      };
+      return current;
+    });
     entry.rps = rps;
+    entry.origins = origins;
     const disarm = await entry.probe.arm(page, (frame) => {
       try {
         return rps.has(new URL(frame.url()).origin);
@@ -3524,6 +3531,23 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       }
     });
     return { close: disarm };
+  }
+
+  private noteVaultClick(key: string, page: Page, origins: Set<string>): void {
+    this.vaultClickNotes.get(key)?.clear();
+    const allowed = new Set(origins);
+    const clear = () => {
+      page.off("framenavigated", navigated);
+      page.off("close", clear);
+      if (this.vaultClickNotes.get(key)?.clear === clear) this.vaultClickNotes.delete(key);
+    };
+    const navigated = (frame: Frame) => {
+      if (frame === page.mainFrame() && !allowed.has(originOf(page.url()) ?? "")) clear();
+    };
+    if (!allowed.has(originOf(page.url()) ?? "")) return;
+    this.vaultClickNotes.set(key, { page, origins: allowed, clear });
+    page.on("framenavigated", navigated);
+    page.once("close", clear);
   }
 
   private async armPasskeys(name: string, key: string): Promise<(() => void) | string | undefined> {

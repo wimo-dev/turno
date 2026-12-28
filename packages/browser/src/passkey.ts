@@ -299,6 +299,7 @@ export interface PasskeyProbe {
   ): Promise<() => void>;
   /** Stops cancelling requests in this page without removing its wrapper. */
   disableCancellation(page: Page): Promise<void>;
+  dispose(page: Page): Promise<void>;
   /** Whether a request is still pending in what a frame shows now. */
   pending: PasskeyPending;
 }
@@ -377,6 +378,7 @@ export function createPasskeyProbe(
   graceMs = PASSKEY_GRACE_MS,
   onlyAlgorithm?: number,
   cancelRps?: (frame: Frame) => string[],
+  managedClose = false,
 ): PasskeyProbe {
   // A name no page can guess.
   const mark = `f${randomBytes(16).toString("hex")}`;
@@ -516,7 +518,7 @@ export function createPasskeyProbe(
       if (!entry) {
         entry = { actions: 0 };
         pages.set(page, entry);
-        page.once("close", () => pages.delete(page));
+        if (!managedClose) page.once("close", () => pages.delete(page));
       }
       const own = entry;
       if (own.timer) clearTimeout(own.timer);
@@ -563,6 +565,12 @@ export function createPasskeyProbe(
         throw new PasskeyArmTimeout(ms, mainLate.step);
       }
       return release;
+    },
+    async dispose(page) {
+      const entry = pages.get(page);
+      if (entry?.timer) clearTimeout(entry.timer);
+      pages.delete(page);
+      await disarm(page);
     },
     async disableCancellation(page) {
       await Promise.all(
