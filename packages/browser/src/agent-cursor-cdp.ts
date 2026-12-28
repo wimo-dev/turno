@@ -107,7 +107,7 @@ export class BrowserDrawnCursor extends AgentCursor {
   private stepPage: Page | undefined;
 
   constructor(options: AgentCursorOptions) {
-    super({ ...options, maxGlideMs: 0 });
+    super({ ...options, maxGlideMs: 0, plainLabel: !options.stroke });
     this.blocked = options.blocked;
     this.ownOrigin = options.ownOrigin;
     this.light = options.light === true;

@@ -257,6 +257,8 @@ export interface AgentCursorOptions {
   /** The client name of the session that launched the browser (its window title). */
   title: string;
   identity?: string;
+  /** Preserve the original page label when browser drawing fails without presence. */
+  plainLabel?: boolean;
   sleep?: (ms: number) => Promise<void>;
   /** The longest glide; 0 places the arrow without a glide. */
   maxGlideMs?: number;
@@ -416,14 +418,22 @@ export class AgentCursor {
     let a = this.actors.get(key);
     if (a) return a;
     const n = this.actors.size;
-    const base = agentName(client || this.options.title) || this.text.agent;
+    const raw = client || this.options.title;
+    const base =
+      this.options.plainLabel && /^turno-browser-do$/i.test(raw.trim())
+        ? raw.trim()
+        : agentName(raw) || this.text.agent;
     const same = [...this.actors.values()].filter((o) => o.base === base).length;
     const name = same === 0 ? base : `${base} (${same + 1})`;
     a = {
       key,
       base,
       name,
-      label: cursorLabel(name),
+      label: this.options.plainLabel
+        ? this.options.identity
+          ? `${name} · ${this.options.identity}`
+          : name
+        : cursorLabel(name),
       color: CURSOR_COLORS[n % CURSOR_COLORS.length]!,
     };
     this.actors.set(key, a);
@@ -500,7 +510,14 @@ export class AgentCursor {
     const { working, workingAs, paused, yourTurn, stuck } = this.text;
     const prelude: OverlayCommand[] = [
       { op: "text", text: { working, workingAs, paused, yourTurn, stuck } },
-      { op: "actor", key, label: a.label, name: a.name, color: a.color },
+      {
+        op: "actor",
+        key,
+        label: a.label,
+        name: a.name,
+        color: a.color,
+        ...(this.options.plainLabel ? { plain: true } : {}),
+      },
       ...(this.options.palette ? [{ op: "light" as const, colors: this.options.palette }] : []),
     ];
     if (at) prelude.push({ op: "move", key, x: at.x, y: at.y, ms: 0 });

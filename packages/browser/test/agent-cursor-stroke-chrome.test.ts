@@ -1,6 +1,6 @@
 import { type Browser, type Page, chromium } from "patchright-core";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { AgentCursor, CursorInput } from "../src/agent-cursor.js";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { AgentCursor, CursorInput, presenceCursorOptions } from "../src/agent-cursor.js";
 import { BrowserDrawnCursor } from "../src/agent-cursor-cdp.js";
 import { type OverlayCommand, cursorOverlay } from "../src/agent-cursor-overlay.js";
 import { chromeEnv } from "../src/settings.js";
@@ -172,6 +172,27 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
     expect(Math.min(...durations)).toBeGreaterThanOrEqual(70);
     expect(Math.max(...durations)).toBeLessThanOrEqual(200);
     await page.close();
+  });
+
+  it("keeps the original text-only label when presence is off and the drawing session fails", async () => {
+    const { page } = await rows();
+    const session = vi.spyOn(page.context(), "newCDPSession").mockRejectedValue(new Error("refused"));
+    try {
+      const cursor = new BrowserDrawnCursor({
+        title: "claude-code",
+        identity: "work",
+        ...presenceCursorOptions("off", ["#111111", "#222222", "#333333"]),
+      });
+      await cursor.begin(page, "s1");
+      await cursor.glideTo(page, { x: 240, y: 120 });
+      expect(session).toHaveBeenCalledOnce();
+      expect(await page.evaluate(`${GLOBAL}.cursors.get("s1").pill.outerHTML`)).toBe(
+        '<div class="pill">Claude Code · work</div>',
+      );
+    } finally {
+      session.mockRestore();
+      await page.close();
+    }
   });
 
   it("centers a monogram beside the unchanged short label without an image", async () => {
@@ -608,6 +629,36 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
     await act();
     await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(10);
     expect((await overlay(page)).strokes).toBe(1);
+    await page.close();
+  });
+
+  it("drops a queued stroke when motion is reduced before its first scan", async () => {
+    const { page, box } = await rows();
+    await page.evaluate("window.requestIdleCallback = run => { window.pendingScan = run; return 1 }");
+    await send(page, [
+      { op: "ring", key: "s1", box, kind: "click", after: 5000 },
+      { op: "stroke", key: "s1", box, ms: 5000 },
+    ]);
+    expect(await overlay(page)).toEqual({ strokes: 1, ring: false });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect.poll(() => page.evaluate(`${GLOBAL}.reduced`)).toBe(true);
+    await page.evaluate("window.pendingScan({didTimeout:false,timeRemaining:()=>50})");
+    expect(await overlay(page)).toEqual({ strokes: 1, ring: true });
+    expect(await page.evaluate(TRACES)).toBe(0);
+    await page.close();
+  });
+
+  it("removes active strokes and click trails when motion is reduced", async () => {
+    const { page, box } = await rows();
+    await send(page, [{ op: "stroke", key: "s1", box, ms: 2000 }]);
+    await expect.poll(() => page.evaluate(TRACES)).toBe(1);
+    await send(page, [{ op: "ripple", key: "s1", x: 260, y: 435, trail: box }]);
+    const active = `${GLOBAL}.shell.querySelectorAll(":scope > .trace, :scope > .seg").length`;
+    expect(await page.evaluate(active)).toBe(2);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect.poll(() => page.evaluate(`${GLOBAL}.reduced`)).toBe(true);
+    expect(await page.evaluate(active)).toBe(0);
+    expect(await page.evaluate(`${GLOBAL}.timers.has("trace:s1")`)).toBe(false);
     await page.close();
   });
 

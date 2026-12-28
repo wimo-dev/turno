@@ -112,7 +112,16 @@ export type OverlayCommand =
   /** The light alone, with no arrow, badge or marks (`presence: balanced`, where Chrome draws the marks); the notch keeps its orb. */
   | { op: "only"; on: boolean }
   /** `identity`: the identity the browser is, which the notch names (sent with the notch only). */
-  | { op: "actor"; mark?: string | undefined; key: string; label: string; name: string; color: string; identity?: string }
+  | {
+      op: "actor";
+      plain?: boolean;
+      mark?: string | undefined;
+      key: string;
+      label: string;
+      name: string;
+      color: string;
+      identity?: string;
+    }
   | { op: "move"; key: string; x: number; y: number; ms: number }
   /**
    * `kind`: the action the element is the target of; the Chrome-drawn cursor colors its box by it.
@@ -311,7 +320,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     .on .badge{opacity:1;transform:translate(-50%,0)}
     .paused .dot{animation:none;border-radius:1px;width:6px;height:8px;background:linear-gradient(90deg,currentColor 0 35%,transparent 35% 65%,currentColor 65%)}
     .yours .dot{border-radius:50%;width:7px;height:7px;background:currentColor}
-    .cursor{position:fixed;left:0;top:0;transform:translate(var(--x),var(--y));transition:transform var(--ms) cubic-bezier(.22,.61,.36,1),opacity .4s ease;will-change:transform}
+    .cursor{position:fixed;z-index:1;left:0;top:0;transform:translate(var(--x),var(--y));transition:transform var(--ms) cubic-bezier(.22,.61,.36,1),opacity .4s ease;will-change:transform}
     .cursor svg{display:block;overflow:visible;filter:drop-shadow(0 2px 4px rgba(0,0,0,.19))}
     .chip{display:grid;place-items:center;width:16px;height:16px;background:#fff;color:var(--c);border-radius:50%}
     .chip>*{width:13px;height:13px;object-fit:contain;font:700 10px/13px system-ui;text-align:center}
@@ -319,6 +328,10 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     .fx .pill{left:auto;right:calc(100% - 4px)}
     .fy .pill{top:auto;bottom:calc(100% - 6px)}
     .idle .cursor{opacity:.6}
+    .plain .pill{display:block;left:15px;top:19px;padding:3px 8px;border-radius:3px 10px 10px 10px;font:inherit}
+    .plain.fx .pill{left:auto;border-radius:10px 3px 10px 10px}
+    .plain.fy .pill{top:auto;border-radius:10px 10px 10px 3px}
+    .plain.fx.fy .pill{border-radius:10px 10px 3px 10px}
     .ring{position:fixed;border:2px solid var(--c);border-radius:7px;box-shadow:0 0 0 4px color-mix(in srgb,var(--c) 20%,transparent);opacity:0;transition:opacity .25s ease,left .2s ease,top .2s ease,width .2s ease,height .2s ease}
     .ring.show{opacity:1}
     .trace{position:fixed;inset:0;overflow:hidden}
@@ -683,7 +696,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     let skipped = 0;
     let longest = 0;
     const scan = (d: IdleDeadline) => {
-      if (w[GLOBAL] !== parts || parts.latest.get(key) !== seq) return; // removed or superseded meanwhile
+      if (parts.reduced || w[GLOBAL] !== parts || parts.latest.get(key) !== seq) return; // removed or superseded meanwhile
       const start = performance.now();
       if (start - t0 > ms) {
         parts.stroke = { inView: 0, drawn: 0, looked, skipped, findMs: work, longest, ms, boxes: [] };
@@ -1124,10 +1137,21 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
   // Reduced motion turned on or off while the page is open: the light follows it.
   if (fresh) {
     window.matchMedia?.("(prefers-reduced-motion: reduce)").addEventListener?.("change", (e) => {
+      if (w[GLOBAL] !== parts) return;
       parts.reduced = e.matches;
-      // The notch's countdown stops full, as it is drawn with reduced motion.
-      if (e.matches) parts.notch?.count?.cancel();
-      if (w[GLOBAL] === parts) paintBadge();
+      if (parts.reduced) {
+        parts.notch?.count?.cancel();
+        // Invalidate queued scans even if motion resumes before they run.
+        parts.latest.clear();
+        for (const node of parts.shell.querySelectorAll(":scope > .trace, :scope > .seg")) node.remove();
+        for (const [name, id] of parts.timers) {
+          if (!name.startsWith("land:") && !name.startsWith("trace:")) continue;
+          clearTimeout(id);
+          parts.timers.delete(name);
+        }
+        for (const [key, ring] of parts.rings) if (ring.classList.contains("wait")) showRing(key, ring);
+      }
+      paintBadge();
     });
   }
 
@@ -1215,7 +1239,11 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
         break;
       case "actor": {
         const c = cursorFor(cmd.key);
-        if (c.label !== cmd.label || c.mark !== cmd.mark) {
+        c.el.classList.toggle("plain", !!cmd.plain);
+        if (cmd.plain) {
+          c.pill.textContent = cmd.label;
+          c.mark = undefined;
+        } else if (c.label !== cmd.label || c.mark !== cmd.mark || !c.pill.firstElementChild) {
           const chip = document.createElement("span");
           chip.className = "chip";
           if (cmd.mark?.startsWith("data:image/")) {
@@ -1250,8 +1278,9 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
         // it stays inside the page.
         const pw = c.pill.offsetWidth || 8 * c.label.length + 16;
         const ph = c.pill.offsetHeight || 22;
-        c.el.classList.toggle("fx", cmd.x + 12 + pw + 4 > window.innerWidth);
-        c.el.classList.toggle("fy", cmd.y + 14 + ph + 4 > window.innerHeight);
+        const plain = c.el.classList.contains("plain");
+        c.el.classList.toggle("fx", cmd.x + (plain ? 13 : 12) + pw + 4 > window.innerWidth);
+        c.el.classList.toggle("fy", cmd.y + (plain ? 17 : 14) + ph + 4 > window.innerHeight);
         break;
       }
       case "ring": {
