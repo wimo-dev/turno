@@ -14,7 +14,7 @@ const fixture = `<!doctype html><title>WebKit fixture</title>
   <label>Name <input id="name" oninput="document.querySelector('#typed').textContent=this.value"></label>
   <p id="typed"></p>`;
 
-it.skipIf(process.env.TURNO_TEST_WEBKIT !== "1").each(["flag", "environment", "identity"])(
+it.skipIf(!process.env.TURNO_TEST_WEBKIT_CACHE).each(["flag", "environment", "identity"])(
   "navigates, snapshots, clicks, types, reads and captures an image using %s selection",
   async (selection) => {
     const sb = sandbox();
@@ -28,11 +28,11 @@ it.skipIf(process.env.TURNO_TEST_WEBKIT !== "1").each(["flag", "environment", "i
       "GST_PLUGIN_PATH",
       "GST_PLUGIN_SCANNER",
       "XDG_DATA_DIRS",
-      "XDG_CACHE_HOME",
     ]) {
       const value = process.env[key];
       if (value !== undefined) env[key] = value;
     }
+    env.XDG_CACHE_HOME = process.env.TURNO_TEST_WEBKIT_CACHE;
     const args = [bin, "--headless"];
     if (selection === "flag") args.push("--engine", "webkit");
     if (selection === "environment") env.TURNO_BROWSER_WEBKIT = "on";

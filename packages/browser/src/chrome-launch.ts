@@ -4,6 +4,7 @@
  */
 import type { Browser, BrowserContext, BrowserType } from "patchright-core";
 import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { browserEntries, browserEntryArgs, entryIdentity } from "./agent-mcp.js";
 import { playwrightFlags } from "./argv.js";
 import { backgroundOptionsPath } from "./background-state.js";
@@ -177,6 +178,14 @@ export async function launchChromeFor(
 ): Promise<Browser> {
   const { chromium } = await import("patchright-core");
   return namingOptOut(chromium.launch({ ...options, chromiumSandbox: launchOptions.chromiumSandbox !== false }));
+}
+
+/** Starts a WebKit browser from the matching driver in the user's cache. */
+export function launchWebKit(dir: string, options: McpConfig["browser"]["launchOptions"]): Promise<Browser> {
+  const { webkit } = createRequire(import.meta.url)(dir) as {
+    webkit: { launch(options: McpConfig["browser"]["launchOptions"]): Promise<Browser> };
+  };
+  return webkit.launch(options);
 }
 
 /**

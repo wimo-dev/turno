@@ -1,16 +1,14 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { isAbsolute, join } from "node:path";
 import type { Browser, BrowserContext } from "patchright-core";
 import { browserPaths } from "turno-core/paths";
+import { launchWebKit } from "./chrome-launch.js";
 import type { Engine } from "./engine.js";
 import { IdleTimer, idleMs } from "./idle-timer.js";
 import { acquireRuntimeLock } from "./runtime-lock.js";
 import { chromeEnv } from "./settings.js";
-import { type McpConfig, upstream } from "./upstream.js";
-
-const require = createRequire(import.meta.url);
+import { upstream } from "./upstream.js";
 
 /** The first WebKit tool set. Internal tool calls still use the same engine refusal. */
 const WEBKIT_TOOLS = new Set([
@@ -113,14 +111,11 @@ export function createWebKitEngine(): Engine {
       const env = identity?.env ?? process.env;
       const dir = driverDir(env);
       const path = executable(dir, env, false);
-      const { webkit } = require(dir) as {
-        webkit: { launch(options: McpConfig["browser"]["launchOptions"]): Promise<Browser> };
-      };
       const lock = identity && acquireRuntimeLock(identity.id, env, { holder: "mcp" });
       let browser: Browser | undefined;
       let context: BrowserContext;
       try {
-        browser = await webkit.launch({
+        browser = await launchWebKit(dir, {
           executablePath: path,
           headless: config.browser.launchOptions.headless,
           env: chromeEnv(env),
