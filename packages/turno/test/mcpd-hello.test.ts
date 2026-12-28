@@ -320,7 +320,8 @@ describe("the connection a token goes over", () => {
     );
     const v = await connectMcpd(port, TOKEN, { env: sb.env });
     if (v.state !== "ours") throw new Error(v.state);
-    await expect(v.link.request("GET", "/status", 5000)).rejects.toThrow(/larger than/);
+    // 20 s, not 5: under check:fast's concurrent package suites a 4-core macOS runner once took over 5 s.
+    await expect(v.link.request("GET", "/status", 20_000)).rejects.toThrow("larger than 8388608 bytes");
     v.link.close();
   });
 
