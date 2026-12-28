@@ -801,7 +801,8 @@ starts again after the page navigates, and a password or one-time code is never 
       synopsis: "<id> [<flow>] [--remove | --playwright <file>] [--flow-export <on|off>] [--dry-run] [--json]",
       details: `With --playwright <file>, write the named flow as a Playwright test with vault references.
 Off by default. Set --flow-export on or TURNO_BROWSER_FLOW_EXPORT=on. The export creates a new file
-and marks steps that need a manual translation with TODO comments.`,
+and marks steps that need a manual translation with TODO comments.
+With --json, an export reports file, todos and dryRun.`,
       flags: ["--remove", "--playwright", "--flow-export", "--dry-run", "--json"],
       json: flowCmd.FLOWS_JSON,
       run: run("flows"),

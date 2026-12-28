@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { replaceFileSync } from "turno-core/paths";
 import type { BrowserContext } from "patchright-core";
@@ -92,6 +92,7 @@ export async function withProfile<T>(
   env: NodeJS.ProcessEnv,
   holder: "export" | "import" | "clear-site",
   use: (ctx: BrowserContext) => Promise<T>,
+  offline = false,
 ): Promise<T> {
   await ensureProfileFree(id, env);
   const settings = readIdentitySettings(id, env);
@@ -105,6 +106,7 @@ export async function withProfile<T>(
       ...identityBrowserLaunch(settings, env, names().browser),
       headless: true,
       viewport: null,
+      ...(offline ? { offline: true, serviceWorkers: "block" } : {}),
       ...(applied.args.length ? { args: applied.args } : {}),
       ...(applied.timezoneId ? { timezoneId: applied.timezoneId } : {}),
       ...SYSTEM_MEDIA,
@@ -189,18 +191,48 @@ export function profileOrigins(profileDir: string, cookies: { domain: string; se
  * document, so the context knows them and storageState reads their storage. Nothing goes to
  * the network.
  */
-async function visitOrigins(ctx: BrowserContext, origins: string[]): Promise<void> {
+async function visitOrigins(ctx: BrowserContext, origins: string[], strict = false): Promise<void> {
   if (!origins.length) return;
   const page = await ctx.newPage();
   try {
     await page.route("**/*", (route) =>
       route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title></title>" }),
     );
-    for (const origin of origins)
-      await page.goto(`${origin}/`, { waitUntil: "commit", timeout: 10_000 }).catch(() => undefined);
+    for (const origin of origins) {
+      await page.goto(`${origin}/`, { waitUntil: "commit", timeout: 10_000 }).catch((error) => {
+        if (strict) throw error;
+      });
+    }
   } finally {
     await page.close().catch(() => undefined);
   }
+}
+
+/** Reads stored values for flow export without keeping a copy or sending requests to their sites. */
+export async function readFlowExportStorage(
+  id: string,
+  env: NodeJS.ProcessEnv,
+  addresses: readonly unknown[],
+): Promise<StorageState | undefined> {
+  const dir = identityDir(id, env);
+  const defaultProfile = join(dir, "Default");
+  if (!["Cookies", "Network/Cookies", "Local Storage"].some((item) => existsSync(join(defaultProfile, item))))
+    return undefined;
+  return await withProfile(
+    id,
+    env,
+    "export",
+    async (ctx) => {
+      const origins = new Set(profileOrigins(dir, await ctx.cookies()));
+      for (const address of addresses) {
+        const origin = typeof address === "string" ? originOf(address) : undefined;
+        if (origin) origins.add(origin);
+      }
+      await visitOrigins(ctx, [...origins], true);
+      return await ctx.storageState();
+    },
+    true,
+  );
 }
 
 function summary(p: Payload): SessionSummary {

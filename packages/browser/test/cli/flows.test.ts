@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BrowserFunctions as BrowserApi } from "../../src/api.js";
 import type { VaultInput } from "../../src/cli/context.js";
 import * as flowCmd from "../../src/cli/flows.js";
+import { parseTotpSecret, totp } from "../../src/totp.js";
 import { vaultAdd } from "../../src/vault.js";
 import { flowSecretEnv } from "../helpers/flow-secret-store.js";
 import { type Sandbox, sandbox } from "../helpers/sandbox.js";
@@ -125,6 +126,15 @@ describe("turno-browser flows", () => {
       const username = "export-fixture-account";
       const password = "export-fixture-password";
       await vaultAdd("work", "mail", { urls: ["https://example.com/login"], username, password }, { env: sb.env });
+      const seed = "JBSWY3DPEHPK3PXP";
+      const code = totp(parseTotpSecret(seed), Date.now() + 30_000);
+      await vaultAdd(
+        "work",
+        "codes",
+        { urls: ["https://example.com"], username, password, totp: seed },
+        { env: sb.env },
+      );
+      const token = "0179a0233df8a6c68541d09e781520fa";
       saveFlow("work", {
         ...FLOW,
         steps: [
@@ -132,6 +142,10 @@ describe("turno-browser flows", () => {
           { tool: "browser_login", args: { site: "mail" } },
           { tool: "browser_evaluate", args: { function: password } },
           { tool: "browser_wait_for", args: { text: username } },
+          { tool: "browser_wait_for", args: { text: seed } },
+          { tool: "browser_wait_for", args: { text: code } },
+          { tool: "browser_navigate", args: { url: `https://example.com/reset/${token}` } },
+          { tool: "browser_navigate", args: { url: "https://example.com/next?view=private#section" } },
         ],
       });
       const file = join(sb.home, "sign-in.spec.ts");
@@ -146,8 +160,14 @@ describe("turno-browser flows", () => {
       expect(source).toContain('await import("turno-browser/flow-test")');
       expect(source).toContain('flowVaultLogin(page, "work", "mail"');
       expect(source).toContain("TODO Step 3 (browser_evaluate)");
-      expect(source).toContain("TODO Step 4 (browser_wait_for): replace the saved vault value with a reference.");
-      expect(source.includes(username) || source.includes(password)).toBe(false);
+      for (const step of [4, 5, 6]) expect(source).toContain(`TODO Step ${step} (browser_wait_for)`);
+      expect(source).toContain("TODO Step 7 (browser_navigate)");
+      expect(source).toContain('await page.goto("https://example.com/next");');
+      expect([username, password, seed, code, token, "view=private", "#section"].some((v) => source.includes(v))).toBe(
+        false,
+      );
+      const fields = (await browser(["flows", "--json=fields"])).out;
+      for (const field of ["file", "todos", "dryRun"]) expect(fields).toContain(field);
       expect((await browser(enabled)).code).toContain("already exists");
       expect(readFileSync(file, "utf8")).toBe(source);
     },

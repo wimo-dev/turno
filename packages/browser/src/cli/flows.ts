@@ -19,6 +19,7 @@ import {
 import { tildify } from "turno-core/paths";
 import type { BrowserFunctions } from "../api.js";
 import { playwrightFlow } from "../flow-playwright.js";
+import { readFlowExportStorage } from "../session-export.js";
 import { vaultSummary, vaultValues } from "../vault.js";
 import type { Ctx } from "./context.js";
 import { describeRecord } from "./identity.js";
@@ -32,7 +33,18 @@ import { terminalInput } from "./vault.js";
  */
 
 /** `flows <id> --json`: one element per flow. */
-export const FLOWS_JSON = jsonOutput(["name", "description", "steps", "params", "start", "auto", "updated", "file"]);
+export const FLOWS_JSON = jsonOutput([
+  "name",
+  "description",
+  "steps",
+  "params",
+  "start",
+  "auto",
+  "updated",
+  "file",
+  "todos",
+  "dryRun",
+]);
 /** `replay --json`. */
 export const REPLAY_JSON = jsonOutput(["identity", "flow", "ok", "report"]);
 /** `traces <id> --json`: one element per recording. */
@@ -127,10 +139,15 @@ export async function flows(c: Ctx, args: string[], io: Io): Promise<number> {
       return fail(`Enable flow export with --flow-export on or ${FLOW_EXPORT_ENV}=on.`);
     const flow = mod.readFlow(id, name, io.env);
     if (!vaultSummary(id, io.env)) return fail("Could not read the identity's vault index.");
-    const vault = await vaultValues(id, { env: io.env });
+    const vault = await vaultValues(id, { env: io.env, includeTotp: true });
     if (!vault.complete)
       return fail("Could not check saved flow text against the vault. Check the identity's secret store.");
-    const { source, todos } = playwrightFlow(flow, id, io.env, vault);
+    const storage = await readFlowExportStorage(
+      id,
+      io.env,
+      flow.steps.flatMap((step) => [step.url, step.args.url]),
+    );
+    const { source, todos } = playwrightFlow(flow, id, io.env, vault, storage);
     const dryRun = bool(p, "dry-run");
     if (!dryRun) writePlaywright(playwright, source);
     if (bool(p, "json")) emit(io, p, FLOW_EXPORT_JSON, { file: playwright, todos, dryRun });

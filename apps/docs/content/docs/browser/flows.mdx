@@ -35,9 +35,10 @@ override parameters. A sensitive parameter takes a store reference such as
 `{"pin":"keychain:work-pin"}`.
 
 Steps that need a manual translation have a numbered TODO comment, including steps whose saved
-text contains a vault value. A run stops at the first such step until it is translated.
+text contains a value from the vault or the identity's browser storage. Close the identity's
+browser before exporting so turno can check its stored values. A run stops at the first TODO.
 Use `--dry-run` to see the TODO count before writing the file.
-The test turns off capture of traces, screenshots and video.
+The test turns off capture of traces, screenshots, video and page snapshots in failure reports.
 
 ### The element must be the same one
 

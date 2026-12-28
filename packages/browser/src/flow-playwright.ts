@@ -1,8 +1,17 @@
 import { flowLoginProblem } from "./flow-test.js";
 import { type Flow, type FlowParam, type FlowStep, paramRefs } from "./flows.js";
+import { Redactor } from "./redact.js";
+import {
+  MASK,
+  type StorageState,
+  cookieMaskReason,
+  maskStorageValue,
+  randomSegment,
+  secretStrings,
+} from "./storage-mask.js";
 import { VAULT_NAMES, type VaultValues, vaultSite } from "./vault.js";
 
-const MARK = /(?:\[|%5b)(?:vault|secret|redacted)(?:\]|%5d|:|%3a)/i;
+const MARK = /(?:\[|%5b)(?:vault|secret|redacted|masked)(?:\]|%5d|:|%3a)/i;
 const SNAPSHOT_REF = /^(?:f\d+)?e\d+$/;
 const quote = JSON.stringify;
 
@@ -22,8 +31,11 @@ function webUrl(value: unknown): URL | undefined {
   if (!text(value)) return undefined;
   try {
     const url = new URL(value);
-    if (["http:", "https:"].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash)
+    if (["http:", "https:"].includes(url.protocol) && !url.username && !url.password) {
+      url.search = "";
+      url.hash = "";
       return url;
+    }
   } catch {
     return undefined;
   }
@@ -34,10 +46,29 @@ function only(args: Args, ...keys: string[]): boolean {
   return Object.keys(args).every((key) => keys.includes(key));
 }
 
-function holdsVaultValue(value: unknown, vault: VaultValues): boolean {
-  if (typeof value === "string") return vault.holds(value) || vault.shows(value);
-  if (value && typeof value === "object") return Object.values(value).some((part) => holdsVaultValue(part, vault));
+function containsSensitive(value: unknown, vault: VaultValues, mask: Redactor): boolean {
+  if (typeof value === "string") return vault.holds(value) || vault.shows(value) || mask.text(value) !== value;
+  if (value && typeof value === "object")
+    return Object.values(value).some((part) => containsSensitive(part, vault, mask));
   return false;
+}
+
+function exportMask(vault: VaultValues, storage?: StorageState): Redactor {
+  const mask = new Redactor();
+  vault.redactInto(mask);
+  if (storage) {
+    const values = storage.cookies.flatMap((cookie) =>
+      cookieMaskReason(cookie) ? [cookie.value, ...secretStrings(cookie.value)] : [],
+    );
+    for (const origin of storage.origins) {
+      for (const { name, value } of origin.localStorage) {
+        if (maskStorageValue(name, value) !== value) values.push(value);
+        values.push(...secretStrings(value));
+      }
+    }
+    mask.maskStream(values, MASK);
+  }
+  return mask;
 }
 
 function targetOf(step: FlowStep, path = "target"): string | undefined {
@@ -143,6 +174,18 @@ function stepSource(
   switch (step.tool) {
     case "browser_navigate": {
       const url = only(args, "url") && webUrl(args.url);
+      if (
+        url &&
+        url.pathname.split("/").some((segment) => {
+          try {
+            const decoded = decodeURIComponent(segment);
+            return /^[a-f0-9]{24,}$/i.test(decoded) || randomSegment(decoded);
+          } catch {
+            return true;
+          }
+        })
+      )
+        return todo("supply a web address without a credential in its path.");
       return url
         ? [`await page.goto(${quote(url.href)});`]
         : todo("supply the web address without credentials or parameters.");
@@ -239,18 +282,26 @@ export function playwrightFlow(
   id: string,
   env: NodeJS.ProcessEnv,
   vault: VaultValues,
+  storage?: StorageState,
 ): { source: string; todos: number } {
+  const mask = exportMask(vault, storage);
   const params = new Map(flow.params.map((param) => [param.name, param]));
   const keepSubmit = flow.steps.some((step) => step.signInSubmit);
   const body: string[] = [];
   let todos = 0;
   for (const [index, step] of flow.steps.entries()) {
-    const tool = /^browser_[a-z0-9_]+$/.test(step.tool) ? step.tool : "unknown tool";
+    const tool =
+      /^browser_[a-z0-9_]+$/.test(step.tool) && !containsSensitive(step.tool, vault, mask) ? step.tool : "unknown tool";
     const title = `Step ${index + 1} (${tool})`;
     const fields = paramRefs(step.args).map((name) => params.get(name));
-    const lines = [step.args, step.targets, step.url, fields].some((value) => holdsVaultValue(value, vault))
-      ? todo("replace the saved vault value with a reference.")
-      : stepSource(step, id, params, env, keepSubmit);
+    const url = step.tool === "browser_navigate" ? webUrl(step.args.url) : undefined;
+    const args = url ? { ...step.args, url: url.href } : step.args;
+    const generated = stepSource(step, id, params, env, keepSubmit);
+    const lines = [args, step.targets, webUrl(step.url)?.href, fields, generated].some((value) =>
+      containsSensitive(value, vault, mask),
+    )
+      ? todo("replace the saved sensitive value with a reference.")
+      : generated;
     if (!Array.isArray(lines)) {
       const note = `TODO ${title}: ${lines.todo}`;
       body.push(`  // ${note}`, `  await test.step(${quote(title)}, () => { throw new Error(${quote(note)}); });`, "");
@@ -270,9 +321,10 @@ export function playwrightFlow(
   const source = [
     'import { test } from "@playwright/test";',
     "",
+    'process.env.PLAYWRIGHT_NO_COPY_PROMPT = "1";',
     'test.use({ trace: "off", screenshot: "off", video: "off", actionTimeout: 5_000 });',
     "",
-    `test(${quote(holdsVaultValue(flow.name, vault) ? "Exported flow" : flow.name)}, async (${helpers.length || body.some((line) => line.includes("page.")) ? "{ page }" : ""}) => {`,
+    `test(${quote(containsSensitive(flow.name, vault, mask) ? "Exported flow" : flow.name)}, async (${helpers.length || body.some((line) => line.includes("page.")) ? "{ page }" : ""}) => {`,
     // Preserve the helper's ESM loading in CommonJS test projects.
     ...(helpers.length ? [`  const { ${helpers.join(", ")} } = await import("turno-browser/flow-test");`] : []),
     ...(keepSubmit ? ['  let loginEnter: "submitted" | "pressed" | undefined;'] : []),
@@ -280,5 +332,6 @@ export function playwrightFlow(
     "});",
     "",
   ].join("\n");
+  if (mask.text(source) !== source) throw new Error("The generated test contains a masked value. Nothing was written.");
   return { source, todos };
 }

@@ -61,6 +61,23 @@ async function elementOrigin(element: ElementHandle): Promise<string> {
   return await element.evaluate((node) => node.ownerDocument?.location.origin ?? "");
 }
 
+/** Keep secret arguments out of Playwright's input call log and fill the pinned document. */
+async function fillSensitive(element: ElementHandle, value: string): Promise<void> {
+  await element.evaluate((node, input) => {
+    if (!(node instanceof HTMLElement) || !node.isConnected) throw new Error("The input document changed.");
+    node.focus();
+    if (!node.isConnected) throw new Error("The input document changed.");
+    if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) {
+      const prototype = node instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+      const setValue = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
+      if (!setValue || node.disabled || node.readOnly) throw new Error("The field is unavailable.");
+      setValue.call(node, input);
+    } else if (node.isContentEditable) node.textContent = input;
+    else throw new Error("The field is unavailable.");
+    node.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true }));
+  }, value);
+}
+
 /** Fill a sensitive parameter without returning its value to the test. */
 export async function flowFillSecret(
   page: Page,
@@ -79,7 +96,7 @@ export async function flowFillSecret(
     if ((await elementOrigin(element)) !== origin) throw new Error("The field is on a different origin.");
     const value = await requireSecretStore(process.env).get(ref.slice("keychain:".length));
     if (value === undefined) throw new Error("The referenced item is missing.");
-    await element.fill(value, { timeout: ACTION_MS });
+    await fillSensitive(element, value);
     if (submit) await element.press("Enter", { timeout: ACTION_MS });
   } catch {
     throw new Error(
@@ -129,9 +146,9 @@ export async function flowVaultLogin(
         password,
       );
       if (!sameForm) throw new Error("The username and password are in different forms.");
-      await username.fill(credential.username, { timeout: ACTION_MS });
+      await fillSensitive(username, credential.username);
     }
-    await password.fill(credential.password, { timeout: ACTION_MS });
+    await fillSensitive(password, credential.password);
     if (found.submit === "confirm" || policy?.autoSubmit === false) return undefined;
     const inForm = await password.evaluate((element) => !!(element as HTMLInputElement).form);
     const before = page.url();
