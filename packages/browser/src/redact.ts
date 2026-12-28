@@ -20,9 +20,12 @@ import { STAND_IN, UrlMask, standIn } from "./url-mask.js";
  * `encodeURIComponent`, still shows the mark. A value longer than `MAX_PER_CHAR` (or with too many
  * such characters, `MAX_PATTERN_SOURCE`, or none of letters and digits), a masked cookie or
  * storage value and a sensitive field's value (the site chooses those) are matched in their
- * whole-value encodings only (`variantsOf`). What it cannot catch is a value the page or a script
- * transforms some other way (base64, hashed, reversed), or a screenshot; the host also refuses
- * the tools that run arbitrary script on a page that holds vault values (`guard`).
+ * whole-value encodings only (`variantsOf`). Every value is also found in base64, inside a longer
+ * encoded text too, as an `Authorization: Basic` header holds a password (`base64Of`): a last pass
+ * over what the others left hides each run of base64 characters that holds one, whole
+ * (`base64Pass`). What it cannot catch is a value the page or a script transforms some other way
+ * (hashed, reversed, hex), or a screenshot; the host also refuses the tools that run arbitrary
+ * script on a page that holds vault values (`guard`).
  */
 
 /** Values shorter than this are not redacted: replacing "ab" everywhere would wreck the snapshot. */
@@ -71,6 +74,8 @@ interface Entry {
   word: boolean;
   /** When the value stops being redacted (one-time codes); undefined: for the life of the server. */
   until?: number;
+  /** The value's base64 forms (`base64Of`). */
+  base64: Base64Form[];
 }
 
 function htmlEscape(v: string): string {
@@ -232,6 +237,267 @@ function anchorOf(value: string, word: boolean): string {
 }
 
 /**
+ * One way a value reads inside base64 text: at one of the three places it can start in a 3-byte
+ * group, in one alphabet. Base64 writes 6 bits per character, so the characters made of the
+ * value's bits alone (`inner`) are the same wherever the value stands, and the character on each
+ * side may hold some of its bits too, with bits of the text around it.
+ */
+interface Base64Form {
+  /** The characters made of the value's bits only. */
+  inner: string;
+  /**
+   * The URL-safe alphabet (`-` and `_` for `+` and `/`), or the standard one; undefined when
+   * `inner` reads the same in both, and the characters around it may be of either.
+   */
+  url: boolean | undefined;
+  /** How many low bits of the character before `inner` are the value's (0: that character is not), and those bits. */
+  leadBits: number;
+  lead: number;
+  /** How many high bits of the character after `inner` are the value's (0: that character is not), and those bits. */
+  trailBits: number;
+  trail: number;
+}
+
+const BASE64_STANDARD = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+/** Each character's 6 bits in the standard and in the URL-safe alphabet; -1 for any other. */
+const SEXTETS = [new Int8Array(128).fill(-1), new Int8Array(128).fill(-1)] as const;
+for (const [i, c] of [...BASE64_STANDARD].entries()) {
+  SEXTETS[0][c.charCodeAt(0)] = i;
+  SEXTETS[1][(i === 62 ? "-" : i === 63 ? "_" : c).charCodeAt(0)] = i;
+}
+
+/**
+ * The 6 bits of the character at `at` of `text` in one alphabet, or in either when `url` is
+ * undefined; -1 when it is not one of it, or there is none.
+ */
+function sextet(text: string, at: number, url: boolean | undefined): number {
+  const code = text.charCodeAt(at);
+  if (!(code < 128)) return -1;
+  const v = url === true ? -1 : (SEXTETS[0][code] ?? -1);
+  return v >= 0 || url === false ? v : (SEXTETS[1][code] ?? -1);
+}
+
+/**
+ * The base64 forms of `value` (`Base64Form`), from its UTF-8 bytes and, for a value of Latin-1
+ * characters only, from its Latin-1 bytes too (`btoa`); a form whose `inner` is shorter than
+ * `MIN_LENGTH` is left out.
+ */
+function base64Of(value: string): Base64Form[] {
+  const sources = [Buffer.from(value, "utf8")];
+  const codes = [...value].map((c) => c.codePointAt(0) ?? 0);
+  if (codes.some((c) => c >= 0x80) && codes.every((c) => c <= 0xff)) sources.push(Buffer.from(value, "latin1"));
+  const out = new Map<string, Base64Form>();
+  for (const bytes of sources)
+    for (let at = 0; at < 3; at++) {
+      // Character i holds bits 6i to 6i + 6 of the text; the value holds bits `start` to `end`.
+      const start = 8 * at;
+      const end = 8 * (at + bytes.length);
+      const encoded = Buffer.concat([Buffer.alloc(at), bytes]).toString("base64");
+      const first = Math.ceil(start / 6);
+      const inner = encoded.slice(first, Math.floor(end / 6));
+      if (inner.length < MIN_LENGTH) continue;
+      const leadBits = start % 6 ? 6 - (start % 6) : 0;
+      const trailBits = end % 6;
+      const bits = (i: number) => sextet(encoded, i, false);
+      const shape = {
+        leadBits,
+        lead: leadBits ? bits(first - 1) & ((1 << leadBits) - 1) : 0,
+        trailBits,
+        trail: trailBits ? bits(first + inner.length) >> (6 - trailBits) : 0,
+      };
+      // Letters and digits only: one form, whichever alphabet the text is in.
+      for (const url of /[+/]/.test(inner) ? [false, true] : [undefined]) {
+        const form = { inner: url ? inner.replace(/\+/g, "-").replace(/\//g, "_") : inner, url, ...shape };
+        out.set(JSON.stringify(form), form);
+      }
+    }
+  return [...out.values()];
+}
+
+/**
+ * What a run of base64 reads when its value's mark would show a value (`base64Pass`): shorter than
+ * `MIN_LENGTH`, so it holds none in any form.
+ */
+const SAFE_MARK = "[*]";
+
+/** From this many entries on, a text is indexed once before their base64 forms are looked for in it. */
+const BASE64_INDEX_FROM = 16;
+
+/**
+ * Whether a form's `inner` may be in `text`, for a long list of entries: the first time it is
+ * asked, one pass over `text` marks every run of 4 base64 characters (either alphabet) in a
+ * 2 MiB bitmap, so a form whose first 4 characters are nowhere in `text` costs one lookup instead
+ * of a search of the whole text. A form whose first 4 characters are there is still searched for:
+ * many values whose forms start alike, in a text that holds that start, cost a search each.
+ */
+function base64Index(text: string): (inner: string) => boolean {
+  let seen: Uint8Array | undefined;
+  return (inner) => {
+    if (!seen) {
+      seen = new Uint8Array(1 << 21);
+      let q = 0;
+      let run = 0;
+      for (let i = 0; i < text.length; i++) {
+        const v = sextet(text, i, undefined);
+        if (v < 0) {
+          run = 0;
+          continue;
+        }
+        q = ((q << 6) | v) & 0xffffff;
+        if (++run >= 4) seen[q >>> 3] = (seen[q >>> 3] ?? 0) | (1 << (q & 7));
+      }
+    }
+    let q = 0;
+    for (let i = 0; i < 4; i++) q = (q << 6) | sextet(inner, i, undefined);
+    return ((seen[q >>> 3] ?? 0) & (1 << (q & 7))) !== 0;
+  };
+}
+
+/** A run of base64 characters in a text: `start` to `end`, and the value found in it, if any. */
+type Token = { start: number; end: number; e?: Entry };
+
+/**
+ * The runs of base64 characters (either alphabet) in `text`, each with up to two `=` of padding
+ * after it, outside `skip` (sorted, apart): any other character ends a run. One pass.
+ */
+function tokensOf(text: string, skip: readonly [number, number][]): Token[] {
+  const out: Token[] = [];
+  let s = 0;
+  for (let i = 0; i < text.length; ) {
+    const range = skip[s];
+    if (range && i >= range[0]) {
+      i = Math.max(i, range[1]);
+      s++;
+      continue;
+    }
+    const stop = range ? range[0] : text.length;
+    if (sextet(text, i, undefined) < 0) {
+      i++;
+      continue;
+    }
+    const start = i;
+    while (i < stop && sextet(text, i, undefined) >= 0) i++;
+    for (let pad = 0; pad < 2 && i < stop && text[i] === "="; pad++) i++;
+    out.push({ start, end: i });
+  }
+  return out;
+}
+
+/**
+ * Whether `text` holds the `inner` run of any base64 form of `entries`, so the runs are worth
+ * reading at all; `may` filters first (`base64Index`) when given.
+ */
+function holdsInner(text: string, entries: readonly Entry[], may: ((inner: string) => boolean) | undefined): boolean {
+  return entries.some((e) => e.base64.some((f) => (!may || may(f.inner)) && findFrom(text, f, 0) >= 0));
+}
+
+/** `base64Index` for a list long enough to be worth it, else undefined. */
+function indexFor(text: string, entries: readonly Entry[]): ((inner: string) => boolean) | undefined {
+  return entries.length >= BASE64_INDEX_FROM ? base64Index(text) : undefined;
+}
+
+/** Each form's `inner` border table (`nextAfter`), made the first time a place of it fails. */
+const BORDERS = new WeakMap<Base64Form, Int32Array>();
+
+/** For each prefix of `f.inner`, the length of the longest prefix that is also its end. */
+function bordersOf(f: Base64Form): Int32Array {
+  let out = BORDERS.get(f);
+  if (out) return out;
+  const p = f.inner;
+  out = new Int32Array(p.length);
+  for (let i = 1, k = 0; i < p.length; i++) {
+    while (k > 0 && p.charCodeAt(i) !== p.charCodeAt(k)) k = out[k - 1] as number;
+    if (p.charCodeAt(i) === p.charCodeAt(k)) k++;
+    out[i] = k;
+  }
+  BORDERS.set(f, out);
+  return out;
+}
+
+/** The first characters of a form's `inner` the native search looks for before a place is read one character at a time. */
+const HEAD = 16;
+
+/**
+ * Where `f.inner` starts in `text` at `from` or after, or -1, with `state` characters of it
+ * already matched just before `from`. Linear in the text whatever `inner` is: a native search
+ * looks for its first `HEAD` characters only (at most `HEAD` reads per character), and from each
+ * place found, the text is read once with the border table (Knuth-Morris-Pratt), never again from
+ * a place where `inner` failed. An `inner` of at most `HEAD` characters is the native search alone.
+ */
+function findFrom(text: string, f: Base64Form, from: number, state = 0): number {
+  const p = f.inner;
+  const head = p.length > HEAD ? p.slice(0, HEAD) : p;
+  if (!state && head === p) return text.indexOf(p, from);
+  const borders = bordersOf(f);
+  let q = state;
+  for (let i = from; i < text.length; i++) {
+    if (!q) {
+      i = text.indexOf(head, i);
+      if (i < 0 || head === p) return i;
+    }
+    const c = text.charCodeAt(i);
+    while (q > 0 && p.charCodeAt(q) !== c) q = borders[q - 1] as number;
+    if (p.charCodeAt(q) === c) q++;
+    if (q === p.length) return i + 1 - q;
+  }
+  return -1;
+}
+
+/**
+ * Where `f.inner` next starts in `text` after the place at `at`, where it starts too, or -1. The
+ * characters of the place at `at` are not read again: the search goes on from the longest border
+ * of `inner`, so a text of many overlapping places, each failing at an edge, is read once.
+ */
+function nextAfter(text: string, f: Base64Form, at: number): number {
+  return findFrom(text, f, at + f.inner.length, bordersOf(f)[f.inner.length - 1] as number);
+}
+
+/**
+ * Finds the runs of `tokens` that hold a base64 form of one of `entries` (tried in order, so the
+ * first found names the run) and sets the value on each. A form's `inner` is found as a literal
+ * string, and counts only inside one run and with the character before it and the one after it
+ * holding the value's bits where the form says so. Each form reads the text once: a run once
+ * named is skipped whole, and a place that fails goes on to the next without reading its
+ * characters again (`nextAfter`).
+ */
+function findBase64(
+  text: string,
+  tokens: Token[],
+  entries: readonly Entry[],
+  may: ((inner: string) => boolean) | undefined,
+): void {
+  if (!tokens.length) return;
+  for (const e of entries)
+    for (const f of e.base64) {
+      if (may && !may(f.inner)) continue;
+      let ti = 0;
+      for (let at = findFrom(text, f, 0); at >= 0; ) {
+        while (ti < tokens.length && (tokens[ti] as Token).end <= at) ti++;
+        const t = tokens[ti];
+        const end = at + f.inner.length;
+        if (t && t.start <= at && end <= t.end) {
+          if (!t.e) {
+            const before = f.leadBits ? (at > t.start ? sextet(text, at - 1, f.url) : -1) : 0;
+            const after = f.trailBits ? (end < t.end ? sextet(text, end, f.url) : -1) : 0;
+            if (
+              before >= 0 &&
+              after >= 0 &&
+              (before & ((1 << f.leadBits) - 1)) === f.lead &&
+              after >> (6 - f.trailBits) === f.trail
+            )
+              t.e = e;
+          }
+          if (t.e) {
+            at = findFrom(text, f, t.end);
+            continue;
+          }
+        }
+        at = nextAfter(text, f, at);
+      }
+    }
+}
+
+/**
  * An entry for `value`; `perChar` false keeps it to the whole-value encodings: a value the site
  * chooses (a masked cookie or storage value, a field the page can fill), whose cost on a text
  * the site writes would otherwise be the site's to set.
@@ -264,6 +530,7 @@ function entry(
     ...(word ? { words: variants.map((v) => new RegExp(`${WORD_START}${escapeRegExp(v)}${WORD_END}`, "giu")) } : {}),
     ...(pattern ? { pattern } : {}),
     anchor: anchorOf(value, word),
+    base64: base64Of(value),
   };
 }
 
@@ -574,6 +841,17 @@ export class Redactor {
       if ((e.until !== undefined && now > e.until) || !which(e.label)) continue;
       if (matches(e, text, lower)) found.add(e.label);
     }
+    // The longest value first, as `base64Pass` names a run.
+    const rest = [...this.entries]
+      .filter(([, e]) => !found.has(e.label) && (e.until === undefined || now <= e.until) && which(e.label))
+      .sort((x, y) => y[0].length - x[0].length)
+      .map(([, e]) => e);
+    const may = indexFor(text, rest);
+    if (holdsInner(text, rest, may)) {
+      const tokens = tokensOf(text, this.urlMarkSpans(text));
+      findBase64(text, tokens, rest, may);
+      for (const t of tokens) if (t.e) found.add(t.e.label);
+    }
     return [...found];
   }
 
@@ -594,6 +872,76 @@ export class Redactor {
   }
 
   text(text: string, now: number = Date.now()): string {
+    return this.base64Pass(this.forms(text, now));
+  }
+
+  /**
+   * Where `text` holds a URL value's mark (`url-mask.ts`) that the URL mask gave: the only marks the
+   * base64 search skips, as their ids are random and `restoreUrl` must find them as given. Every
+   * other mark, and text that only looks like a URL value's mark, is read like any other text: a
+   * mark this redactor wrote and the same text received from a page are read alike.
+   */
+  private urlMarkSpans(text: string): [number, number][] {
+    const out: [number, number][] = [];
+    for (const m of text.matchAll(/\[masked:([\w-]+)\]|%5Bmasked%3A([\w-]+)%5D/gi))
+      if (this.urls.gave(`[masked:${m[1] ?? m[2]}]`)) out.push([m.index, m.index + m[0].length]);
+    return out;
+  }
+
+  /**
+   * `text`, which every other form has been hidden in, with each run of base64 characters that
+   * holds a base64 form of a value replaced whole by the value's mark (`SAFE_MARK` when that mark
+   * shows a value, in any form): the run's other bytes, its padding and its length go with it.
+   * Each mark is checked on its own, not with the text next to it: a value that only forms where a
+   * mark meets its neighbors is not hidden (in SECURITY.md). A text without such a run comes out as
+   * it went in.
+   */
+  private base64Pass(text: string): string {
+    if (!text || !this.entries.size) return text;
+    const all = [...this.entries.values()];
+    const may = indexFor(text, all);
+    if (!holdsInner(text, all, may)) return text;
+    const tokens = tokensOf(text, this.urlMarkSpans(text));
+    // The longest value first, so a run that holds two values reads as the longer one.
+    const longest = [...this.entries].sort((a, b) => b[0].length - a[0].length).map(([, e]) => e);
+    findBase64(text, tokens, longest, may);
+    // A mark that shows a value itself (a label that is a masked value, or holds a value's base64)
+    // is written as `SAFE_MARK` instead; checked all at once first, as almost every mark is clean.
+    const marks = new Map<string, string>();
+    for (const t of tokens) if (t.e) marks.set(t.e.mark ?? `[vault: ${t.e.label}]`, "");
+    const clean = !this.reveals([...marks.keys()].join("\n"));
+    for (const mark of marks.keys()) marks.set(mark, clean || !this.reveals(mark) ? mark : SAFE_MARK);
+    const parts: string[] = [];
+    let cursor = 0;
+    for (const t of tokens) {
+      if (!t.e) continue;
+      parts.push(text.slice(cursor, t.start), marks.get(t.e.mark ?? `[vault: ${t.e.label}]`) as string);
+      cursor = t.end;
+    }
+    if (!parts.length) return text;
+    parts.push(text.slice(cursor));
+    return parts.join("");
+  }
+
+  /** Whether `text` holds a value in any form, base64 included; only a URL mark the URL mask gave is skipped. */
+  private reveals(text: string): boolean {
+    if (this.shows(text)) return true;
+    const all = [...this.entries.values()];
+    if (!holdsInner(text, all, undefined)) return false;
+    const tokens = tokensOf(text, this.urlMarkSpans(text));
+    findBase64(text, tokens, all, undefined);
+    return tokens.some((t) => t.e);
+  }
+
+  /** Whether `text` holds a value in one of its forms other than base64 (`matches`). */
+  private shows(text: string): boolean {
+    let low: string | undefined;
+    for (const e of this.entries.values()) if (matches(e, text, () => (low ??= text.toLowerCase()))) return true;
+    return false;
+  }
+
+  /** `text` with every form of every value but its base64 ones hidden. */
+  private forms(text: string, now: number): string {
     if (!text) return text;
     // The vault's own values first, so one inside a URL reads as the vault value it is.
     const first: [string, Entry][] = [];

@@ -58,7 +58,7 @@ It can also set or remove request headers (`null` removes one; never `Cookie`, `
 the POST body, whole or with `find`/`with` replacements in a UTF-8 body that holds one of them (`find`/`with` never
 edits a binary body; a whole new body replaces any). Headers set this way also go with the redirects the site answers, to wherever they lead.
 A request that carries a value of the vault, or one `browser_login` filled, goes on unchanged, in the forms
-the redactor reads: not the value base64- or hex-encoded, or split across fields.
+the redactor reads, base64 included: not the value hex-encoded, hashed or split across fields.
 With shared tabs, a rule changes only the requests of its own session's tabs, and of the popups they
 open (a popup follows the session that opened it). A service worker belongs to no tab, so its requests
 go on unchanged; with `"sharing": "session"` a rule changes them too. `browser_route_list` lists the

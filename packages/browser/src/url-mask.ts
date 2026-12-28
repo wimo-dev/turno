@@ -667,6 +667,11 @@ export class UrlMask {
     private readonly markId: () => string = randomMarkId,
   ) {}
 
+  /** Whether this mask gave `mark` (`[masked:<id>]`) and still holds its value. */
+  gave(mark: string): boolean {
+    return this.values.has(mark);
+  }
+
   /**
    * `fn`'s result with a path segment that only `randomSegment` would mask left as it is, unless it
    * is learned (after a credential's or a link secret's segment): what a recorded flow keeps on

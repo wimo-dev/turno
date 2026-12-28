@@ -202,10 +202,10 @@ What it guards against:
   code is hidden anywhere, inside other text too; a username or a `choice` field only where it
   stands as a whole word, in any case, so the username `admin` does not break "administrator"; an
   escape right before it (`%2F` in `?next=%2Fusers%2Fadmin`, `\n` in a JSON string) counts as a
-  boundary. A value shorter than 4 characters is never hidden, so `vault add` refuses a shorter
-  secret field. One-time codes stay redacted for 10 minutes. When the secret store cannot be read (a
-  locked keychain, a failing helper), the server says so on stderr and in a `Vault` note on every
-  result until a later read succeeds, since those results may show a value.
+  boundary. A value shorter than 4 characters (UTF-16 code units) is never hidden, so `vault add`
+  refuses a shorter secret field. One-time codes stay redacted for 10 minutes. When the secret
+  store cannot be read (a locked keychain, a failing helper), the server says so on stderr and in a
+  `Vault` note on every result until a later read succeeds, since those results may show a value.
 - **Leaking into files.** The same redactor covers what the server writes: the snapshots,
   console logs and saved bodies in `.playwright-mcp`, flows, and its stderr (the background
   server's `server.log`), a fatal error that ends the server included. Screenshots, PDFs, videos
@@ -345,20 +345,41 @@ What it does not guard against:
   page, not by turno).
 - The page itself, once filled, can do anything with the values: that is the site you chose
   to sign into.
-- Redaction matches text. A value the page transforms some other way (base64, hashing,
-  splitting, or escaping its letters and digits, which no encoder does, as `&#97;`) before it
-  reaches a result is not caught; it is a guard against accidents and an honest model, not
-  against a model or a page set on extracting a secret. The mixed forms have limits too: a
-  value that holds, as typed, the escape of another character (`%25`, `\\`, `&amp;`, `&#39;`)
-  is caught as typed or encoded whole, not partly escaped. A value longer than 64 characters
-  (or with no letter or digit), a masked cookie or storage value, and the value of a page's
-  sensitive field (the site can fill those) are caught only in their whole-value forms: as typed,
-  `encodeURIComponent` (escapes in either case, `+` for a space, and encoded twice), form
-  encoding, a JSON string, `util.inspect`, and HTML-escaped as `&amp;`, `&lt;`, `&gt;`, `&quot;`
-  and `&#39;`. In the per-character search, named HTML entities other than `&amp;`, `&lt;`,
-  `&gt;`, `&quot;` and `&apos;` are not read; `util.inspect` cuts a string after 10,000
-  characters, and a value cut there is not caught; and a `\` in an address path, which the
-  browser turns into `/`, is a change, not an escape.
+- Redaction matches text. Every registered value of 4 UTF-16 code units or more is also caught
+  in base64, in the standard and the URL-safe alphabet, with or without padding, wherever it
+  starts inside a longer encoded text (as an `Authorization: Basic` header holds a password),
+  from its UTF-8 bytes and, for a value of Latin-1 characters, its Latin-1 bytes (as `btoa`
+  writes it). After every other form is hidden, each run of base64 characters (with its padding)
+  that holds a value's base64 is replaced whole by the value's mark, in URLs too (by `[*]` when
+  that mark would show a registered value in any form, base64 included, as a label that is also
+  a masked value would): the other bytes encoded in that run are hidden with it, and what is left
+  shows neither the value's bits nor its length. Marks are read like any other text, whether this
+  redaction wrote them or a page sent the same text: a mark or a label that holds a value's base64
+  has that run hidden too. The one exception is a URL value's mark the URL mask gave
+  (`[masked:<id>]`, its id random), left as it is so the URL can be put back; text that only looks
+  like one is read like any other. A username is read with its outer spaces removed: as text in
+  any case, but in base64 only from the bytes it was stored with. Three limits: a run that another
+  value's own text (a masked value, a sensitive field) was already hidden inside is read in the
+  pieces around that mark, so the value is caught there only where its base64 still stands whole
+  in one piece; a value whose base64 a URL path splits at a `/`, one side of which the URL mask
+  hides, is caught only if the other side still holds it whole; and a mark the base64 pass writes
+  is checked on its own, not together with the text next to it, so a registered value that only
+  forms where that mark meets its neighbors (a mark ending in `password]` before a `!`, with
+  `password]!` masked) is not hidden. A value the page transforms some other way
+  (hashing, splitting, hex, base64 broken across lines or of an already encoded form, or escaping its
+  letters and digits, which no encoder does, as `&#97;`) before it reaches a result is not
+  caught; it is a guard against accidents and an honest model, not against a model or a page set
+  on extracting a secret. The mixed forms have limits too: a value that holds, as typed, the
+  escape of another character (`%25`, `\\`, `&amp;`, `&#39;`) is caught as typed or encoded
+  whole, not partly escaped. A value longer than 64 characters (or with no letter or digit), a
+  masked cookie or storage value, and the value of a page's sensitive field (the site can fill
+  those) are caught only in their whole-value forms: as typed, `encodeURIComponent` (escapes in
+  either case, `+` for a space, and encoded twice), form encoding, a JSON string,
+  `util.inspect`, HTML-escaped as `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&#39;`, and base64 as
+  above. In the per-character search, named HTML entities other than `&amp;`, `&lt;`, `&gt;`,
+  `&quot;` and `&apos;` are not read; `util.inspect` cuts a string after 10,000 characters, and
+  a value cut there is not caught; and a `\` in an address path, which the browser turns into
+  `/`, is a change, not an escape.
 - Anything running as your user can ask the secret store for the items, as it can for every
   other secret turno keeps (see out of scope).
 - Emptying the filled fields runs in the page: a script of the page, or one an agent put there
