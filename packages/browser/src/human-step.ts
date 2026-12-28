@@ -731,11 +731,16 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
         params.selector &&
         // A held read means the page runs no script now: a selector check would wait as long.
         !held &&
-        (await page
-          .locator(params.selector)
-          .first()
-          .isVisible()
-          .catch(() => false))
+        // A dialog that comes after the read holds the check the same way: what ends the step
+        // whatever the page does ends the check too, and the next read finds the dialog.
+        (await Promise.race([
+          page
+            .locator(params.selector)
+            .first()
+            .isVisible()
+            .catch(() => false),
+          interrupted.then(() => false),
+        ]))
       )
         ended = "selector";
       else if (now() >= deadline) ended = "timeout";

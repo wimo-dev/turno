@@ -57,6 +57,13 @@ async function site(): Promise<{ url: string; beacons: string[]; close(): Promis
       res.end(
         `addEventListener("click", () => setTimeout(() => { navigator.sendBeacon("/beacon"); alert("Hello"); }));`,
       );
+    } else if (path === "/alert-on-read") {
+      // An alert right after the step's read of the banner, before its selector check.
+      res.end(`<title>Late</title><h1>Late</h1><script>
+        let n = 0;
+        new MutationObserver(() => { if (++n === 6) setTimeout(() => { navigator.sendBeacon("/beacon"); alert("Late"); }); })
+          .observe(document.documentElement, { attributes: true, subtree: true });
+      </script>`);
     } else if (path === "/beacon") {
       beacons.push(path);
       res.end();
@@ -550,6 +557,33 @@ describe.skipIf(reason)(`browser_request_human with a real Chrome${reason ? ` (s
     const out = await step;
     expect(out.error, out.text).toBe(false);
     expect(out.text).toContain("the person resumed the agent");
+  });
+
+  it("ends on a resume when an alert comes between the banner's read and the selector check", async () => {
+    const web = await site();
+    onTestFinished(() => web.close());
+    addIdentity("late", sb.env);
+    // The page sees the banner's reads by the host's styles they set (with change waits off).
+    const client = await start("late", ["--live"]);
+    const view = await openView("late");
+    await call(client, "browser_navigate", { url: `${web.url}/alert-on-read` });
+    const first = await call(client, "browser_request_human", {
+      instruction: "Wait.",
+      until: { selector: "#never", done: false },
+      waitMs: 1_000,
+    });
+    expect(first.text).toMatch(/^### Person step still open/);
+    await stepStarted("late");
+    await until(
+      () => web.beacons.length,
+      (n) => n > 0,
+    );
+    await view.resume();
+    const out = await call(client, "browser_request_human", { continue: true, waitMs: 5_000 });
+    expect(out.error, out.text).toBe(false);
+    expect(out.text).toContain("the person resumed the agent");
+    expect(out.text).toContain(`The step's tab shows a dialog ("alert") with message "Late"`);
+    expect((await call(client, "browser_handle_dialog", { accept: true })).error).toBe(false);
   });
 
   it("ends when the person resumes while an alert is open on the step's tab, and says the alert is there", async () => {
