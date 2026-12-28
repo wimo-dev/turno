@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+import { closeSync, linkSync, openSync, rmSync, writeFileSync } from "node:fs";
 import {
   DRY_RUN,
   Exit,
@@ -16,6 +18,8 @@ import {
 } from "turno-core/cli";
 import { tildify } from "turno-core/paths";
 import type { BrowserFunctions } from "../api.js";
+import { playwrightFlow } from "../flow-playwright.js";
+import { vaultSummary, vaultValues } from "../vault.js";
 import type { Ctx } from "./context.js";
 import { describeRecord } from "./identity.js";
 import { terminalInput } from "./vault.js";
@@ -64,7 +68,33 @@ function size(bytes: number): string {
   return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
 }
 
-const FLOWS_FLAGS: FlagSpec = { remove: { type: "boolean" }, ...DRY_RUN, ...JSON_FLAG };
+const FLOW_EXPORT_ENV = "TURNO_BROWSER_FLOW_EXPORT";
+const FLOWS_FLAGS: FlagSpec = {
+  remove: { type: "boolean" },
+  playwright: { type: "string" },
+  "flow-export": { type: "string" },
+  ...DRY_RUN,
+  ...JSON_FLAG,
+};
+const FLOW_EXPORT_JSON = jsonOutput(["file", "todos", "dryRun"]);
+
+function writePlaywright(file: string, source: string): void {
+  const temporary = `${file}.${randomBytes(8).toString("hex")}.tmp`;
+  const fd = openSync(temporary, "wx", 0o600);
+  try {
+    try {
+      writeFileSync(fd, source);
+    } finally {
+      closeSync(fd);
+    }
+    linkSync(temporary, file);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") fail(`${file} already exists. Choose a new file.`);
+    throw error;
+  } finally {
+    rmSync(temporary, { force: true });
+  }
+}
 
 /** A flow's steps in a few words each (the package's own wording is in the tool; this mirrors it). */
 function stepLine(step: Flow["steps"][number]): string {
@@ -80,11 +110,33 @@ function stepLine(step: Flow["steps"][number]): string {
   return `${step.tool}${what === undefined ? "" : ` ${String(what)}`}${text?.$param ? ` with {${text.$param}}` : ""}${submit}`;
 }
 
-export function flows(c: Ctx, args: string[], io: Io): number {
+export async function flows(c: Ctx, args: string[], io: Io): Promise<number> {
   const mod = c.api;
   const p = parseFlags(args, FLOWS_FLAGS, 2);
   const id = needIdentity(c, p.positionals[0], "flows", io);
   const name = p.positionals[1];
+  const playwright = str(p, "playwright");
+  const exportSetting = str(p, "flow-export");
+  if (exportSetting !== undefined && exportSetting !== "on" && exportSetting !== "off")
+    return fail("--flow-export must be on or off");
+  if (exportSetting !== undefined && playwright === undefined) return fail("--flow-export goes with --playwright");
+  if (playwright !== undefined) {
+    if (!name || !playwright) return fail("--playwright needs a flow name and an output file");
+    if (bool(p, "remove")) return fail("--playwright and --remove go one at a time");
+    if ((exportSetting ?? io.env[FLOW_EXPORT_ENV]) !== "on")
+      return fail(`Enable flow export with --flow-export on or ${FLOW_EXPORT_ENV}=on.`);
+    const flow = mod.readFlow(id, name, io.env);
+    if (!vaultSummary(id, io.env)) return fail("Could not read the identity's vault index.");
+    const vault = await vaultValues(id, { env: io.env });
+    if (!vault.complete)
+      return fail("Could not check saved flow text against the vault. Check the identity's secret store.");
+    const { source, todos } = playwrightFlow(flow, id, io.env, vault);
+    const dryRun = bool(p, "dry-run");
+    if (!dryRun) writePlaywright(playwright, source);
+    if (bool(p, "json")) emit(io, p, FLOW_EXPORT_JSON, { file: playwright, todos, dryRun });
+    else io.out(`${dryRun ? "Would write" : "Wrote"} ${playwright} (${todos} TODO steps)`);
+    return Exit.ok;
+  }
   if (bool(p, "remove")) {
     if (!name) return fail(`--remove needs a flow name: ${c.names.browser} flows <id> <flow> --remove`);
     mod.readFlow(id, name, io.env);

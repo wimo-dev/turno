@@ -17,6 +17,28 @@ element, the replay stops and reports the step, each locator and why it did not 
 that did not run and a fresh snapshot: the agent does that step itself and calls `browser_replay`
 again with `from` set to the next step.
 
+### Export a Playwright test
+
+Enable flow export with `--flow-export on` or `TURNO_BROWSER_FLOW_EXPORT=on`. It is off
+by default. Export a saved flow to a new test file in a project with `@playwright/test`
+and `turno-browser` installed.
+
+```sh
+turno-browser flows work sign-in --flow-export on --playwright sign-in.spec.ts
+pnpm exec playwright test sign-in.spec.ts
+```
+
+The test starts with a fresh Playwright page and reads its vault references when it runs.
+Supported vault sign-ins fill a password form on the site's allowed origin and follow the
+identity's submit policy. Set `TURNO_BROWSER_FLOW_PARAMS` to a JSON object to supply or
+override parameters. A sensitive parameter takes a store reference such as
+`{"pin":"keychain:work-pin"}`.
+
+Steps that need a manual translation have a numbered TODO comment, including steps whose saved
+text contains a vault value. A run stops at the first such step until it is translated.
+Use `--dry-run` to see the TODO count before writing the file.
+The test turns off capture of traces, screenshots and video.
+
 ### The element must be the same one
 
 A locator that still finds one element is not proof that it is the recorded element: a button

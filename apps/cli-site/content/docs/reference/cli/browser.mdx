@@ -94,7 +94,8 @@ Usage:
       <size>] [--off] [--dry-run] [--json]
                                         what an identity records (flows, traces,
                                         screenshots); turn it on or off
-  turno browser flows <id> [<flow>] [--remove] [--dry-run] [--json]
+  turno browser flows <id> [<flow>] [--remove | --playwright <file>]
+      [--flow-export <on|off>] [--dry-run] [--json]
                                         an identity's saved flows; name one to
                                         see its steps, --remove to delete it
   turno browser replay <id> <flow> [--param <name=value>]... [--from <step>]
@@ -749,8 +750,13 @@ Examples:
 
 ```text
 Usage:
-  turno browser flows <id> [<flow>] [--remove] [--dry-run] [--json]
+  turno browser flows <id> [<flow>] [--remove | --playwright <file>]
+      [--flow-export <on|off>] [--dry-run] [--json]
     an identity's saved flows; name one to see its steps, --remove to delete it
+
+With --playwright <file>, write the named flow as a Playwright test with vault references.
+Off by default. Set --flow-export on or TURNO_BROWSER_FLOW_EXPORT=on. The export creates a new file
+and marks steps that need a manual translation with TODO comments.
 
 Examples:
   $ turno browser flows work

@@ -798,8 +798,11 @@ starts again after the page navigates, and a password or one-time code is never 
     },
     flows: {
       summary: "an identity's saved flows; name one to see its steps, --remove to delete it",
-      synopsis: "<id> [<flow>] [--remove] [--dry-run] [--json]",
-      flags: ["--remove", "--dry-run", "--json"],
+      synopsis: "<id> [<flow>] [--remove | --playwright <file>] [--flow-export <on|off>] [--dry-run] [--json]",
+      details: `With --playwright <file>, write the named flow as a Playwright test with vault references.
+Off by default. Set --flow-export on or TURNO_BROWSER_FLOW_EXPORT=on. The export creates a new file
+and marks steps that need a manual translation with TODO comments.`,
+      flags: ["--remove", "--playwright", "--flow-export", "--dry-run", "--json"],
       json: flowCmd.FLOWS_JSON,
       run: run("flows"),
     },

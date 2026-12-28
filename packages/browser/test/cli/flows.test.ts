@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BrowserFunctions as BrowserApi } from "../../src/api.js";
 import type { VaultInput } from "../../src/cli/context.js";
 import * as flowCmd from "../../src/cli/flows.js";
+import { vaultAdd } from "../../src/vault.js";
+import { flowSecretEnv } from "../helpers/flow-secret-store.js";
 import { type Sandbox, sandbox } from "../helpers/sandbox.js";
 import { cli, ctx, fakeIo, real } from "./helpers.js";
 import { slashes } from "../helpers/programs.js";
@@ -115,6 +117,42 @@ describe("turno-browser record and set --record-*", () => {
 });
 
 describe("turno-browser flows", () => {
+  it.skipIf(process.platform === "win32")(
+    "exports a vault login as a runtime reference and marks unsupported steps",
+    async () => {
+      Object.assign(sb.env, flowSecretEnv(sb));
+      expect((await browser(["add", "work"])).code).toBe("0");
+      const username = "export-fixture-account";
+      const password = "export-fixture-password";
+      await vaultAdd("work", "mail", { urls: ["https://example.com/login"], username, password }, { env: sb.env });
+      saveFlow("work", {
+        ...FLOW,
+        steps: [
+          FLOW.steps[0],
+          { tool: "browser_login", args: { site: "mail" } },
+          { tool: "browser_evaluate", args: { function: password } },
+          { tool: "browser_wait_for", args: { text: username } },
+        ],
+      });
+      const file = join(sb.home, "sign-in.spec.ts");
+      const exportArgs = ["flows", "work", "sign-in", "--playwright", file];
+      expect((await browser(exportArgs)).code).toContain("TURNO_BROWSER_FLOW_EXPORT=on");
+      expect(existsSync(file)).toBe(false);
+      const enabled = [...exportArgs, "--flow-export", "on"];
+      expect((await browser([...enabled, "--dry-run"])).code).toBe("0");
+      expect(existsSync(file)).toBe(false);
+      expect((await browser(enabled)).code).toBe("0");
+      const source = readFileSync(file, "utf8");
+      expect(source).toContain('await import("turno-browser/flow-test")');
+      expect(source).toContain('flowVaultLogin(page, "work", "mail"');
+      expect(source).toContain("TODO Step 3 (browser_evaluate)");
+      expect(source).toContain("TODO Step 4 (browser_wait_for): replace the saved vault value with a reference.");
+      expect(source.includes(username) || source.includes(password)).toBe(false);
+      expect((await browser(enabled)).code).toContain("already exists");
+      expect(readFileSync(file, "utf8")).toBe(source);
+    },
+  );
+
   it("lists, shows and removes saved flows", async () => {
     await browser(["add", "work"]);
     expect((await browser(["flows", "work"])).out).toMatch(/No saved flows for "work"/);
