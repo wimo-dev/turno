@@ -360,6 +360,23 @@ describe("macOS netstat", () => {
       "tcp4       0      0  127.0.0.1.47821        *.*                    LISTEN      131072 131072  77      0 0x0100 0x00000106\n";
     expect(parseNetstat(older)).toEqual([{ local: "127.0.0.1.47821", foreign: "*.*", state: "LISTEN", pid: 77 }]);
   });
+
+  it("never takes a buffer size for the pid when a current layout row is not the usual width", () => {
+    const header =
+      "Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)          rxbytes      txbytes  rhiwat  shiwat          process:pid    state  options           gencnt    flags   flags1 usecnt rtncnt fltrs\n";
+    // Columns after process:pid wider or narrower than the usual 5 and 8 hex digits.
+    const wide =
+      "tcp4       0      0  127.0.0.1.50869        *.*                    LISTEN                 0            0  131072  131072          node:4242 000100 0000000106 000000000001efb5 00000001 00000800      1      0 000000\n";
+    // No process:pid at all: the pid is unknown, so the owner comes from lsof instead.
+    const unnamed =
+      "tcp4       0      0  127.0.0.1.50870        *.*                    LISTEN                 0            0  131072  131072  00100 00000106 000000000001efb5 00000001 00000800      1      0 000000\n";
+    expect(parseNetstat(header + wide + unnamed)).toEqual([
+      { local: "127.0.0.1.50869", foreign: "*.*", state: "LISTEN", pid: 4242 },
+      { local: "127.0.0.1.50870", foreign: "*.*", state: "LISTEN" },
+    ]);
+    // Without the header, a row with byte counters is still read as the current layout.
+    expect(parseNetstat(unnamed)).toEqual([{ local: "127.0.0.1.50870", foreign: "*.*", state: "LISTEN" }]);
+  });
 });
 
 describe("service files", () => {

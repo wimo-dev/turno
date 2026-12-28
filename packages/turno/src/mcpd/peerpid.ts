@@ -181,17 +181,28 @@ interface NetstatRow {
 
 /**
  * Parse macOS `netstat -anv -p tcp`. Unlike lsof, it lists the sockets of every user with the
- * owning pid, so a port held by another user is seen. Recent releases print `name:pid` (the
- * name may contain spaces) before the 5-digit state column; older ones print a bare pid after
- * the two buffer sizes.
+ * owning pid, so a port held by another user is seen. Recent releases print byte counters, the
+ * two buffer sizes and then `name:pid` (the name may contain spaces), with options in bare hex;
+ * older ones print a bare pid right after the two buffer sizes, with options as 0x hex. In the
+ * recent layout the pid is read only from `name:pid`: the widths of the columns around it vary
+ * between releases, and the field at the older pid's place is a buffer size (often 131072).
+ * A row without it gets no pid, and portOwner asks lsof instead.
  */
 export function parseNetstat(stdout: string): NetstatRow[] {
   const rows: NetstatRow[] = [];
+  const recentHeader = /\bprocess:pid\b/.test(stdout);
   for (const line of stdout.split("\n")) {
     const f = line.trim().split(/\s+/);
     if (!/^tcp[46]*$/.test(f[0] ?? "") || f.length < 6) continue;
-    const named = /:(\d+)\s+[0-9a-f]{5}\s+[0-9a-f]{8}\s/.exec(line);
-    const pid = named ? Number(named[1]) : Number(f[8]);
+    const recent = recentHeader || !/\s0x[0-9a-f]+/i.test(line);
+    // Past the state column only the name:pid field holds a colon; take the last one, as the
+    // name itself may contain one.
+    const named = f
+      .slice(6)
+      .map((x) => /:(\d+)$/.exec(x)?.[1])
+      .filter((x) => x !== undefined)
+      .pop();
+    const pid = recent ? Number(named) : Number(f[8]);
     rows.push({
       local: f[3] ?? "",
       foreign: f[4] ?? "",
