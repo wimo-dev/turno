@@ -47,10 +47,10 @@ import type { BrowserWatch } from "./watch.js";
  * - With change waits on (`--change-waits on`, `changeWaitsSetting`), the step does not read the
  *   page every 150 ms: it waits for the page's own report of a change (a trusted click or field,
  *   Done, and with `until.selector` a change in the DOM or its open shadow roots), a navigation, a
- *   URL change, the end of the pause or the call, and reads once a second besides (every 150 ms on
- *   a page with open shadow roots). Each wake adds to a version, page side and host side, and the
- *   wait returns at once when the version moved since the last read: such a change that lands
- *   between the read and the wait is not missed. What no observer sees (a style that shows an
+ *   URL change, the end of the pause or the call, and reads once a second besides (every 150 ms
+ *   for a step with `until.selector` on a page with open shadow roots). Each wake adds to a
+ *   version, page side and host side, and the wait returns at once when the version moved since
+ *   the last read: such a change that lands between the read and the wait is not missed. What no observer sees (a style that shows an
  *   element without a DOM change) is seen at the next read.
  */
 

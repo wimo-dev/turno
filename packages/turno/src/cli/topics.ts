@@ -99,7 +99,7 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
       ],
       [
         "TURNO_BROWSER_CHANGE_WAITS",
-        "on: a person step (browser_request_human, a passkey prompt) waits for a change the page reports instead of reading the page every 150 ms, and still reads it once a second, every 150 ms on a page with open shadow roots (default: off; turno-browser-mcp --change-waits wins)",
+        "on: a person step (browser_request_human, a passkey prompt) waits for a change the page reports instead of reading the page every 150 ms, and still reads it once a second, and for a step with until.selector every 150 ms on a page with open shadow roots (default: off; turno-browser-mcp --change-waits wins)",
       ],
       [
         "TURNO_BROWSER_PAGE_SCRIPTS",
