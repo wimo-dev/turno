@@ -105,12 +105,20 @@ it.skipIf(reason !== undefined)(
 
 it.skipIf(reason !== undefined)(
   "allows an explicitly listed IPv6 loopback destination",
-  async () => {
+  async ({ skip }) => {
     let requests = 0;
-    const port = await site((_req, res) => {
-      requests++;
-      res.end("<title>IPv6 loopback</title>");
-    }, "::1");
+    let port: number;
+    try {
+      port = await site((_req, res) => {
+        requests++;
+        res.end("<title>IPv6 loopback</title>");
+      }, "::1");
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "EADDRNOTAVAIL" && code !== "EAFNOSUPPORT") throw error;
+      skip("IPv6 loopback is unavailable");
+      return;
+    }
     const server = await start(["--block-private", "on", "--allow-local", `[::1]:${port}`]);
     expect(await server.navigate(`http://[::1]:${port}/`)).toBe(false);
     expect(requests).toBeGreaterThan(0);
