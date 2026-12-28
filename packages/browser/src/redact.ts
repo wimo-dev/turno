@@ -241,12 +241,21 @@ function entry(
   perChar: boolean,
   rest: { label: string; mark?: string; until?: number },
 ): Entry {
-  const variants = variantsOf(value).sort((a, b) => b.length - a.length);
-  // Without a letter or a digit there is no anchor, and the expression would run on every text.
-  const pattern =
-    perChar && [...value].length <= MAX_PER_CHAR && /[A-Za-z0-9]/.test(value)
-      ? patternOf(value, variants, word)
-      : undefined;
+  // A value whose forms cannot be built is still masked as it stands, and the values after it
+  // are added as usual: one bad value never stops a read or leaves the others in clear.
+  let variants: string[];
+  let pattern: RegExp | undefined;
+  try {
+    variants = variantsOf(value).sort((a, b) => b.length - a.length);
+    // Without a letter or a digit there is no anchor, and the expression would run on every text.
+    pattern =
+      perChar && [...value].length <= MAX_PER_CHAR && /[A-Za-z0-9]/.test(value)
+        ? patternOf(value, variants, word)
+        : undefined;
+  } catch {
+    variants = [value];
+    pattern = undefined;
+  }
   return {
     ...rest,
     word,

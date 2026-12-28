@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { recordingReason } from "../src/login-tool.js";
 import type { Page } from "patchright-core";
 import { Redactor, VaultGuard, redactStream, variantsOf, wellFormed } from "../src/redact.js";
+import { cookieMaskReason, secretStrings } from "../src/storage-mask.js";
 
 describe("the vault redactor", () => {
   it("hides a value as typed and as pages and tools encode it", () => {
@@ -45,6 +46,35 @@ describe("the vault redactor", () => {
     const s = new Redactor();
     expect(() => s.maskStream([value], "[masked]")).not.toThrow();
     expect(s.text(`stored: ${value}`)).not.toContain("Zq8Lw3");
+  });
+
+  it("masks cookie and storage values with an unpaired unit at either end, and the values after them", () => {
+    const token = "esFs9izVUNN1q69Uk2n5vu0PhEdWQMyG";
+    const after = "Kd4Hs7Yp2Rt5Vn3Lw8Zq1Mx6Bc9Jf0Ga";
+    const bad = ["\uD800", "\uDC00"].flatMap((u) => [`${u}${token}`, `${token}${u}`]);
+    // As the storage guard reads them: a cookie the rule masks, a localStorage item, a JSON item.
+    const stream: string[] = [];
+    for (const value of bad) {
+      expect(cookieMaskReason({ name: "__session", value, httpOnly: true })).toBeDefined();
+      stream.push(...secretStrings(value), ...secretStrings(JSON.stringify({ t: value })));
+    }
+    stream.push(...secretStrings(after));
+    expect(stream).toContain(after);
+    const r = new Redactor();
+    expect(() => r.maskStream(stream, "[masked]")).not.toThrow();
+    expect(() => r.maskLive(stream, "[masked]")).not.toThrow();
+    for (const value of bad) {
+      const out = r.text(
+        [
+          `cookie: ${value}`,
+          `localStorage: ${value}`,
+          JSON.stringify({ t: value }),
+          encodeURIComponent(wellFormed(value)),
+        ].join("\n"),
+      );
+      expect(out).not.toContain(token);
+    }
+    expect(r.text(`next: ${after}`)).not.toContain(after);
   });
 
   it("masks a credential parameter that starts with a vault value, and keeps a stand-in whole", () => {
