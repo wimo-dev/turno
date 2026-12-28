@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { Page } from "patchright-core";
 import { describe, expect, it } from "vitest";
-import type { StepReport, StepView } from "../src/human-step-overlay.js";
+import { type StepReport, type StepView, humanStepWait } from "../src/human-step-overlay.js";
 import { type StepParams, runStep } from "../src/human-step.js";
 import type { VaultGuard } from "../src/redact.js";
 import { serverLine } from "../src/cli/identity.js";
@@ -24,7 +24,10 @@ class FakePage extends EventEmitter {
   href = "http://127.0.0.1/a";
   /** Called inside the selector check, after the read: where a racing change lands. */
   onCheck: (() => void) | undefined;
-  private readonly waiters = new Set<() => void>();
+  readonly waiters = new Set<() => void>();
+  /** Page side waits started, and the most out at once. */
+  waitCalls = 0;
+  mostOut = 0;
   private readonly frame = {};
 
   isClosed() {
@@ -60,6 +63,7 @@ class FakePage extends EventEmitter {
       };
       return report;
     }
+    this.waitCalls++;
     if (arg.doc !== "doc-1" || arg.since !== this.version) return true;
     return await new Promise<boolean>((resolve) => {
       const end = (v: boolean) => {
@@ -70,6 +74,7 @@ class FakePage extends EventEmitter {
       const wake = () => end(true);
       const timer = setTimeout(() => end(false), arg.ms);
       this.waiters.add(wake);
+      this.mostOut = Math.max(this.mostOut, this.waiters.size);
     });
   }
   locator() {
@@ -178,6 +183,48 @@ describe("change waits of a person step", () => {
     const done = await out;
     expect("error" in done ? done.error : done.ended).toBe("selector");
     expect(page.reads).toBeGreaterThan(before);
+  });
+
+  it("starts one page side wait per version for a burst of URL changes, and each answer ends its own round", async () => {
+    const page = new FakePage();
+    const out = run(page, params({ selector: "#late" }), { changes: true });
+    await new Promise((r) => setTimeout(r, 50));
+    // 50 history.pushState changes, spaced between reads, without a DOM change.
+    for (let i = 0; i < 50; i++) {
+      page.emit("framenavigated", page.mainFrame());
+      await new Promise((r) => setTimeout(r, 2));
+    }
+    expect(page.reads).toBeGreaterThan(40);
+    expect(page.waitCalls).toBe(1);
+    expect(page.mostOut).toBe(1);
+    page.visible = true;
+    page.change();
+    const done = await out;
+    expect("error" in done ? done.error : done.ended).toBe("selector");
+    expect(page.waiters.size).toBe(0);
+  });
+
+  it("page side: 50 waits from one version all end on the next change, none left", async () => {
+    const doc = {};
+    const changes = { version: 0, waiters: new Set<() => void>() };
+    const g = globalThis as unknown as Record<string, unknown>;
+    const saved = { window: g.window, document: g.document };
+    g.document = doc;
+    g.window = { __turnoHumanStep: { banner: { doc, key: "k", changes } } };
+    try {
+      const waits = Array.from({ length: 50 }, () => humanStepWait({ doc: "k", since: 0, ms: 1_000 }));
+      expect(changes.waiters.size).toBe(50);
+      changes.version++;
+      for (const w of [...changes.waiters]) w();
+      expect(await Promise.all(waits)).toEqual(Array(50).fill(true));
+      expect(changes.waiters.size).toBe(0);
+      // A wait from the old version returns at once.
+      expect(await humanStepWait({ doc: "k", since: 0, ms: 1_000 })).toBe(true);
+      expect(changes.waiters.size).toBe(0);
+    } finally {
+      g.window = saved.window;
+      g.document = saved.document;
+    }
   });
 
   it("reads every pollMs with the setting off, and draws no version", async () => {

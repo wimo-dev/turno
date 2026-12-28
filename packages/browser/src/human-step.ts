@@ -46,10 +46,12 @@ import type { BrowserWatch } from "./watch.js";
  *   wait for it.
  * - With change waits on (`--change-waits on`, `changeWaitsSetting`), the step does not read the
  *   page every 150 ms: it waits for the page's own report of a change (a trusted click or field,
- *   Done, and with `until.selector` any DOM change), a navigation, a URL change, the end of the
- *   pause or the call, and reads once a second besides. Each wake adds to a version, page side and
- *   host side, and the wait returns at once when the version moved since the last read: a change
- *   that lands between the read and the wait is never missed.
+ *   Done, and with `until.selector` a change in the DOM or its open shadow roots), a navigation, a
+ *   URL change, the end of the pause or the call, and reads once a second besides (every 150 ms on
+ *   a page with open shadow roots). Each wake adds to a version, page side and host side, and the
+ *   wait returns at once when the version moved since the last read: such a change that lands
+ *   between the read and the wait is not missed. What no observer sees (a style that shows an
+ *   element without a DOM change) is seen at the next read.
  */
 
 export const HUMAN_STEP_TOOL = "browser_request_human";
@@ -311,6 +313,11 @@ export class StepBanner {
     }
   }
 
+  /** With change waits on: the latest document has open shadow roots, which a change may not reach. */
+  shadow(): boolean {
+    return this.latest?.shadow === true;
+  }
+
   /** The latest document's key and version, with change waits on: what `changed` waits from. */
   cursor(): { doc: string; since: number } | undefined {
     const r = this.latest;
@@ -483,6 +490,79 @@ export function stepRunResult(params: StepParams, run: StepRun | { error: string
   return stepResult({ params, ...rest, ...(params.requireHumanClick ? { targetClicked } : {}), json });
 }
 
+/**
+ * The host side of change waits (`--change-waits on`): what wakes a step that waits, and the wait.
+ * Each wake adds to `kicks`: a wake that comes while the step reads and checks makes the next wait
+ * return at once. The page's own wait (`StepBanner.changed`) is one per document and version, shared
+ * by the rounds that wait from the same version, so a burst of wakes starts no new ones.
+ */
+class ChangeWaits {
+  kicks = 0;
+  private wake: (() => void) | undefined;
+  private out: { key: string; moved: Promise<boolean> } | undefined;
+  private readonly onNavigated: (frame: Frame) => void;
+
+  constructor(
+    private readonly page: Page,
+    private readonly banner: StepBanner,
+    private readonly fallbackMs: number,
+  ) {
+    // A URL change without a new document (history.pushState): the url and url-changed ends.
+    this.onNavigated = (frame) => {
+      if (frame === page.mainFrame()) this.kick();
+    };
+    page.on("framenavigated", this.onNavigated);
+  }
+
+  kick(): void {
+    this.kicks++;
+    this.wake?.();
+  }
+
+  /**
+   * Waits for a wake, a change the page reports or the fallback read, at most `leftMs`; at once when
+   * a wake came since `seen`. A held read (a dialog) leaves the page's wait out. Where the page has
+   * open shadow roots, an element can appear there unseen: the fallback is then the 150 ms poll.
+   */
+  async wait(seen: number, leftMs: number, held: boolean): Promise<void> {
+    if (this.kicks !== seen) return;
+    const cursor = held ? undefined : this.banner.cursor();
+    let out = this.out;
+    if (cursor) {
+      const key = `${cursor.doc} ${cursor.since}`;
+      if (out?.key !== key) {
+        const mine: { key: string; moved: Promise<boolean> } = {
+          key,
+          moved: this.banner.changed(cursor, this.fallbackMs),
+        };
+        void mine.moved.then(() => {
+          if (this.out === mine) this.out = undefined;
+        });
+        out = this.out = mine;
+      }
+    } else out = undefined;
+    const fallback = this.banner.shadow() ? POLL_MS : this.fallbackMs;
+    await new Promise<void>((resolve) => {
+      // This round's own wake: a late answer to a wait out ends only the round it was made for.
+      const done = () => {
+        clearTimeout(timer);
+        if (this.wake === done) this.wake = undefined;
+        resolve();
+      };
+      const timer = setTimeout(done, Math.max(0, Math.min(fallback, leftMs)));
+      this.wake = done;
+      void out?.moved.then((moved) => {
+        if (moved) done();
+      });
+    });
+  }
+
+  stop(): void {
+    this.page.off("framenavigated", this.onNavigated);
+    this.wake?.();
+  }
+}
+
 /** Runs one person step on `deps.page`: what ended it and what changed, or why it did not start. */
 export async function runStep(params: StepParams, deps: StepDeps): Promise<StepRun | { error: string }> {
   const { page, watch } = deps;
@@ -566,18 +646,9 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
   };
   const banner = new StepBanner(page, view, target);
   let wake: (() => void) | undefined;
-  /** Host side wakes so far: one that comes while the step is not waiting is not lost. */
-  let kicks = 0;
-  const kick = () => {
-    kicks++;
-    wake?.();
-  };
-  const changes = deps.changes === true;
-  // A URL change without a new document (history.pushState): the url and url-changed ends.
-  const onNavigated = (frame: Frame) => {
-    if (frame === page.mainFrame()) kick();
-  };
-  if (changes) page.on("framenavigated", onNavigated);
+  // Change waits (`--change-waits on`) keep all they need apart: with them off, the step polls.
+  const waits = deps.changes ? new ChangeWaits(page, banner, deps.changeFallbackMs ?? CHANGE_FALLBACK_MS) : undefined;
+  const kick = waits ? () => waits.kick() : () => wake?.();
   // A navigation starts while the old document still answers: read it once more first.
   const onRequest = (request: { isNavigationRequest(): boolean; frame(): Frame }) => {
     if (request.isNavigationRequest() && request.frame() === page.mainFrame()) kick();
@@ -598,10 +669,14 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
     interrupt = r;
   });
   if (mine !== undefined)
-    void watch.gate.whenEnded(mine).then(() => {
-      interrupt();
-      if (changes) kick();
-    });
+    void watch.gate.whenEnded(mine).then(
+      waits
+        ? () => {
+            interrupt();
+            waits.kick();
+          }
+        : interrupt,
+    );
   page.on("close", interrupt);
   deps.signal?.addEventListener("abort", interrupt);
   const expiry = setTimeout(interrupt, Math.max(0, deadline - now()));
@@ -640,9 +715,9 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
     await toFront(page, deps.window);
     await read(true);
     let told = began;
-    const pollMs = changes ? (deps.changeFallbackMs ?? CHANGE_FALLBACK_MS) : (deps.pollMs ?? POLL_MS);
+    const pollMs = deps.pollMs ?? POLL_MS;
     for (;;) {
-      const seen = kicks;
+      const seen = waits?.kicks;
       await read();
       const paused = watch.gate.paused;
       if (page.isClosed()) ended = "closed";
@@ -673,20 +748,16 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
         told = now();
         deps.progress(told - began, `Waiting for the person (${formatPause(told - began)})`);
       }
-      // Something woke the step while it read and checked: check again before waiting.
-      if (changes && kicks !== seen) continue;
-      const cursor = changes && !held ? banner.cursor() : undefined;
-      const ms = Math.max(0, Math.min(pollMs, deadline - now()));
+      if (waits) {
+        await waits.wait(seen ?? 0, deadline - now(), held !== undefined);
+        continue;
+      }
       await new Promise<void>((r) => {
-        const timer = setTimeout(r, ms);
+        const timer = setTimeout(r, Math.max(0, Math.min(pollMs, deadline - now())));
         wake = () => {
           clearTimeout(timer);
           r();
         };
-        if (cursor)
-          void banner.changed(cursor, ms).then((moved) => {
-            if (moved) wake?.();
-          });
       });
       wake = undefined;
     }
@@ -697,7 +768,7 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
     throw error;
   } finally {
     page.off("request", onRequest);
-    page.off("framenavigated", onNavigated);
+    waits?.stop();
     page.off("domcontentloaded", kick);
     page.off("close", kick);
     deps.signal?.removeEventListener("abort", kick);

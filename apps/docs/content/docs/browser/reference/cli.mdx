@@ -1413,9 +1413,11 @@ Results:
 Person steps:
   --change-waits <on|off>  on: a person step (browser_request_human, a passkey prompt) waits
                            for a change the page reports (a click, a changed field, Done, a
-                           navigation; with until.selector, any change to the page's DOM)
-                           instead of reading the page every 150 ms, and still reads it once a
-                           second (default: off)
+                           navigation; with until.selector, a change to the DOM or its open
+                           shadow roots) instead of reading the page every 150 ms. It still
+                           reads it once a second, every 150 ms on a page with open shadow
+                           roots: a style that shows an element without a DOM change is seen
+                           then (default: off)
 
 Engines (these flags win over the identity's identity.json; all off by default):
   --engine lightpanda      read mode: Lightpanda instead of Chrome, for reading pages

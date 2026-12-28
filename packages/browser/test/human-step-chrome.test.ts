@@ -228,6 +228,77 @@ describe.skipIf(reason)(`the person step's banner on a real Chrome${reason ? ` (
     await page.evaluate(humanStepOverlay as unknown as (a: unknown) => StepReport, { cmd: { op: "remove" } });
     expect((await report(page, view("w4", null))).version).toBeUndefined();
   });
+
+  it("with change waits, a read that finds nothing changed writes nothing, and a synthetic CSS event is no change", async () => {
+    const page = await browser.newPage();
+    onTestFinished(() => page.close());
+    await page.goto(`${web.url}/terms`);
+    const v: StepView = { ...view("w5", null), wake: { dom: true } };
+    let r = await report(page, v);
+    // The page counts every attribute write on the banner's host.
+    await inPage(
+      page,
+      `window.writes = 0; new MutationObserver((rs) => { window.writes += rs.length; }).observe(document.querySelector("turno-human-step"), { attributes: true })`,
+    );
+    for (let i = 0; i < 5; i++) r = await report(page, v);
+    await new Promise((res) => setTimeout(res, 50));
+    expect(await inPage(page, "window.writes")).toBe(0);
+    // A style the page sets on the host is put back, and the read after that writes nothing again.
+    await inPage(page, `document.querySelector("turno-human-step").style.display = "none"`);
+    r = await report(page, v);
+    await new Promise((res) => setTimeout(res, 50));
+    const repaired = (await inPage(page, "window.writes")) as number;
+    expect(repaired).toBeGreaterThan(1);
+    await report(page, v);
+    await new Promise((res) => setTimeout(res, 50));
+    expect(await inPage(page, "window.writes")).toBe(repaired);
+    expect(await inPage(page, `getComputedStyle(document.querySelector("turno-human-step")).display`)).toBe("block");
+    // A transitionend or animationend a script dispatches does not wake the wait.
+    r = await report(page, v);
+    await inPage(
+      page,
+      `document.body.dispatchEvent(new TransitionEvent("transitionend", { bubbles: true })); document.body.dispatchEvent(new AnimationEvent("animationend", { bubbles: true }))`,
+    );
+    expect(await changed(page, r.doc, r.version!, 300)).toBe(false);
+    await page.evaluate(humanStepOverlay as unknown as (a: unknown) => StepReport, { cmd: { op: "remove" } });
+  });
+
+  it("with change waits, follows a replaced root and changes in open shadow roots", async () => {
+    const page = await browser.newPage();
+    onTestFinished(() => page.close());
+    await page.goto(`${web.url}/terms`);
+    const v: StepView = { ...view("w6", null), wake: { dom: true } };
+    let r = await report(page, v);
+    expect(r.shadow).toBe(false);
+    // The page replaces <html> without navigating: a change, and the next one under the new root too.
+    await inPage(page, `document.replaceChild(document.createElement("html"), document.documentElement)`);
+    expect(await changed(page, r.doc, r.version!, 2_000)).toBe(true);
+    r = await report(page, v);
+    expect(r.shown).toBe(true);
+    await new Promise((res) => setTimeout(res, 50));
+    r = await report(page, v);
+    let waiting = changed(page, r.doc, r.version!, 5_000);
+    await inPage(page, `document.documentElement.append(document.createElement("body"))`);
+    expect(await waiting).toBe(true);
+
+    // An open shadow root added with its host is watched from then on, and the report says there is one.
+    await inPage(
+      page,
+      `const h = document.createElement("div"); h.attachShadow({ mode: "open" }).innerHTML = "<p>inside</p>"; document.documentElement.append(h); window.shadowHost = h`,
+    );
+    await new Promise((res) => setTimeout(res, 50));
+    r = await report(page, v);
+    expect(r.shadow).toBe(true);
+    await new Promise((res) => setTimeout(res, 50));
+    r = await report(page, v);
+    waiting = changed(page, r.doc, r.version!, 5_000);
+    await inPage(
+      page,
+      `window.shadowHost.shadowRoot.append(Object.assign(document.createElement("b"), { id: "late" }))`,
+    );
+    expect(await waiting).toBe(true);
+    await page.evaluate(humanStepOverlay as unknown as (a: unknown) => StepReport, { cmd: { op: "remove" } });
+  });
 });
 
 let sb: Sandbox;

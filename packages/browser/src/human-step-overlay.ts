@@ -18,9 +18,12 @@
  *
  * With change waits on (`StepView.wake`), the banner's document also keeps a version: every
  * trusted click, changed field and Done, every change to `<html>`'s children (the banner's host
- * removed) and, when the step waits for a selector, every DOM change, adds one to it.
+ * removed) or to the document's root and, when the step waits for a selector, every change in the
+ * DOM and in its open shadow roots, and the end of a CSS transition or animation, adds one to it.
  * `humanStepWait` resolves once the version differs from the one the host last read, at once when
- * it already does: a change that lands between the host's read and its wait is never missed. A trusted event is one the browser made from input: the
+ * it already does: such a change that lands between the host's read and its wait is not missed.
+ * What no observer sees (a shadow root attached later to an element already there, a style that
+ * shows an element without a DOM change) is seen at the host's next read. A trusted event is one the browser made from input: the
  * person's own mouse and keys, or the live view's (CDP input). The agent's calls are held while
  * the step lasts, so no agent input reaches the page then.
  */
@@ -64,6 +67,8 @@ export interface StepReport {
   target?: { connected: boolean; pressed: boolean; clicked: boolean };
   /** The document's version, with change waits on (`humanStepWait`). */
   version?: number;
+  /** With change waits on: the document has open shadow roots, where an element can appear unseen. */
+  shadow?: boolean;
 }
 
 /** Applies one command in this frame and reports. Runs in the page. */
@@ -81,11 +86,19 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
     fields: number;
     seen: WeakSet<EventTarget>;
     sensitive: boolean;
-    /** Adds one to the version, with change waits on (a no-op without). */
-    bump: (soon?: boolean) => void;
+    /** Change waits (`StepView.wake`): absent with them off. */
+    changes?: Changes;
+    off: () => void;
+  };
+  type Changes = {
     version: number;
     waiters: Set<() => void>;
-    off: () => void;
+    /** Adds one to the version and wakes the waits; `soon`: once per 16 ms. */
+    bump: (soon?: boolean) => void;
+    /** The host's style attribute as the banner last set it. */
+    style: string | null;
+    /** Observes the shadow roots under the document that it does not observe yet; whether there are any. */
+    shadows: () => boolean;
   };
   type Target = {
     doc: Document;
@@ -199,6 +212,95 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
     @keyframes pulse{50%{box-shadow:0 0 0 11px rgba(178,90,12,.06)}}
     @media (prefers-reduced-motion: reduce){.ring{animation:none}}`;
 
+  /**
+   * Change waits: a change adds one to the banner's version and wakes the host's waits. DOM changes
+   * come in bursts: they count once per 16 ms, so the host reads at most once a frame. Watched:
+   * the document's root (replaced, or the host taken out of it) and, with `dom`, every change under
+   * it and in its open shadow roots, and the end of a CSS transition or animation the browser ran.
+   */
+  const watchChanges = (banner: Banner, dom: boolean) => {
+    let soon: ReturnType<typeof setTimeout> | undefined;
+    const changes: Changes = {
+      version: 0,
+      waiters: new Set(),
+      bump: (later = false) => {
+        if (!later) return wakeAll();
+        soon ??= setTimeout(() => {
+          soon = undefined;
+          wakeAll();
+        }, 16);
+      },
+      style: null,
+      shadows: () => false,
+    };
+    const wakeAll = () => {
+      changes.version++;
+      for (const w of [...changes.waiters]) w();
+    };
+    // The step's own parts do not count: the host put back, a ring moved in its closed root.
+    const ours = (n: Node) => n.nodeName === "TURNO-HUMAN-STEP" || n.nodeName === "TURNO-HUMAN-TARGET";
+    const counts = (r: MutationRecord) =>
+      r.type === "childList" ? r.removedNodes.length > 0 || [...r.addedNodes].some((n) => !ours(n)) : !ours(r.target);
+    const ALL: MutationObserverInit = { childList: true, subtree: true, attributes: true, characterData: true };
+    const watched = new WeakSet<Node>();
+    let root: Element | null = null;
+    const observer = new MutationObserver((records) => {
+      if (!records.some(counts)) return;
+      // A new root (document.documentElement replaced without a navigation): watch it instead.
+      if (document.documentElement !== root) watchRoot();
+      if (dom) for (const r of records) for (const n of r.addedNodes) watchShadows(n);
+      changes.bump(true);
+    });
+    /** Observes the open shadow roots in `node`'s tree (and theirs); whether it found any. */
+    const watchShadows = (node: Node): boolean => {
+      let found = false;
+      const visit = (start: Node) => {
+        const walker = document.createTreeWalker(start, NodeFilter.SHOW_ELEMENT);
+        for (let n: Node | null = walker.currentNode; n; n = walker.nextNode()) {
+          const shadow = (n as Element).shadowRoot;
+          if (!shadow || ours(n)) continue;
+          found = true;
+          if (!watched.has(shadow)) {
+            watched.add(shadow);
+            observer.observe(shadow, ALL);
+          }
+          visit(shadow);
+        }
+      };
+      if (node.nodeType === Node.ELEMENT_NODE || node.nodeType === Node.DOCUMENT_FRAGMENT_NODE) visit(node);
+      return found;
+    };
+    const watchRoot = () => {
+      root = document.documentElement;
+      if (root) observer.observe(root, dom ? ALL : { childList: true });
+    };
+    observer.observe(document, { childList: true });
+    watchRoot();
+    if (dom) changes.shadows = () => (document.documentElement ? watchShadows(document.documentElement) : false);
+    const onShown = (e: Event) => {
+      // Only what the browser ran: a script's own synthetic event is not a change.
+      if (e.isTrusted) changes.bump(true);
+    };
+    if (dom) {
+      window.addEventListener("transitionend", onShown, true);
+      window.addEventListener("animationend", onShown, true);
+    }
+    const off = banner.off;
+    banner.off = () => {
+      off();
+      if (dom) {
+        window.removeEventListener("transitionend", onShown, true);
+        window.removeEventListener("animationend", onShown, true);
+      }
+      observer.disconnect();
+      if (soon !== undefined) clearTimeout(soon);
+      changes.bump = () => {};
+      // A wait still out ends: its banner is gone.
+      wakeAll();
+    };
+    banner.changes = changes;
+  };
+
   const buildBanner = (view: StepView): Banner => {
     const { host, root } = makeHost("turno-human-step", false);
     style(root, BANNER_CSS);
@@ -222,26 +324,8 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
       fields: 0,
       seen: new WeakSet(),
       sensitive: false,
-      bump: () => {},
-      version: 0,
-      waiters: new Set(),
       off: () => {},
     };
-    // Change waits: a change adds one to the version and wakes the host's wait. DOM changes come in
-    // bursts: they are counted once per 16 ms, so the host reads at most once a frame.
-    let soonTimer: ReturnType<typeof setTimeout> | undefined;
-    const wakeAll = () => {
-      banner.version++;
-      for (const w of [...banner.waiters]) w();
-    };
-    if (view.wake)
-      banner.bump = (soon = false) => {
-        if (!soon) return wakeAll();
-        soonTimer ??= setTimeout(() => {
-          soonTimer = undefined;
-          wakeAll();
-        }, 16);
-      };
     if (view.done !== null) {
       const button = el("button", "", view.done);
       button.setAttribute("type", "button");
@@ -249,7 +333,7 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
       button.addEventListener("click", (e) => {
         if (e.isTrusted) {
           banner.done = true;
-          banner.bump();
+          banner.changes?.bump();
         }
       });
       card.append(button);
@@ -259,12 +343,12 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
     const onClick = (e: Event) => {
       if (!e.isTrusted || e.composedPath().includes(host)) return;
       banner.clicks++;
-      banner.bump();
+      banner.changes?.bump();
     };
     const onField = (e: Event) => {
       const node = firstOf(e);
       if (!e.isTrusted || !isEditable(node)) return;
-      banner.bump();
+      banner.changes?.bump();
       if (isSensitive(node)) banner.sensitive = true;
       if (banner.seen.has(node)) return;
       banner.seen.add(node);
@@ -273,38 +357,12 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
     window.addEventListener("click", onClick, true);
     window.addEventListener("input", onField, true);
     window.addEventListener("change", onField, true);
-    // `<html>`'s children (the host taken out), and with `dom` every change, or the end of a CSS
-    // transition or animation, which can show an element without a DOM change.
-    // The step's own parts do not count: the banner's styles set again on each read, a host put back.
-    const ours = (n: Node) => n.nodeName === "TURNO-HUMAN-STEP" || n.nodeName === "TURNO-HUMAN-TARGET";
-    const counts = (r: MutationRecord) =>
-      r.type === "childList" ? r.removedNodes.length > 0 || [...r.addedNodes].some((n) => !ours(n)) : !ours(r.target);
-    const observer = view.wake
-      ? new MutationObserver((records) => {
-          if (records.some(counts)) banner.bump(true);
-        })
-      : undefined;
-    observer?.observe(
-      document.documentElement,
-      view.wake?.dom ? { childList: true, subtree: true, attributes: true, characterData: true } : { childList: true },
-    );
-    const onShown = () => banner.bump(true);
-    if (view.wake?.dom) {
-      window.addEventListener("transitionend", onShown, true);
-      window.addEventListener("animationend", onShown, true);
-    }
     banner.off = () => {
       window.removeEventListener("click", onClick, true);
       window.removeEventListener("input", onField, true);
       window.removeEventListener("change", onField, true);
-      window.removeEventListener("transitionend", onShown, true);
-      window.removeEventListener("animationend", onShown, true);
-      observer?.disconnect();
-      if (soonTimer !== undefined) clearTimeout(soonTimer);
-      banner.bump = () => {};
-      // A wait still out ends: its banner is gone.
-      wakeAll();
     };
+    if (view.wake) watchChanges(banner, view.wake.dom);
     document.documentElement.append(host);
     return banner;
   };
@@ -371,10 +429,15 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
       } else {
         // The page replaced <html>'s children (or the host itself): put it back.
         if (!b.host.isConnected) document.documentElement.append(b.host);
-        // A script of the page may have changed the host's styles: set them again.
-        b.host.removeAttribute("style");
-        important(b.host, HOST_STYLE);
+        // A script of the page may have changed the host's styles: set them again. With change
+        // waits, only when they differ, so a read that finds nothing changed writes nothing.
+        if (!b.changes || b.host.getAttribute("style") !== b.changes.style) {
+          b.host.removeAttribute("style");
+          important(b.host, HOST_STYLE);
+        }
       }
+      const shown = state.banner;
+      if (shown?.changes) shown.changes.style = shown.host.getAttribute("style");
       break;
     }
     case "target": {
@@ -407,7 +470,7 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
     sensitive: b?.sensitive ?? false,
     doneBox: r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null,
     ...(t ? { target: { connected: t.el.isConnected, pressed: t.pressed, clicked: t.clicked } } : {}),
-    ...(b?.bump && cmd.op === "banner" && cmd.view.wake ? { version: b.version } : {}),
+    ...(b?.changes && cmd.op === "banner" ? { version: b.changes.version, shadow: b.changes.shadows() } : {}),
   };
 }
 
@@ -417,18 +480,19 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
  * banner of `doc` is gone), false when `ms` passed. Runs in the page; self-contained.
  */
 export function humanStepWait(arg: { doc: string; since: number; ms: number }): Promise<boolean> {
-  type Banner = { doc: Document; key: string; version: number; waiters: Set<() => void> };
+  type Banner = { doc: Document; key: string; changes?: { version: number; waiters: Set<() => void> } };
   const state = (window as unknown as Record<string, { banner?: Banner } | undefined>).__turnoHumanStep;
   const b = state?.banner;
-  if (!b || b.doc !== document || b.key !== arg.doc || b.version !== arg.since) return Promise.resolve(true);
+  const c = b?.changes;
+  if (!b || !c || b.doc !== document || b.key !== arg.doc || c.version !== arg.since) return Promise.resolve(true);
   return new Promise<boolean>((resolve) => {
     const end = (changed: boolean) => {
       clearTimeout(timer);
-      b.waiters.delete(wake);
+      c.waiters.delete(wake);
       resolve(changed);
     };
     const wake = () => end(true);
     const timer = setTimeout(() => end(false), arg.ms);
-    b.waiters.add(wake);
+    c.waiters.add(wake);
   });
 }

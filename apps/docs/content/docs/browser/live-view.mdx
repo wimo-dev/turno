@@ -272,8 +272,10 @@ or a text message, a second factor, accepting terms or giving consent. For those
   and Camoufox do not have the tool.
 - By default the step reads the page every 150 ms to see what you did. A server started with
   `--change-waits on` (or `TURNO_BROWSER_CHANGE_WAITS=on`) waits instead for a change the page
-  reports: a click, a changed field, Done, a navigation, and with `until.selector` any change to
-  the page's DOM. It still reads the page once a second. It is off by default; when a server has
+  reports: a click, a changed field, Done, a navigation, and with `until.selector` a change to the
+  page's DOM or its open shadow roots. It still reads the page once a second, and every 150 ms on
+  a page with open shadow roots; a change no observer reports, such as a style that shows an
+  element without changing the DOM, is seen at that read. It is off by default; when a server has
   it on, `turno browser doctor` and `turno browser show <id>` say so.
 
 ### Passkeys
