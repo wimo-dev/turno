@@ -26,5 +26,12 @@
     "tracking": "https://github.com/wimo-dev/turno-browser/issues/1025",
     "pr": null,
     "added": "2026-12-28"
+  },
+  {
+    "file": "packages/browser/test/agent-cursor-stroke-chrome.test.ts",
+    "name": "the stroke with a real Chrome > at visual strokes from the glide on an article of about 8,100 elements, adding no wait to the click",
+    "tracking": "https://github.com/wimo-dev/turno-browser/issues/665",
+    "pr": null,
+    "added": "2026-12-28"
   }
 ]
