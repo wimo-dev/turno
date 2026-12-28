@@ -86,6 +86,14 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         "on: role queries with a name skip the elements whose names cannot match before computing those names; content a browser extension adds before or after an element with a style sheet of its own is not seen (default: off; turno-browser-mcp --role-prefilter wins)",
       ],
       [
+        "TURNO_BROWSER_FLOW_EXPORT",
+        "on: turno-browser flows <id> <flow> --playwright <file> writes the flow as a Playwright test with vault references (default: off; --flow-export wins)",
+      ],
+      [
+        "TURNO_BROWSER_FLOW_PARAMS",
+        'a JSON object of parameters for a flow exported as a Playwright test, read when the test runs; a sensitive one takes a store reference such as {"pin":"keychain:work-pin"}',
+      ],
+      [
         "TURNO_BROWSER_PAGE_SCRIPTS",
         "on: turno-browser also lists browser_evaluate_page, which runs a function in the page's own context, where its globals and functions are (default: off; an identity with consent lists it too)",
       ],
