@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AgentCursor, CursorInput, presenceCursorOptions } from "../src/agent-cursor.js";
 import { BrowserDrawnCursor } from "../src/agent-cursor-cdp.js";
 import { type OverlayCommand, cursorOverlay } from "../src/agent-cursor-overlay.js";
+import { uiStrings } from "../src/ui-strings.js";
 import { chromeEnv } from "../src/settings.js";
 import { chromeUnavailable } from "./helpers/chrome.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
@@ -198,9 +199,11 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
   it("centers a monogram beside the unchanged short label without an image", async () => {
     const { page } = await rows();
     await send(page, [
+      { op: "notch", text: uiStrings("en").cursor.notch },
       { op: "actor", key: "s1", name: "Terminal", label: "Terminal", color: "#123456" },
       { op: "move", key: "s1", x: 100, y: 100, ms: 0 },
     ]);
+    expect(await page.evaluate(`getComputedStyle(${GLOBAL}.cursors.get("s1").el).zIndex`)).toBe("1");
     expect(
       await page.evaluate(`(()=>{const c=${GLOBAL}.cursors.get("s1"),slot=c.pill.firstElementChild,mark=slot.firstElementChild
     return [slot.offsetWidth,slot.offsetHeight,mark.offsetWidth,mark.offsetHeight,getComputedStyle(mark).color,mark.textContent,c.pill.lastChild.textContent,c.label,c.name,c.color,c.pill.querySelector("img"),getComputedStyle(c.pill).alignItems]})()`),

@@ -114,7 +114,6 @@ export type OverlayCommand =
   /** `identity`: the identity the browser is, which the notch names (sent with the notch only). */
   | {
       op: "actor";
-      plain?: boolean;
       mark?: string | undefined;
       key: string;
       label: string;
@@ -1239,8 +1238,8 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
         break;
       case "actor": {
         const c = cursorFor(cmd.key);
-        c.el.classList.toggle("plain", !!cmd.plain);
-        if (cmd.plain) {
+        c.el.classList.toggle("plain", !parts.notch);
+        if (!parts.notch) {
           c.pill.textContent = cmd.label;
           c.mark = undefined;
         } else if (c.label !== cmd.label || c.mark !== cmd.mark || !c.pill.firstElementChild) {

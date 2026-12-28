@@ -516,7 +516,6 @@ export class AgentCursor {
         label: a.label,
         name: a.name,
         color: a.color,
-        ...(this.options.plainLabel ? { plain: true } : {}),
       },
       ...(this.options.palette ? [{ op: "light" as const, colors: this.options.palette }] : []),
     ];
