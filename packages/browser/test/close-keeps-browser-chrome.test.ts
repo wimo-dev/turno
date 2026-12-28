@@ -6,11 +6,20 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { resolveAttachEndpoint } from "../src/engine-attach.js";
 import { type SharedHost, createHost, shareHost } from "../src/host.js";
 import { addIdentity } from "../src/identities.js";
 import { SESSION_META_KEY } from "../src/session.js";
 import { upstream } from "../src/upstream.js";
-import { alive, chromeUnavailable, sandboxProcesses, stopSandboxProcesses, waitFor } from "./helpers/chrome.js";
+import {
+  alive,
+  chromeExecutable,
+  chromeUnavailable,
+  sandboxProcesses,
+  spawnChrome,
+  stopSandboxProcesses,
+  waitFor,
+} from "./helpers/chrome.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 import { type Display, startXvfb, xvfbMissing } from "./helpers/xvfb.js";
 
@@ -82,9 +91,12 @@ async function start(
   sharing: "tabs" | "session",
   maxTabs?: number,
   headless = false,
+  cdpEndpoint?: string,
 ): Promise<{ client: Client; host: SharedHost }> {
   const config = await upstream().tools.resolveCLIConfigForMCP(
-    { browser: "chrome", userDataDir: join(sb.home, "profile"), headless, outputDir: join(sb.home, "output") },
+    cdpEndpoint
+      ? { cdpEndpoint, outputDir: join(sb.home, "output") }
+      : { browser: "chrome", userDataDir: join(sb.home, "profile"), headless, outputDir: join(sb.home, "output") },
     {},
   );
   config.browser.launchOptions.chromiumSandbox = true;
@@ -194,6 +206,23 @@ describe.skipIf(reason)(`browser_close of the last tab with a window${reason ? `
       expect(nav.isError, nav.text).toBe(false);
       expect(nav.text).toContain(`Page URL: ${web.url}/p${i}`);
       expect(await host.tabs()).toMatchObject([{ url: `${web.url}/p${i}`, session: A }]);
+      const closed = await call(client, "browser_close");
+      expect(closed.isError, closed.text).toBe(false);
+      expect(closed.text).toContain("Closed 1 tab of this session");
+      expect(await host.tabs()).toEqual([]);
+    }
+  }, 120_000);
+
+  it("a headless Chrome started elsewhere, through --cdp-endpoint: no tab is kept, as before", async () => {
+    // No --headless here: only the Chrome itself says it has no window.
+    const dir = join(sb.home, "remote");
+    spawnChrome(chromeExecutable()!, dir, ["--headless=new", "--remote-debugging-port=0", "about:blank"], sb.env);
+    const endpoint = await resolveAttachEndpoint({ kind: "dir", dir }, sb.env, process.platform, 20_000);
+    const { client, host } = await start("tabs", undefined, false, endpoint);
+    for (let i = 1; i <= 2; i++) {
+      const nav = await call(client, "browser_navigate", { url: `${web.url}/p${i}` });
+      expect(nav.isError, nav.text).toBe(false);
+      expect(nav.text).toContain(`Page URL: ${web.url}/p${i}`);
       const closed = await call(client, "browser_close");
       expect(closed.isError, closed.text).toBe(false);
       expect(closed.text).toContain("Closed 1 tab of this session");

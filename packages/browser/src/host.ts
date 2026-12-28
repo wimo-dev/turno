@@ -193,7 +193,7 @@ import {
   clientFromMeta,
   sessionFromMeta,
 } from "./session.js";
-import { type SessionView, TabSharing, settledWithin, viewConfig } from "./sharing.js";
+import { type SessionView, TabSharing, hasWindow, settledWithin, viewConfig } from "./sharing.js";
 import { DEFAULT_TAB_LOCKS, DIRECT_SESSION, type TabLockPolicy } from "./tab-locks.js";
 import { identityIdsWithSettings } from "./identities.js";
 import { type HealthCheck, type IdentitySettings, readIdentitySettings } from "./settings.js";
@@ -1786,12 +1786,25 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       }
       if (tuning.sharing === "tabs") {
         const forViews = viewConfig(sessionConfig);
+        // A browser of the person's always has a window. A Chrome started elsewhere and reached
+        // through --cdp-endpoint is asked once: it may be headless while the local options say it
+        // is not, or the reverse. If it does not answer, the log says so and the options decide.
+        const keepLastTab = launched.userBrowser
+          ? true
+          : config.browser?.cdpEndpoint
+            ? await hasWindow(launched.context).catch((error: unknown) => {
+                process.stderr.write(
+                  `turno-browser-mcp: could not ask the browser whether it has a window, so the options decide: ${(error as Error).message}\n`,
+                );
+                return seenWindow;
+              })
+            : seenWindow;
         sharing = new TabSharing({
           context: launched.context,
           root: { backend, config: sessionConfig },
           policy: { ...DEFAULT_TAB_LOCKS, ...tuning.tabLocks, ...this.host.tabLocks },
           log: (line) => process.stderr.write(`turno-browser-mcp: ${line}\n`),
-          keepLastTab: seenWindow,
+          keepLastTab,
           createView: async () => {
             const config = viewConfig(forViews);
             const view = new BrowserBackend(config, launched.context, tools, {});

@@ -484,6 +484,20 @@ describe("tab sharing: browser_close of the browser's last tabs", () => {
     expect(s.browser.pages).toEqual([again]);
   });
 
+  it("lets go of the session's tabs when the blank tab cannot open", async () => {
+    const s = setup(undefined, {
+      newPage: () => {
+        throw new Error("no new tab");
+      },
+    });
+    const a = (await s.call(A, "browser_navigate")).current!;
+    await s.sharing.close(A);
+    expect(s.logged).toContain("could not open a blank tab to keep the browser open: no new tab");
+    expect(a.isClosed()).toBe(true);
+    expect(s.sharing.locks.heldBy(A)).toEqual([]);
+    expect(s.sharing.owner(a as unknown as Page)).toBeUndefined();
+  });
+
   it("never gives a session waiting for the closing session's tab a tab that then closes", async () => {
     let opened: (() => void) | undefined;
     const s = setup(
