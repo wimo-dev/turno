@@ -347,20 +347,26 @@ What it does not guard against:
   the page or of one element, the screenshot of `browser_save_page`, and a recording's screenshot
   of a page with something to cover) covers each input, text area and select that holds a
   password, a one-time code, a card number (by its field's name or autocomplete, or by its digits:
-  13 to 19 that pass the Luhn check), a value named like a secret, or a value the redactor hides
-  (4 characters or more), such as the vault's username, a button's label included. Just before
+  13 to 19 that pass the Luhn check, alone or among other words), a value named like a secret, or
+  a value the redactor hides (4 characters or more), such as the vault's username, a button's
+  label included. A list select (multiple, or a size over 1) is read by every option it lists,
+  selected or not; a drop-down by its choice. Just before
   the shot, each frame's fields and their boxes are read from the frame's isolated world; the
   image is then taken as asked, and the boxes are painted over its pixels in the server's process
   before it is returned or written. Nothing is added to the page. A child frame whose fields
   cannot be read within 2 s has its whole area covered; a page whose main frame cannot be read
   gets no screenshot, and a frame with over 1,000 filled fields has every filled field covered.
+  A child frame with over 20,000 filled fields is covered whole, and so is the whole image when
+  the main frame has that many. A child frame of a page that rotates, scales or skews a frame is
+  covered whole; only a frame moved by a translation has its fields covered one by one. The
+  result says which frames were covered whole and why.
   `browser_take_screenshot` and `browser_save_page` say how many fields the image covers; a
   recording's index does not. Turn it off with `--capture-cover off` or
   `TURNO_BROWSER_CAPTURE_COVER=off`: screenshots then show those fields as the page does, the
   server says so on stderr as it starts, and doctor warns about it.
   Not covered: a value the page shows anywhere else (a paragraph, an editable element, a canvas,
   a closed shadow root), a field that appears, moves or is filled between the read and the shot,
-  a scaled or rotated frame (its boxes may be misplaced), a PDF, a video, a trace, the live
+  an option a drop-down shows only while open, a PDF, a video, a trace, the live
   view's screencast, and captures taken by arbitrary code (`browser_run_code_unsafe` through an
   element handle's screenshot or a DevTools session).
   With `--strict-captures on`, a tab a vault value or a typed secret went into takes no

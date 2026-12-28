@@ -16,8 +16,10 @@ import {
   captureRefusal,
   capturesPlainly,
   cardDigits,
+  cardIn,
   coverCaptures,
   coveredLine,
+  painted,
   takeCovered,
 } from "../src/capture-mask.js";
 import { addIdentity } from "../src/identities.js";
@@ -68,6 +70,14 @@ const coveredIn = (png: Pixels, box: { x: number; y: number; width: number; heig
       return c.every((v, i) => Math.abs(v - COVER[i]!) <= slack);
     }),
   );
+/** Whether the four corners of `box`, 1 pixel in, have the cover's color. */
+const cornersIn = (png: Pixels, box: { x: number; y: number; width: number; height: number }) =>
+  [
+    [box.x + 1, box.y + 1],
+    [box.x + box.width - 2, box.y + 1],
+    [box.x + 1, box.y + box.height - 2],
+    [box.x + box.width - 2, box.y + box.height - 2],
+  ].every(([x, y]) => rgb(png, x!, y!).every((v, i) => Math.abs(v - COVER[i]!) <= 2));
 
 /** A page server on 127.0.0.1; `localhost` on the same port is another origin. */
 async function site(): Promise<{ url: string; other: string; close(): Promise<void> }> {
@@ -253,8 +263,19 @@ describe.skipIf(reason !== undefined)(
       await cross.fill("#fpw", CODE);
       expect(await capturesPlainly(p)).toBe(false);
       const png = PNG.sync.read(await p.screenshot());
-      expect(coveredIn(png, (await same.locator("#fpw").boundingBox())!)).toBe(true);
-      expect(coveredIn(png, (await cross.locator("#fpw").boundingBox())!)).toBe(true);
+      // Placed past each frame's border and padding (3 + 5 pixels), up to the corners.
+      const box = async (f: typeof same) => {
+        const local = (await f.evaluate(() => {
+          const r = document.getElementById("fpw")!.getBoundingClientRect();
+          return { x: r.x, y: r.y, width: r.width, height: r.height };
+        }))!;
+        const el = (await (await f.frameElement()).boundingBox())!;
+        return { ...local, x: el.x + 8 + local.x, y: el.y + 8 + local.y };
+      };
+      for (const f of [same, cross]) {
+        expect(coveredIn(png, await box(f))).toBe(true);
+        expect(cornersIn(png, await box(f))).toBe(true);
+      }
       expect(takeCovered(p)).toEqual(["password", "password"]);
     });
 
@@ -281,7 +302,84 @@ describe.skipIf(reason !== undefined)(
       expect(coveredIn(png, await boxOf(p, "#decoy"))).toBe(false);
       expect(takeCovered(p)).toEqual(["frame"]);
       expect(coveredLine(["frame"])).toBe(
-        "The image covers a frame whose fields could not be read within 2 s, so their values do not show.",
+        "The image covers a frame whole: turno could not read the fields in it within 2 s.",
+      );
+    });
+
+    it("covers a frame whole in a page that scales, rotates or skews a frame, and says so", async () => {
+      for (const origin of [web.url, web.other]) {
+        const p = await page();
+        await p.setContent(
+          `<style>body{margin:0} iframe{display:block;width:300px;height:150px;border:0;transform-origin:0 0}</style>
+          <iframe id="tall" style="transform:scaleY(2)" src="${origin}/field?tall"></iframe>
+          <iframe id="moved" style="transform:translate(20px, 30px)" src="${origin}/field?moved"></iframe>`,
+        );
+        await p.waitForLoadState("load");
+        const tall = p.frame({ url: `${origin}/field?tall` })!;
+        await tall.fill("#fpw", CODE);
+        const png = PNG.sync.read(await p.screenshot());
+        const frame = await boxOf(p, "#tall");
+        expect(frame.height, origin).toBeGreaterThan(290);
+        expect(coveredIn(png, frame), origin).toBe(true);
+        expect(cornersIn(png, frame), origin).toBe(true);
+        expect(takeCovered(p), origin).toEqual(["frame-transformed"]);
+        expect(coveredLine(["frame-transformed"])).toBe(
+          "The image covers a frame whole: the page rotates, scales or skews a frame, so turno cannot place the fields in it.",
+        );
+      }
+      // A frame moved by a translation alone has its fields placed.
+      const p = await page();
+      await p.setContent(
+        `<style>body{margin:0} iframe{display:block;width:300px;height:150px;border:0}</style>
+        <iframe id="moved" style="transform:translate(20px, 30px)" src="${web.other}/field?moved"></iframe>`,
+      );
+      await p.waitForLoadState("load");
+      const moved = p.frame({ url: `${web.other}/field?moved` })!;
+      await moved.fill("#fpw", PASSWORD);
+      const png = PNG.sync.read(await p.screenshot());
+      const el = (await (await moved.frameElement()).boundingBox())!;
+      const local = await moved.evaluate(() => {
+        const r = document.getElementById("fpw")!.getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height };
+      });
+      // The part of the field the 300 pixel wide frame shows.
+      const field = { ...local, x: el.x + local.x, y: el.y + local.y, width: Math.min(local.width, 300 - local.x) };
+      expect(cornersIn(png, field)).toBe(true);
+      expect(coveredIn(png, { x: el.x + 10, y: el.y + 60, width: 200, height: 40 })).toBe(false);
+      expect(takeCovered(p)).toEqual(["password"]);
+    });
+
+    it("covers a card number inside other text, and the options a list shows", async () => {
+      const p = await page();
+      await p.setContent(
+        `<style>body{margin:0} input,textarea,select{display:block;margin:10px;width:300px;height:30px;background:#fff}</style>
+        <input id="text" value="Card 4111 1111 1111 1111">
+        <textarea id="note">Pay with 5500-0000-0000-0004 today</textarea>
+        <select id="multi" multiple style="height:60px"><option selected>Plain</option><option>4111 1111 1111 1111</option></select>
+        <select id="list" size="3" style="height:60px"><option>One</option><option>${VAULT_USER}</option><option>Three</option></select>
+        <select id="drop"><option selected>Plain</option><option>4111 1111 1111 1111</option></select>
+        <input id="dates" value="Order 12345 on 2026-12-28">`,
+      );
+      const png = PNG.sync.read(await p.screenshot());
+      for (const sel of ["#text", "#note", "#multi", "#list"])
+        expect(coveredIn(png, await boxOf(p, sel)), sel).toBe(true);
+      for (const sel of ["#drop", "#dates"]) expect(coveredIn(png, await boxOf(p, sel)), sel).toBe(false);
+      expect([...(takeCovered(p) ?? [])].sort()).toEqual(["card", "card", "card", "hidden value"]);
+    });
+
+    it("covers the whole image when the page has more filled fields than it reads, and says why", async () => {
+      const p = await page();
+      await p.setContent(
+        `<style>body{margin:0} .n{position:absolute;top:0;left:0;width:1px;height:1px;border:0;padding:0}</style>
+        ${'<input class="n" value="x">'.repeat(20_001)}
+        <input id="code" autocomplete="one-time-code" value="${CODE}" style="position:absolute;top:200px;left:10px;width:300px;height:30px">`,
+      );
+      const png = PNG.sync.read(await p.screenshot());
+      expect(coveredIn(png, { x: 0, y: 0, width: png.width, height: png.height })).toBe(true);
+      expect(cornersIn(png, { x: 0, y: 0, width: png.width, height: png.height })).toBe(true);
+      expect(takeCovered(p)).toEqual(["page-overflow"]);
+      expect(coveredLine(["page-overflow"])).toBe(
+        "The image is covered whole: the page holds over 20000 filled fields, more than turno reads before a screenshot.",
       );
     });
 
@@ -630,6 +728,32 @@ it("covers unless --capture-cover off, the flag before TURNO_BROWSER_CAPTURE_COV
   expect(captureCoverSetting(undefined, { TURNO_BROWSER_CAPTURE_COVER: "off" })).toBe(false);
   expect(captureCoverSetting("on", { TURNO_BROWSER_CAPTURE_COVER: "off" })).toBe(true);
   expect(captureCoverSetting(undefined, { TURNO_BROWSER_CAPTURE_COVER: "on" })).toBe(true);
+});
+
+it("finds a card number inside other text, by its digit groups", () => {
+  for (const v of ["Card 4111 1111 1111 1111", "pay 5500-0000-0000-0004.", "4111111111111111", "a\n378282246310005\nb"])
+    expect(cardIn(v), v).toBe(true);
+  for (const v of [
+    "Card 4111 1111 1111 1112",
+    "Order 12345 on 2026-12-28",
+    "41111111111111111111111",
+    "phone 555 0100",
+    "",
+  ])
+    expect(cardIn(v), v).toBe(false);
+});
+
+it("paints 20000 overlapping boxes the size of the image in bounded time", () => {
+  const width = 1920;
+  const height = 1080;
+  const image = PNG.sync.write({ width, height, data: Buffer.alloc(width * height * 4, 255) });
+  const boxes = Array.from({ length: 20_000 }, (_, i) => ({ x: -(i % 7), y: -(i % 5), w: width + 10, h: height + 10 }));
+  const start = performance.now();
+  const out = painted(image, boxes, undefined);
+  expect(performance.now() - start).toBeLessThan(5_000);
+  const png = PNG.sync.read(out.image);
+  expect(coveredIn(png, { x: 0, y: 0, width, height })).toBe(true);
+  expect(cornersIn(png, { x: 0, y: 0, width, height })).toBe(true);
 });
 
 it("reads a card number by its digits: 13 to 19, spaces or dashes between, passing Luhn", () => {

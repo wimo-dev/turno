@@ -16,7 +16,10 @@ import { type FieldKind, fieldKind } from "./sensitive.js";
  * from the frame's isolated world; the shot is taken as asked; then the boxes are painted over
  * the image's bytes here, before the image is returned or written. A frame whose fields cannot be
  * read within `READ_MS` has its whole area covered, and a main frame that cannot be read gets no
- * screenshot. A frame with more filled fields than `MAX_VALUES` has every one of them covered.
+ * screenshot. A frame with more filled fields than `MAX_VALUES` has every one of them covered;
+ * one with more than `MAX_BOXES` is covered whole, and so is the whole image when that frame is
+ * the main one. A child frame of a page that rotates, scales or skews a frame is covered whole:
+ * only a frame moved by a translation has its fields placed.
  *
  * With `--strict-captures on` (`TURNO_BROWSER_STRICT_CAPTURES`), a tab a secret went into
  * (`CaptureHolds`) takes no screenshot and makes no PDF until it shows another origin; a
@@ -55,10 +58,18 @@ export interface CaptureCover {
 }
 
 /**
- * One covered area, as the note names it: a field of a kind, a field whose value was not checked
- * (`MAX_VALUES`), or a whole frame that could not be read.
+ * Why a frame is covered whole: it could not be read in time (`frame`), it holds more than
+ * `MAX_BOXES` filled fields, its page rotates, scales or skews a frame, or its place could not be
+ * worked out.
  */
-export type CoveredKind = FieldKind | "hidden value" | "unchecked" | "frame";
+type FrameKind = "frame" | "frame-overflow" | "frame-transformed" | "frame-unplaced";
+
+/**
+ * One covered area, as the note names it: a field of a kind, a field whose value was not checked
+ * (`MAX_VALUES`), a whole frame and why, or the whole image (the main frame holds more than
+ * `MAX_BOXES` filled fields).
+ */
+export type CoveredKind = FieldKind | "hidden value" | "unchecked" | FrameKind | "page-overflow";
 
 /** Why a screenshot of a page whose main frame could not be read is refused. */
 export const UNREAD_REFUSAL =
@@ -107,6 +118,8 @@ interface FrameRead {
   unchecked: boolean;
   /** More filled fields than `MAX_BOXES`. */
   overflow: boolean;
+  /** A frame element of this document is rotated, scaled or skewed (not only translated). */
+  bent: boolean;
   root: [number, number, number, number];
   view: [number, number];
   scroll: [number, number];
@@ -122,17 +135,32 @@ function readFields([maxValues, maxBoxes]: [number, number]): FrameRead {
   // A checkbox, a radio, a file, a range and a color show no text of their value.
   const silent = new Set(["hidden", "checkbox", "radio", "file", "range", "color", "image"]);
   const shownValue = (el: Element): string => {
+    // A list (multiple, or a size over 1) shows its options, selected or not; a drop-down its choice.
     if (el instanceof HTMLSelectElement)
-      return Array.from(el.selectedOptions)
+      return Array.from(el.multiple || el.size > 1 ? el.options : el.selectedOptions)
         .map((o) => o.text)
-        .join(" ");
+        .join("\n");
     if (el instanceof HTMLInputElement) return silent.has(el.type.toLowerCase()) ? "" : el.value;
     return el instanceof HTMLTextAreaElement ? el.value : "";
   };
+  // Whether an element and every element around it, through shadow hosts, at most translate it.
+  const translated = (el: Element): boolean => {
+    for (let e: Element | null = el; e; ) {
+      const s = getComputedStyle(e);
+      if (s.transform !== "none" && !/^matrix\(1, 0, 0, 1, [^,]+, [^,]+\)$/.test(s.transform)) return false;
+      if ((s.rotate || "none") !== "none" || (s.scale || "none") !== "none") return false;
+      if ((s.zoom || "1") !== "1" || (s.offsetPath || "none") !== "none") return false;
+      const root = e.getRootNode();
+      e = e.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+    }
+    return true;
+  };
+  let bent = false;
   const walk = (root: Document | ShadowRoot): void => {
     for (const el of Array.from(root.querySelectorAll("*"))) {
       if (overflow) return;
       if (el.shadowRoot) walk(el.shadowRoot);
+      if (!bent && (el.tagName === "IFRAME" || el.tagName === "FRAME")) bent = !translated(el);
       if (el.tagName !== "INPUT" && el.tagName !== "TEXTAREA" && el.tagName !== "SELECT") continue;
       const value = shownValue(el);
       if (!value) continue;
@@ -172,6 +200,7 @@ function readFields([maxValues, maxBoxes]: [number, number]): FrameRead {
     fields,
     unchecked: filled > maxValues,
     overflow,
+    bent,
     root: [r.x, r.y, r.width, r.height],
     view: [innerWidth, innerHeight],
     scroll: [scrollX, scrollY],
@@ -183,7 +212,29 @@ function readFields([maxValues, maxBoxes]: [number, number]): FrameRead {
 /** Whether `value` reads as a card number: 13 to 19 digits, spaces or dashes between, that pass Luhn. */
 export function cardDigits(value: string): boolean {
   if (!/^[\d][\d -]*$/.test(value.trim())) return false;
-  const digits = value.replace(/[ -]/g, "");
+  return luhn(value.replace(/[ -]/g, ""));
+}
+
+/**
+ * Whether `text` holds a card number among other words: a run of digit groups (spaces or dashes
+ * between) of which some consecutive groups make 13 to 19 digits that pass Luhn.
+ */
+export function cardIn(text: string): boolean {
+  for (const run of text.matchAll(/(?<!\d)\d+(?:[ -]+\d+)*(?!\d)/g)) {
+    const groups = run[0].split(/[ -]+/);
+    for (let i = 0; i < groups.length; i++) {
+      let digits = "";
+      for (let j = i; j < groups.length; j++) {
+        digits += groups[j];
+        if (digits.length > 19) break;
+        if (luhn(digits)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function luhn(digits: string): boolean {
   if (digits.length < 13 || digits.length > 19) return false;
   let sum = 0;
   for (let i = 0; i < digits.length; i++) {
@@ -204,8 +255,9 @@ function kindOf(field: FrameRead["fields"][number], hides: (v: string) => boolea
     ? undefined
     : fieldKind({ type: field.t ?? "", autocomplete: field.a ?? "", name: field.n ?? "", id: field.i ?? "" });
   if (named) return named;
-  if (cardDigits(field.v)) return "card";
-  return hides(field.v) ? "hidden value" : undefined;
+  if (cardIn(field.v)) return "card";
+  // A list select's options come one per line.
+  return hides(field.v) || field.v.split("\n").some((line) => hides(line)) ? "hidden value" : undefined;
 }
 
 type Outcome<T> = { ok: true; value: T } | { ok: false };
@@ -228,10 +280,14 @@ async function by<T>(promise: Promise<T>, deadline: number): Promise<Outcome<T>>
   }
 }
 
-/** What to cover in a page now, in CSS pixels of its main frame's viewport, and the main frame's geometry. */
+/**
+ * What to cover in a page now, in CSS pixels of its main frame's viewport, and the main frame's
+ * geometry; `whole` when the image is covered whole.
+ */
 interface Plan {
   covers: { box: Box; kind: CoveredKind }[];
   main: FrameRead;
+  whole?: "page-overflow";
 }
 
 const box4 = (b: [number, number, number, number]): Box => ({ x: b[0], y: b[1], w: b[2], h: b[3] });
@@ -245,63 +301,101 @@ function intersect(a: Box, b: Box | undefined): Box | undefined {
   return w > 0 && h > 0 ? { x, y, w, h } : undefined;
 }
 
+type Rect = { x: number; y: number; width: number; height: number };
+
+/**
+ * Where a frame's viewport starts in the main one, how much farther right and down it may start
+ * (`grow`), and the part of it that shows.
+ */
+interface FrameMap {
+  x: number;
+  y: number;
+  grow: [number, number];
+  clip?: Box;
+}
+
 /**
  * Reads every frame of `page` and works out what to cover. Throws `UNREAD_REFUSAL` when the main
- * frame cannot be read, or a child frame that could not be read has no known box.
+ * frame cannot be read, or a child frame to cover whole has no known box.
  */
 async function planOf(page: Page, cover: CaptureCover): Promise<Plan> {
   const deadline = Date.now() + READ_MS;
   const main = page.mainFrame();
   const frames = page.frames();
   const read = (frame: Frame) => frame.evaluate(readFields, [MAX_VALUES, MAX_BOXES] as [number, number]);
-  // A child frame's content box in the main frame's viewport, through the box Chrome gives its
-  // root element (`boundingBox` reads it from the browser, not from the page's scripts).
-  const placed = (frame: Frame) => frame.locator("css=:root").boundingBox({ timeout: READ_MS });
   const reads = new Map<Frame, Outcome<FrameRead>>();
   await Promise.all(
     frames.map(async (frame) => {
       reads.set(frame, await by(read(frame), deadline));
     }),
   );
-  // Read only for a frame with something to cover, or with such a frame inside it.
-  const roots = new Map<Frame, Promise<Outcome<{ x: number; y: number; width: number; height: number } | null>>>();
-  const rootOf = (frame: Frame) => {
-    const known = roots.get(frame);
-    if (known) return known;
-    const got = by(placed(frame), Date.now() + READ_MS);
-    roots.set(frame, got);
-    return got;
-  };
   const mainRead = reads.get(main);
   if (!mainRead?.ok) throw new Error(UNREAD_REFUSAL);
+  // More filled fields than are read: nothing in the image is placed, so all of it is covered.
+  if (mainRead.value.overflow) return { covers: [], main: mainRead.value, whole: "page-overflow" };
+  // Boxes the browser gives (not the page's scripts), read once and only for a frame with
+  // something to cover or such a frame inside it: its root element's, and its frame element's.
+  const once = <T>(get: (frame: Frame) => Promise<T>) => {
+    const known = new Map<Frame, Promise<Outcome<T>>>();
+    return (frame: Frame) => {
+      const seen = known.get(frame);
+      if (seen) return seen;
+      const got = by(get(frame), Date.now() + READ_MS);
+      known.set(frame, got);
+      return got;
+    };
+  };
+  const rootOf = once((frame) => frame.locator("css=:root").boundingBox({ timeout: READ_MS }));
+  const elementOf = once(async (frame): Promise<Rect | null> => {
+    const handle = await frame.frameElement();
+    try {
+      return await handle.boundingBox();
+    } finally {
+      await handle.dispose().catch(() => {});
+    }
+  });
   const covers: Plan["covers"] = [];
-  // Each frame's mapping into the main viewport, and the part of it that shows.
-  const maps = new Map<Frame, { x: number; y: number; k: number; clip?: Box }>([[main, { x: 0, y: 0, k: 1 }]]);
-  const mapOf = async (frame: Frame): Promise<{ x: number; y: number; k: number; clip?: Box } | "whole" | "none"> => {
+  const maps = new Map<Frame, FrameMap>([[main, { x: 0, y: 0, grow: [0, 0] }]]);
+  const mapOf = async (frame: Frame): Promise<FrameMap | FrameKind | "none"> => {
     const known = maps.get(frame);
     if (known) return known;
     const parent = frame.parentFrame();
     const parentMap = parent ? await mapOf(parent) : "none";
-    if (parentMap === "none") return "none";
-    if (parentMap === "whole") return "whole";
+    if (typeof parentMap === "string") return parentMap;
+    const parentRead = parent ? reads.get(parent) : undefined;
+    if (parentRead?.ok && parentRead.value.bent) return "frame-transformed";
     const got = reads.get(frame);
-    if (!got?.ok) return "whole";
-    const root = await rootOf(frame);
-    if (!root.ok) return "whole";
+    if (!got?.ok) return "frame";
+    const [root, element] = await Promise.all([rootOf(frame), elementOf(frame)]);
+    if (!root.ok || !element.ok) return "frame";
     // No box: the frame is not rendered (a hidden frame element).
-    if (!root.value) return "none";
-    const [rx, ry, rw] = got.value.root;
-    const k = rw > 0 ? root.value.width / rw : 1;
-    const x = root.value.x - rx * k;
-    const y = root.value.y - ry * k;
-    const view = { x, y, w: got.value.view[0] * k, h: got.value.view[1] * k };
-    const clip = intersect(view, parentMap.clip);
+    if (!root.value || !element.value) return "none";
+    const [rx, ry, rw, rh] = got.value.root;
+    const [vw, vh] = got.value.view;
+    if (rw <= 0 || rh <= 0) return "frame-unplaced";
+    // Scaled (by the page or by anything else): its fields are not placed one by one.
+    if (Math.abs(root.value.width / rw - 1) > 0.01 || Math.abs(root.value.height / rh - 1) > 0.01)
+      return "frame-transformed";
+    const x = root.value.x - rx;
+    const y = root.value.y - ry;
+    const e = element.value;
+    // The viewport sits inside the frame element's box.
+    if (x < e.x - 1 || y < e.y - 1 || x + vw > e.x + e.width + 1 || y + vh > e.y + e.height + 1)
+      return "frame-unplaced";
+    // A frame in another process is placed from its element's corner, before the element's
+    // border and padding: then its viewport may start up to their size farther right and down.
+    const corner = Math.abs(x - e.x) < 0.5 && Math.abs(y - e.y) < 0.5;
+    const grow: [number, number] = [
+      parentMap.grow[0] + (corner ? Math.max(0, e.width - vw) : 0),
+      parentMap.grow[1] + (corner ? Math.max(0, e.height - vh) : 0),
+    ];
+    const clip = intersect({ x, y, w: vw + grow[0], h: vh + grow[1] }, parentMap.clip);
     if (!clip) return "none";
-    const map = { x, y, k, clip };
+    const map = { x, y, grow, clip };
     maps.set(frame, map);
     return map;
   };
-  const wholeFrames = new Set<Frame>();
+  const wholeFrames = new Map<Frame, FrameKind>();
   for (const frame of frames) {
     if (frame.isDetached()) continue;
     const got = reads.get(frame);
@@ -316,25 +410,21 @@ async function planOf(page: Page, cover: CaptureCover): Promise<Plan> {
     if (fields && !fields.length) continue;
     const map = await mapOf(frame);
     if (map === "none") continue;
-    if (map === "whole" || !fields) {
-      wholeFrames.add(frame);
+    if (typeof map === "string" || !fields) {
+      wholeFrames.set(frame, typeof map === "string" ? map : got?.ok ? "frame-overflow" : "frame");
       continue;
     }
+    const [gx, gy] = map.grow;
     for (const { b, kind } of fields) {
-      const box = intersect(
-        { x: map.x + b.x * map.k, y: map.y + b.y * map.k, w: b.w * map.k, h: b.h * map.k },
-        map.clip,
-      );
+      const box = intersect({ x: map.x + b.x, y: map.y + b.y, w: b.w + gx, h: b.h + gy }, map.clip);
       if (box) covers.push({ box, kind });
     }
   }
-  // A frame that could not be read or placed: its element's box, as the browser gives it.
-  for (const frame of wholeFrames) {
-    if ([...wholeFrames].some((f) => f !== frame && isAncestor(f, frame))) continue;
-    const el = await by(
-      frame.frameElement().then((h) => h.boundingBox()),
-      Date.now() + READ_MS,
-    );
+  // A frame covered whole: its element's box, as the browser gives it, unless a frame around it
+  // is covered whole already.
+  for (const [frame, kind] of wholeFrames) {
+    if (hasAncestorIn(frame, wholeFrames)) continue;
+    const el = await elementOf(frame);
     if (!el.ok) {
       if (frame.isDetached()) continue;
       throw new Error(UNREAD_REFUSAL);
@@ -343,14 +433,18 @@ async function planOf(page: Page, cover: CaptureCover): Promise<Plan> {
     if (!el.value) continue;
     const parent = frame.parentFrame();
     const parentMap = parent ? maps.get(parent) : undefined;
-    const box = intersect({ x: el.value.x, y: el.value.y, w: el.value.width, h: el.value.height }, parentMap?.clip);
-    if (box) covers.push({ box, kind: "frame" });
+    const [gx, gy] = parentMap?.grow ?? [0, 0];
+    const box = intersect(
+      { x: el.value.x, y: el.value.y, w: el.value.width + gx, h: el.value.height + gy },
+      parentMap?.clip,
+    );
+    if (box) covers.push({ box, kind });
   }
   return { covers, main: mainRead.value };
 }
 
-function isAncestor(a: Frame, b: Frame): boolean {
-  for (let f = b.parentFrame(); f; f = f.parentFrame()) if (f === a) return true;
+function hasAncestorIn(frame: Frame, set: Map<Frame, unknown>): boolean {
+  for (let f = frame.parentFrame(); f; f = f.parentFrame()) if (set.has(f)) return true;
   return false;
 }
 
@@ -389,8 +483,14 @@ function sizeOf(image: Buffer): { width: number; height: number } | undefined {
   return undefined;
 }
 
-/** The image with `boxes` (image pixels) painted over, and its size. */
-function painted(
+/** Painting work allowed, in times the image's pixels, before the boxes' bounds are painted instead. */
+const PAINT_LIMIT = 4;
+
+/**
+ * The image with `boxes` (image pixels) painted over, and its size. When the boxes add up to more
+ * than `PAINT_LIMIT` times the image, the one box around them all is painted instead.
+ */
+export function painted(
   image: Buffer,
   boxes: Box[],
   quality: number | undefined,
@@ -402,12 +502,22 @@ function painted(
   const raw = jpeg ? jpegjs.decode(image, { useTArray: true, formatAsRGBA: true }) : PNG.sync.read(image);
   const { width, height, data } = raw;
   if (!boxes.length) return { image, width, height };
-  for (const b of boxes) {
-    // A pixel more on each side: a field's edge falls between pixels.
+  // A pixel more on each side: a field's edge falls between pixels.
+  let rects = boxes.flatMap((b) => {
     const x0 = Math.max(0, Math.floor(b.x) - 1);
     const y0 = Math.max(0, Math.floor(b.y) - 1);
     const x1 = Math.min(width, Math.ceil(b.x + b.w) + 1);
     const y1 = Math.min(height, Math.ceil(b.y + b.h) + 1);
+    return x1 > x0 && y1 > y0 ? [[x0, y0, x1, y1] as const] : [];
+  });
+  const work = rects.reduce((sum, [x0, y0, x1, y1]) => sum + (x1 - x0) * (y1 - y0), 0);
+  if (work > PAINT_LIMIT * width * height)
+    rects = [
+      rects.reduce(
+        (a, r) => [Math.min(a[0], r[0]), Math.min(a[1], r[1]), Math.max(a[2], r[2]), Math.max(a[3], r[3])] as const,
+      ),
+    ];
+  for (const [x0, y0, x1, y1] of rects) {
     for (let y = y0; y < y1; y++)
       for (let x = x0; x < x1; x++) {
         const i = (y * width + x) * 4;
@@ -476,7 +586,7 @@ async function coveredShot(
   }
   const { path, ...rest } = options;
   const shot = await original.call(target, rest);
-  const inImage = plan.covers.filter((c) => intersect(c.box, area));
+  const inImage = plan.whole ? [{ box: area, kind: plan.whole }] : plan.covers.filter((c) => intersect(c.box, area));
   const boxes = inImage.map(({ box }) => ({
     x: (box.x - area.x) * s,
     y: (box.y - area.y) * s,
@@ -574,7 +684,8 @@ export async function capturesPlainly(page: Page): Promise<boolean> {
   const cover = coverOf(page);
   if (!cover || cover.paints === false) return true;
   try {
-    return (await planOf(page, cover)).covers.length === 0;
+    const plan = await planOf(page, cover);
+    return !plan.whole && plan.covers.length === 0;
   } catch {
     return false;
   }
@@ -588,8 +699,10 @@ export function takeCovered(page: Page | undefined): CoveredKind[] | undefined {
   return last;
 }
 
+type FieldWordKind = Exclude<CoveredKind, FrameKind | "page-overflow">;
+
 /** The words for each kind of field, in the order a line lists them. */
-const KIND_WORDS: Record<Exclude<CoveredKind, "frame">, string> = {
+const KIND_WORDS: Record<FieldWordKind, string> = {
   password: "a password",
   "one-time code": "a one-time code",
   card: "a card number",
@@ -597,25 +710,49 @@ const KIND_WORDS: Record<Exclude<CoveredKind, "frame">, string> = {
   "hidden value": "a value turno hides from results",
   unchecked: `a value turno did not check (the frame has over ${MAX_VALUES} filled fields)`,
 };
-const ORDER = Object.keys(KIND_WORDS) as Exclude<CoveredKind, "frame">[];
+const ORDER = Object.keys(KIND_WORDS) as FieldWordKind[];
+
+/** Why frames are covered whole, for one frame and for several. */
+const FRAME_WORDS: Record<FrameKind, [string, string]> = {
+  frame: [
+    `turno could not read the fields in it within ${READ_MS / 1000} s`,
+    `turno could not read the fields in them within ${READ_MS / 1000} s`,
+  ],
+  "frame-overflow": [
+    `it holds over ${MAX_BOXES} filled fields, more than turno reads`,
+    `they hold over ${MAX_BOXES} filled fields each, more than turno reads`,
+  ],
+  "frame-transformed": [
+    "the page rotates, scales or skews a frame, so turno cannot place the fields in it",
+    "the page rotates, scales or skews a frame, so turno cannot place the fields in them",
+  ],
+  "frame-unplaced": [
+    "turno could not work out where it sits on the page",
+    "turno could not work out where they sit on the page",
+  ],
+};
 
 /** The line a result with a covered image carries. */
 export function coveredLine(kinds: readonly CoveredKind[]): string {
-  const fields = kinds.filter((k) => k !== "frame");
-  const frames = kinds.length - fields.length;
-  const parts: string[] = [];
+  if (kinds.includes("page-overflow"))
+    return `The image is covered whole: the page holds over ${MAX_BOXES} filled fields, more than turno reads before a screenshot.`;
+  const fields = kinds.filter((k): k is FieldWordKind => k in KIND_WORDS);
+  const sentences: string[] = [];
   if (fields.length) {
     const words = ORDER.filter((k) => fields.includes(k)).map((k) => KIND_WORDS[k]);
     const list = words.length > 1 ? `${words.slice(0, -1).join(", ")} or ${words.at(-1)}` : words[0];
     const n = fields.length;
-    parts.push(`${n} field${n === 1 ? "" : "s"} that ${n === 1 ? "holds" : "hold"} ${list}`);
-  }
-  if (frames)
-    parts.push(
-      `${frames === 1 ? "a frame" : `${frames} frames`} whose fields could not be read within ${READ_MS / 1000} s`,
+    sentences.push(
+      `The image covers ${n} field${n === 1 ? "" : "s"} that ${n === 1 ? "holds" : "hold"} ${list}, so ${n === 1 ? "its value does" : "their values do"} not show.`,
     );
-  const one = !frames && fields.length === 1;
-  return `The image covers ${parts.join(" and ")}, so ${one ? "its value does" : "their values do"} not show.`;
+  }
+  for (const kind of Object.keys(FRAME_WORDS) as FrameKind[]) {
+    const n = kinds.filter((k) => k === kind).length;
+    if (!n) continue;
+    const lead = sentences.length ? "It also covers" : "The image covers";
+    sentences.push(`${lead} ${n === 1 ? "a frame" : `${n} frames`} whole: ${FRAME_WORDS[kind][n === 1 ? 0 : 1]}.`);
+  }
+  return sentences.join(" ");
 }
 
 /** Why a strict capture is refused. */

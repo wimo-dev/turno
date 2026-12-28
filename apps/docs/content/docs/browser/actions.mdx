@@ -132,16 +132,21 @@ From a shell, `turno-browser do <id> save [--label <word>] [--full]` calls it an
 
 Every screenshot turno-browser takes of a page, `browser_take_screenshot` of the page or of one
 element included, covers with a dark box each input, text area and select that holds a password,
-a one-time code, a card number (named as one, or 13 to 19 digits that pass the Luhn check), a
-value named like a secret, or a value turno hides from results (a vault value of 4 characters or
-more, such as the username `browser_login` filled), a button's label included. The fields are
-read just before the shot and the boxes are painted on the image, not in the page.
+a one-time code, a card number (named as one, or 13 to 19 digits that pass the Luhn check, alone or
+among other words), a value named like a secret, or a value turno hides from results (a vault
+value of 4 characters or more, such as the username `browser_login` filled), a button's label
+included. A list select is read by every option it lists, a drop-down by its choice. The fields
+are read just before the shot and the boxes are painted on the image, not in the page.
 `browser_take_screenshot` and `browser_save_page` say how many fields the image covers. Fields in
-child frames and open shadow roots are covered too; a child frame that does not answer within 2 s
-is covered whole, and a page that does not answer gets no screenshot.
+child frames and open shadow roots are covered too. Some frames are covered whole, and the result
+says which and why: a child frame that does not answer within 2 s, one with over 20,000 filled
+fields, and every child frame of a page that rotates, scales or skews a frame (a frame moved by a
+translation alone has its fields covered one by one). When the page itself has over 20,000 filled
+fields, the whole image is covered; a page that does not answer gets no screenshot.
 
 Not covered: a value the page shows anywhere else, such as in a paragraph, an editable element or
-a canvas; a field that appears or moves between the read and the shot; a PDF; and captures that
+a canvas; a field that appears or moves between the read and the shot; an option a drop-down shows
+only while open; a PDF; and captures that
 arbitrary code takes (`browser_run_code_unsafe` with an element handle or a DevTools session).
 
 Turn it off with `--capture-cover off` or `TURNO_BROWSER_CAPTURE_COVER=off`: the server then reads
