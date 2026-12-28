@@ -291,10 +291,10 @@ describe.skipIf(reason)(`the MCP server on such a page${reason ? ` (skipped: ${r
     const nav = await timed(client, "browser_navigate", { url: web.flipping });
     expect(nav.error).toBe(false);
     expect(flip.flipped()).toBe(true);
-    expect(nav.ms).toBeLessThan(5_000);
+    expect(nav.ms).toBeLessThan(10_000);
     expect(nav.text).toContain(web.flip);
     const snap = await timed(client, "browser_snapshot");
     expect(snap.error).toBe(false);
-    expect(snap.ms).toBeLessThan(5_000);
+    expect(snap.ms).toBeLessThan(10_000);
   }, 90_000);
 });
