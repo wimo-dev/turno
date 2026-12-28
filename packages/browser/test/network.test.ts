@@ -321,7 +321,7 @@ describe("the camoufox engine without a browser", () => {
       rest: ["--headless"],
     });
     expect(() => extractEngine(["--engine", "firefox"])).toThrow(
-      '--engine must be "chrome", "lightpanda" (read mode) or "camoufox", not "firefox"',
+      '--engine must be "chrome", "lightpanda" (read mode), "camoufox" or "webkit", not "firefox"',
     );
   });
 
