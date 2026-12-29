@@ -1,11 +1,22 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { existsSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { AgentCursor, presenceCursorOptions } from "../../../packages/browser/dist/agent-cursor.js";
-import { paletteOf } from "../../../packages/browser/dist/presence.js";
-import { findXvfb, startVirtualDisplay } from "../../../packages/browser/dist/virtual-display.js";
+
+if (process.platform !== "linux") {
+  console.log("Skipping agent cursor capture: it runs on Linux, under Xvfb.");
+  process.exit(0);
+}
+const dist = new URL("../../../packages/browser/dist/", import.meta.url);
+if (!existsSync(new URL("agent-cursor.js", dist))) {
+  console.error("Build the workspace first: pnpm build");
+  process.exit(1);
+}
+const { AgentCursor, presenceCursorOptions } = await import(new URL("agent-cursor.js", dist).href);
+const { paletteOf } = await import(new URL("presence.js", dist).href);
+const { findXvfb, startVirtualDisplay } = await import(new URL("virtual-display.js", dist).href);
 
 const require = createRequire(new URL("../../../packages/browser/package.json", import.meta.url));
 const { chromium } = require("patchright-core");
@@ -46,20 +57,37 @@ const server = createServer((req, res) => {
   res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(fixture);
 });
 let browser;
+// On a signal, close Chrome, the server and the display before exiting, so no Xvfb or cookie
+// folder is left behind. patchright's own handlers are off (below): they exit before the finally.
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  process.once(signal, async () => {
+    await browser?.close().catch(() => {});
+    server.close();
+    display.stop();
+    process.exit(130);
+  });
+}
 try {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const origin = `http://127.0.0.1:${server.address().port}`;
-  browser = await chromium.launch({
-    channel: "chrome",
-    headless: false,
-    env: { ...process.env, DISPLAY: display.display, XAUTHORITY: display.xauthority },
-    args: [
-      "--ozone-platform=x11",
-      "--disable-background-networking",
-      "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
-    ],
-  });
+  browser = await chromium
+    .launch({
+      channel: "chrome",
+      headless: false,
+      handleSIGINT: false,
+      handleSIGTERM: false,
+      handleSIGHUP: false,
+      env: { ...process.env, DISPLAY: display.display, XAUTHORITY: display.xauthority },
+      args: [
+        "--ozone-platform=x11",
+        "--disable-background-networking",
+        "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+      ],
+    })
+    .catch((error) => {
+      throw new Error(`Google Chrome did not start; the capture needs it installed. ${error.message}`);
+    });
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1, reducedMotion: "reduce", colorScheme: "light" });
   await page.route("**/*", (route) =>
     new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
