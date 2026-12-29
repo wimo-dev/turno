@@ -5,7 +5,7 @@ import { describeShape, applyShape, switchRefusal, writeLaunchRecord, readLaunch
 import { networkEngineClash } from "../src/network.js";
 import { resolveDefaults } from "../src/defaults.js";
 import { effectiveSettings, proxyInUse } from "../src/effective.js";
-import { chooseExit, exitRecordProblems, readExits, writeExit } from "../src/exits.js";
+import { chooseExit, exitRecordProblems, launchKindOf, readExits, writeExit } from "../src/exits.js";
 import { exitsCommand } from "../src/cli/exits.js";
 import { ctx, fakeIo, real } from "./cli/helpers.js";
 import { show } from "../src/cli/identity.js";
@@ -258,7 +258,9 @@ describe("a setting cannot lock an identity", () => {
       const shown = fakeIo(box.env);
       show(ctx(api), "legacy", [], shown);
       expect(shown.lines.join("\n")).toMatch(/does not go with engine "webkit"/);
-      // An empty identity has nothing to warn about: the warning is the legacy file's.
+      // An edit of the legacy file is refused before it is written, and says why; that is what
+      // stops a second broken state from being saved. An empty identity has no such clash.
+      expect(patchProblems(legacy, { timezone: "UTC" }, box.env).join()).toMatch(/engine "webkit"/);
       expect(patchProblems(undefined, { timezone: "UTC" }, box.env).join()).toEqual("");
       // The undo always works, and after it the identity no longer clashes.
       const off = writeIdentitySettings("legacy", { proxy: null }, box.env);
@@ -292,6 +294,27 @@ describe("a setting cannot lock an identity", () => {
       // ...and removing the shape, the one thing that fixes it, is not.
       expect(writeIdentitySettings("undo", { shape: null }, box.env).shape).toBeUndefined();
       expect(() => writeIdentitySettings("undo", { timezone: "UTC" }, box.env)).not.toThrow();
+    } finally {
+      box.cleanup();
+    }
+  });
+});
+
+describe("a Camoufox identity rotates its exit like Chrome", () => {
+  it("a server keeps its exit and a `do` launch takes the next", () => {
+    // How the host names a launch: the relay (`turno-browser do`) instead of an agent's server.
+    expect(launchKindOf("turno-browser-connect")).toBe("relay");
+    expect(launchKindOf("claude-ai")).toBe("server");
+    // The rotation those kinds drive: a server keeps the exit, a relay takes the next.
+    const box = sandbox();
+    try {
+      writeExit("office", { server: "http://192.0.2.10:8080" }, box.env);
+      writeExit("peer", { server: "http://192.0.2.11:8080" }, box.env);
+      const egress = { rotation: "round-robin" as const, rows: ["office", "peer"] };
+      const first = chooseExit("fox", egress, readExits(box.env), box.env, 1);
+      const kept = chooseExit("fox", egress, readExits(box.env), box.env, 2, false);
+      const next = chooseExit("fox", egress, readExits(box.env), box.env, 3);
+      expect([first.row, kept.row, next.row]).toEqual(["office", "office", "peer"]);
     } finally {
       box.cleanup();
     }

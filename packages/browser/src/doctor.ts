@@ -881,7 +881,11 @@ function identityChecks(
       settings?.attach !== undefined ? "attach" : String(settings?.engine ?? "chrome"),
       settings ?? {},
     );
-    if (clash) add({ level: "warn", text: `${clash}. The browser will not start until it is removed` });
+    if (clash)
+      add({
+        level: "warn",
+        text: `a setting does not go with this identity's engine: ${clash}. The browser will not start until it is removed`,
+      });
     // The opt-ins that decide where a launch goes and how it looks, listed as show lists them.
     if (settings?.egress)
       add({

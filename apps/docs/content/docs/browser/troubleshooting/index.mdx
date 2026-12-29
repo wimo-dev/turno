@@ -23,6 +23,7 @@ With turno installed, `turno browser doctor` runs the same checks. It exits with
 | Finding | What doctor prints | Level |
 | --- | --- | --- |
 | [Identity path permissions need attention](/docs/browser/troubleshooting/profile-permissions) | `profile permissions: <path>: <reason>` | warning |
+| [A setting this identity's engine cannot run](/docs/browser/troubleshooting/engine-cannot-run-a-setting) | `a setting does not go with this identity's engine: <clash>. The browser will not start until it is removed` | warning |
 | [A headed Chrome cannot open in an SSH session](/docs/browser/troubleshooting/ssh-session) | `this is an SSH session: a headed Chrome opens only in the signed-in desktop session (where mcpd runs)` | warning |
 | [There is no display for a headed Chrome](/docs/browser/troubleshooting/no-display) | `no display: a headed Chrome cannot open here` | warning |
 | [The virtual display is on, and Xvfb is not installed](/docs/browser/troubleshooting/virtual-display-no-xvfb) | `TURNO_BROWSER_VIRTUAL_DISPLAY is on, and Xvfb is not installed: a server that is not headless does not start` | failure |

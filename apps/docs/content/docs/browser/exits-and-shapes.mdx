@@ -60,7 +60,8 @@ own terminal: it decides how a site sees the identity). Edit the file and the ne
 shape.
 
 - `userAgent`: `"coherent"`, `"off"`, `"auto"`, or `{ "custom": "Mozilla/5.0 …" }`.
-- `engine`: `"chrome"`; the profile cannot pick Camoufox, which keeps its own profile.
+- `engine`: `"chrome"`; the profile cannot pick Camoufox, which keeps its own profile. A shape on
+  WebKit or Camoufox is refused at launch and names the engine.
 - `extraArgs`: extra Chrome switches. A proxy switch or a user-data-dir switch is refused, since the
   exit comes from `egress` and the profile folder from the identity.
 

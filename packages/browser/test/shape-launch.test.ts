@@ -44,10 +44,13 @@ describe("applyShape", () => {
 describe("shape profiles", () => {
   it("reads a profile from the shapes folder and says what is wrong with a bad one", () => {
     const box = sandbox();
-    box.write(".local/share/turno/browser/shapes/bench.json", JSON.stringify({ name: "bench", window: "headless" }));
-    expect(readShapeProfile({ profile: "bench.json" }, box.env)?.name).toBe("bench");
-    expect(() => readShapeProfile({ profile: "missing.json" }, box.env)).toThrow(/does not exist/);
-    box.cleanup();
+    try {
+      box.write(".local/share/turno/browser/shapes/bench.json", JSON.stringify({ name: "bench", window: "headless" }));
+      expect(readShapeProfile({ profile: "bench.json" }, box.env)?.name).toBe("bench");
+      expect(() => readShapeProfile({ profile: "missing.json" }, box.env)).toThrow(/does not exist/);
+    } finally {
+      box.cleanup();
+    }
   });
 
   it("checks the profile keys and values", () => {

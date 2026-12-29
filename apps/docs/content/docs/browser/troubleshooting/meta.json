@@ -5,6 +5,7 @@
   "pages": [
     "index",
     "profile-permissions",
+    "engine-cannot-run-a-setting",
     "ssh-session",
     "no-display",
     "virtual-display-no-xvfb",
