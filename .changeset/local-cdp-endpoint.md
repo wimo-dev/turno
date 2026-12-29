@@ -1,5 +1,0 @@
----
-"turno-browser": minor
----
-
-Experimental, and off unless `TURNO_BROWSER_EXPERIMENTAL_CDP=1` is set: `turno-browser cdp <identity> -- <program>` runs the program with a DevTools endpoint for one managed Chrome identity, served on 127.0.0.1 behind a token, for one program at a time. The program gets the address in `TURNO_CDP_URL` (WebSocket) and `TURNO_CDP_HTTP`. You approve it in your own terminal, at the prompt or with `--yes`. `turno-browser set <identity> --cdp allow` records consent instead, which lets programs and agents open the endpoint without a prompt until the identity has more vault sites or passkeys than when you consented, or gains its first policy; `--cdp ask` asks each time again, and `--cdp off` refuses new endpoints. Identities in attach mode or on another engine are refused. The endpoint closes when the program exits, after 15 minutes with no program connected (`--idle`), when Chrome closes, or with `turno-browser cdp <identity> --close`, and a program still running is then sent a termination signal.
