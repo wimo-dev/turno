@@ -66,7 +66,7 @@ The side panel in the agent's own window: the step it runs now, the ones before 
 card when it waits for you.
 </td>
 <td valign="top">
-<img src="https://turno.wimo.dev/browser-teach-review.png" alt="The side panel's review of a taught sign-in: the Username field (13 characters typed, asked at each run with that value as default), the Password field marked as never kept, and a click on Login, each with a name to edit and a button to remove it, then Save flow and Discard" width="300">
+<img src="https://turno.wimo.dev/browser-teach-review.png" alt="The side panel's review of a taught sign-in, with three choices for keeping the Username value side by side and Save flow and Discard below the steps" width="300">
 <br>
 Teach mode's review: what you typed shows only as its length, and the password is never kept.
 </td>

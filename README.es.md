@@ -66,7 +66,7 @@ El panel lateral en la ventana del agente: el paso que corre ahora, los anterior
 ámbar cuando te espera.
 </td>
 <td valign="top">
-<img src="https://turno.wimo.dev/browser-teach-review.png" alt="La revisión de un inicio de sesión enseñado en el panel lateral: el campo Username (13 caracteres escritos, que se piden en cada corrida con ese valor por defecto), el campo Password marcado como nunca guardado y un clic en Login, cada uno con un nombre para editar y un botón para quitarlo, y luego Save flow y Discard" width="300">
+<img src="https://turno.wimo.dev/browser-teach-review.png" alt="La revisión de un inicio de sesión enseñado en el panel lateral, con tres opciones lado a lado para guardar el valor de Username y, debajo de los pasos, Save flow y Discard" width="300">
 <br>
 La revisión del modo enseñar: lo que escribiste solo aparece como su largo, y la contraseña nunca
 se guarda.
