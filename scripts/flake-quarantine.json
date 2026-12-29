@@ -26,5 +26,12 @@
     "tracking": "https://github.com/wimo-dev/turno-browser/issues/1025",
     "pr": null,
     "added": "2026-12-28"
+  },
+  {
+    "file": "packages/browser/test/cdp-identity-chrome.test.ts",
+    "name": "the identity CDP endpoint > bounds the pin wait and preserves the pinned first request on a sandboxed Chrome",
+    "tracking": "https://github.com/wimo-dev/turno-browser/issues/665",
+    "pr": null,
+    "added": "2026-12-29"
   }
 ]
