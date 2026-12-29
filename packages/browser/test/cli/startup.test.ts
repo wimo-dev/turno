@@ -90,6 +90,6 @@ describe.skipIf(!READY)("what the turno-browser program loads", () => {
     const r = run(["--version"]);
     expect(r.code).toBe(0);
     expect(r.out).toMatch(/^turno-browser \d+\.\d+\.\d+/);
-    expect(r.modules).toEqual(["cli/main.js", "compile-cache.js", "ids.js", "runtime-stats.js"]);
+    expect(r.modules).toEqual(["arg-separator.js", "cli/main.js", "compile-cache.js", "ids.js", "runtime-stats.js"]);
   });
 });
