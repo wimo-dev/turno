@@ -8,6 +8,22 @@ name: short bench
 # limits and writes the summary.
 on:
   pull_request:
+    paths:
+      - ".gitattributes"
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "pnpm-lock.yaml"
+      - "tsconfig.base.json"
+      - "apps/*/package.json"
+      - "packages/*/package.json"
+      - "packages/*/tsconfig.build.json"
+      - "packages/*/src/**"
+      - "packages/browser/extension/**"
+      - "bench/browser/eval.mjs"
+      - "bench/browser/secrets.mjs"
+      - "bench/browser/gate.mjs"
+      - "bench/browser/lib/**"
+      - ".github/workflows/short-bench.yml"
   # The job's condition skips a merge group (no head_ref): it builds nothing and asks npm for
   # nothing there.
   merge_group:

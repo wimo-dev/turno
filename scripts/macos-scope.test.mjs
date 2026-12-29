@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -148,56 +148,60 @@ test("macos scope: the command reads NUL-separated paths and prints the reason, 
   assert.equal(status(join(dir, "lines")), 1);
 });
 
-// The whole hand-off, pinned: the scope job's header with its output, the step that turns the
-// diff and the label into run=true, and check-macos's condition (it runs when the scope job did
-// not succeed, so the scope job must not be allowed to fail as a success).
-const SCOPE_HEADER = `  macos-scope:
-    name: macos scope
-    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group')
-    runs-on: \${{ vars.LINUX_RUNNER_ROUTE == 'self-hosted' && github.repository == 'wimo-dev/turno-browser' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-linux-self-hosted' || 'ubuntu-latest' }}
-    permissions:
-      contents: read # check out the code and diff it against the base
-    outputs:
-      run: \${{ steps.scope.outputs.run }}
-    steps:
-`;
-const SCOPE_STEP = `      - name: Does the change need macOS
-        id: scope
-        # bash -eo pipefail whatever the defaults say, so a failing command stops the job.
-        shell: bash
-        env:
-          BASE: \${{ github.event.pull_request.base.sha }}
-          QUEUED_ON: \${{ github.event.merge_group.base_ref }}
-          LABELED: \${{ contains(github.event.pull_request.labels.*.name, 'macos') }}
-        run: |
-          # A merge group compares with main's tip, fetched now (see macos-scope); no tip, no base.
-          if [ -n "$QUEUED_ON" ]; then BASE=$(git fetch --no-tags --depth=1 origin "$QUEUED_ON" && git rev-parse FETCH_HEAD) || BASE=""; fi
-          # Fails closed: without a base to compare with, the check runs.
-          if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; echo "macOS check runs: no base."; exit 0; fi
-          git fetch --no-tags --depth=1 origin "$BASE"
-          # Written to a file first so that a failing diff stops the job, and the check then runs.
-          git diff -z --no-renames --name-only "$BASE" HEAD > "$RUNNER_TEMP/changed"
-          why=""
-          if [ "$LABELED" = "true" ]; then why="the macos label"; fi
-          # Fails closed as well: a list the script cannot read stops the job.
-          if [ -z "$why" ]; then why=$(node scripts/macos-scope.mjs "$RUNNER_TEMP/changed"); fi
-          if [ -n "$why" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "macOS check runs: $why."
-          else
-            echo "macOS check skipped: nothing in this change behaves differently on macOS."
-          fi
-
-`;
-const CHECK_IF =
-  "    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && !cancelled() && (needs.macos-scope.result != 'success' || needs.macos-scope.outputs.run == 'true') && !(github.head_ref == 'changeset-release/main' && github.event.pull_request.head.repo.full_name == github.repository) }}\n";
-
-test("macos scope: ci.yml's scope job, its step and check-macos's condition are as pinned", () => {
+test("ci.yml: build scopes both platform checks and runs them when the base is missing", (t) => {
   const yml = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
-  for (const part of [SCOPE_HEADER, SCOPE_STEP, CHECK_IF]) assert.equal(yml.split(part).length, 2, part);
-  // The job ends where the next one starts: the next line indented two spaces, not a comment.
-  const start = yml.indexOf(SCOPE_HEADER);
-  const job = yml.slice(start, start + 2 + yml.slice(start + 1).search(/\n {2}[^\s#]/));
-  assert.ok(job.includes(SCOPE_STEP));
-  assert.doesNotMatch(job, /continue-on-error/);
+  const build = yml.split("\n  build:\n")[1].split("\n  browser:\n")[0];
+  const scope = build.split("      - name: Scope the platform checks\n")[1].split("\n      - ")[0];
+  assert.match(build, /macos: \$\{\{ steps\.scope\.outputs\.macos \}\}/);
+  assert.match(build, /turno_input: \$\{\{ steps\.scope\.outputs\.turno_input \}\}/);
+  assert.match(yml, /\n {2}macos-scope:\n {4}name: macos scope\n {4}if: github.event_name == 'merge_group'/);
+  assert.doesNotMatch(scope, /continue-on-error/);
+  const command = scope.split("\n        run: &platform-scope |\n")[1];
+  const dir = mkdtempSync(join(tmpdir(), "platform-scope-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const fixture = join(dir, "fixture");
+  const output = join(dir, "output");
+  const check = (paths, expected, env = {}) => {
+    writeFileSync(fixture, paths.map((path) => `${path}\0`).join(""));
+    writeFileSync(output, "");
+    execFileSync(
+      "bash",
+      [
+        "-eo",
+        "pipefail",
+        "-c",
+        `git() {
+        case "$1" in
+          fetch) [ "$BASE" != unreadable ];;
+          rev-parse) printf 'base';;
+          diff) cat "$FIXTURE";;
+          *) return 1;;
+        esac
+      }
+      ${command}`,
+      ],
+      {
+        cwd: root,
+        env: {
+          ...process.env,
+          BASE: "base",
+          QUEUED_ON: "",
+          LABELED: "false",
+          FIXTURE: fixture,
+          RUNNER_TEMP: dir,
+          GITHUB_OUTPUT: output,
+          ...env,
+        },
+      },
+    );
+    assert.equal(readFileSync(output, "utf8"), expected);
+  };
+  check(["apps/docs/content/page.mdx"], "macos=false\nturno_input=false\n");
+  check(["packages/browser/src/action-wait.ts"], "turno_input=false\n");
+  check(["native/turno-input/src/main.rs"], "macos=false\n");
+  check(["scripts/allowed-licenses.mjs"], "macos=false\n");
+  check([".github/workflows/ci.yml"], "");
+  check(["README.md"], "turno_input=false\n", { LABELED: "true" });
+  check(["README.md"], "", { BASE: "unreadable" });
+  check(["README.md"], "macos=false\nturno_input=false\n", { BASE: "", QUEUED_ON: "refs/heads/main" });
 });

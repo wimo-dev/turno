@@ -42,7 +42,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The Linux jobs below (macos scope, browser, check, turno-input, pull request rules) run where
+  # The routed Linux jobs (browser, turno-input, pull request rules) run where
   # the repository variable LINUX_RUNNER_ROUTE sends them, read when the run is created (whether a
   # rerun reads it again is to confirm): the self-hosted Linux runner (label
   # turno-linux-self-hosted) when it is self-hosted (GitHub's == ignores case, so Self-Hosted too)
@@ -53,17 +53,18 @@ jobs:
   # scripts/linux-runner.test.mjs pins it. harden-runner's egress policy is not enforced on a
   # self-hosted runner: there the host's firewall blocks egress.
 
-  # The required check, with pull request rules: install, build and type check, about 2 minutes.
-  # Always on the hosted Linux runner, never the route above, so a stopped self-hosted box never holds a
-  # merge. The release reads it on the push of the version commit (scripts/ci-green.mjs). The other
-  # jobs still run but are not required.
+  # The required build check always uses a hosted runner. It also scopes the platform checks
+  # on pull requests so they need no separate scope runner there.
   build:
     name: build
     if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: read # check out the code
+      contents: read # check out the code and diff it against the base
+    outputs:
+      macos: ${{ steps.scope.outputs.macos }}
+      turno_input: ${{ steps.scope.outputs.turno_input }}
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
@@ -71,6 +72,40 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Scope the platform checks
+        id: scope
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env: &platform-scope-env
+          BASE: ${{ github.event.pull_request.base.sha }}
+          QUEUED_ON: ${{ github.event.merge_group.base_ref }}
+          LABELED: ${{ contains(github.event.pull_request.labels.*.name, 'macos') }}
+        run: &platform-scope |
+          if [ -n "$QUEUED_ON" ]; then BASE=$(git fetch --no-tags --depth=1 origin "$QUEUED_ON" && git rev-parse FETCH_HEAD) || BASE=""; fi
+          changed="$RUNNER_TEMP/platform-changes"
+          # Leave the outputs empty if the base cannot be read, so both checks run.
+          if [ -z "$BASE" ] || ! git fetch --no-tags --depth=1 origin "$BASE" ||
+            ! git diff -z --no-renames --name-only "$BASE" HEAD > "$changed"; then
+            echo "The base could not be read: both platform checks run."
+            exit 0
+          fi
+          why=""
+          if [ "$LABELED" = "true" ]; then why="the macos label"; fi
+          if [ -z "$why" ]; then why=$(node scripts/macos-scope.mjs "$changed"); fi
+          if [ -n "$why" ]; then
+            echo "macOS check runs: $why."
+          else
+            echo "macos=false" >> "$GITHUB_OUTPUT"
+          fi
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              native/*|.github/workflows/ci.yml|scripts/crate-licenses.mjs|scripts/allowed-licenses.mjs)
+                echo "turno-input check runs: helper inputs changed."
+                exit 0
+                ;;
+            esac
+          done < "$changed"
+          echo "turno_input=false" >> "$GITHUB_OUTPUT"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -80,26 +115,17 @@ jobs:
       - run: pnpm build
       - run: pnpm typecheck
 
-  # macOS runners are few, so a pull request runs the macOS check only when it changes a path that
-  # behaves differently there (the list, with a reason for each, is scripts/macos-scope.mjs), or
-  # when it carries the `macos` label (read at the next push: adding a label does not start a
-  # run). Otherwise the check is skipped. The check is not required: the ruleset does not list it,
-  # so a red macOS check does not stop a merge; the release smoke also runs on macOS
-  # (release.yml). The version pull request, main once a night and a run by hand check
-  # every Node line on macOS instead (the macos job).
-  # A merge group is scoped the same way, but against main's tip (merge_group.base_ref, fetched),
-  # not merge_group.base_sha: when groups queue one after another, a group's base_sha is the head of
-  # the group before it, so a diff against it would see only this group's pull request while its
-  # tree also carries the earlier groups' code. A main that moved since can only add to the diff.
-  # A merge group has no labels, so the `macos` label is not read there.
+  # A merge group still gets a scope job. Its diff uses the current tip of the base branch
+  # because merge_group.base_sha can already include changes from earlier groups in the queue.
   macos-scope:
     name: macos scope
-    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group')
-    runs-on: ${{ vars.LINUX_RUNNER_ROUTE == 'self-hosted' && github.repository == 'wimo-dev/turno-browser' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-linux-self-hosted' || 'ubuntu-latest' }}
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
     permissions:
       contents: read # check out the code and diff it against the base
     outputs:
-      run: ${{ steps.scope.outputs.run }}
+      macos: ${{ steps.scope.outputs.macos }}
+      turno_input: ${{ steps.scope.outputs.turno_input }}
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
@@ -107,32 +133,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Does the change need macOS
+      - name: Scope the platform checks
         id: scope
-        # bash -eo pipefail whatever the defaults say, so a failing command stops the job.
         shell: bash
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          QUEUED_ON: ${{ github.event.merge_group.base_ref }}
-          LABELED: ${{ contains(github.event.pull_request.labels.*.name, 'macos') }}
-        run: |
-          # A merge group compares with main's tip, fetched now (see macos-scope); no tip, no base.
-          if [ -n "$QUEUED_ON" ]; then BASE=$(git fetch --no-tags --depth=1 origin "$QUEUED_ON" && git rev-parse FETCH_HEAD) || BASE=""; fi
-          # Fails closed: without a base to compare with, the check runs.
-          if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; echo "macOS check runs: no base."; exit 0; fi
-          git fetch --no-tags --depth=1 origin "$BASE"
-          # Written to a file first so that a failing diff stops the job, and the check then runs.
-          git diff -z --no-renames --name-only "$BASE" HEAD > "$RUNNER_TEMP/changed"
-          why=""
-          if [ "$LABELED" = "true" ]; then why="the macos label"; fi
-          # Fails closed as well: a list the script cannot read stops the job.
-          if [ -z "$why" ]; then why=$(node scripts/macos-scope.mjs "$RUNNER_TEMP/changed"); fi
-          if [ -n "$why" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "macOS check runs: $why."
-          else
-            echo "macOS check skipped: nothing in this change behaves differently on macOS."
-          fi
+        env: *platform-scope-env
+        run: *platform-scope
 
   # The browser suite is most of the time a check takes, so it runs in parts that take about as
   # long (packages/browser/test/helpers/shard-sequencer.ts), each on a runner of its own. A pull
@@ -246,39 +251,12 @@ jobs:
           node scripts/no-em-dash.mjs
           node scripts/changeset-names.mjs
 
-  # One check per Linux Node line of a pull request: each passes only when every part of the
-  # browser job succeeded (that job also runs the rest of the check on each Linux Node line). Not
-  # required any more (build and pull request rules are), so they report and hold nothing.
-  check:
-    name: check (ubuntu-latest, node ${{ matrix.node }})
-    needs: browser
-    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && !cancelled() }}
-    strategy:
-      # Each required name reports on its own, never cancelled by another's failure.
-      fail-fast: false
-      matrix:
-        node: [22, 24, 26]
-    runs-on: ${{ vars.LINUX_RUNNER_ROUTE == 'self-hosted' && github.repository == 'wimo-dev/turno-browser' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-linux-self-hosted' || 'ubuntu-latest' }}
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - name: Every part of the browser job succeeded
-        env:
-          RESULT: ${{ needs.browser.result }}
-        run: |
-          echo "browser: $RESULT"
-          [ "$RESULT" = success ]
-
-  # The pull request's macOS check, on the steps above with the whole browser suite, when
-  # macos-scope asks for it, but not on the version pull request, which runs the macos job
-  # instead. Its name is not one of the matrix's, so every job of a run has a name of its own, and
-  # says macos-latest on either runner. The runner, what keeps a fork off the Mac, and when the
-  # runner may be registered: docs/RELEASING.md, "The self-hosted Mac (MACOS_RUNNER)".
+  # The scoped macOS check uses the whole browser suite for a matching path or the macos label.
+  # The version pull request runs the full macos matrix instead.
   check-macos:
     name: check (macos-latest, node 24, scoped)
-    needs: macos-scope
-    # Fails closed: when the scope job did not succeed, the check runs.
-    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && !cancelled() && (needs.macos-scope.result != 'success' || needs.macos-scope.outputs.run == 'true') && !(github.head_ref == 'changeset-release/main' && github.event.pull_request.head.repo.full_name == github.repository) }}
+    needs: [build, macos-scope]
+    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && !cancelled() && needs.build.outputs.macos != 'false' && needs.macos-scope.outputs.macos != 'false' && !(github.head_ref == 'changeset-release/main' && github.event.pull_request.head.repo.full_name == github.repository) }}
     # Move back to Apple silicon in #1018, checked in the nightly.
     runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.macos_runner || vars.MACOS_RUNNER) == 'air' && (contains(fromJSON('["push","merge_group","schedule","workflow_dispatch"]'), github.event_name) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-macos-air' || 'macos-15-intel' }}
     # One macOS check per pull request: a new push cancels the one of the push before it, queued or
@@ -487,18 +465,17 @@ jobs:
           cmd /c "turno-browser remove smoke --yes"
           if ($LASTEXITCODE) { exit 1 }
 
-  # turno-input, the native input helper: its tests, then the X11 backend on an Xvfb display of
-  # its own. A pull request or a merge group runs it only when it changes native/, this workflow
-  # or the crate license scripts, compared with the base as in macos-scope; otherwise the steps are skipped, which
-  # counts as passing. Pushes to main and the nightly always run it. It has no macOS backend.
+  # Pull requests start the helper job only when its inputs change. A merge group still starts
+  # it and scopes its test steps. Pushes to main and the nightly always run the tests.
   turno-input:
     name: turno-input (linux)
-    if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    needs: [build, macos-scope]
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'pull_request' && needs.build.outputs.turno_input != 'false')) }}
     # The self-hosted Linux runner has xvfb-run, so the Xvfb step's sudo apt-get runs only on GitHub's.
     runs-on: ${{ vars.LINUX_RUNNER_ROUTE == 'self-hosted' && github.repository == 'wimo-dev/turno-browser' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-linux-self-hosted' || 'ubuntu-latest' }}
     timeout-minutes: 20
     permissions:
-      contents: read # check out the code and diff it against the base
+      contents: read # check out the code
     defaults:
       run:
         working-directory: native/turno-input
@@ -509,55 +486,32 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Does the change touch the helper
-        id: scope
-        working-directory: .
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          QUEUED_ON: ${{ github.event.merge_group.base_ref }}
-          EVENT: ${{ github.event_name }}
-        run: |
-          if [ "$EVENT" = "push" ] || [ "$EVENT" = "schedule" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          # A merge group compares with main's tip, fetched now (see macos-scope); no tip, no base.
-          if [ -n "$QUEUED_ON" ]; then BASE=$(git fetch --no-tags --depth=1 origin "$QUEUED_ON" && git rev-parse FETCH_HEAD) || BASE=""; fi
-          # Fails closed: a base that cannot be read runs the job.
-          if [ -z "$BASE" ] || ! git fetch --no-tags --depth=1 origin "$BASE" ||
-            ! changed=$(git diff --no-renames --name-only "$BASE" HEAD); then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "The base could not be read: the helper is checked."
-            exit 0
-          fi
-          if echo "$changed" | grep -qE '^(native/|\.github/workflows/ci\.yml$|scripts/(crate|allowed)-licenses\.mjs$)'; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Skipped: nothing under native/ changes."
-          fi
       # The toolchain is the one rust-toolchain.toml pins, installed by the runner's rustup.
       - name: Rust toolchain
-        if: steps.scope.outputs.run == 'true'
+        if: github.event_name != 'merge_group' || needs.macos-scope.outputs.turno_input != 'false'
         run: |
           channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
           rustup toolchain install "$channel" --profile minimal --component rustfmt,clippy,rust-src
       - name: Xvfb
-        if: steps.scope.outputs.run == 'true'
+        if: github.event_name != 'merge_group' || needs.macos-scope.outputs.turno_input != 'false'
         run: command -v xvfb-run || { sudo apt-get update && sudo apt-get install -y xvfb; }
       - run: cargo fmt --check
-        if: steps.scope.outputs.run == 'true'
+        if: github.event_name != 'merge_group' || needs.macos-scope.outputs.turno_input != 'false'
       - run: cargo clippy --locked --all-targets -- -D warnings
-        if: steps.scope.outputs.run == 'true'
+        if: github.event_name != 'merge_group' || needs.macos-scope.outputs.turno_input != 'false'
       - run: cargo test --locked
-        if: steps.scope.outputs.run == 'true'
+        if: github.event_name != 'merge_group' || needs.macos-scope.outputs.turno_input != 'false'
       # The license query reads every target's crates and fetches nothing (--frozen), and the build
       # above fetched only this platform's: fetch them all first.
       - name: Fetch the crates of every target
-        if: steps.scope.outputs.run == 'true'
+        if: github.event_name != 'merge_group' || needs.macos-scope.outputs.turno_input != 'false'
         run: cargo fetch --locked
       # The THIRD_PARTY_LICENSES.txt a release would carry: every linked crate allowed, with its texts.
       - name: Crate licenses
-        if: steps.scope.outputs.run == 'true'
+        if: github.event_name != 'merge_group' || needs.macos-scope.outputs.turno_input != 'false'
         run: node ../../scripts/crate-licenses.mjs --out "$RUNNER_TEMP/THIRD_PARTY_LICENSES.txt"
       - name: X11 backend on Xvfb
-        if: steps.scope.outputs.run == 'true'
+        if: github.event_name != 'merge_group' || needs.macos-scope.outputs.turno_input != 'false'
         env:
           TURNO_INPUT_XVFB: "1"
         run: xvfb-run -a -s "-screen 0 1280x800x24" cargo test --locked --test xvfb -- --ignored
@@ -599,15 +553,11 @@ jobs:
           fail-on-severity: moderate
           deny-licenses: GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, SSPL-1.0
 
-  # One job that says every job this run needed passed, rather than a list of job names (GitHub
-  # expands the matrices); no gate reads it any more, but a red one says the run failed where. Its needs are every job a
-  # push runs; scripts/ci-green.test.mjs fails when a job is missing. On a push each one must
-  # succeed; on a pull request or a merge group a job or line left out there may be skipped. The
-  # nightly and a run by hand run only the macos job, which macos passed answers for, and the
-  # windows job, which is in beta and which nothing reads.
+  # Report the browser shards and helper together. The build output is the proof that a skipped
+  # helper was out of scope. The scoped macOS check and pull request rules report separately.
   ci-passed:
     name: ci passed
-    needs: [browser, turno-input]
+    needs: [build, browser, turno-input]
     if: ${{ always() && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     # GitHub's runner: with always() it would wait on a stopped self-hosted runner after a cancel.
     runs-on: ubuntu-latest

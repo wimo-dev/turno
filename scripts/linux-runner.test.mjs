@@ -17,7 +17,7 @@ const ROUTE =
   "((github.event_name == 'push' && github.ref == 'refs/heads/main') || " +
   "(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && " +
   "github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-linux-self-hosted' || 'ubuntu-latest'";
-const ROUTED = ["macos-scope", "browser", "check", "turno-input", "pull-request"];
+const ROUTED = ["browser", "turno-input", "pull-request"];
 const want = (id) =>
   id === "browser" ? `\${{ matrix.os == 'ubuntu-latest' && (${ROUTE}) || matrix.os }}` : `\${{ ${ROUTE} }}`;
 
@@ -101,7 +101,7 @@ const run = ({
 test("route: every Linux job carries the same expression, and no choose job is left", () => {
   for (const id of ROUTED) assert.equal(runsOn(id), want(id), id);
   // The gate reads the browser job's result, so it waits for it.
-  assert.match(block("check"), /\n {4}needs: browser\n/);
+  assert.match(block("ci-passed"), /\n {4}needs: \[.*\bbrowser\b.*\]\n/);
   assert.ok(!ids.includes("choose"));
   assert.doesNotMatch(yml, /needs\.choose|needs: choose|needs: \[[^\]]*\bchoose\b/);
   // matrix.os stays ubuntu-latest, so the browser job's name does not change with the runner.
@@ -111,14 +111,25 @@ test("route: every Linux job carries the same expression, and no choose job is l
 
 test("route: build, ci passed, the macOS jobs and Windows stay on the hosted runners", () => {
   // build is required: a stopped self-hosted box must never hold a merge.
-  for (const id of ["build", "ci-passed", "macos-commit", "macos-passed"]) assert.equal(runsOn(id), HOSTED, id);
+  for (const id of ["build", "ci-passed", "macos-scope", "macos-commit", "macos-passed"])
+    assert.equal(runsOn(id), HOSTED, id);
   assert.equal(runsOn("windows"), "windows-latest");
   for (const id of ["check-macos", "macos"]) {
     assert.match(runsOn(id), /'macos-15-intel' \}\}$/, id);
     assert.doesNotMatch(runsOn(id), new RegExp(LABEL), id);
   }
   // Every job is one or the other: a new job has to be placed here.
-  const placed = [...ROUTED, "build", "ci-passed", "macos-commit", "macos-passed", "windows", "check-macos", "macos"];
+  const placed = [
+    ...ROUTED,
+    "build",
+    "ci-passed",
+    "macos-scope",
+    "macos-commit",
+    "macos-passed",
+    "windows",
+    "check-macos",
+    "macos",
+  ];
   assert.deepEqual([...ids].sort(), placed.sort());
   assert.equal(yml.split(LABEL).length - 1, ROUTED.length + 1, "the label only in the routed jobs and the comment");
 });
@@ -148,7 +159,7 @@ test("route: the expression sends only this repository's push to main and own pu
     ["route self-hosted with a space", { route: "self-hosted " }, HOSTED],
   ];
   for (const [what, fields, runner] of cases) {
-    for (const id of ["check", "browser"])
+    for (const id of ["turno-input", "browser"])
       assert.equal(evaluate(want(id).slice(4, -3), run(fields)), runner, `${id}: ${what}`);
   }
   assert.equal(evaluate(want("browser").slice(4, -3), run({ os: "macos-latest" })), "macos-latest");
@@ -156,12 +167,6 @@ test("route: the expression sends only this repository's push to main and own pu
 
 test("route: the required checks keep their names", () => {
   const names = [...yml.matchAll(/^ {4}name: (.*)$/gm)].map((m) => m[1]);
-  for (const name of [
-    "build",
-    "check (ubuntu-latest, node ${{ matrix.node }})",
-    "turno-input (linux)",
-    "pull request rules",
-  ])
-    assert.ok(names.includes(name), name);
-  assert.match(block("check"), /\n {8}node: \[22, 24, 26\]\n/);
+  for (const name of ["build", "pull request rules", "ci passed"]) assert.ok(names.includes(name), name);
+  assert.ok(!ids.includes("check"));
 });

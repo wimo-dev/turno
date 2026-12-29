@@ -6,7 +6,7 @@ name: docs
 on:
   push:
     branches: [main]
-    paths: &paths
+    paths:
       - "apps/docs/**"
       - "apps/cli-site/**"
       - "docs/**"
@@ -16,7 +16,24 @@ on:
       - "pnpm-lock.yaml"
       - ".github/workflows/docs.yml"
   pull_request:
-    paths: *paths
+    paths:
+      - ".gitattributes"
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "pnpm-lock.yaml"
+      - "tsconfig.base.json"
+      - "apps/*/package.json"
+      - "packages/*/package.json"
+      - "packages/*/tsconfig.build.json"
+      - "packages/*/src/**"
+      - "apps/docs/**"
+      - "apps/cli-site/**"
+      - "docs/mcp.md"
+      - "docs/assets/turno-browser-social-preview.png"
+      - "docs/demo/setup.sh"
+      - "packages/fonts/fonts/**"
+      - "scripts/mcp-compatibility.mjs"
+      - ".github/workflows/docs.yml"
 
 permissions: {}
 
@@ -53,9 +70,9 @@ jobs:
           cli=true
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ -n "$BASE" ] &&
             git fetch --no-tags --depth=1 origin "$BASE" && changed=$(git diff --no-renames --name-only "$BASE" HEAD); then
-            inputs='docs/|packages/[^/]+/src/|packages/[^/]+/package\.json$|pnpm-lock\.yaml$|\.github/workflows/docs\.yml$'
-            echo "$changed" | grep -qE "^(apps/docs/|apps/cli-site/content/|scripts/mcp-compatibility\.mjs$|$inputs)" || docs=false
-            echo "$changed" | grep -qE "^(apps/cli-site/|apps/docs/content/|$inputs)" || cli=false
+            inputs='\.gitattributes$|package\.json$|pnpm-(lock|workspace)\.yaml$|tsconfig\.base\.json$|apps/[^/]+/package\.json$|packages/[^/]+/(src/|(package|tsconfig\.build)\.json$)|\.github/workflows/docs\.yml$'
+            echo "$changed" | grep -qE "^(apps/docs/|apps/cli-site/content/|docs/assets/turno-browser-social-preview\.png$|scripts/mcp-compatibility\.mjs$|$inputs)" || docs=false
+            echo "$changed" | grep -qE "^(apps/cli-site/|apps/docs/content/|docs/mcp\.md$|$inputs)" || cli=false
           fi
           echo "docs=$docs" >> "$GITHUB_OUTPUT"
           echo "cli=$cli" >> "$GITHUB_OUTPUT"

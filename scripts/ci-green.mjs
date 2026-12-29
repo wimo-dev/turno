@@ -2,9 +2,8 @@
  * Is ci green on this commit? Used three ways, so the list of what must pass lives only in ci.yml.
  *
  * `node scripts/ci-green.mjs needs`: the `ci passed` job of ci.yml. It reads its jobs' results
- * (`NEEDS`, the `needs` context as JSON) and fails unless each one passed. On a push every result
- * must be `success`, as on any event but a pull request or a merge group, which also accept
- * `skipped`, for the jobs a pull request or a merge group leaves out.
+ * (`NEEDS`, the `needs` context as JSON). Only the helper can be skipped, and only when build
+ * confirmed that it was out of scope on a pull request.
  *
  * `node scripts/ci-green.mjs release --wait <minutes> [--sha <commit>]`: release.yml, before the
  * npm approval. It finds the ci run of the push of the commit to main (`--sha`, the commit the
@@ -64,10 +63,15 @@ const POLL_MS = 120_000;
 
 /** Why the `ci passed` job fails, one line per job, or an empty list. */
 export function needsProblems(needs, event) {
-  const ok = event === "pull_request" || event === "merge_group" ? ["success", "skipped"] : ["success"];
   const jobs = Object.entries(needs);
   if (!jobs.length) return ["no job results to check"];
-  return jobs.filter(([, need]) => !ok.includes(need.result)).map(([id, need]) => `${id}: ${need.result}`);
+  const helperOutOfScope =
+    event === "pull_request" && needs.build?.result === "success" && needs.build.outputs?.turno_input === "false";
+  return jobs
+    .filter(
+      ([id, { result }]) => result !== "success" && !(id === "turno-input" && result === "skipped" && helperOutOfScope),
+    )
+    .map(([id, need]) => `${id}: ${need.result}`);
 }
 
 /** The `gh api` reader: JSON of one path, or of every page of it. */

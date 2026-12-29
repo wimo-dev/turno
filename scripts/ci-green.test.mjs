@@ -57,15 +57,30 @@ const run = (fields) => ({
   ...fields,
 });
 
-test("the ci passed job: every result a success on a push, skipped also allowed on a pull request", () => {
-  const needs = { check: { result: "success" }, windows: { result: "skipped" } };
-  assert.deepEqual(needsProblems(needs, "push"), ["windows: skipped"]);
+test("the ci passed job accepts only a helper skipped by the pull request scope", () => {
+  const needs = {
+    build: { result: "success", outputs: { turno_input: "false" } },
+    browser: { result: "success" },
+    "turno-input": { result: "skipped" },
+  };
   assert.deepEqual(needsProblems(needs, "pull_request"), []);
-  assert.deepEqual(needsProblems(needs, "merge_group"), []);
-  for (const result of ["failure", "cancelled"])
-    assert.deepEqual(needsProblems({ check: { result } }, "pull_request"), [`check: ${result}`]);
+  for (const event of ["push", "merge_group", undefined]) {
+    assert.deepEqual(needsProblems(needs, event), ["turno-input: skipped"]);
+  }
+  for (const outputs of [{ turno_input: "true" }, {}]) {
+    assert.deepEqual(needsProblems({ ...needs, build: { ...needs.build, outputs } }, "pull_request"), [
+      "turno-input: skipped",
+    ]);
+  }
+  for (const id of Object.keys(needs)) {
+    for (const result of ["failure", "cancelled"]) {
+      assert.ok(
+        needsProblems({ ...needs, [id]: { ...needs[id], result } }, "pull_request").includes(`${id}: ${result}`),
+      );
+    }
+  }
+  assert.deepEqual(needsProblems({ ...needs, browser: { result: "skipped" } }, "pull_request"), ["browser: skipped"]);
   assert.deepEqual(needsProblems({}, "push"), ["no job results to check"]);
-  assert.deepEqual(needsProblems(needs, undefined), ["windows: skipped"]);
 });
 
 test("release: passes once the build job succeeded, across pages, whatever the rest of the run does", () => {
@@ -234,7 +249,8 @@ test("release: a build job GitHub gave no runner is waited for while ci-retry ma
 // the Windows job (in beta), which runs on main's nightly and by hand and which nothing reads;
 // and the build job, the required check, which the release reads by its own name. Every other job
 // of ci.yml is one the ci passed job needs.
-const PULL_REQUEST_ONLY = ["macos-scope", "check", "check-macos", "pull-request"];
+const MERGE_GROUP_ONLY = ["macos-scope"];
+const PULL_REQUEST_ONLY = ["check-macos", "pull-request"];
 const MACOS_ONLY = ["macos-commit", "macos", "macos-passed"];
 const WINDOWS_BETA = ["windows"];
 const REQUIRED = [BUILD_JOB];
@@ -251,7 +267,7 @@ function runsOn(when, event, inputs = {}) {
     .replace(/'([^']*)'/g, (_, text) => JSON.stringify(text))
     .replace(/\b(always|success|cancelled|failure)\(\)/g, (_, f) => String(f === "always" || f === "success"))
     .replace(/\b(github|needs|inputs|vars)\.[\w.-]+/g, (path) =>
-      JSON.stringify(path === "github.event_name" ? event : (inputs[path.slice(7)] ?? "")),
+      JSON.stringify(path === "github.event_name" ? event : (inputs[path] ?? inputs[path.slice(7)] ?? "")),
     );
   return Function(`return (${js});`)();
 }
@@ -273,10 +289,15 @@ test("ci.yml: the ci passed job needs every job a push runs", () => {
     const when = /^ {4}if: (.*)$/m.exec(block(id))?.[1] ?? "";
     if (REQUIRED.includes(id)) {
       for (const event of ["push", "pull_request", "merge_group"]) assert.ok(runsOn(when, event), `${id} on ${event}`);
-      assert.ok(!needs.includes(id), `${id} is required on its own name, so ci-passed need not need it`);
+      assert.ok(needs.includes(id), `ci-passed reads the scope from ${id}`);
     } else if (MACOS_ONLY.includes(id) || WINDOWS_BETA.includes(id)) {
       assert.doesNotMatch(when, /'push'|github\.event_name != /, `${id} never runs on a push`);
       assert.ok(!needs.includes(id), `${id} never runs on a push, so ci-passed must not need it`);
+    } else if (MERGE_GROUP_ONLY.includes(id)) {
+      for (const event of ["push", "pull_request", "merge_group"]) {
+        assert.equal(runsOn(when, event), event === "merge_group", `${id} on ${event}`);
+      }
+      assert.ok(!needs.includes(id), `${id} runs only on a merge group`);
     } else if (PULL_REQUEST_ONLY.includes(id)) {
       const when = /^ {4}if: (.*)$/m.exec(block(id))?.[1] ?? "";
       assert.match(when, /github\.event_name == 'pull_request'/, `${id} runs only on a pull request`);
@@ -302,6 +323,11 @@ test("ci.yml: the ci passed job needs every job a push runs", () => {
       `${id} by hand for a commit`,
     );
   }
+  const whenHelper = /^ {4}if: (.*)$/m.exec(block("turno-input"))?.[1];
+  const outOfScope = { "needs.build.outputs.turno_input": "false" };
+  assert.equal(runsOn(whenHelper, "pull_request", outOfScope), false);
+  assert.equal(runsOn(whenHelper, "pull_request"), true);
+  for (const event of ["push", "schedule", "merge_group"]) assert.equal(runsOn(whenHelper, event, outOfScope), true);
   // The version pull request runs the macos job, not the scoped check.
   assert.match(
     /^ {4}if: (.*)$/m.exec(block("check-macos"))?.[1] ?? "",

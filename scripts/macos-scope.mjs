@@ -1,5 +1,5 @@
 /**
- * Does a pull request need the macOS check? ci.yml's macos-scope job writes the changed paths
+ * Does a pull request need the macOS check? ci.yml's build job writes the changed paths
  * (`git diff -z`) to a file and runs `node scripts/macos-scope.mjs <file>`, which prints why macOS
  * runs, or nothing, and fails on a list it cannot read (the job then fails, and the check runs).
  * The `macos` label runs it whatever this says. CONTRIBUTING.md (macOS) says what goes in
