@@ -69,15 +69,41 @@ describe("reading the browser's name and version", () => {
     expect(await browserBuild(exe, "linux")).toBeUndefined();
   });
 
-  it("from Info.plist on macOS", async () => {
-    const d = temp();
-    const exe = join(d, "Google Chrome.app", "Contents", "MacOS", "Google Chrome");
-    mkdirSync(join(exe, ".."), { recursive: true });
-    writeFileSync(
-      join(d, "Google Chrome.app", "Contents", "Info.plist"),
-      "<plist><dict><key>CFBundleName</key>\n<string>Google Chrome</string><key>CFBundleShortVersionString</key><string>159.0.8154.112</string></dict></plist>",
-    );
-    expect(await browserBuild(exe, "darwin")).toEqual({ name: "Google Chrome", major: 159 });
+  it("from Info.plist on macOS, naming the app by its bundle identifier", async () => {
+    const app = async (folder: string, plist: string) => {
+      const d = temp();
+      const exe = join(d, `${folder}.app`, "Contents", "MacOS", folder);
+      mkdirSync(join(exe, ".."), { recursive: true });
+      writeFileSync(join(d, `${folder}.app`, "Contents", "Info.plist"), `<plist><dict>${plist}</dict></plist>`);
+      return browserBuild(exe, "darwin");
+    };
+    const version = "<key>CFBundleShortVersionString</key>\n<string>159.0.8154.112</string>";
+    // Google Chrome's own Info.plist names it "Chrome".
+    expect(
+      await app(
+        "Google Chrome",
+        `<key>CFBundleIdentifier</key><string>com.google.Chrome</string><key>CFBundleName</key><string>Chrome</string>${version}`,
+      ),
+    ).toEqual({ name: "Google Chrome", major: 159 });
+    expect(
+      await app(
+        "Google Chrome for Testing",
+        `<key>CFBundleIdentifier</key><string>com.google.chrome.for.testing</string><key>CFBundleName</key><string>Chrome for Testing</string>${version}`,
+      ),
+    ).toEqual({ name: "Google Chrome for Testing", major: 159 });
+    expect(
+      await app(
+        "Chromium",
+        `<key>CFBundleIdentifier</key><string>org.chromium.Chromium</string><key>CFBundleName</key><string>Chromium</string>${version}`,
+      ),
+    ).toEqual({ name: "Chromium", major: 159 });
+    // Another app keeps its CFBundleName, so the patch says which browser it is not.
+    expect(
+      await app(
+        "Brave Browser",
+        `<key>CFBundleIdentifier</key><string>com.brave.Browser</string><key>CFBundleName</key><string>Brave Browser</string>${version}`,
+      ),
+    ).toEqual({ name: "Brave Browser", major: 159 });
   });
 
   it("does not read an Info.plist that is not a regular file of a plist's size", async () => {

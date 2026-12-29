@@ -36,6 +36,19 @@ export interface BrowserBuild {
 
 const NAMES = ["Google Chrome for Testing", "Google Chrome", "Chromium"] as const;
 
+/**
+ * The product name of a macOS app by its bundle identifier, the name `--version` prints elsewhere:
+ * Google Chrome's Info.plist gives "Chrome" as its CFBundleName.
+ */
+const MAC_BUNDLES: Readonly<Record<string, string>> = {
+  "com.google.chrome": "Google Chrome",
+  "com.google.chrome.beta": "Google Chrome",
+  "com.google.chrome.dev": "Google Chrome",
+  "com.google.chrome.canary": "Google Chrome",
+  "com.google.chrome.for.testing": "Google Chrome for Testing",
+  "org.chromium.chromium": "Chromium",
+};
+
 /** How long the browser gets to print its version before the launch goes on over JSON. */
 const VERSION_DEADLINE_MS = 5000;
 
@@ -115,7 +128,10 @@ export async function browserBuild(
     version = versionFromFolders(readdirSync(dirname(path)));
   } else if (platform === "darwin" && isPlist(join(dirname(dirname(path)), "Info.plist"))) {
     const plist = readFileSync(join(dirname(dirname(path)), "Info.plist"), "utf8");
-    name = /<key>CFBundleName<\/key>\s*<string>([^<]+)<\/string>/.exec(plist)?.[1]?.trim();
+    const id = /<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>/.exec(plist)?.[1]?.trim().toLowerCase();
+    name =
+      (id && Object.hasOwn(MAC_BUNDLES, id) ? MAC_BUNDLES[id] : undefined) ??
+      /<key>CFBundleName<\/key>\s*<string>([^<]+)<\/string>/.exec(plist)?.[1]?.trim();
     version = versionFromPlist(plist);
   } else {
     const out = (await versionOutput(path, ms))?.trim() ?? "";
