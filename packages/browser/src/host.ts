@@ -5997,7 +5997,7 @@ function defaultCaps(
 /** The engine the flags and identity.json pick as the server starts (`chrome` when they do not resolve). */
 function startEngine(
   settings: IdentitySettings | undefined,
-  options: Pick<HostOptions, "engineFlags" | "engine">,
+  options: Pick<HostOptions, "engineFlags" | "engine" | "identity">,
 ): string {
   try {
     const kind = engineChoice(options.engineFlags ?? options.engine?.flags ?? {}, settings, options.identity?.env).kind;
@@ -6605,7 +6605,10 @@ export async function runHost(
     }
     if ((options.caps as string[] | undefined)?.includes("tracing")) (options.caps as string[]).push("devtools");
     const config = await upstream().tools.resolveCLIConfigForMCP(options);
-    const engine = startEngine(startSettings(identity), engineFlags ? { engineFlags } : {});
+    const engine = startEngine(startSettings(identity), {
+      ...(identity ? { identity } : {}),
+      ...(engineFlags ? { engineFlags } : {}),
+    });
     for (const warning of mcpOptionWarnings(options, {
       background: serveWith !== undefined,
       browserFlag: browserFlag === true,
