@@ -69,8 +69,9 @@ shape.
 Two read-only tools come with them. `browser_probe` loads one page in the session's browser, typing
 nothing, and reports the status, the WAF headers (server, CDN, ray or incident id) and a verdict:
 `form`, `captcha`, `block`, `unavailable` or `unknown`, from the same challenge detector turno names a challenge with. It uses the identity's current exit and
-shape, obeys its policy (a policy that turns navigation off turns it off too), and writes nothing to
-the vault or the reputation log beyond what a normal navigation writes. `browser_shape` reports the user agent, engine, window, locale, humanize, the profile in
+shape, obeys its policy, and writes nothing to
+the vault or the reputation log beyond what a normal navigation writes. A redirect of the page to
+another origin is followed and marked as cross-origin. `browser_shape` reports the user agent, engine, window, locale, humanize, the profile in
 use and the exits the rotation may use, never a secret.
 
 Together they show whether the same identity gets the same answer from a site over each exit and

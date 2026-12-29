@@ -1,14 +1,18 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { describeShape, applyShape, switchRefusal, writeLaunchRecord, readLaunchRecord } from "../src/shapes.js";
 import { networkEngineClash } from "../src/network.js";
+import { resolveDefaults } from "../src/defaults.js";
 import { effectiveSettings, proxyInUse } from "../src/effective.js";
 import { chooseExit, exitRecordProblems, readExits, writeExit } from "../src/exits.js";
 import { exitsCommand } from "../src/cli/exits.js";
-import { ctx, fakeIo } from "./cli/helpers.js";
+import { ctx, fakeIo, real } from "./cli/helpers.js";
+import { show } from "../src/cli/identity.js";
 import { patchProblems, readIdentitySettings, writeIdentitySettings } from "../src/settings.js";
 import { sandbox } from "./helpers/sandbox.js";
 
-describe("r258: engines", () => {
+describe("the engine a launch can and cannot run", () => {
   it("counts egress and shape as asked-for network and client settings", () => {
     for (const engine of ["attach", "lightpanda"])
       expect(networkEngineClash(engine, { egress: { rotation: "single", rows: ["a"] } })).toMatch(/egress/);
@@ -20,7 +24,7 @@ describe("r258: engines", () => {
   });
 });
 
-describe("mem-core: webkit and camoufox fail loudly, one test per engine", () => {
+describe("webkit and camoufox refuse what they cannot run, one test per engine", () => {
   const rotation = { rotation: "single" as const, rows: ["office"] };
   const shape = { profile: "bench.json" };
   const engineOf = (settings: Parameters<typeof networkEngineClash>[1], engine: string) =>
@@ -38,28 +42,26 @@ describe("mem-core: webkit and camoufox fail loudly, one test per engine", () =>
     expect(engineOf({ shape }, "camoufox")).toMatch(/shape does not go with engine "camoufox"/);
   });
   it("defaults never falls back to the system's proxy for an egress identity", () => {
-    const effective = effectiveSettings("work", {
-      env: { ...process.env },
-      systemProxy: async () => undefined,
-    } as never);
-    void effective;
-    // The identity's own line: egress is a proxy the identity has, not the system's.
-    expect(
-      proxyInUse(
-        { created: "", updated: "", egress: rotation },
-        effectiveSettings("work", { env: {} }),
-        {},
-        undefined,
-        "work",
-      ),
-    ).toMatchObject({
-      egress: { rotation: "single" },
-    });
+    // resolveDefaults runs the default `proxy()`: with a system proxy set, an egress identity's
+    // proxy is the identity's own, not the system's.
+    const system = { server: "http://192.0.2.50:8080" } as never;
+    const egress = resolveDefaults(
+      { created: "", updated: "", egress: rotation },
+      { identity: true, engine: "chrome", systemProxy: system },
+    );
+    expect(egress.proxy.value).toBe(true);
+    expect(egress.proxy.origin.from).toBe("file");
+    // Without one, the system's proxy is still reported, so the change is only about egress.
+    const plain = resolveDefaults(
+      { created: "", updated: "" },
+      { identity: true, engine: "chrome", systemProxy: system },
+    );
+    expect(plain.proxy.origin.from).not.toBe("file");
   });
 });
 
-describe("r258: extraArgs", () => {
-  it("refuses the network, section 7, extension and user-agent switches, in both forms", () => {
+describe("a shape profile's extra switches", () => {
+  it("refuses the network, site-isolation, extension and user-agent switches, in both forms", () => {
     for (const bad of [
       "--host-resolver-rules=MAP x 192.0.2.11",
       "--proxy-auto-detect",
@@ -99,7 +101,7 @@ describe("r258: extraArgs", () => {
   });
 });
 
-describe("r258: launch record and show", () => {
+describe("the launch record and what show reports", () => {
   it("records and reads the shape and exit a launch used", () => {
     const box = sandbox();
     try {
@@ -138,7 +140,7 @@ describe("r258: launch record and show", () => {
   });
 });
 
-describe("review B2: the launch record is what browser_shape reports", () => {
+describe("the launch record is what browser_shape reports", () => {
   it("carries the rotation and rows the launch ran with, so a later edit does not rewrite it", () => {
     const box = sandbox();
     try {
@@ -159,7 +161,7 @@ describe("review B2: the launch record is what browser_shape reports", () => {
   });
 });
 
-describe("review B4/B5: secrets cannot slip in", () => {
+describe("secrets cannot slip in", () => {
   it("refuses a server with userinfo even when the URL does not parse (a bad port)", () => {
     for (const server of ["http://u:p@h:99999", "http://u:p@h:80x", "socks5://u:p@192.0.2.10:1080"])
       expect(exitRecordProblems("office", { server }).join(" ")).toMatch(/user name or password in the URL/);
@@ -197,7 +199,7 @@ describe("review B4/B5: secrets cannot slip in", () => {
   });
 });
 
-describe("review B3: switch spellings", () => {
+describe("switch spellings", () => {
   it("refuses the single-dash, leading-space, slash, site-per-process and host-rules forms", () => {
     for (const bad of [
       "-proxy-server=http://x",
@@ -212,7 +214,7 @@ describe("review B3: switch spellings", () => {
   });
 });
 
-describe("mem-core: a setting cannot lock an identity", () => {
+describe("a setting cannot lock an identity", () => {
   it("refuses set --egress on WebKit and set --shape on Camoufox before writing", () => {
     const box = sandbox();
     try {
@@ -233,10 +235,12 @@ describe("mem-core: a setting cannot lock an identity", () => {
     }
   });
 
-  it("opens a WebKit identity with a proxy that 0.30.0 wrote, and undoes it with set --proxy off", () => {
+  it("opens a WebKit identity with a proxy that 0.30.0 wrote, warns about it, and undoes it", async () => {
     const box = sandbox();
+    const api = await real();
     try {
       // The 0.30.0 file, written straight to disk: a clash this build never produced.
+      mkdirSync(join(box.home, ".local/share/turno/browser/identities/legacy"), { recursive: true });
       box.write(
         ".local/share/turno/browser/identities/legacy.json",
         JSON.stringify({
@@ -250,7 +254,12 @@ describe("mem-core: a setting cannot lock an identity", () => {
       // It reads (so it opens), and the catalog of problems does not refuse it.
       const legacy = readIdentitySettings("legacy", box.env);
       expect(legacy?.engine).toBe("webkit");
-      expect(patchProblems(undefined, { timezone: "UTC" }, box.env).join()).not.toMatch(/webkit/);
+      // show and doctor warn about it, naming the clash, before a browser is started.
+      const shown = fakeIo(box.env);
+      show(ctx(api), "legacy", [], shown);
+      expect(shown.lines.join("\n")).toMatch(/does not go with engine "webkit"/);
+      // An empty identity has nothing to warn about: the warning is the legacy file's.
+      expect(patchProblems(undefined, { timezone: "UTC" }, box.env).join()).toEqual("");
       // The undo always works, and after it the identity no longer clashes.
       const off = writeIdentitySettings("legacy", { proxy: null }, box.env);
       expect(off.proxy).toBeUndefined();
@@ -260,13 +269,29 @@ describe("mem-core: a setting cannot lock an identity", () => {
     }
   });
 
-  it("always lets set --shape off undo a shape", () => {
+  it("always lets set --shape off undo a shape on the engine that refuses it", () => {
     const box = sandbox();
     try {
-      writeIdentitySettings("undo", { engine: "chrome" }, box.env);
       box.write(".local/share/turno/browser/shapes/bench.json", JSON.stringify({ name: "bench" }));
-      writeIdentitySettings("undo", { shape: { profile: "bench.json" } }, box.env);
+      // A Camoufox identity carrying a shape, as an older build or a hand edit could leave it.
+      mkdirSync(join(box.home, ".local/share/turno/browser/identities/undo"), { recursive: true });
+      box.write(
+        ".local/share/turno/browser/identities/undo.json",
+        JSON.stringify({
+          version: 11,
+          engine: "camoufox",
+          shape: { profile: "bench.json" },
+          created: "2026-12-01T00:00:00.000Z",
+          updated: "2026-12-01T00:00:00.000Z",
+        }),
+      );
+      // Every other edit is refused, because the identity is one that cannot launch...
+      expect(() => writeIdentitySettings("undo", { timezone: "America/Monterrey" }, box.env)).toThrow(
+        /does not go with engine "camoufox"/,
+      );
+      // ...and removing the shape, the one thing that fixes it, is not.
       expect(writeIdentitySettings("undo", { shape: null }, box.env).shape).toBeUndefined();
+      expect(() => writeIdentitySettings("undo", { timezone: "UTC" }, box.env)).not.toThrow();
     } finally {
       box.cleanup();
     }

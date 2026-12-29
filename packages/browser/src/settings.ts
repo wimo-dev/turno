@@ -988,17 +988,14 @@ export function patchProblems(
   patch: SettingsPatch,
   env: NodeJS.ProcessEnv = process.env,
 ): string[] {
-  // A patch into an identity that runs another engine is refused before it is written, with the
-  // same check a launch does: `set --egress` on WebKit or `set --shape` on Camoufox never lands.
-  // Only a patch that would leave an identity whose own keys still clash is reported, since the
-  // keys it does not touch are the file's (an undo like `set --shape off` must always work).
+  // A patch that would leave an identity its engine cannot run is refused before it is written,
+  // with the same check a launch does: `set --egress` on WebKit, `set --shape` on Camoufox, or any
+  // edit of an older identity already in that state (removing the setting, which removes the clash,
+  // passes). The clash belongs to the resulting identity, not to the run of `set`.
   const next = patched(current, patch, new Date(), env, true);
   const problems = problemsOf(next, { ...patch, launchCheck: true }, env);
   const clash = networkEngineClash(engineOf(next), next);
-  // The clash belongs to the identity, not to the run of `set`: a patch that leaves one (even by
-  // touching another key) is refused on write, as it always was, so nothing is left half-done.
-  const introduced = Boolean(clash);
-  if (introduced && !problems.includes(clash!)) problems.push(clash!);
+  if (clash && !problems.includes(clash)) problems.push(clash);
   return problems;
 }
 

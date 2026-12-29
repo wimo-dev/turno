@@ -83,9 +83,11 @@ export function probeTool(): TurnoTool {
       const context = ctx.browserContext;
       if (!context) return fail("browser_probe needs the browser: the host opens it for this tool");
       const origin = new URL(url).origin;
-      // The policy already refused a host it does not allow (`policy.ts`); a redirect of the page
-      // leaves only within that origin, so the probe never ends on one the call did not ask for. A
-      // child frame may come from another origin: a captcha lives there, and it is read, not typed.
+      // The policy already refused a host it does not allow (`policy.ts`). A navigation the page
+      // makes itself (a script or a meta refresh) to another origin is stopped here. An HTTP 3xx is
+      // not: Playwright calls this handler only for the first URL of a redirect chain, so the probe
+      // follows it and marks the result cross-origin (`redirectedOffOrigin`). A child frame may come
+      // from another origin: a captcha lives there, and it is read, not typed.
       const sameOriginRule = (
         route: {
           request(): { isNavigationRequest(): boolean; url(): string; frame(): { parentFrame(): unknown } };

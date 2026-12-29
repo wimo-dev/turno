@@ -12,7 +12,7 @@ import { sandbox } from "./helpers/sandbox.js";
 
 const agent = (env: NodeJS.ProcessEnv) => ({ ...env, CLAUDECODE: "1" });
 
-describe("r258 Q1: the format numbers", () => {
+describe("the format numbers", () => {
   it("writes a file that uses egress or shape as format 21", () => {
     const box = sandbox();
     try {
@@ -63,7 +63,7 @@ describe("r258 Q1: the format numbers", () => {
   });
 });
 
-describe("r258 Q2: egress and shape are person-only", () => {
+describe("egress and shape are person-only", () => {
   it("refuses exits add and rm in an agent session", async () => {
     const box = sandbox();
     try {
@@ -93,7 +93,7 @@ describe("r258 Q2: egress and shape are person-only", () => {
   });
 });
 
-describe("r258 Q3: no secret leaves", () => {
+describe("no secret leaves", () => {
   it("exits ls --json never shows a keychain item or a value", async () => {
     const box = sandbox();
     try {
@@ -122,7 +122,7 @@ describe("r258 Q3: no secret leaves", () => {
   });
 });
 
-describe("r258 Q3: the exit's secret item", () => {
+describe("the exit's secret item", () => {
   it("validates before storing, so a bad name leaves no item behind", async () => {
     const box = sandbox();
     try {
@@ -187,7 +187,7 @@ describe("r270: the rotation warns when it is set", () => {
   });
 });
 
-describe("review B5: --password-stdin reads stdin, not stdout", () => {
+describe("--password-stdin reads stdin, not stdout", () => {
   it("refuses it only when stdin is a terminal, whatever stdout is", async () => {
     const box = sandbox();
     const descriptor = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
@@ -211,7 +211,7 @@ describe("review B5: --password-stdin reads stdin, not stdout", () => {
   });
 });
 
-describe("mem-core: a bad port with userinfo leaves no password anywhere", () => {
+describe("a bad port with userinfo leaves no password anywhere", () => {
   it("refuses it, writes no catalog and exits ls shows nothing", async () => {
     const box = sandbox();
     try {

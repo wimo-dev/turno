@@ -53,6 +53,7 @@ import { proxyLine } from "./proxy-line.js";
 import { describeGeolocation, parseGeolocation } from "../geolocation.js";
 import { windowColorCaveats, windowColorOf } from "../window-color.js";
 import { egressProblems } from "../exits.js";
+import { networkEngineClash } from "../network.js";
 import { shapeProfileProblem } from "../shapes.js";
 import { inAgentSession } from "./vault-export.js";
 import {
@@ -1122,6 +1123,14 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
   if (settings?.shape) io.out(`${indent}${personOnly(`shape: ${settings.shape.profile} (read at every start)`, id)}`);
   for (const problem of exitProblems(id, settings, effective, proxy?.server, io.env)) io.out(s.note("warn", problem));
   for (const problem of problems) io.out(s.note("err", `identity.json ${problem}`));
+  // A setting this identity's engine will not run stops every launch. The file still opens, so
+  // say it here, before the person starts a browser: something written by an older build, or a key
+  // added to the file by hand.
+  if (!problems.length) {
+    const engine = settings?.attach !== undefined ? "attach" : String(settings?.engine ?? "chrome");
+    const clash = networkEngineClash(engine, settings ?? {});
+    if (clash) io.out(s.note("warn", `${clash}. The browser will not start until it is removed`));
+  }
   if (health?.status === "needs_auth") io.out(s.note("info", `sign in again: ${c.names.browser} login ${id}`));
   return Exit.ok;
 }
