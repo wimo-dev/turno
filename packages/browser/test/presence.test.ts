@@ -242,7 +242,7 @@ describe("presence on the command line", () => {
     expect(stored?.presence).toBe("visual");
     expect(stored?.cursor).toBeUndefined();
     expect(io.errors).toEqual([`warning: ${CURSOR_DEPRECATED}`]);
-    expect(io.lines.join("\n")).toMatch(/presence\s+the named arrow and badge, drawn in each page \(visual\)/);
+    expect(io.lines.join("\n")).toMatch(/presence\s+the named arrow and notch, drawn in each page \(visual\)/);
   });
 
   it("refuses --cursor with --presence, and --cursor with no value clears both", async () => {
