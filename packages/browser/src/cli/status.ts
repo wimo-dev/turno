@@ -37,7 +37,7 @@ function settingsSummary(
   env: NodeJS.ProcessEnv,
   system: () => SystemProxy | undefined,
 ) {
-  const inUse = proxyInUse(s, e, env, system);
+  const inUse = proxyInUse(s, e, env, system, id);
   const on = (v: Effective<unknown>) => v.value !== undefined && v.value !== false && v.value !== "off";
   const act = describeAct(s?.act as ActKey, env);
   const captcha = captchaJson(s?.captcha, env);
@@ -68,6 +68,8 @@ function settingsSummary(
     captcha: on(e.captcha),
     captchaSolver: captcha,
     proxy: (s?.proxy || undefined)?.server ?? null,
+    /** An `egress` rotation: the rotation, its rows and the exit the last launch used, or null. */
+    egress: inUse?.egress ?? null,
     /** The system's proxy, when the identity has none of its own and Chrome follows it. */
     systemProxy: inUse?.system ?? null,
     /** What the last exit lookup through the proxy found wrong (time zone, locale). */
@@ -99,7 +101,13 @@ function settingsLine(s: ReturnType<typeof settingsSummary>): string {
       .filter(([, on]) => on)
       .map(([k, v]) => (v === "failed" ? `records ${k} (kept when a step fails)` : `records ${k}`))
       .join(", "),
-    s.proxy ? `proxy ${s.proxy}` : s.systemProxy ? `the system's proxy ${s.systemProxy}` : "",
+    s.proxy
+      ? `proxy ${s.proxy}`
+      : s.egress
+        ? `egress ${s.egress.rotation} over ${s.egress.rows.join(", ")}${s.egress.lastUsed ? ` (last used ${s.egress.lastUsed})` : ""}`
+        : s.systemProxy
+          ? `the system's proxy ${s.systemProxy}`
+          : "",
     ...s.exitProblems.map((p) => `warning: ${p}`),
     s.policy ? `policy: ${describePolicy(s.policy)}` : "",
   ];

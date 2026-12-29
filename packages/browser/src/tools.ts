@@ -19,6 +19,7 @@ import { readTool } from "./read-tool.js";
 import { type SaveAccess, savePageTool } from "./save-page.js";
 import { type FlowRecorder, recordTool } from "./recorder.js";
 import { flowsTool, replayTool } from "./replay.js";
+import { probeTool, shapeTool } from "./probe-tool.js";
 import {
   type ClientInfo,
   type McpConfig,
@@ -162,6 +163,8 @@ export const TURNO_TOOLS: readonly TurnoTool[] = [
   recordTool(),
   replayTool(),
   flowsTool(),
+  probeTool(),
+  shapeTool(),
   requestHumanTool(),
   captureTool(),
   savePageTool(),

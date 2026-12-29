@@ -308,6 +308,25 @@ describe("import", () => {
     expect(calls.imported).toEqual([]);
   });
 
+  it("refuses an egress rotation or a shape profile in an agent session, on import", async () => {
+    for (const [key, value, label] of [
+      ["egress", { rotation: "round-robin", rows: ["office"] }, /^import changes egress: /],
+      ["shape", { profile: "bench.json" }, /^import changes shape: /],
+    ] as const) {
+      const settings = { [key]: value, updated: "2026-11-01T00:00:00.000Z" };
+      const calls: Calls = { exported: [], imported: [] };
+      const m = {
+        ...fakeModule(calls),
+        readSessionExport: async () => ({ payload: { settings }, summary: { ...SUMMARY, settings: true } }),
+      } as unknown as BrowserApi;
+      sb.env.CLAUDECODE = "1";
+      expect(
+        await run(importSession(m, [file(), "--as", `laptop-${key}`, "--yes"], fakeIo(sb.env), deps(true), input())),
+      ).toMatch(label);
+      expect(calls.imported).toEqual([]);
+    }
+  });
+
   it("asks before replacing an existing identity's session, and needs --yes without a terminal", async () => {
     const calls: Calls = { exported: [], imported: [] };
     const no = fakeIo(sb.env);

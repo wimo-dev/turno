@@ -143,6 +143,7 @@ export const SUBCOMMANDS: readonly string[] = [
   "scrub",
   "clear-site",
   "bandwidth",
+  "exits",
   "vault",
   "record",
   "flows",

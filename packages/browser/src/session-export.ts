@@ -400,7 +400,7 @@ const exportedSettings = (settings: IdentitySettings) =>
  * more, or shares the browser with more sessions: an import that changes one needs a person's
  * yes, even for a new identity.
  */
-const RISKY_KEYS = ["lastClick", "proxy", "act", "live", "record", "policy", "sharing"];
+const RISKY_KEYS = ["lastClick", "proxy", "egress", "shape", "act", "live", "record", "policy", "sharing"];
 
 /** Values that let the person see less of what the agent does: risky too. */
 const RISKY_VALUES: Record<string, unknown> = { sidePanel: false, notify: false, cursor: "off", presence: "fast" };

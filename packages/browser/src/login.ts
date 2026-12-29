@@ -10,6 +10,7 @@ import { identityStateDir } from "./ids.js";
 import { IdentityError, identityDir } from "./identities.js";
 import { ensureProfileFree, startedChromePid } from "./lifecycle.js";
 import { CHROME_PROXY_ARGS, componentUpdateArgs, resolveProxy } from "./network.js";
+import { resolveEgressProxy } from "./exits.js";
 import { readChromeMetadata } from "./network-chrome.js";
 import type { McpConfig } from "./upstream.js";
 import { quietPasswordServices } from "./chrome-prefs.js";
@@ -158,7 +159,13 @@ export async function loginIdentity(id: string, options: LoginOptions = {}): Pro
       `identity "${id}" runs on Camoufox, which keeps its own profile, and \`${names().browser} login\` opens the Chrome profile: sign in from an agent session (browser_login with the vault), or use --engine chrome`,
     );
   // Read before the lock, so a missing secret leaves nothing to undo; the value goes only to Chrome.
-  const proxy = settings?.proxy ? await resolveProxy(settings.proxy, env, () => {}) : undefined;
+  // An egress rotation picks a fresh exit for a hand sign-in, so it lands on a new network.
+  const chosen = settings?.egress
+    ? await resolveEgressProxy(id, settings.proxy, settings.egress, env, () => {}, "login")
+    : settings?.proxy
+      ? { proxy: await resolveProxy(settings.proxy, env, () => {}) }
+      : undefined;
+  const proxy = chosen?.proxy;
   // Where the sign-in pages are told they are, or the location denied, as in the agent's Chrome.
   const geo = await launchGeolocation({ id, env }, settings?.geolocation, proxy, settings?.permissions);
   // Chrome's own component downloads, as the agent's sessions have them (`network.ts`).
