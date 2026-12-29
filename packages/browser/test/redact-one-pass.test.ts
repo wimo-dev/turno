@@ -299,12 +299,11 @@ describe("the one-pass redactor in lockstep with the current one", () => {
     expect(searchOf(onePass)?.match).toBeUndefined();
   });
 
-  it("leaves a base64 form of a vault value as the current redactor does", () => {
-    // The current redactor is the reference: a form both miss is reported, not hidden here.
+  it("hides a base64 form of a vault value as the current redactor does", () => {
     const { both, same } = pair();
     both((x) => x.add("s3cret-Value!", "app password"));
     const forms = base64Forms("s3cret-Value!");
     const out = same(forms.join(" "));
-    expect(out).toBe(forms.join(" "));
+    for (const form of forms) expect(out).not.toContain(form);
   });
 });
