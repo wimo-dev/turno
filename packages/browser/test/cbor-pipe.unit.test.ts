@@ -94,16 +94,40 @@ describe("reading the browser's name and version", () => {
     expect(
       await app(
         "Chromium",
-        `<key>CFBundleIdentifier</key><string>org.chromium.Chromium</string><key>CFBundleName</key><string>Chromium</string>${version}`,
+        `<key>CFBundleIdentifier</key><string>org.chromium.Chromium</string><key>CFBundleName</key><string>Chromium Browser</string>${version}`,
       ),
     ).toEqual({ name: "Chromium", major: 159 });
-    // Another app keeps its CFBundleName, so the patch says which browser it is not.
+    expect(
+      await app(
+        "Google Chrome Canary",
+        `<key>CFBundleIdentifier</key><string>com.google.Chrome.canary</string><key>CFBundleName</key><string>Chrome Canary</string>${version}`,
+      ),
+    ).toEqual({ name: "Google Chrome", major: 159 });
+    // Another app keeps its own name with its identifier, even when that name is an accepted one.
     expect(
       await app(
         "Brave Browser",
         `<key>CFBundleIdentifier</key><string>com.brave.Browser</string><key>CFBundleName</key><string>Brave Browser</string>${version}`,
       ),
-    ).toEqual({ name: "Brave Browser", major: 159 });
+    ).toEqual({ name: "Brave Browser (com.brave.Browser)", major: 159 });
+    expect(
+      await app(
+        "Other",
+        `<key>CFBundleIdentifier</key><string>com.example.other</string><key>CFBundleName</key><string>Chromium</string>${version}`,
+      ),
+    ).toEqual({ name: "Chromium (com.example.other)", major: 159 });
+    // A key in a comment is not read.
+    expect(
+      await app(
+        "Other",
+        `<!-- <key>CFBundleIdentifier</key><string>com.google.Chrome</string> --><key>CFBundleIdentifier</key><string>com.example.other</string><key>CFBundleName</key><string>Other</string>${version}`,
+      ),
+    ).toEqual({ name: "Other (com.example.other)", major: 159 });
+    // Without an identifier, CFBundleName names the app, as before.
+    expect(await app("Chromium", `<key>CFBundleName</key><string>Chromium</string>${version}`)).toEqual({
+      name: "Chromium",
+      major: 159,
+    });
   });
 
   it("does not read an Info.plist that is not a regular file of a plist's size", async () => {

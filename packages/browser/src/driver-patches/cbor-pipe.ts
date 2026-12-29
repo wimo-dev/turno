@@ -127,11 +127,14 @@ export async function browserBuild(
           : undefined;
     version = versionFromFolders(readdirSync(dirname(path)));
   } else if (platform === "darwin" && isPlist(join(dirname(dirname(path)), "Info.plist"))) {
-    const plist = readFileSync(join(dirname(dirname(path)), "Info.plist"), "utf8");
-    const id = /<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>/.exec(plist)?.[1]?.trim().toLowerCase();
-    name =
-      (id && Object.hasOwn(MAC_BUNDLES, id) ? MAC_BUNDLES[id] : undefined) ??
-      /<key>CFBundleName<\/key>\s*<string>([^<]+)<\/string>/.exec(plist)?.[1]?.trim();
+    // A commented-out key does not count.
+    const plist = readFileSync(join(dirname(dirname(path)), "Info.plist"), "utf8").replace(/<!--[\s\S]*?-->/g, "");
+    const id = /<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>/.exec(plist)?.[1]?.trim();
+    const bundleName = /<key>CFBundleName<\/key>\s*<string>([^<]+)<\/string>/.exec(plist)?.[1]?.trim();
+    // An app with an identifier is named by it alone; one turno does not know keeps its own name,
+    // with the identifier, so it never passes for Chrome.
+    const known = id && Object.hasOwn(MAC_BUNDLES, id.toLowerCase()) ? MAC_BUNDLES[id.toLowerCase()] : undefined;
+    name = id ? (known ?? `${bundleName ?? id} (${id})`) : bundleName;
     version = versionFromPlist(plist);
   } else {
     const out = (await versionOutput(path, ms))?.trim() ?? "";
