@@ -357,7 +357,7 @@ test("ci.yml: Windows (in beta) runs only on main's nightly and by hand, and not
     when("windows"),
     "${{ !cancelled() && !failure() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.linux_sha == '')) }}",
   );
-  // A run by hand with the sha input tests that commit, once macos commit checked it.
+  // A run by hand with the sha input tests that commit, once dispatched commit checked it.
   assert.match(block("windows"), /\n {4}needs: macos-commit\n/);
   assert.match(block("windows"), /\n {10}ref: \$\{\{ needs\.macos-commit\.outputs\.sha \}\}\n/);
   assert.equal(runsOn(when("windows"), "schedule"), true, "the nightly");
@@ -404,7 +404,7 @@ test("ci.yml: the macos job and its gate, as the release reads them", () => {
   assert.match(block("macos-passed"), /if: \$\{\{ !cancelled\(\) && needs\.macos\.result != 'skipped' \}\}\n/);
   // On the version pull request the macos job tests the head commit's tree, the one the release
   // compares, not the merge with main.
-  // A run by hand with the sha input tests that commit, once macos commit checked it.
+  // A run by hand with the sha input tests that commit, once dispatched commit checked it.
   assert.match(
     block("macos"),
     /\n {6}CHECKOUT_REF: \$\{\{ needs\.macos-commit\.outputs\.sha \|\| github\.event\.pull_request\.head\.sha \}\}\n/,
@@ -1122,7 +1122,7 @@ test("ci.yml: a run by hand for a commit is named for it, and the commit is chec
   assert.match(job, /\n {6}sha: \$\{\{ steps\.on-main\.outputs\.sha \}\}\n/);
 });
 
-test("ci.yml: macos commit refuses a short, non-hex or off-main sha, and passes one on main", (t) => {
+test("ci.yml: dispatched commit refuses a short, non-hex or off-main sha, and passes one on main", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "macos-commit-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const git = (...args) => spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" }).stdout.trim();
