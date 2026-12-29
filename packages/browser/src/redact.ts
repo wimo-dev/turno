@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
-import { inspect, types } from "node:util";
+import { inspect } from "node:util";
 import type { Locator, Page } from "patchright-core";
 import type { ToolResult } from "./upstream.js";
 import { tokenLike } from "./storage-mask.js";
@@ -1538,7 +1538,7 @@ export function redactStream(stream: NodeJS.WritableStream, redactor: Redactor):
  * when the stream ends, when a redactor stops and when the process exits.
  */
 function bufferStream(stream: NodeJS.WritableStream) {
-  const redactors = new Set<Redactor>();
+  const redactors = new Map<Redactor, Set<symbol>>();
   const originalWrite = stream.write;
   const originalEnd = (stream as Partial<NodeJS.WritableStream>).end;
   const decoder = new StringDecoder("utf8") as StringDecoder & { readonly lastNeed: number };
@@ -1549,7 +1549,7 @@ function bufferStream(stream: NodeJS.WritableStream) {
   let stopFatal: (() => void) | undefined;
   let queued: (() => boolean)[] | undefined;
 
-  const redact = (text: string, active: ReadonlySet<Redactor>) => {
+  const redact = (text: string, active: Iterable<Redactor>) => {
     for (const redactor of active) text = redactor.text(text);
     return text;
   };
@@ -1601,7 +1601,7 @@ function bufferStream(stream: NodeJS.WritableStream) {
 
     if (!parts.length && !ready.length) return true;
     return emit(
-      parts.map((part) => redact(part, active)).join(""),
+      parts.map((part) => redact(part, active.keys())).join(""),
       ready.length
         ? (error) => {
             for (const { done } of ready) done(error);
@@ -1634,13 +1634,16 @@ function bufferStream(stream: NodeJS.WritableStream) {
   };
 
   const accept = (
-    chunk: string | Uint8Array,
+    chunk: string | ArrayBufferView,
     encoding?: BufferEncoding,
     done?: WriteCallback,
     finish = false,
     active = redactors,
   ): boolean => {
-    const bytes = typeof chunk === "string" ? Buffer.from(chunk, encoding) : chunk;
+    const bytes =
+      typeof chunk === "string"
+        ? Buffer.from(chunk, encoding)
+        : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
     pending += decoder.write(bytes);
     // A write ending inside a UTF-8 character completes with that character.
     if (done) callbacks.push({ end: pending.length + Number(decoder.lastNeed > 0), done });
@@ -1650,15 +1653,16 @@ function bufferStream(stream: NodeJS.WritableStream) {
   stream.write = (chunk: unknown, ...rest: [encoding?: BufferEncoding | WriteCallback, callback?: WriteCallback]) => {
     const nested = queued !== undefined;
     // A write made during a stop still belongs to the redactors active at that write.
-    const active = nested ? new Set(redactors) : redactors;
+    const active = nested ? new Map(redactors) : redactors;
     return run(() => {
-      if (!active.size || (typeof chunk !== "string" && !types.isUint8Array(chunk))) {
+      if (!active.size || (typeof chunk !== "string" && !ArrayBuffer.isView(chunk))) {
         const flushed = emitPending(true);
         const written = Reflect.apply(originalWrite, stream, [chunk, ...rest]) as boolean;
         return flushed && written;
       }
       const [encoding, callback] = rest;
       const flushed = !nested || emitPending(true);
+      // During exit or a reentrant write, each piece of a value split across writes is redacted on its own.
       const written = accept(
         chunk,
         typeof encoding === "string" ? encoding : undefined,
@@ -1675,7 +1679,7 @@ function bufferStream(stream: NodeJS.WritableStream) {
       run(() => {
         const [chunk, encoding, callback] = args;
         let endArgs: unknown[] = args;
-        if (redactors.size && (typeof chunk === "string" || types.isUint8Array(chunk))) {
+        if (redactors.size && (typeof chunk === "string" || ArrayBuffer.isView(chunk))) {
           accept(chunk, typeof encoding === "string" ? encoding : undefined, undefined, true);
           endArgs = [typeof encoding === "function" ? encoding : callback];
         } else {
@@ -1701,14 +1705,18 @@ function bufferStream(stream: NodeJS.WritableStream) {
         process.on("exit", onExit);
         if (stream === process.stderr) stopFatal = redactFatal(stream, onExit);
       }
-      redactors.add(redactor);
+      const registrations = redactors.get(redactor) ?? new Set<symbol>();
+      const registration = Symbol();
+      registrations.add(registration);
+      redactors.set(redactor, registrations);
       return () => {
         run(() => {
-          if (!redactors.has(redactor)) return true;
+          if (!registrations.has(registration)) return true;
           try {
             return emitPending(true);
           } finally {
-            redactors.delete(redactor);
+            registrations.delete(registration);
+            if (!registrations.size) redactors.delete(redactor);
             if (!redactors.size) {
               process.off("exit", onExit);
               stopFatal?.();

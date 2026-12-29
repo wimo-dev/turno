@@ -383,7 +383,7 @@ export interface Host {
   factory: ServerBackendFactory;
   /** Hides vault values in a text this server is about to send. */
   redact(text: string): string;
-  /** Releases the host's stderr redactor after the server finishes closing. */
+  /** Releases the host's stderr redactor after its writers have finished. */
   close?(): void;
   /** The live view server, when the live view is on for the identity served. */
   live?: LiveServer;
@@ -6368,10 +6368,9 @@ function createServer(host: Host, shared?: SharedBackend): Server {
     previous?.();
     if (shared) shared.servers.delete(server);
     else {
-      void Promise.resolve(own)
-        .then((b) => b?.dispose())
-        .catch(() => {})
-        .finally(() => host.close?.());
+      // The live view and pending diagnostics can still log after the stdio connection ends.
+      // Keep stderr redaction active until the process exits.
+      void own?.then((b) => b.dispose()).catch(() => {});
     }
   };
   return server;

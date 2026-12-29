@@ -193,6 +193,26 @@ describe("stderr redaction", () => {
     expect(chunks.join("")).toBe(MARK);
   });
 
+  it.each([
+    ["DataView", (bytes: ArrayBuffer, offset: number) => new DataView(bytes, offset, 4)],
+    ["Uint16Array", (bytes: ArrayBuffer, offset: number) => new Uint16Array(bytes, offset, 2)],
+  ] as const)("buffers %s writes and the final view passed to end", async (_name, view) => {
+    const chunks: string[] = [];
+    const stream = new Writable({
+      write(chunk: Buffer, _encoding, callback) {
+        chunks.push(chunk.toString());
+        callback();
+      },
+    });
+    const redactor = new Redactor();
+    redactor.add(VALUE, LABEL);
+    stops.push(redactStream(stream, redactor));
+    const bytes = new TextEncoder().encode(`xx${VALUE}\nyy`).buffer;
+    stream.write(view(bytes, 2));
+    await new Promise<void>((resolve) => stream.end(view(bytes, 6), resolve));
+    expect(chunks).toEqual([`${MARK}\n`]);
+  });
+
   it("redacts held and new text when writable is false", () => {
     const { stream, chunks } = redactTo();
     stream.write(VALUE);
@@ -212,6 +232,30 @@ describe("stderr redaction", () => {
     expect(chunks).toEqual([`${MARK} and [vault: other]`]);
     stream.write(`${VALUE} and other value\n`);
     expect(chunks.at(-1)).toBe(`${VALUE} and [vault: other]\n`);
+  });
+
+  it("keeps a later registration when an earlier stop is called again", () => {
+    const { stream, redactor, stop, chunks } = redactTo();
+    stop();
+    stops.push(redactStream(stream, redactor));
+    stop();
+    stream.write(`${VALUE}\n`);
+    expect(chunks).toEqual([`${MARK}\n`]);
+  });
+
+  it("applies each redactor once and stops its registrations independently", () => {
+    const { stream, redactor, stop, chunks } = redactTo();
+    const text = vi.spyOn(redactor, "text");
+    const stopOther = redactStream(stream, redactor);
+    stops.push(stopOther);
+    stream.write(`${VALUE}\n`);
+    expect(text).toHaveBeenCalledTimes(1);
+    stop();
+    stream.write(`${VALUE}\n`);
+    expect(chunks).toEqual([`${MARK}\n`, `${MARK}\n`]);
+    stopOther();
+    stream.write(`${VALUE}\n`);
+    expect(chunks.at(-1)).toBe(`${VALUE}\n`);
   });
 
   it("keeps a cached write current and listens for exit only while redactors are active", () => {
