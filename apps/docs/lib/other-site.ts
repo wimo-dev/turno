@@ -20,12 +20,13 @@ const MOVED_HERE: Record<string, string> = {
   "/docs/concepts/browser-identities": "/docs/browser/identities",
   "/docs/browser-alternatives": "/docs/browser/alternatives",
   "/docs/reference/turno-browser": "/docs/browser/reference/cli",
+  // The list of both products' releases is gone; this site's own list takes its address.
+  "/releases": "/releases/browser",
 };
 
 /** Pages of the other site whose path there is not the one they had here, by their old path. */
 const MOVED_AWAY: Record<string, string> = {
-  // The list of both products' releases is gone; turno's own list is the closest page.
-  "/releases": "/releases/cli",
+  // The docs had the list of both products' releases; turno's own list is the closest page.
   "/docs/releases": "/releases/cli",
 };
 
@@ -59,7 +60,7 @@ function browserFinding(path: string): string | undefined {
 /** Whether the other site owns a path, given without the language prefix, the .md suffix, the query or the fragment. */
 export function ownedByOther(path: string): boolean {
   if (path in MOVED_HERE || browserFinding(path) || under(path, "/docs/browser")) return false;
-  if (under(path, "/docs") || path === "/releases" || under(path, "/releases/cli")) return true;
+  if (under(path, "/docs") || under(path, "/releases/cli")) return true;
   // turno's images: the demo and the status line.
   if (path === "/demo.gif" || path === "/statusline.png") return true;
   const post = /^(?:\/og)?\/blog\/([^/]+)/.exec(path);

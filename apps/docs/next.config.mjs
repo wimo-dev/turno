@@ -28,13 +28,12 @@ const away = (from, to = from) =>
  * hop to its page there, so these rules come after the ones that keep a page on this site.
  */
 const turnoPages = () => [
-  // The docs had one page per turno version, with both products in it, then the list of both
-  // products' releases. Each goes to turno's own page or list. 0.1.0 and 0.1.1 came out the same
-  // day and share the 0.1.1 page.
+  // Under /docs/releases the docs had one page per turno version, with both products in it, then
+  // the list of both products' releases. Each goes to turno's own page or list. 0.1.0 and 0.1.1
+  // came out the same day and share the 0.1.1 page.
   ...away("/docs/releases", "/releases/cli"),
   ...away("/docs/releases/v0-1-0", "/releases/cli/0-1-1"),
   ...away("/docs/releases/v:version(\\d+-\\d+-\\d+)", "/releases/cli/:version"),
-  ...away("/releases", "/releases/cli"),
   // turno's releases and their feed. A `:path+` also catches a page's .md, which keeps its suffix.
   ...away("/releases/cli"),
   ...["", "/es"].map((lang) => ({ source: `${lang}/releases/cli/:path+`, destination: `${other.origin}${lang}/releases/cli/:path+`, permanent: true })),
@@ -71,7 +70,9 @@ const config = {
       ...moved("/docs/reference/turno-browser", "/docs/browser/reference/cli"),
       ...moved("/docs/concepts/browser-identities", "/docs/browser/identities"),
       ...browserFindingMoves.flat(),
-      // The feed of both products' releases; turno's has its own on its site.
+      // The list and the feed of both products' releases lead to this site's own; turno's are on
+      // its site.
+      ...moved("/releases", "/releases/browser"),
       { source: "/releases/feed.xml", destination: "/releases/browser/feed.xml", permanent: true },
       ...turnoPages(),
     ];

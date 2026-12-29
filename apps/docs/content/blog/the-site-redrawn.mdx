@@ -15,6 +15,8 @@ changes:
     note: "The example identities are now work, personal and client, with work in the blue palette and client in the red one."
   - date: 2026-12-28
     note: "A person's mark on a release page now shows their GitHub picture, from a copy the site keeps. Before, it showed the initial of the login and the site stored no photo."
+  - date: 2026-12-29
+    note: "The list of all releases, /releases, now redirects to turno browser's list. Until this date it redirected to turno's list on its own site."
 ---
 
 turno browser gives a coding agent a browser that is already signed in to your accounts. It began as a part of turno, the toolkit that keeps a session and its context when you switch between your own accounts, and until 2026-12-21 the two shared one site. They no longer do: turno.wimo.dev is the site of turno browser, drawn with a look of its own, and turno has its site at [turno-cli.wimo.dev](https://turno-cli.wimo.dev) with the look it had before. This post says what moved, what each part of the new look means and what it costs: the docs page measured below sends 6.4% more bytes than it did before the redesign, and the blog about 31% fewer.
@@ -35,7 +37,7 @@ turno's docs, its release pages and the posts about it moved to the other site, 
 
 Two things do not carry over by themselves:
 
-- **Feeds.** A feed reader keeps the address it was given. This blog's feed now holds the posts about turno browser, with the two posts that announce a version of each tool together; the other posts about turno are in the feed of its own blog. The feed of all releases, `/releases/feed.xml`, now redirects to the browser's feed, while the list of all releases, `/releases`, redirects to turno's list. So following turno's versions takes the feed of the other site.
+- **Feeds.** A feed reader keeps the address it was given. This blog's feed now holds the posts about turno browser, with the two posts that announce a version of each tool together; the other posts about turno are in the feed of its own blog. The feed of all releases, `/releases/feed.xml`, now redirects to the browser's feed, and the list of all releases, `/releases`, to the browser's list. So following turno's versions takes the feed of the other site.
 - **Search.** The search box of each site finds that site's pages only.
 
 The footer of every page here links to turno's site.
