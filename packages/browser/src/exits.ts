@@ -69,15 +69,18 @@ type Rotation = (typeof ROTATIONS)[number];
 /** A launch that may advance the rotation: a relay session and a hand login do, a server does not. */
 export type LaunchKind = "server" | "relay" | "login";
 
-/** The MCP client name the relay (`connect.ts`, what `turno-browser do` starts) reports. */
-const RELAY_CLIENT = "turno-browser-connect";
+/**
+ * The MCP client names a new start reports: the relay (`connect.ts`, what `turno-browser do`
+ * starts) and `do` itself (`cli/do-background.ts`, `turno browser do`).
+ */
+const RELAY_CLIENTS = new Set(["turno-browser-connect", "turno-browser-do"]);
 
 /**
  * The launch kind from the MCP client name: the relay is a new start every time (so it takes the
  * next exit of a rotation); a server serving an agent keeps the exit it had for its lifetime.
  */
 export function launchKindOf(clientName: string | undefined): LaunchKind {
-  return clientName === RELAY_CLIENT ? "relay" : "server";
+  return clientName !== undefined && RELAY_CLIENTS.has(clientName) ? "relay" : "server";
 }
 
 /** One named exit. `password` is a `keychain:<item>` reference, never a value. */
