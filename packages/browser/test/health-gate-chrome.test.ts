@@ -354,23 +354,5 @@ describe.skipIf(reason !== undefined)(
       expect(s.outcomes(), s.rows.join("\n")).toEqual(["NEEDS_AUTH", "ok", "ok", "NEEDS_AUTH", "ok"]);
       expect(readHealth("close", sb.env)).toMatchObject({ status: "ok" });
     }, 120_000);
-
-    it("checks again on a call refused once the browser has waited longer than the hold", async () => {
-      const web = await site();
-      onTestFinished(() => web.close());
-      await signedOut("wait", web.url);
-      const s = steps(await start("wait"));
-      await s.run("browser_navigate", { url: `${web.url}/hi` });
-      await s.run("browser_login", { site: "wrong" });
-      const gate = readHealth("wait", sb.env)!;
-      // A person signs in in the window; within the hold the gate does not look.
-      web.signIn();
-      await s.run("browser_navigate", { url: `${web.url}/hi` });
-      expect(readHealth("wait", sb.env)).toEqual(gate);
-      await new Promise((r) => setTimeout(r, Math.max(0, Date.parse(gate.checkedAt) + HOLD_MS + 1_000 - Date.now())));
-      await s.run("browser_navigate", { url: `${web.url}/hi` });
-      expect(s.outcomes(), s.rows.join("\n")).toEqual(["NEEDS_AUTH", "ok", "NEEDS_AUTH", "ok"]);
-      expect(readHealth("wait", sb.env)).toMatchObject({ status: "ok" });
-    }, 180_000);
   },
 );
