@@ -361,9 +361,9 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
       const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
       await page.setContent(ARTICLE);
       const box = await page.evaluate(ARTICLE_TARGET);
-      // At 1 ms each, the added blocks keep the search busy: measured on the devbox runner at 143 to
-      // 147 ms of work for this page, about all the time its slices get in 320 ms. They overlap the
-      // segment so each one incurs the visibility check.
+      // At 1 ms each, the added blocks keep the search busy until the cutoff: on the devbox runner it
+      // had done 143 to 147 ms of work by then, about all the time its slices get in 320 ms. They
+      // overlap the segment so each one incurs the visibility check.
       await slow(page, 1);
       await countSlices(page);
       const hasScheduler = await page.evaluate(
