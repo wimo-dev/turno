@@ -73,19 +73,18 @@ and run them again.
 
 ## The self-hosted Linux runner
 
-The Linux jobs of ci.yml (macos scope, browser, check, turno-input, pull request rules) run where
-the repository variable `LINUX_RUNNER_ROUTE` sends them: to the self-hosted Linux runner, labeled
-`turno-linux-self-hosted`, when it is `self-hosted` and the run is this repository's push to main or
-its own pull request (not a fork's, nor Dependabot's), and to `ubuntu-latest` otherwise. A merge
-group, a run by hand and the nightly always run on GitHub's runners. GitHub compares the value
-without case, so `Self-Hosted` routes as `self-hosted` does; any other value, or none, is hosted. A
-run uses the route as it was when the run was created: a change moves no job already queued
-(whether a rerun reads the route again is to confirm, below). Check names do not change. Windows,
-macOS and `ci passed` stay on GitHub's runners. A fork's run uses its own workflow files, so the
-host's job-started guard refuses it, and the host's firewall blocks egress there. The first
-turno-input on the runner installs the pinned Rust toolchain, 20 to 40 seconds.
+The reserved `turno-linux-gate` pool follows `LINUX_GATE_ROUTE` for `ci passed`, `macos scope`,
+`macos commit` and `macos passed`. Browser shards, `turno-input` and `pull request rules` follow
+`LINUX_RUNNER_ROUTE` on `turno-linux-self-hosted`. Each pool takes this repository's pushes to main
+and same-repository pull requests other than Dependabot's when its route is `self-hosted`.
+Both fall back to `ubuntu-latest` for other events or route values. GitHub compares the value
+without case, so `Self-Hosted` routes as `self-hosted` does. Each run or rerun reads the current
+routes when it is created. Jobs already queued keep their assigned route. Check names do not
+change. The `build` job always uses GitHub's runners. A fork's run uses its own workflow files, so
+the host's job-started guard refuses it, and the host's firewall blocks egress there. The first
+turno-input on the runner installs the pinned Rust toolchain.
 
-Two writers keep the route. Each compares with the variable's live value and writes only when it
+Two writers keep `LINUX_RUNNER_ROUTE`. Each compares with the variable's live value and writes only when it
 differs. The box sets `self-hosted` only when it can take a job now: `ready`, or `busy` with a free
 slot. A watcher, a user service on a separate machine, sets `hosted` when the heartbeat is over 180
 seconds old, or the box is `stopping`, loaded (no free slot), `stuck` or `draining`. As it runs
@@ -94,10 +93,21 @@ is down when the box goes away, nothing writes `hosted`: hold the route (below).
 the repository variable `LINUX_RUNNER_HEARTBEAT`, `{"ts", "state", "free", "slots"}`, which the box
 rewrites every minute, with `ts` as `YYYY-MM-DDTHH:MM:SSZ`.
 
+The gate pool publishes `gate_slots`, `gate_free`, `gate_busy` and `gate_state` in the same heartbeat.
+Its state can be `ready`, `busy` or `down` independently of the shared pool. The devbox sets
+`LINUX_GATE_ROUTE` to `self-hosted` when the gate pool can take a job and `hosted` otherwise. It
+preserves an operator's `hosted-hold`. If a gate job has waited 60 seconds without a healthy gate
+runner, the pool holds its `down` state for 300 seconds. The external watcher that guards
+`LINUX_RUNNER_ROUTE` also sets `LINUX_GATE_ROUTE` to `hosted` if the box is stopped or unreadable,
+the heartbeat is missing, unreadable or older than 180 seconds, the box reports `draining` or
+`stopping`, or the gate state is anything other than `ready` or `busy`. The watcher leaves
+`hosted-hold` in place and only writes `hosted` to the gate route.
+
 To keep the jobs on GitHub's runners, hold the route:
 
 ```sh
 gh variable set LINUX_RUNNER_ROUTE --repo wimo-dev/turno-browser --body hosted-hold
+gh variable set LINUX_GATE_ROUTE --repo wimo-dev/turno-browser --body hosted-hold
 ```
 
 Neither writer overwrites the hold. They compare it without case and ignore surrounding spaces;
@@ -109,37 +119,40 @@ set `hosted`: the box claims `self-hosted` as soon as it can take a job. Do not 
 to hold it: the box recreates it, and until then `vars` would read an organization variable of the
 same name, if there is one. A hold moves no run already created; see below for those.
 
-A run created while the route said `self-hosted` keeps its jobs on the label even if the box stops
-before it picks them up. For those, ci-retry's sweep cancels a ci run with a job queued 15 minutes
-or more on the label (after a heartbeat over 780 seconds old, or a state of `stuck`, `draining` or
-`stopping`). On a later sweep it runs a cancelled pull request run again, once, while it is the
-newest of its branch, or a main push run while it is main's tip or a release waits on it. The rerun
-reaches GitHub's runners only if the route no longer says `self-hosted`, which takes the watcher (or
-a hold), and only if a rerun reads the route again (to confirm: nobody has measured whether a rerun
-reads it again or keeps its run's). A heartbeat it cannot read, including one whose state is none of
-the five while it is 780 seconds old or less, or one over 60 seconds ahead, cancels nothing and
-fails the sweep's run with the value. A `release --wait` on a commit whose run the sweep cancels
-fails at once. While the box is down, first hold the route if it still says `self-hosted`; then
-rerun that ci run (`gh run rerun <id>`), then the release's failed jobs (that the rerun goes to
-GitHub's runners is to confirm, as above). Check where the rerun's jobs landed:
+A run created while a route said `self-hosted` keeps its queued jobs on that label. The sweep can
+cancel a run once a job has waited 15 minutes. For the shared pool it acts after a heartbeat over
+780 seconds old or a state of `stuck`, `draining` or `stopping`. For the gate pool it acts on a
+down, missing or stale gate heartbeat, even while the shared pool is healthy. Gate health expires
+after 180 seconds, matching the external watcher's threshold. A fresh gate state of `ready` or
+`busy` prevents cancellation even when the gate route still says `hosted`.
+On a later sweep it reruns an eligible cancelled pull request run once, while it is the newest of
+its branch, or a main push run while it is main's tip or a release waits on it. A sweep can recover
+a normal retry and allows one extra attempt beyond the normal retry limit. While the gate pool
+is down, the sweep waits for the external watcher to set the gate route to `hosted` before
+rerunning. If the pool is healthy again by the next sweep, it can take a rerun. An unreadable
+heartbeat, including an unknown main state while the timestamp is 780 seconds old or less, or a
+timestamp over 60 seconds ahead, prevents shared pool cancellations and fails the sweep after any
+gate recovery. A `release --wait` on a commit whose run the sweep cancels fails at once. To
+recover the release while the box is down, first hold any route that still says `self-hosted`,
+then rerun that ci run (`gh run rerun <id>`) and the release's failed jobs. Check where the rerun's jobs landed:
 
 ```sh
 gh api repos/wimo-dev/turno-browser/actions/runs/<id>/jobs --jq '.jobs[]|[.name,(.labels|join(","))]'
 ```
 
-If they show `turno-linux-self-hosted`, the rerun kept its run's route: wait for the box. Release
-the hold (set `hosted`) once the box is back. If the runner comes back before the next sweep,
-nothing is run again: rerun the cancelled runs by hand. To turn the runner off for good, hold the
-route, stop the host and the watcher, and delete `LINUX_RUNNER_HEARTBEAT`, which also stops the
-sweep.
+Release the holds (set `hosted`) once the pools are back. If the shared pool comes back before the
+next sweep, rerun its cancelled runs by hand. Shared-pool cancellations are eligible for one
+hour. A held gate cancellation can be recovered while the run remains inside the one-day query
+window and still meets the retry limits. After the first hour, a cancelled pull request run also
+needs its commit to remain the head of an open pull request. To turn the runner off for good,
+hold the routes and stop the box and the watcher.
 
 The watcher on the separate machine starts the sweep when a job has waited on the label for more
 than 15 minutes, the sweep's own threshold, so its first dispatch can cancel, or the window's next
 one, 10 minutes later (a sweep cancels nothing while the heartbeat is 780 seconds old or less and
 its state is not `stuck`, `draining` or `stopping`). That dispatch opens a 60-minute follow-up
 window, counted from the dispatch. Inside it the watcher starts the sweep every 10 minutes, even
-when nothing waits, so a later sweep can rerun what an earlier one cancelled; that matches the
-sweep's own one-hour limit on reruns. Any dispatch made while a job of any age waits on the label
+when nothing waits, so a later sweep can rerun what an earlier one cancelled. Any dispatch made while a job of any age waits on the label
 restarts the window. The watcher starts at most one sweep every 10 minutes in all, for a waiting job
 and for the window together. Outside a window, with nothing waiting, the watcher starts nothing: the
 box stops when idle, so starting a sweep whenever it is not up would start about 150 empty sweeps a

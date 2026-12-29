@@ -55,16 +55,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The routed Linux jobs (browser, turno-input, pull request rules) run where
-  # the repository variable LINUX_RUNNER_ROUTE sends them, read when the run is created (whether a
-  # rerun reads it again is to confirm): the self-hosted Linux runner (label
-  # turno-linux-self-hosted) when it is self-hosted (GitHub's == ignores case, so Self-Hosted too)
-  # and the run is this repository's push to main or its own pull request (not Dependabot's), and
-  # ubuntu-latest otherwise: a fork, a merge group, a run by hand and the nightly always. The box
-  # and a watcher on a separate machine set the variable from the box's heartbeat
-  # (docs/RELEASING.md, "The self-hosted Linux runner"). Each job carries the same expression;
-  # scripts/linux-runner.test.mjs pins it. harden-runner's egress policy is not enforced on a
-  # self-hosted runner: there the host's firewall blocks egress.
+  # The devbox runner routes are read when a run or rerun is created. Gate jobs use
+  # LINUX_GATE_ROUTE and turno-linux-gate. The other routed jobs use LINUX_RUNNER_ROUTE and
+  # turno-linux-self-hosted. Both guards require self-hosted and this repository's push to
+  # main or its own pull request (excluding Dependabot). Other events use ubuntu-latest.
+  # scripts/linux-runner.test.mjs pins the guards. On a self-hosted runner the host's firewall
+  # enforces egress instead of harden-runner.
 
   # The required build check always uses a hosted runner. It also scopes the platform checks
   # on pull requests so they need no separate scope runner there.
@@ -142,7 +138,7 @@ jobs:
   macos-scope:
     name: macos scope
     if: github.event_name == 'merge_group'
-    runs-on: ubuntu-latest
+    runs-on: &linux-gate ${{ vars.LINUX_GATE_ROUTE == 'self-hosted' && github.repository == 'wimo-dev/turno-browser' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-linux-gate' || 'ubuntu-latest' }}
     permissions:
       contents: read # check out the code and diff it against the base
     outputs:
@@ -184,7 +180,7 @@ jobs:
           {"os":"ubuntu-latest","node":24,"part":"3/6","fast":true},{"os":"ubuntu-latest","node":24,"part":"4/6","fast":false},
           {"os":"ubuntu-latest","node":26,"part":"5/6","fast":true},{"os":"ubuntu-latest","node":26,"part":"6/6","fast":false}]') }}
     # matrix.os stays ubuntu-latest, so the job's name does not change with the runner.
-    runs-on: ${{ matrix.os == 'ubuntu-latest' && (vars.LINUX_RUNNER_ROUTE == 'self-hosted' && github.repository == 'wimo-dev/turno-browser' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-linux-self-hosted' || 'ubuntu-latest') || matrix.os }}
+    runs-on: &linux-runner ${{ vars.LINUX_RUNNER_ROUTE == 'self-hosted' && github.repository == 'wimo-dev/turno-browser' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-linux-self-hosted' || 'ubuntu-latest' }}
     # A part takes about 7 minutes on a pull request and 20 to 25 on main. A run that hangs gives
     # its runner back at the limit.
     timeout-minutes: ${{ (github.event_name == 'push' || github.event_name == 'schedule' || inputs.linux_sha != '') && 45 || 30 }}
@@ -308,8 +304,7 @@ jobs:
   macos-commit:
     name: ${{ inputs.linux_sha && 'linux commit' || 'macos commit' }}
     if: github.event_name == 'workflow_dispatch' && (inputs.sha != '' || inputs.linux_sha != '')
-    # GitHub's runner: the route never takes the nightly or a run by hand.
-    runs-on: ubuntu-latest
+    runs-on: *linux-gate
     timeout-minutes: 5
     permissions:
       contents: read # fetch main's history
@@ -384,8 +379,7 @@ jobs:
     name: macos passed
     needs: macos
     if: ${{ !cancelled() && needs.macos.result != 'skipped' }}
-    # GitHub's runner: the route never takes the nightly or a run by hand.
-    runs-on: ubuntu-latest
+    runs-on: *linux-gate
     timeout-minutes: 5
     permissions: {}
     steps:
@@ -500,7 +494,7 @@ jobs:
     needs: [build, macos-scope, macos-commit]
     if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'pull_request' && needs.build.outputs.turno_input != 'false') || (inputs.linux_sha != '' && needs.macos-commit.outputs.sha != '')) }}
     # The self-hosted Linux runner has xvfb-run, so the Xvfb step's sudo apt-get runs only on GitHub's.
-    runs-on: ${{ vars.LINUX_RUNNER_ROUTE == 'self-hosted' && github.repository == 'wimo-dev/turno-browser' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-linux-self-hosted' || 'ubuntu-latest' }}
+    runs-on: *linux-runner
     timeout-minutes: 20
     permissions:
       contents: read # check out the code
@@ -551,7 +545,7 @@ jobs:
   pull-request:
     name: pull request rules
     if: github.event_name == 'pull_request'
-    runs-on: ${{ vars.LINUX_RUNNER_ROUTE == 'self-hosted' && github.repository == 'wimo-dev/turno-browser' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-linux-self-hosted' || 'ubuntu-latest' }}
+    runs-on: *linux-runner
     permissions:
       contents: read # check out the code and diff it against the base
       pull-requests: read # dependency review reads the pull request
@@ -588,8 +582,8 @@ jobs:
     name: ci passed
     needs: [build, browser, turno-input]
     if: ${{ always() && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
-    # GitHub's runner: with always() it would wait on a stopped self-hosted runner after a cancel.
-    runs-on: ubuntu-latest
+    # ci-retry recovers runs that were already queued when the gate pool stopped taking jobs.
+    runs-on: *linux-gate
     permissions:
       contents: read # check out the script
     steps:
