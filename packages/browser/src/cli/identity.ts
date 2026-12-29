@@ -844,7 +844,8 @@ export function serverLine(s: ServerView): string {
 const PRESENCE_TEXT: Readonly<Record<PresenceLevel, string>> = {
   off: "pages untouched; Chrome draws while a window is shown or someone has the live view or panel open (off)",
   auto: "drawn by Chrome while a window is shown or someone has the live view or panel open (auto)",
-  balanced: "drawn by Chrome while a window is shown or someone has the live view or panel open (balanced)",
+  balanced:
+    "drawn by Chrome while a window is shown or someone has the live view or panel open, with the edge light and notch in the page (balanced)",
   visual: "the named arrow and notch, drawn in each page (visual)",
   fast: "never shown: pages stay as they are (fast)",
 };
@@ -1159,9 +1160,10 @@ Input:
                                   view or the side panel open, Chrome itself highlights what the
                                   agent acts on and shows its clicks. auto: the same for now.
                                   balanced: Chrome's highlight, with light around the window's
-                                  edge in the identity's colors and a notch in the page.
-                                  visual: a named arrow that glides to the target, a ring, click
-                                  ripples, the edge light and a notch, drawn in the page.
+                                  edge in the identity's colors and a notch, drawn as elements
+                                  in the page that its scripts can see. visual: a named arrow
+                                  that glides to the target, a ring, click ripples, the edge
+                                  light and a notch, drawn the same way.
                                   fast: nothing drawn. an empty value removes it
   --color <palette>               the identity's color: ocean, fern, violet, orchid, moss or
                                   slate. By default the one its id hashes to; an empty value

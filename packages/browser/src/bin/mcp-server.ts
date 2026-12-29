@@ -113,8 +113,9 @@ Input (wins over the identity's identity.json):
                            or the side panel open, Chrome highlights what the agent acts on
                            and shows its clicks. auto: the same for now. balanced:
                            Chrome's highlight, with light around the window's edge in the
-                           identity's colors and a notch in the page. visual: a named arrow,
-                           a ring, click ripples, the edge light and a notch, drawn in the page.
+                           identity's colors and a notch, drawn as elements in the page that
+                           its scripts can see. visual: a named arrow, a ring, click ripples,
+                           the edge light and a notch, drawn the same way.
                            fast: nothing drawn
   --cursor <auto|on|off>   deprecated: use --presence (on is visual, off is fast, auto is auto)
 
