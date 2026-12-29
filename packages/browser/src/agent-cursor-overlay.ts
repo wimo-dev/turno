@@ -596,18 +596,13 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
   // Only the elements near the target in the document are looked at (3,000 shown ones before it,
   // 1,000 after, and 10,000 hidden ones or SVGs on both sides together, each skipped with its
   // subtree), so the cost does not grow with the page; and in slices of at most 4 ms (checked
-  // before each element, hidden or not) that give way to input, in idle time when the page has
-  // some. A slice that the timeout forces (SLICE_EVERY) runs as a task, and a call to the page that
-  // arrives during it waits up to that slice, never the whole search. A search that outlasts the
-  // stroke draws nothing.
+  // before each element, hidden or not) that give way to input. The first slice waits for idle
+  // time up to the timeout. Later slices use background tasks when available, so they can run
+  // between frames on a busy page. A search that outlasts the stroke draws nothing.
   const BLOCKS =
     "h1,h2,h3,h4,h5,h6,p,img,figure,input:not([type=hidden]),textarea,select,button,[role=button],[role=link],ul,ol,dl,li,table,tr,pre,blockquote,summary,label,a";
   type Block = { e: Element; x: number; y: number; w: number; h: number };
-  // On a page that is never idle (busy, or on a busy machine) the search asks for a slice at least
-  // this often (ms): the timeout is the longest wait before the slice is queued, and it then waits
-  // behind the page's own tasks (10 to 12 slices in a stroke of 320 ms measured on a page that never
-  // idles, some 50 ms of them). So a search of some 20 ms of work still ends within the stroke.
-  const SLICE_EVERY = 20;
+  const IDLE_TIMEOUT = 20;
   const inputPending = () =>
     (navigator as unknown as { scheduling?: { isInputPending?: () => boolean } }).scheduling?.isInputPending?.() ===
     true;
@@ -617,11 +612,26 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const found: Block[] = [];
+    // Clip the straight segment on both axes. Entry time orders the hits
+    // even when the pointer itself follows a humanized curve.
+    const x = to.x + to.width / 2;
+    const a = from ?? { x, y: 0 };
+    const dx = x - a.x;
+    const dy = to.y + to.height / 2 - a.y;
+    const entry = (box: Omit<Block, "e">) => {
+      const left = box.x - a.x;
+      const right = left + box.w;
+      const top = box.y - a.y;
+      const bottom = top + box.h;
+      if ((!dx && (left > 0 || right < 0)) || (!dy && (top > 0 || bottom < 0))) return;
+      const enter = Math.max(0, dx ? (dx > 0 ? left : right) / dx : 0, dy ? (dy > 0 ? top : bottom) / dy : 0);
+      const exit = Math.min(1, dx ? (dx > 0 ? right : left) / dx : 1, dy ? (dy > 0 ? bottom : top) / dy : 1);
+      return enter <= exit ? enter : undefined;
+    };
     const look = (e: Element) => {
       if (!e.matches(BLOCKS)) return;
       let r = e.getBoundingClientRect();
       if (r.bottom < 4 || r.top > vh - 4 || r.right < 4 || r.left > vw - 4 || r.width < 18 || r.height < 10) return;
-      if (!e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return;
       // A paragraph or heading of text alone is as wide as its text.
       if (!e.children.length && /^(P|H[1-6]|SUMMARY)$/.test(e.tagName)) {
         const range = document.createRange();
@@ -633,7 +643,10 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       const y = Math.max(r.top, 4);
       const w = Math.min(r.right, vw - 4) - x;
       const h = Math.min(r.bottom, vh - 4) - y;
-      if (w >= 18 && h >= 10 && r.width * r.height <= (vw * vh) / 6) found.push({ e, x, y, w, h });
+      if (w < 18 || h < 10 || r.width * r.height > (vw * vh) / 6) return;
+      const block = { e, x, y, w, h };
+      if (entry(block) === undefined || !e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return;
+      found.push(block);
     };
     // A subtree with no box (`display: contents` has none but shows its children) or an SVG is
     // skipped whole: the walk yields its root, not shown, and goes on past it.
@@ -694,14 +707,23 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     let looked = 0;
     let skipped = 0;
     let longest = 0;
-    const scan = (d: IdleDeadline) => {
+    const scheduler = (
+      window as Window & {
+        scheduler?: { postTask?: (run: () => void, options: { priority: "background" }) => Promise<void> };
+      }
+    ).scheduler;
+    const scanWhenIdle = () => {
+      if (typeof requestIdleCallback === "function") requestIdleCallback(scan, { timeout: IDLE_TIMEOUT });
+      else setTimeout(scan, 0);
+    };
+    const scan = (d?: IdleDeadline) => {
       if (parts.reduced || w[GLOBAL] !== parts || parts.latest.get(key) !== seq) return; // removed or superseded meanwhile
       const start = performance.now();
       if (start - t0 > ms) {
         parts.stroke = { inView: 0, drawn: 0, looked, skipped, findMs: work, longest, ms, boxes: [] };
         return;
       }
-      const end = start + (d.didTimeout ? 4 : Math.min(4, d.timeRemaining()));
+      const end = start + (!d || d.didTimeout ? 4 : Math.min(4, d.timeRemaining()));
       let done = false;
       while (!done && performance.now() < end && !inputPending()) {
         const n = near.next();
@@ -715,7 +737,8 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       work += performance.now() - start;
       longest = Math.max(longest, performance.now() - start);
       if (done) finish();
-      else requestIdleCallback(scan, { timeout: SLICE_EVERY });
+      else if (typeof scheduler?.postTask === "function") void scheduler.postTask(scan, { priority: "background" });
+      else scanWhenIdle();
     };
     const finish = () => {
       // A block that holds the target is not before it, and its parts are.
@@ -725,23 +748,11 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
         for (let up = b.e.parentElement; up; up = up.parentElement) if (all.has(up)) return false;
         return true;
       });
-      // Clip the straight segment on both axes. Entry time orders the hits
-      // even when the pointer itself follows a humanized curve.
-      const x = to.x + to.width / 2;
-      const a = from ?? { x, y: 0 };
-      const dx = x - a.x,
-        dy = to.y + to.height / 2 - a.y;
       const hits: { block: Block; enter: number }[] = [];
       for (const block of blocks) {
         if (block.e === at || at?.contains(block.e)) continue;
-        const left = block.x - a.x,
-          right = left + block.w,
-          top = block.y - a.y,
-          bottom = top + block.h;
-        if ((!dx && (left > 0 || right < 0)) || (!dy && (top > 0 || bottom < 0))) continue;
-        const enter = Math.max(0, dx ? (dx > 0 ? left : right) / dx : 0, dy ? (dy > 0 ? top : bottom) / dy : 0);
-        const exit = Math.min(1, dx ? (dx > 0 ? right : left) / dx : 1, dy ? (dy > 0 ? bottom : top) / dy : 1);
-        if (enter <= exit) hits.push({ block, enter });
+        const enter = entry(block);
+        if (enter !== undefined) hits.push({ block, enter });
       }
       const before = hits.sort((a, b) => a.enter - b.enter).map((hit) => hit.block);
       const list = [...before, { x: to.x, y: to.y, w: to.width, h: to.height }];
@@ -792,7 +803,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       });
       later(`trace:${key}`, before.length * step + one + 80, () => trace.remove());
     };
-    requestIdleCallback(scan, { timeout: SLICE_EVERY });
+    scanWhenIdle();
   };
 
   // What a person can press: the notch keeps off these where it can.
