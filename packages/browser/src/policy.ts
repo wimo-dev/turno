@@ -404,8 +404,13 @@ export function policyRefusal(call: PolicyCall, name: string, args: Record<strin
   if (feature) return `${name} is disabled by the policy of browser identity "${id}": ${why(feature, policy)}.`;
   const patterns = hostPatterns(policy);
   if (patterns) {
+    // A probe loads a page as a navigation does, so its own URL gets the same host check.
     const url =
-      name === "browser_navigate" ? args.url : name === "browser_tabs" && args.action === "new" ? args.url : undefined;
+      name === "browser_navigate" || name === "browser_probe"
+        ? args.url
+        : name === "browser_tabs" && args.action === "new"
+          ? args.url
+          : undefined;
     if (typeof url === "string" && url) {
       const verdict = navigationVerdict(patterns, navigateUrl(url));
       if (verdict.allowed === false) return blockedMessage(id, verdict.target, policy);

@@ -544,6 +544,8 @@ describe("turno tool registry", () => {
       "browser_record",
       "browser_replay",
       "browser_flows",
+      "browser_probe",
+      "browser_shape",
       "browser_request_human",
       "browser_capture",
       "browser_save_page",

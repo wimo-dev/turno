@@ -9,6 +9,9 @@ description: "Developer tool: compare browser engines (needs turno-browser)"
 Usage:
   turno browser identities [--json]     list browser identities and whether they
                                         are in use
+  turno browser exits add|ls|rm ...     named exits an identity may leave
+                                        through, chosen per launch by its egress
+                                        rotation
   turno browser add <id> [--timezone <zone>] [--locale <tag>] [--languages
       <tag,...>] [--region <CC>] [--health-url <url> --health-text <text>]
       [--browser <name|path>] [--dry-run]
@@ -48,9 +51,10 @@ Usage:
       [--no-proxy] [--component-updates proxy|off] [--policy-file <file>]
       [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit
       true|false] [--no-policy] [--consent full|off] [--geolocation
-      <lat>,<lon>[,<m>]|exit|none] [--window-color on|off] [--type-codes]
-      [--no-type-codes] [--extension <folder>]... [--no-extension <folder>]...
-      [--no-extensions] [--browser
+      <lat>,<lon>[,<m>]|exit|none] [--window-color on|off] [--egress
+      rotation=<r>|row=<name>|no-row=<name>|sticky-ttl=<duration>|roles=<a,b>]...
+      [--shape <profile|off>] [--type-codes] [--no-type-codes] [--extension
+      <folder>]... [--no-extension <folder>]... [--no-extensions] [--browser
       chrome|edge|brave|chromium|chrome-for-testing|<path>] [--pace
       <host/path>=<n>/<window>]... [--pace-default <interval>~<jitter>%]
       [--no-pace] [--force] [--dry-run] [--json]
@@ -208,6 +212,26 @@ Examples:
   $ turno browser identities
 ```
 
+### turno browser exits
+
+```text
+Usage:
+  turno browser exits add <name> --server <url> [--username <u>]
+      [--password-stdin] [--kind hosting|isp|residential] [--country <CC>]
+      [--asn <asn>] [--roles login,run] [--provider <p>] [--notes <text>]
+      [--json]
+                                   declare an exit (a named proxy) an identity's
+                                   egress rotation can choose
+  turno browser exits ls [--json]  the exits declared, without their passwords
+  turno browser exits rm <name> [--json]
+                                   remove an exit and the secret store item that
+                                   held its password
+
+Examples:
+  $ turno browser exits add office --server http://192.0.2.10:8080 --kind isp --country MX
+  $ turno browser exits ls
+```
+
 ### turno browser add
 
 ```text
@@ -286,9 +310,10 @@ Usage:
       [--no-proxy] [--component-updates proxy|off] [--policy-file <file>]
       [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit
       true|false] [--no-policy] [--consent full|off] [--geolocation
-      <lat>,<lon>[,<m>]|exit|none] [--window-color on|off] [--type-codes]
-      [--no-type-codes] [--extension <folder>]... [--no-extension <folder>]...
-      [--no-extensions] [--browser
+      <lat>,<lon>[,<m>]|exit|none] [--window-color on|off] [--egress
+      rotation=<r>|row=<name>|no-row=<name>|sticky-ttl=<duration>|roles=<a,b>]...
+      [--shape <profile|off>] [--type-codes] [--no-type-codes] [--extension
+      <folder>]... [--no-extension <folder>]... [--no-extensions] [--browser
       chrome|edge|brave|chromium|chrome-for-testing|<path>] [--pace
       <host/path>=<n>/<window>]... [--pace-default <interval>~<jitter>%]
       [--no-pace] [--force] [--dry-run] [--json]

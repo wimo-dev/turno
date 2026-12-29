@@ -8,6 +8,7 @@ import { readDetectedHealth } from "./health-detect.js";
 import { type IdentitySettings, readIdentitySettings, systemTimezone } from "./settings.js";
 import { describeSystemProxy, systemProxy } from "./system-proxy.js";
 import { vaultSummary } from "./vault.js";
+import { lastExit } from "./exits.js";
 
 export interface EffectiveOptions {
   env?: NodeJS.ProcessEnv;
@@ -71,7 +72,20 @@ export function proxyInUse(
   effective: EffectiveSettings,
   env: NodeJS.ProcessEnv = process.env,
   read: () => ReturnType<typeof systemProxy> = () => systemProxy(process.platform, env),
-): { server?: string; system?: string } | undefined {
+  id?: string,
+): { server?: string; system?: string; egress?: { rotation: string; rows: string[]; lastUsed?: string } } | undefined {
+  // An `egress` rotation outranks the single proxy, and reports itself: the rotation, its rows and
+  // the exit the last launch chose, never the exit's server or its credentials.
+  if (settings?.egress) {
+    const last = id ? lastExit(id, env) : undefined;
+    return {
+      egress: {
+        rotation: settings.egress.rotation,
+        rows: settings.egress.rows,
+        ...(last ? { lastUsed: last } : {}),
+      },
+    };
+  }
   if (settings?.proxy) return { server: settings.proxy.server };
   if (effective.proxy.origin.from !== "auto" || effective.proxy.value !== true) return undefined;
   const sys = read();

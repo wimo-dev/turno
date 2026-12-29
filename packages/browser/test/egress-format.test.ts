@@ -1,0 +1,134 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { checkIdentitySettings, identitySettingsPath, writeIdentitySettings } from "../src/settings.js";
+import { AGENT_PROXY } from "../src/cli/identity.js";
+import { exitsCommand } from "../src/cli/exits.js";
+import { ctx, fakeIo } from "./cli/helpers.js";
+import { fakeSecretStore } from "./helpers/fake-secret-store.js";
+import { sandbox } from "./helpers/sandbox.js";
+
+const agent = (env: NodeJS.ProcessEnv) => ({ ...env, CLAUDECODE: "1" });
+
+describe("r258 Q1: the format numbers", () => {
+  it("writes a file that uses egress or shape as format 22", () => {
+    const box = sandbox();
+    const s = writeIdentitySettings("work", { egress: { rotation: "round-robin", rows: ["office"] } }, box.env);
+    expect(s.version).toBe(22);
+    // A one-key patch is what `set --shape` writes: no export to complain about a newer format.
+    const t = writeIdentitySettings("other", { shape: { profile: "bench.json" } }, box.env);
+    expect(t.version).toBe(22);
+    box.cleanup();
+  });
+
+  it("leaves a format 20 file at 20 after an unrelated set", () => {
+    const box = sandbox();
+    const stamp = "2026-01-01T00:00:00.000Z";
+    // A 0.29.0 file: format 20 and a key of format 20 (the window color), untouched by the patch.
+    box.write(
+      ".local/share/turno/browser/identities/work.json",
+      JSON.stringify({ version: 20, timezone: "UTC", windowColor: true, created: stamp, updated: stamp }),
+    );
+    const s = writeIdentitySettings("work", { locale: "es-MX" }, box.env);
+    expect(s.version).toBe(20);
+    box.cleanup();
+  });
+
+  it("refuses a format 21 file without the CDP flag, as 0.29.0 did", () => {
+    const box = sandbox();
+    box.write(
+      ".local/share/turno/browser/identities/work.json",
+      JSON.stringify({
+        version: 21,
+        cdp: false,
+        created: "2026-01-01T00:00:00.000Z",
+        updated: "2026-01-01T00:00:00.000Z",
+      }),
+    );
+    expect(checkIdentitySettings("work", box.env).problems.join("\n")).toMatch(/is format 21.*reads up to 20/);
+    expect(readFileSync(identitySettingsPath("work", box.env), "utf8")).toContain("cdp");
+    box.cleanup();
+  });
+});
+
+describe("r258 Q2: egress and shape are person-only", () => {
+  it("refuses exits add and rm in an agent session", async () => {
+    const box = sandbox();
+    const io = fakeIo(agent(box.env));
+    await expect(
+      exitsCommand(ctx(undefined as never)).run(["add", "office", "--server", "http://192.0.2.10:8080"], io),
+    ).rejects.toThrow(/own terminal/);
+    await expect(exitsCommand(ctx(undefined as never)).run(["rm", "office"], io)).rejects.toThrow(/own terminal/);
+    box.cleanup();
+  });
+
+  it("refuses a password in the server URL before anything is stored", async () => {
+    const box = sandbox();
+    const io = fakeIo(box.env);
+    await expect(
+      exitsCommand(ctx(undefined as never)).run(["add", "office", "--server", "http://user:pass@192.0.2.10:8080"], io),
+    ).rejects.toThrow(/user name or password in the URL/);
+    box.cleanup();
+  });
+});
+
+describe("r258 Q3: no secret leaves", () => {
+  it("exits ls --json never shows a keychain item or a value", async () => {
+    const box = sandbox();
+    box.write(
+      ".local/share/turno/browser/exits.json",
+      JSON.stringify({
+        version: 1,
+        exits: { office: { server: "http://192.0.2.10:8080", username: "me", password: "keychain:turno-exit-office" } },
+      }),
+    );
+    const io = fakeIo(box.env);
+    await exitsCommand(ctx(undefined as never)).run(["ls", "--json"], io);
+    const printed = io.lines.join("\n");
+    expect(printed).not.toContain("keychain:");
+    expect(printed).not.toContain("turno-exit-office");
+    expect(printed).toContain('"hasPassword": true');
+    box.cleanup();
+  });
+
+  it("names the refused keys, not the password", () => {
+    expect(AGENT_PROXY).not.toMatch(/pass|keychain/i);
+  });
+});
+
+describe("r258 Q3: the exit's secret item", () => {
+  it("validates before storing, so a bad name leaves no item behind", async () => {
+    const box = sandbox();
+    const store = fakeSecretStore(box);
+    // The item is in the store (as a piped --password-stdin would leave it), and the record is bad.
+    store.write("turno-exit-office", "s3cret");
+    await expect(
+      exitsCommand(ctx(undefined as never)).run(
+        ["add", "office", "--server", "http://u:p@192.0.2.10:8080"],
+        fakeIo(box.env),
+      ),
+    ).rejects.toThrow(/user name or password/);
+    expect(store.services()).toContain("turno-exit-office"); // untouched by this run
+    box.cleanup();
+  });
+
+  it("removes the old item when a re-add drops the password", async () => {
+    const box = sandbox();
+    const store = fakeSecretStore(box);
+    store.write("turno-exit-office", "s3cret");
+    box.write(
+      ".local/share/turno/browser/exits.json",
+      JSON.stringify({
+        version: 1,
+        exits: {
+          office: { server: "http://192.0.2.10:8080", username: "me", password: "keychain:turno-exit-office" },
+        },
+      }),
+    );
+    await exitsCommand(ctx(undefined as never)).run(
+      ["add", "office", "--server", "http://192.0.2.10:8080", "--username", "me"],
+      fakeIo(box.env),
+    );
+    expect(store.services()).not.toContain("turno-exit-office");
+    box.cleanup();
+  });
+});

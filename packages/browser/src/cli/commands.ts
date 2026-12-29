@@ -39,6 +39,7 @@ import * as ident from "./identity.js";
 import * as liveCmd from "./live.js";
 import * as teachCmd from "./teach.js";
 import * as session from "./session.js";
+import { EXITS_JSON, exitsCommand } from "./exits.js";
 import { vaultCommand } from "./vault.js";
 import { BACKGROUND_JSON, backgroundCommand } from "./background.js";
 import { HOST_JSON, hostCommand } from "./host.js";
@@ -509,6 +510,8 @@ async function dispatch(c: Ctx, sub: string, rest: string[], io: Io): Promise<nu
         return await scrub(c, rest, io, (id) => checkId(c, id, "scrub"));
       case "clear-site":
         return await siteData(c, rest, io, (id) => checkId(c, id, "clear-site"));
+      case "exits":
+        return await exitsCommand(c).run(rest, io);
       case "bandwidth":
         return bandwidth(c, rest, io, (id) => checkId(c, id, "bandwidth"));
       case "flows":
@@ -699,6 +702,13 @@ function subcommands(c: Ctx, env: NodeJS.ProcessEnv): Record<string, Sub> {
       flags: ["--json"],
       json: IDENTITIES_JSON,
       run: run("identities"),
+    },
+    exits: {
+      summary: "named exits an identity may leave through, chosen per launch by its egress rotation",
+      synopsis: "add|ls|rm ...",
+      ownHelp: true,
+      json: EXITS_JSON,
+      run: run("exits"),
     },
     add: {
       summary: c.host.addSummary,

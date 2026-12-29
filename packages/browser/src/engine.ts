@@ -48,6 +48,8 @@ import { SIDE_PANEL_SWITCH } from "./side-panel.js";
 import { extensionReport, extensionsEngineClash, extensionsToLoad, loadExtensions } from "./extensions.js";
 import { geolocationEngineClash, geolocationToolRefusal, launchGeolocation } from "./geolocation.js";
 import type { ExitProxy } from "./exit-geo.js";
+import type { LaunchKind } from "./exits.js";
+import { applyShape, describeShape, readShapeProfile, writeLaunchRecord } from "./shapes.js";
 
 /**
  * Where the browser context behind an MCP session comes from. The host asks an
@@ -118,6 +120,11 @@ export interface LaunchRequest {
   tuning?: Tuning;
   /** Hides a secret the launch read (proxy credentials) from every tool result. */
   secret?: (value: string, label: string) => void;
+  /**
+   * What the launch is for. A `server` serving an agent keeps the exit its `egress` rotation
+   * chose, so a scenario stays on one network; a `relay` is a new start and takes the next exit.
+   */
+  launchKind?: LaunchKind;
   cdp?: boolean;
 }
 
@@ -309,7 +316,7 @@ function userSetViewport(config: McpConfig, cliOptions: Record<string, unknown>,
  */
 const chromeEngine: Engine = {
   id: "chrome",
-  async launch({ config, clientInfo, cliOptions, title, identity, tuning, secret, cdp }) {
+  async launch({ config, clientInfo, cliOptions, title, identity, tuning, secret, cdp, launchKind }) {
     if (cdp) requireCdp(identity?.env ?? process.env);
     const userDataDir = config.browser.userDataDir;
     if (userDataDir === undefined) throw new Error("the chrome engine needs a profile directory");
@@ -319,14 +326,49 @@ const chromeEngine: Engine = {
     // The user agent the defaults resolved (`defaults.ts`): identity.json's choice, or coherent
     // in a headless Chrome. A default one that cannot be applied (this Chrome's client hints
     // could not be read, or the launch check failed) is dropped with a note on stderr, never fatal.
-    const userAgent = tuning ? tuning.userAgent : settings?.userAgent === "coherent" ? "coherent" : undefined;
+    const tunedUserAgent = tuning ? tuning.userAgent : settings?.userAgent === "coherent" ? "coherent" : undefined;
+    // identity.json `shape`: read every launch, so editing the profile changes the next launch; a
+    // wrong profile stops the launch here, before the lock or Chrome.
+    const shapeProfile = settings?.shape ? readShapeProfile(settings.shape, identity!.env) : undefined;
+    const shape = applyShape(shapeProfile, tunedUserAgent);
+    const userAgent = shape.userAgent;
+    // `window` decides headless or a window; `locale` and `humanize` reach the launch's own settings.
+    if (shape.headless !== undefined) {
+      const lo = config.browser.launchOptions;
+      config = { ...config, browser: { ...config.browser, launchOptions: { ...lo, headless: shape.headless } } };
+    }
+    const shapeLocale = shape.locale;
+    if (shape.humanize !== undefined && tuning)
+      tuning = { ...tuning, humanize: { ...tuning.humanize, level: shape.humanize as typeof tuning.humanize.level } };
+    // The profile's switches join the server's own, so every list below reads them once.
+    if (shape.args.length) {
+      const lo = config.browser.launchOptions;
+      const args = [...((lo.args as string[] | undefined) ?? []), ...shape.args];
+      config = { ...config, browser: { ...config.browser, launchOptions: { ...lo, args } } };
+      // A warning, not a restriction: every allowed switch is named once, on stderr.
+      for (const arg of shape.args)
+        process.stderr.write(`turno-browser-mcp: shape.profile extraArgs added ${arg.split("=", 1)[0]}\n`);
+    }
+    if (shape.customUserAgent !== undefined) {
+      const lo = config.browser.launchOptions;
+      if (lo.userAgent !== undefined || (lo.args as string[] | undefined)?.some((a) => a.startsWith("--user-agent=")))
+        throw new Error(
+          'shape.profile userAgent { "custom" } and a user agent of the server\'s own are both set: keep one',
+        );
+      config = {
+        ...config,
+        browser: { ...config.browser, launchOptions: { ...lo, userAgent: shape.customUserAgent } },
+      };
+    }
     // An identity whose profile has no identity.json gets the defaults too.
     const base = settings ?? (identity ? { created: "", updated: "" } : undefined);
     const byDefault = tuning?.userAgent === "coherent" && settings?.userAgent !== "coherent";
     // Proxy credentials and the coherent user agent are settled before the lock: a missing
     // secret or an unknown Chrome version stops here, with nothing to undo. The proxy is
     // resolved once, and its failure is never the user agent's to drop.
-    const proxied = base ? await chromeProxy(base, config, identity!.env, secret ?? (() => {})) : undefined;
+    const proxied = base
+      ? await chromeProxy(base, config, identity!.env, secret ?? (() => {}), identity!.id, launchKind)
+      : undefined;
     const dropped = (error: unknown) =>
       process.stderr.write(
         `turno-browser-mcp: ${(error as Error).message.split("\n")[0]}; launching without the default coherent user agent\n`,
@@ -354,7 +396,7 @@ const chromeEngine: Engine = {
         userArgs,
         systemTimezone(),
         config.browser.contextOptions,
-        identity ? tuning?.locale : undefined,
+        identity ? (shapeLocale ?? tuning?.locale) : undefined,
       );
       const look = systemLook(config, cliOptions, userArgs);
       const proxy = network?.proxy ?? (config.browser.launchOptions.proxy as ExitProxy | undefined);
@@ -450,6 +492,30 @@ const chromeEngine: Engine = {
       };
       context = await open(launchOptions);
       browser = context.browser() as Browser;
+      // What this launch used, for browser_shape: the settled shape and the exit the rotation chose.
+      if (identity)
+        writeLaunchRecord(
+          identity.id,
+          {
+            at: new Date().toISOString(),
+            engine: "chrome",
+            exit: network?.exit,
+            ...(shapeProfile || settings?.shape
+              ? {
+                  shape: describeShape({
+                    name: shapeProfile?.name,
+                    userAgent: shape.userAgent,
+                    customUserAgent: shape.customUserAgent,
+                    engine: "chrome",
+                    headless: config.browser.launchOptions.headless === true,
+                    locale: shapeLocale,
+                    humanize: shape.humanize,
+                  }),
+                }
+              : {}),
+          },
+          identity.env,
+        );
       let pinned: ReturnType<typeof pinUserAgent> | undefined;
       try {
         pinned = network?.pin ? pinUserAgent(context, network.pin) : undefined;
@@ -789,7 +855,8 @@ export function createEngine(
       if (privateNetwork) {
         if (engine.id !== "chrome" && engine.id !== "upstream")
           throw new Error("--block-private needs a Chrome instance launched by this server");
-        if (settings?.proxy) throw new Error("--block-private cannot be combined with an identity proxy");
+        if (settings?.proxy || settings?.egress)
+          throw new Error("--block-private cannot be combined with an identity proxy or an egress rotation");
         request = { ...request, config: withPrivateNetwork(request.config, privateNetwork) };
       }
       if (engine.id === "webkit") {

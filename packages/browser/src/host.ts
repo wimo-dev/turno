@@ -46,6 +46,7 @@ import {
   readModeHumanizeNote,
 } from "./engine.js";
 import { WEBKIT_LIVE, WEBKIT_PANEL, webkitRefusal } from "./engine-webkit.js";
+import { launchKindOf } from "./exits.js";
 import { TabGovernor, type TabView } from "./governor.js";
 import {
   type HealthContext,
@@ -1532,6 +1533,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         tuning,
         // Proxy credentials read at launch leave no tool result or saved trace unredacted.
         secret: (value, label) => this.host.redactor.add(value, label),
+        // The relay (`turno-browser do`) is a new start and takes the next exit; an agent's server keeps its own.
+        launchKind: launchKindOf(clientInfo.clientName),
         ...(identity ? { identity } : {}),
       });
       // A browser turno did not launch (attach mode) holds no slot; its own does until it closes.

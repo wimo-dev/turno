@@ -127,20 +127,25 @@ export function networkProblems(v: Record<string, unknown>, out: string[]): void
  */
 export function networkEngineClash(
   engine: string,
-  settings: { userAgent?: unknown; proxy?: unknown },
+  settings: { userAgent?: unknown; proxy?: unknown; egress?: unknown; shape?: unknown },
 ): string | undefined {
   // `"auto"` and `false` ask for nothing: the default resolves to off on these engines.
   const userAgent = settings.userAgent === "coherent";
-  const asked = [userAgent && "userAgent", settings.proxy !== undefined && settings.proxy !== false && "proxy"].filter(
-    Boolean,
-  ) as string[];
+  const asked = [
+    userAgent && "userAgent",
+    settings.proxy !== undefined && settings.proxy !== false && "proxy",
+    // An `egress` rotation leaves through exits, and a shape profile names the browser: both are
+    // asked-for network and client settings, and neither engine runs them.
+    settings.egress !== undefined && "egress",
+    settings.shape !== undefined && "shape",
+  ].filter(Boolean) as string[];
   if (!asked.length) return undefined;
   if (engine === "attach")
     return `${asked.join(" and ")} ${asked.length > 1 ? "do" : "does"} not go with attach mode: that is your own Chrome, and turno does not change its user agent or network. Drop ${asked.length > 1 ? "them" : "it"}, or drop attach`;
   if (engine === "lightpanda")
     return `${asked.join(" and ")} ${asked.length > 1 ? "do" : "does"} not go with engine "lightpanda": read mode presents Lightpanda's own user agent and was not checked with a proxy. Use engine "chrome"`;
   if (engine === "camoufox" && userAgent)
-    return 'userAgent does not go with engine "camoufox": Camoufox is Firefox, which sends no client hints, and it presents its own values. Drop userAgent (proxy works with Camoufox)';
+    return 'userAgent does not go with engine "camoufox": Camoufox is Firefox, which sends no client hints, and it presents its own values. Drop userAgent, and shape with it (proxy and egress work with Camoufox)';
   return undefined;
 }
 
