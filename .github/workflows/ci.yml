@@ -10,9 +10,9 @@ on:
   # The merge queue runs the required checks on the queued group, as on a pull request: its base
   # is merge_group.base_sha and its head (what is checked out) merge_group.head_sha.
   merge_group:
-  # The nightly runs the full suite on main: the Linux browser suite and turno-input as a push
-  # does, macOS and Windows (see the macos and windows jobs). It blocks nothing; main-watch opens
-  # a backlog issue when it fails. A run by hand runs only the macOS and Windows jobs.
+  # The nightly runs the full suite on main: build, the Linux browser suite and turno-input as a
+  # push does, plus macOS and Windows. It blocks nothing. main-watch opens a backlog issue when
+  # it fails. A run by hand runs only the macOS and Windows jobs.
   schedule:
     - cron: "41 6 * * *"
   workflow_dispatch:
@@ -57,7 +57,7 @@ jobs:
   # on pull requests so they need no separate scope runner there.
   build:
     name: build
-    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -113,7 +113,14 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: pnpm typecheck
+      - name: Static typecheck
+        run: pnpm typecheck
+      - name: Static Biome
+        run: pnpm exec biome check
+      - name: Static knip
+        run: pnpm exec knip
+      - name: Static guards
+        run: pnpm check:guards
 
   # A merge group still gets a scope job. Its diff uses the current tip of the base branch
   # because merge_group.base_sha can already include changes from earlier groups in the queue.
@@ -144,9 +151,8 @@ jobs:
   # request or a merge group runs it once, in six parts across the three Linux Node lines. Main
   # (every push, and the nightly, which runs the full suite and blocks nothing) runs it in full on
   # every Linux Node line, in two parts per line. macOS is the macos job's.
-  # The first part of each line also runs the rest of `pnpm check` (`pnpm check:fast`: the static
-  # checks, the other packages' suites and the script tests) and the pack check, so on main every
-  # check but the browser suite still runs on every Node line.
+  # The first part of each line also runs the other packages' suites, the script tests, the
+  # platform guards and the pack check. The build job runs the portable static checks once.
   browser:
     name: browser (${{ matrix.os }}, node ${{ matrix.node }}, ${{ matrix.part }})
     if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'pull_request' || github.event_name == 'merge_group'
@@ -219,11 +225,16 @@ jobs:
       - run: pnpm build
         id: build
         if: steps.scope.outputs.docs_only != 'true'
-      - run: pnpm check:fast
+      - name: Fast test suites
         if: steps.scope.outputs.docs_only != 'true' && env.CHECK_FAST == 'true'
+        run: pnpm check:tests
         env:
           # The end-to-end test needs a signed-in claude; CI skips it.
           TURNO_SKIP_E2E: "1"
+      # These guards check path formats or read the dependencies installed on this platform.
+      - name: Platform guards
+        if: steps.scope.outputs.docs_only != 'true' && env.CHECK_FAST == 'true'
+        run: pnpm check:platform-guards
       - run: node scripts/pack-check.mjs
         if: steps.scope.outputs.docs_only != 'true' && env.CHECK_FAST == 'true'
       # Runs even when a check above failed, so one run says both.
@@ -243,13 +254,9 @@ jobs:
           if-no-files-found: ignore
           overwrite: true
           retention-days: 14
-      # The two repository-wide checks that read docs content and changesets still run, with the
-      # runner's own Node: they need no dependencies.
-      - name: Docs-only checks
+      - name: Check changeset package names
         if: steps.scope.outputs.docs_only == 'true' && env.CHECK_FAST == 'true'
-        run: |
-          node scripts/no-em-dash.mjs
-          node scripts/changeset-names.mjs
+        run: node scripts/changeset-names.mjs
 
   # The scoped macOS check uses the whole browser suite for a matching path or the macos label.
   # The version pull request runs the full macos matrix instead.

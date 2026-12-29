@@ -71,6 +71,19 @@ test("retry: the usual cut, with the ci passed job that ran and failed with it",
   assert.deepEqual(decide(setup({}, [cut, passed])), { rerun: ["browser (macos-latest, node 22, 1/3)"] });
 });
 
+test("retry: a static failure in build prevents retrying a run with a runner cut", () => {
+  const build = {
+    id: 6,
+    name: "build",
+    conclusion: "failure",
+    steps: [{ name: "Static Biome", conclusion: "failure" }],
+  };
+  const passed = { id: 9, name: "ci passed", conclusion: "failure", steps: [{ name: "check" }] };
+  assert.deepEqual(decide(setup({}, [cut, build, passed], { 5: [NO_RUNNER], 6: [NO_RUNNER] })), {
+    skip: "a job failed for another reason than a missing runner",
+  });
+});
+
 test("retry: ci-retry.yml stops at the same attempt as the scripts", () => {
   const yml = readFileSync(new URL("../.github/workflows/ci-retry.yml", import.meta.url), "utf8");
   assert.match(yml, new RegExp(`run_attempt < ${MAX_ATTEMPTS}\\n`));

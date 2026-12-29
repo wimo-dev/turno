@@ -1,6 +1,6 @@
 /**
- * Reports a failed ci or zizmor run on main: the run, the failed jobs and their failing tests, by name only
- * (`main-watch.yml`). A push's run or a run by hand: a comment on the tracking issue. The nightly
+ * Reports a failed ci or zizmor run on main: the run, the failed jobs, and the failing tests or
+ * build steps by name only (`main-watch.yml`). A push's run or a run by hand: a comment on the tracking issue. The nightly
  * (the full suite, which blocks nothing): one open `backlog` issue, opened or commented on, and
  * the failed Windows jobs apart, on a `backlog` issue also labeled `windows` (see backlogReports).
  */
@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { stripVTControlCharacters } from "node:util";
-import { WINDOWS_PART } from "./ci-green.mjs";
+import { BUILD_JOB, WINDOWS_PART } from "./ci-green.mjs";
 
 // After a test's name Vitest may say which attempts failed ("(initial run, 1st retry)", "(2 times
 // in 1st repeat)"), and after a file that failed as a whole, the file's path in brackets.
@@ -97,6 +97,11 @@ export function comment(run, jobs, logOf) {
     } else if (conclusion === "failure") {
       lines.push("", `- ${name}: failed`);
       if (!steps?.length) continue;
+      if (name === BUILD_JOB) {
+        const failed = steps.filter((step) => step.conclusion === "failure");
+        if (failed.length) lines.push("", ...failed.map((step) => `        ${step.name}`));
+        continue;
+      }
       let tests;
       try {
         tests = failedTests(logOf(id));
