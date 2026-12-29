@@ -7,6 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { backgroundStatus, startBackground, stopBackground } from "../src/client.js";
+import { extractConnect } from "../src/connect.js";
 import { startedChromePid } from "../src/lifecycle.js";
 import { htmlPages } from "./helpers/html-pages.js";
 import { alive, chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
@@ -72,6 +73,16 @@ async function titleOf(client: Client): Promise<string | undefined> {
 }
 
 describe("turno-browser-mcp --connect", () => {
+  it("leaves connect and background flags after the separator alone", () => {
+    const tail = ["--", "--connect=personal", "--background-idle=30m"];
+    expect(extractConnect(tail)).toEqual({ rest: tail });
+    expect(extractConnect(["--connect", ID, "--headless", ...tail])).toEqual({
+      connect: ID,
+      serverArgs: ["--headless"],
+      rest: tail,
+    });
+  });
+
   it("needs an identity and takes only the flags of a server it starts", () => {
     const run = (...args: string[]) => spawnSync(process.execPath, [bin, ...args], { env, encoding: "utf8" });
     const bare = run("--connect");

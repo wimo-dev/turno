@@ -12,6 +12,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { replaceFileSync } from "turno-core/paths";
 import { pidAlive } from "turno-core/process";
+import { splitArgs } from "./arg-separator.js";
 import {
   type BackgroundState,
   backgroundAlive,
@@ -85,7 +86,8 @@ export interface BackgroundFlags {
 }
 
 /** Removes `--background` and `--background-idle <duration>` from args and checks them. */
-export function extractBackground(args: string[], env: NodeJS.ProcessEnv = process.env): BackgroundFlags {
+export function extractBackground(rawArgs: string[], env: NodeJS.ProcessEnv = process.env): BackgroundFlags {
+  const [args, suffix] = splitArgs(rawArgs);
   const rest: string[] = [];
   let background = false;
   let idle: string | undefined;
@@ -117,7 +119,7 @@ export function extractBackground(args: string[], env: NodeJS.ProcessEnv = proce
     const http = rest.find((a) => ["--port", "--host"].some((f) => a === f || a.startsWith(`${f}=`)));
     if (http) throw new Error(`${BACKGROUND_FLAG} picks its own address: drop ${http.split("=")[0]}`);
   }
-  return { background, idleMs, idleSet: source !== undefined && source !== "", rest };
+  return { background, idleMs, idleSet: source !== undefined && source !== "", rest: [...rest, ...suffix] };
 }
 
 export interface BackgroundOptions {

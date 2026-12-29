@@ -45,6 +45,13 @@ describe("the settings of driver patches", () => {
     expect(enabledDriverPatches(env, patches).map((p) => p.id)).toEqual(["second-one"]);
   });
 
+  it("leave patch flags after the separator alone", () => {
+    const env: NodeJS.ProcessEnv = {};
+    const rest = ["--", "--first-one=off", "--second-one", "on"];
+    expect(takeDriverArgs(["--first-one=on", ...rest], env, patches)).toEqual({ rest, problems: [] });
+    expect(env).toEqual({ TURNO_BROWSER_FIRST_ONE: "on" });
+  });
+
   it("refuse a value other than on or off, and leave unrelated arguments alone", () => {
     const env: NodeJS.ProcessEnv = {};
     expect(takeDriverArgs(["--first-one", "yes", "--first-one-more", "on"], env, patches)).toEqual({

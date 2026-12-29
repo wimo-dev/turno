@@ -1,6 +1,18 @@
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DEFAULT_BROWSER_IDLE_MS, buildArgv, extractIdentity, parseIdle } from "../src/argv.js";
+import {
+  DEFAULT_BROWSER_IDLE_MS,
+  buildArgv,
+  extractEngine,
+  extractIdentity,
+  extractProfilePermissions,
+  extractTuning,
+  extractVerifyFlows,
+  parseIdle,
+  playwrightFlags,
+} from "../src/argv.js";
+import { extractBackground } from "../src/background.js";
+import { takeGlobals } from "../src/cli/main.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 let sb: Sandbox;
@@ -10,6 +22,106 @@ beforeEach(() => {
 afterEach(() => sb.cleanup());
 
 const fakeTemp = () => "/tmp/turno-browser-test";
+
+describe("the argument separator", () => {
+  it.each([
+    ["identity", extractIdentity, ["--identity", "work"]],
+    ["tuning", extractTuning, ["--max-tabs=3"]],
+    ["engine", extractEngine, ["--engine=lightpanda", "--attach", "devbox"]],
+    ["flow verification", extractVerifyFlows, ["--verify-flows=on"]],
+    ["profile permissions", extractProfilePermissions, ["--profile-permissions=on"]],
+  ] as const)("%s leaves flags after the first separator alone", (_name, extract, flags) => {
+    const rest = ["--headless", "--", ...flags, "--", "payload"];
+    expect(extract(rest)).toEqual({ rest });
+  });
+
+  it("leaves background options after the separator alone", () => {
+    const rest = ["--", "--background", "--background-idle=1m"];
+    expect(extractBackground(rest, {})).toEqual({ ...extractBackground([], {}), rest });
+  });
+
+  it("leaves global CLI options after the separator alone", () => {
+    const argv = ["list", "--", "--no-input", "--color=never"];
+    expect(takeGlobals(argv)).toEqual({ argv, noInput: false });
+  });
+
+  it("uses only options before the separator to build the server arguments", () => {
+    const tail = [
+      "--",
+      "--live",
+      "--live-wait=1m",
+      "--nearest=off",
+      "--change-waits=off",
+      "--strict-captures=off",
+      "--capture-cover=off",
+      "--virtual-display",
+      "--allow-http-identity",
+      "--browser=edge",
+    ];
+    const prefix = [
+      "--live-wait",
+      "2m",
+      "--nearest=on",
+      "--change-waits=on",
+      "--strict-captures=on",
+      "--capture-cover=on",
+    ];
+    const options = { env: sb.env, makeTempDir: fakeTemp };
+    const before = buildArgv(["--identity=work", ...prefix], options);
+    expect(buildArgv(["--identity=work", ...prefix, ...tail], options)).toEqual({
+      ...before,
+      args: [...before.args, ...tail],
+    });
+  });
+
+  it("keeps the private network block enabled by the environment", () => {
+    const suffix = ["--", "--block-private=off"];
+    const options = { env: { ...sb.env, TURNO_BROWSER_BLOCK_PRIVATE: "on" }, makeTempDir: fakeTemp };
+    const built = buildArgv(suffix, options);
+    expect(built.blockPrivate).toEqual({ allowLocal: [] });
+    expect(built.args).toEqual([...buildArgv([], options).args, ...suffix]);
+  });
+
+  it("keeps the private network block enabled by a flag", () => {
+    const suffix = ["--", "--block-private", "off"];
+    const options = { env: sb.env, makeTempDir: fakeTemp };
+    const built = buildArgv(["--block-private", "on", ...suffix], options);
+    expect(built.blockPrivate).toEqual({ allowLocal: [] });
+    expect(built.args).toEqual([...buildArgv([], options).args, ...suffix]);
+  });
+
+  it("takes private network exceptions only before the separator", () => {
+    const suffix = ["--", "--allow-local", "desk:8080"];
+    const options = { env: sb.env, makeTempDir: fakeTemp };
+    const built = buildArgv(["--block-private=on", "--allow-local=laptop:8080", ...suffix], options);
+    expect(built.blockPrivate).toEqual({ allowLocal: [{ host: "laptop", port: 8080 }] });
+    expect(built.args).toEqual([...buildArgv([], options).args, ...suffix]);
+  });
+
+  it("preserves the suffix when reading the upstream options of a registration", () => {
+    const tail = [
+      "--",
+      "--role-prefilter=off",
+      "--orphan-guard=off",
+      "--block-private=on",
+      "--allow-local=desk:8080",
+      "--background",
+      "--background-idle",
+      "1m",
+      "--allow-http-identity",
+      "--virtual-display",
+      "--browser=edge",
+    ];
+    expect(playwrightFlags(["--headless", ...tail])).toEqual(["--headless", "--browser", "chrome", ...tail]);
+    expect(playwrightFlags(["--headless", "--", "--connect=work"])).toEqual([
+      "--headless",
+      "--browser",
+      "chrome",
+      "--",
+      "--connect=work",
+    ]);
+  });
+});
 
 describe("buildArgv", () => {
   it("adds the chrome channel and a temporary profile without an identity", () => {

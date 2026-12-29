@@ -2,6 +2,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import module, { createRequire } from "node:module";
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
+import { splitArgs } from "../arg-separator.js";
 import { applyDriverPatches, DRIVER_FILE, type DriverPatch, type PatchOutcome } from "./format.js";
 import { DRIVER_PATCHES } from "./index.js";
 
@@ -42,10 +43,11 @@ export function settingEnv(setting: string): string {
  * its TURNO_BROWSER_* variable, so a process the server starts (its background server) inherits it.
  */
 export function takeDriverArgs(
-  argv: readonly string[],
+  rawArgs: readonly string[],
   env: NodeJS.ProcessEnv,
   patches: readonly DriverPatch[] = DRIVER_PATCHES,
 ): { rest: string[]; problems: string[] } {
+  const [argv, suffix] = splitArgs(rawArgs);
   const rest: string[] = [];
   const problems: string[] = [];
   for (let i = 0; i < argv.length; i++) {
@@ -59,7 +61,7 @@ export function takeDriverArgs(
     if (value !== "on" && value !== "off") problems.push(`${patch.setting} takes on or off`);
     else env[settingEnv(patch.setting)] = value;
   }
-  return { rest, problems };
+  return { rest: [...rest, ...suffix], problems };
 }
 
 /**

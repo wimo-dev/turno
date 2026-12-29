@@ -1,5 +1,6 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { splitArgs } from "../arg-separator.js";
 import { type BuiltArgv, buildArgv, extractProfilePermissions, extractVerifyFlows } from "../argv.js";
 import { CURSOR_DEPRECATED } from "../presence.js";
 import { type BackgroundFlags, extractBackground, serveBackground, sharingOf } from "../background.js";
@@ -262,15 +263,17 @@ Every other flag is a Playwright MCP flag:
 useNames(namesFor(process.env));
 
 let compact: boolean;
+let argv: string[];
 try {
   const parsed = takeCompact(process.argv.slice(2), process.env, Boolean(process.stdout.isTTY));
   compact = parsed.compact;
-  process.argv.splice(2, process.argv.length - 2, ...parsed.argv);
+  argv = parsed.argv;
 } catch (error) {
   process.stderr.write(`turno-browser-mcp: ${(error as Error).message}\n`);
   process.exit(2);
 }
-const help = process.argv.includes("--help") || process.argv.includes("-h");
+const [options] = splitArgs(argv);
+const help = options.includes("--help") || options.includes("-h");
 if (help) {
   const text = compact
     ? HELP.split("\n")
@@ -285,14 +288,17 @@ let connect: string | undefined;
 let connectArgs: string[] = [];
 let serverArgs: string[];
 try {
-  const verification = extractVerifyFlows(process.argv.slice(2));
+  const verification = extractVerifyFlows(argv);
   if (verification.value) process.env[VERIFY_FLOWS_ENV] = verification.value;
   const permissions = extractProfilePermissions(verification.rest);
   if (permissions.value) process.env[PROFILE_PERMISSIONS_ENV] = permissions.value;
   serverArgs = permissions.rest;
-  const flags = help ? {} : extractConnect(serverArgs);
-  connect = flags.connect;
-  connectArgs = flags.serverArgs ?? [];
+  if (!help) {
+    const flags = extractConnect(serverArgs);
+    connect = flags.connect;
+    if (connect !== undefined) connectArgs = [...(flags.serverArgs ?? []), ...flags.rest];
+    serverArgs = flags.rest;
+  }
 } catch (err) {
   process.stderr.write(`turno-browser-mcp: ${(err as Error).message}\n`);
   process.exit(2);
@@ -320,6 +326,8 @@ try {
   process.stderr.write(`turno-browser-mcp: ${(err as Error).message}\n`);
   process.exit(2);
 }
+const [builtOptions] = splitArgs(built.args);
+const [explicitOptions] = splitArgs(background.rest);
 if (built.tuning?.cursor !== undefined) process.stderr.write(`turno-browser-mcp: ${CURSOR_DEPRECATED}\n`);
 for (const warning of built.warnings ?? []) process.stderr.write(`turno-browser-mcp: ${warning}\n`);
 
@@ -377,7 +385,7 @@ function engineKind(argv: BuiltArgv): string | undefined {
 const displayMode = virtualDisplayMode(process.env, built.virtualDisplay);
 if (!help && displayMode !== "off") {
   const kind = engineKind(built);
-  const headless = built.args.includes("--headless") || /^(1|true)$/i.test(process.env.PLAYWRIGHT_MCP_HEADLESS ?? "");
+  const headless = builtOptions.includes("--headless") || /^(1|true)$/i.test(process.env.PLAYWRIGHT_MCP_HEADLESS ?? "");
   const needed =
     kind !== "lightpanda" &&
     kind !== "attach" &&
@@ -423,7 +431,7 @@ if (!captureCover && !help) process.stderr.write(`${COVER_OFF_LINE}\n`);
 // `status` shows when the identity last served a call; the background server counts its own.
 if (identity && !background.background && !help) watchStdinCalls(identity.id, identity.env);
 await runHost(built.args, {
-  browserFlag: process.argv.slice(2).some((arg) => arg === "--browser" || arg.startsWith("--browser=")),
+  browserFlag: explicitOptions.some((arg) => arg === "--browser" || arg.startsWith("--browser=")),
   compact,
   ...(identity ? { identity } : {}),
   ...(built.tuning ? { tuning: built.tuning } : {}),
@@ -441,7 +449,7 @@ await runHost(built.args, {
             await serveBackground(host, {
               identity,
               headless:
-                built.args.includes("--headless") || /^(1|true)$/i.test(process.env.PLAYWRIGHT_MCP_HEADLESS ?? ""),
+                builtOptions.includes("--headless") || /^(1|true)$/i.test(process.env.PLAYWRIGHT_MCP_HEADLESS ?? ""),
               idleMs: backgroundIdleMs(
                 readIdentitySettings(identity.id, identity.env),
                 built.tuning,

@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -60,6 +60,25 @@ describe("turno-browser-mcp", () => {
       await new Promise((r) => setTimeout(r, 100));
     }
     expect(readdirSync(join(sb.home, "tmp")).filter((n) => n.startsWith("turno-browser-"))).toEqual([]);
+  });
+
+  it.each([
+    { args: ["--browser", "chrome"], status: 0, warns: true },
+    { args: ["--browser=chrome"], status: 0, warns: true },
+    { args: [], status: 0, warns: false },
+    { args: ["--", "--browser=chrome"], status: 1, warns: false },
+  ])("detects an explicit browser option in $args", ({ args, status, warns }) => {
+    const run = spawnSync(process.execPath, [bin, "--engine=lightpanda", ...args], {
+      cwd: sb.home,
+      env: sb.env,
+      encoding: "utf8",
+      input: "",
+      timeout: 10_000,
+    });
+    expect(run.error).toBeUndefined();
+    expect(run.status).toBe(status);
+    expect(run.stderr.includes("--browser has no effect on browser launch with --engine lightpanda.")).toBe(warns);
+    if (status === 1) expect(run.stderr).toContain("Expected 0 arguments but got 1: --browser=chrome");
   });
 
   it("exits with an error for an invalid identity", () => {
