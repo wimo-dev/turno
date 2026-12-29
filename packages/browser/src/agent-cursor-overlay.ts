@@ -281,11 +281,11 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     reduced: boolean;
     text: OverlayText;
     strokes: number;
-    /** Each session's latest stroke (its number in `strokes`): a newer one of the same session supersedes it. */
-    latest: Map<string, number>;
+    /** Cancels the pending slice for each session. */
+    strokeScans: Map<string, () => void>;
     /**
-     * The last stroke: the blocks in view, those it runs over before the target, the time spent
-     * finding them and its longest slice. None drawn when the search outlasted the stroke.
+     * The last stroke: the blocks the line crosses, those it runs over before the target, the time
+     * spent finding them and its longest slice. None drawn when the search outlasted the stroke.
      */
     stroke?: {
       inView: number;
@@ -483,7 +483,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       visible: true,
       reduced,
       strokes: 0,
-      latest: new Map(),
+      strokeScans: new Map(),
       // Every batch from the host starts with the words (`text`).
       text: { working: "", workingAs: "", paused: "", yourTurn: "", stuck: "" },
     };
@@ -597,18 +597,21 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
   // 1,000 after, and 10,000 hidden ones or SVGs on both sides together, each skipped with its
   // subtree), so the cost does not grow with the page; and in slices of at most 4 ms (checked
   // before each element, hidden or not) that give way to input. The first slice waits for idle
-  // time up to the timeout. Later slices use background tasks when available, so they can run
-  // between frames on a busy page. A search that outlasts the stroke draws nothing.
+  // time up to the timeout. Later slices also ask for a background task when available.
+  // Whichever runs first cancels the other. A search that outlasts the stroke draws nothing.
   const BLOCKS =
     "h1,h2,h3,h4,h5,h6,p,img,figure,input:not([type=hidden]),textarea,select,button,[role=button],[role=link],ul,ol,dl,li,table,tr,pre,blockquote,summary,label,a";
   type Block = { e: Element; x: number; y: number; w: number; h: number };
-  const IDLE_TIMEOUT = 20;
+  // On a page that is never idle (busy, or on a busy machine) the search asks for a slice at least
+  // this often (ms): the timeout is the longest wait before the slice is queued, and it then waits
+  // behind the page's own tasks (10 to 12 slices in a stroke of 320 ms measured on a page that never
+  // idles, some 50 ms of them). So a search of some 20 ms of work still ends within the stroke.
+  const SLICE_EVERY = 20;
   const inputPending = () =>
     (navigator as unknown as { scheduling?: { isInputPending?: () => boolean } }).scheduling?.isInputPending?.() ===
     true;
   const strokeOver = (key: string, to: OverlayBox, ms: number, from?: { x: number; y: number }) => {
     const t0 = performance.now();
-    const seq = parts.strokes; // a newer stroke of the same session supersedes this one
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const found: Block[] = [];
@@ -658,7 +661,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       if (!at) return;
       yield [at, true]; // the target itself is a block in view too
       let [shown, hidden] = [0, 0];
-      const room = (most: number) => shown < most && hidden < 10000 && found.length <= 600;
+      const room = (most: number) => shown < most && hidden < 10000 && found.length < 600;
       const step = (e: Element): [Element, boolean] => {
         const ok = shows(e);
         if (ok) shown++;
@@ -707,17 +710,44 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
     let looked = 0;
     let skipped = 0;
     let longest = 0;
-    const scheduler = (
-      window as Window & {
-        scheduler?: { postTask?: (run: () => void, options: { priority: "background" }) => Promise<void> };
+    const { scheduler } = window as { scheduler?: Partial<Scheduler> };
+    const postTask = scheduler?.postTask?.bind(scheduler);
+    const Controller = typeof TaskController === "function" ? TaskController : AbortController;
+    const queueSlice = (background = false) => {
+      const task = background && postTask ? new Controller() : undefined;
+      const hasIdle = typeof requestIdleCallback === "function";
+      const cancelIdle = () => {
+        if (!hasIdle) window.clearTimeout(id);
+        else if (typeof cancelIdleCallback === "function") cancelIdleCallback(id);
+      };
+      // The cancellation callback also identifies this slice. Only its current owner may scan.
+      const take = () => {
+        if (parts.strokeScans.get(key) !== cancel) return false;
+        parts.strokeScans.delete(key);
+        return true;
+      };
+      const cancel = () => {
+        if (!take()) return;
+        cancelIdle();
+        task?.abort();
+      };
+      const run = (deadline?: IdleDeadline, fromTask = false) => {
+        if (!take()) return;
+        if (fromTask) cancelIdle();
+        else task?.abort();
+        // An idle win keeps the same slice budget as the background task it replaced.
+        scan(task ? undefined : deadline);
+      };
+      const id = hasIdle ? requestIdleCallback(run, { timeout: SLICE_EVERY }) : window.setTimeout(run, 0);
+      parts.strokeScans.set(key, cancel);
+      if (task && postTask) {
+        void postTask(() => run(undefined, true), { priority: "background", signal: task.signal }).catch((error) => {
+          if (!task.signal.aborted || error !== task.signal.reason) throw error;
+        });
       }
-    ).scheduler;
-    const scanWhenIdle = () => {
-      if (typeof requestIdleCallback === "function") requestIdleCallback(scan, { timeout: IDLE_TIMEOUT });
-      else setTimeout(scan, 0);
     };
     const scan = (d?: IdleDeadline) => {
-      if (parts.reduced || w[GLOBAL] !== parts || parts.latest.get(key) !== seq) return; // removed or superseded meanwhile
+      if (parts.reduced || w[GLOBAL] !== parts) return;
       const start = performance.now();
       if (start - t0 > ms) {
         parts.stroke = { inView: 0, drawn: 0, looked, skipped, findMs: work, longest, ms, boxes: [] };
@@ -737,8 +767,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       work += performance.now() - start;
       longest = Math.max(longest, performance.now() - start);
       if (done) finish();
-      else if (typeof scheduler?.postTask === "function") void scheduler.postTask(scan, { priority: "background" });
-      else scanWhenIdle();
+      else queueSlice(true);
     };
     const finish = () => {
       // A block that holds the target is not before it, and its parts are.
@@ -803,7 +832,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       });
       later(`trace:${key}`, before.length * step + one + 80, () => trace.remove());
     };
-    scanWhenIdle();
+    queueSlice();
   };
 
   // What a person can press: the notch keeps off these where it can.
@@ -1151,8 +1180,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       parts.reduced = e.matches;
       if (parts.reduced) {
         parts.notch?.count?.cancel();
-        // Invalidate queued scans even if motion resumes before they run.
-        parts.latest.clear();
+        for (const cancel of parts.strokeScans.values()) cancel();
         for (const node of parts.shell.querySelectorAll(":scope > .trace, :scope > .seg")) node.remove();
         for (const [name, id] of parts.timers) {
           if (!name.startsWith("land:") && !name.startsWith("trace:")) continue;
@@ -1333,7 +1361,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       case "stroke": {
         if (parts.reduced || cmd.ms <= 0 || (cmd.doc !== undefined && cmd.doc !== performance.timeOrigin)) break;
         parts.strokes++;
-        parts.latest.set(cmd.key, parts.strokes);
+        parts.strokeScans.get(cmd.key)?.();
         strokeOver(cmd.key, cmd.box, cmd.ms, cmd.from);
         break;
       }
@@ -1472,6 +1500,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
         parts.host.style.setProperty("visibility", cmd.on ? "visible" : "hidden", "important");
         break;
       case "remove":
+        for (const cancel of parts.strokeScans.values()) cancel();
         for (const t of parts.timers.values()) clearTimeout(t);
         parts.turn?.cancel();
         parts.host.remove();
