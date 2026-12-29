@@ -61,6 +61,7 @@ This page lists every environment variable turno reads. `turno help environment`
 | `TURNO_BROWSER_ROLE_PREFILTER` | on: role queries with a name skip the elements whose names cannot match before computing those names; content a browser extension adds before or after an element with a style sheet of its own is not seen (default: off; turno-browser-mcp --role-prefilter wins) |
 | `TURNO_BROWSER_FLOW_EXPORT` | on: turno-browser flows &lt;id&gt; &lt;flow&gt; --playwright &lt;file&gt; writes the flow as a Playwright test with vault references (default: off; --flow-export wins) |
 | `TURNO_BROWSER_FLOW_PARAMS` | a JSON object of parameters for a flow exported as a Playwright test, read when the test runs; a sensitive one takes a store reference such as &#123;"pin":"keychain:work-pin"&#125; |
+| `TURNO_BROWSER_FLOW_REPORT` | on: a bare --report on turno-browser flows selects JSON; --report json and --report junit select a format explicitly |
 | `TURNO_BROWSER_REDACT_ONE_PASS` | on: turno-browser finds the masked cookie, storage and URL values in a result in one pass of its text instead of one per value; the text it writes is the same (default: off) |
 | `TURNO_BROWSER_CHANGE_WAITS` | on: a person step (browser_request_human, a passkey prompt) waits for a change the page reports instead of reading the page every 150 ms, and still reads it once a second, and for a step with until.selector every 150 ms on a page with open shadow roots (default: off; turno-browser-mcp --change-waits wins) |
 | `TURNO_BROWSER_STRICT_CAPTURES` | on: turno-browser takes no screenshot or PDF of a tab a vault value or a typed secret went into while it shows that origin; another origin releases it. Screenshots cover password, one-time code, card, secret and vault fields either way (default: off; turno-browser-mcp --strict-captures wins) |
@@ -250,6 +251,9 @@ How turno behaves:
                               a Playwright test, read when the test runs; a
                               sensitive one takes a store reference such as
                               {"pin":"keychain:work-pin"}
+  TURNO_BROWSER_FLOW_REPORT   on: a bare --report on turno-browser flows selects
+                              JSON; --report json and --report junit select a
+                              format explicitly
   TURNO_BROWSER_REDACT_ONE_PASS
                               on: turno-browser finds the masked cookie, storage
                               and URL values in a result in one pass of its text

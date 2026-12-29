@@ -904,6 +904,10 @@ once and reports it as flaky if the retry passes. A flaky result exits 1 unless 
 is set. These flags are off by default and can also be set with TURNO_BROWSER_ONLY_CHANGED=on,
 TURNO_BROWSER_DETECT_FLAKY=on and TURNO_BROWSER_ALLOW_FLAKY=on.
 
+Run flows for CI with turno-browser flows <id> [<flow> ...] --report <json|junit> [--headless].
+Without names, runs the saved named flows. It prints one report and exits 1 if any flow fails.
+Report output is off by default. With TURNO_BROWSER_FLOW_REPORT=on, --report alone selects JSON.
+
 Examples:
   $ turno-browser flows work
 ```
