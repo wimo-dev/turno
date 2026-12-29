@@ -7,7 +7,13 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { postWarnings } from "./flake-quarantine-warn.mjs";
-import { expiringSoon, quarantineProblems, readQuarantine } from "./flake-quarantine.mjs";
+import {
+  INTEL_LIST,
+  expiringSoon,
+  intelQuarantineProblems,
+  quarantineProblems,
+  readQuarantine,
+} from "./flake-quarantine.mjs";
 
 const entry = {
   file: "packages/browser/test/call-watchdog.test.ts",
@@ -23,7 +29,29 @@ test("the checked-in list is well formed (its expiry is the script's own check)"
   assert.deepEqual(problems, []);
 });
 
-test("Vitest skips quarantined cases for releases, retries them otherwise, and rejects stale names", (t) => {
+test("the Intel list requires a test file, test name, and measured sighting", () => {
+  assert.deepEqual(intelQuarantineProblems(readQuarantine(INTEL_LIST)), []);
+  const sighting = { jobIds: [1], gotMs: 4097, boundMs: 4000 };
+  const intel = { file: entry.file, name: entry.name, sighting };
+  assert.deepEqual(intelQuarantineProblems([intel]), []);
+  const screenshot = { jobIds: [1, 2], got: "Unable to capture screenshot", expected: "Screenshot captured" };
+  assert.deepEqual(intelQuarantineProblems([{ ...intel, sighting: screenshot }]), []);
+  for (const bad of [
+    { file: "packages/browser/test/nonexistent.test.ts" },
+    { name: " " },
+    { sighting: { ...sighting, jobIds: [] } },
+    { sighting: { ...sighting, jobIds: [0] } },
+    { sighting: { ...sighting, gotMs: "4097" } },
+    { sighting: { ...sighting, boundMs: 5000 } },
+    { sighting: { ...screenshot, jobIds: [1] } },
+    { sighting: { ...screenshot, jobIds: [1, 1] } },
+    { sighting: { ...screenshot, expected: "" } },
+  ]) {
+    assert.equal(intelQuarantineProblems([{ ...intel, ...bad }]).length, 1, JSON.stringify(bad));
+  }
+});
+
+test("Vitest applies both quarantines by runner and release mode, and rejects stale names", (t) => {
   const root = mkdtempSync(join(tmpdir(), "turno-quarantine-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const require = createRequire(new URL("../packages/core/package.json", import.meta.url));
@@ -56,7 +84,7 @@ test("Vitest skips quarantined cases for releases, retries them otherwise, and r
   `,
   );
 
-  function run(skip, names) {
+  function run(skip, names, runner, intelNames = []) {
     const calls = join(root, "calls");
     const report = join(root, "report.json");
     writeFileSync(calls, "");
@@ -65,9 +93,15 @@ test("Vitest skips quarantined cases for releases, retries them otherwise, and r
       join(root, "scripts/flake-quarantine.json"),
       JSON.stringify(names.map((name) => ({ file: fixture, name }))),
     );
+    writeFileSync(
+      join(root, "scripts/flake-quarantine-intel.json"),
+      JSON.stringify(intelNames.map((name) => ({ file: fixture, name }))),
+    );
     const env = { ...process.env, HOME: join(root, "home") };
     delete env.CI_SKIP_QUARANTINED;
+    delete env.CI_MACOS_RUNNER;
     if (skip) env.CI_SKIP_QUARANTINED = "1";
+    if (runner) env.CI_MACOS_RUNNER = runner;
     const result = spawnSync(
       process.execPath,
       [join(vitest, "vitest.mjs"), "run", fixture, "--reporter=json", "--outputFile", report],
@@ -97,6 +131,33 @@ test("Vitest skips quarantined cases for releases, retries them otherwise, and r
     assert.match(stale.report.testResults[0].message, /lists tests that .* does not have: "stale case"/);
     assert.equal(stale.calls, "");
   }
+
+  for (const [runner, skipIntel] of [
+    ["macos-15-intel", true],
+    ["turno-macos-air", false],
+    [undefined, false],
+  ]) {
+    const result = run(false, ["listed case"], runner, ["unlisted case"]);
+    assert.equal(result.status, 0, JSON.stringify(result.report));
+    assert.deepEqual(
+      result.report.testResults[0].assertionResults.map(({ title, status }) => [title, status]),
+      [
+        ["listed case", "passed"],
+        ["unlisted case", skipIntel ? "skipped" : "passed"],
+      ],
+    );
+    assert.equal(result.calls, skipIntel ? "listed\nlisted\n" : "listed\nlisted\nunlisted\n");
+  }
+
+  const overlap = run(false, ["listed case"], "macos-15-intel", ["listed case"]);
+  assert.equal(overlap.status, 0, JSON.stringify(overlap.report));
+  assert.equal(overlap.report.testResults[0].assertionResults[0].status, "skipped");
+  assert.equal(overlap.calls, "unlisted\n");
+
+  const staleIntel = run(false, [], "macos-15-intel", ["stale case"]);
+  assert.equal(staleIntel.status, 1);
+  assert.match(staleIntel.report.testResults[0].message, /flake-quarantine-intel\.json.*does not have: "stale case"/);
+  assert.equal(staleIntel.calls, "");
 });
 
 test("an entry without a pull request expires after 7 days, naming the entry", () => {

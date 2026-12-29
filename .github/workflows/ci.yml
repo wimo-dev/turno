@@ -292,6 +292,7 @@ jobs:
     # Within the merge queue's wait for a required check.
     timeout-minutes: 90
     env:
+      CI_MACOS_RUNNER: ${{ (github.event_name == 'workflow_dispatch' && inputs.macos_runner || vars.MACOS_RUNNER) == 'air' && (contains(fromJSON('["push","merge_group","schedule","workflow_dispatch"]'), github.event_name) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-macos-air' || 'macos-15-intel' }}
       NODE_LINE: "24"
       CHECK_FAST: "true"
       TURNO_BROWSER_SHARD: ""
@@ -368,6 +369,7 @@ jobs:
     permissions:
       contents: read # check out the code
     env:
+      CI_MACOS_RUNNER: ${{ (github.event_name == 'workflow_dispatch' && inputs.macos_runner || vars.MACOS_RUNNER) == 'air' && (contains(fromJSON('["push","merge_group","schedule","workflow_dispatch"]'), github.event_name) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-macos-air' || 'macos-15-intel' }}
       NODE_LINE: ${{ matrix.node }}
       CHECK_FAST: ${{ matrix.fast }}
       TURNO_BROWSER_SHARD: ${{ matrix.part }}

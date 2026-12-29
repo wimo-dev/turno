@@ -1,0 +1,50 @@
+[
+  {
+    "file": "packages/browser/test/chrome-lifecycle.test.ts",
+    "name": "real Chrome > stops a Chrome that does not close in time when the server gets SIGTERM",
+    "sighting": { "jobIds": [162236112971], "gotMs": 4097, "boundMs": 4000 }
+  },
+  {
+    "file": "packages/browser/test/page-api.test.ts",
+    "name": "turno-browser/page on a real Chrome > follows a link to a page that changes every frame without waiting for the cap",
+    "sighting": { "jobIds": [162280018246], "gotMs": 8584, "boundMs": 5000 }
+  },
+  {
+    "file": "packages/browser/test/network-chrome.test.ts",
+    "name": "identity.json userAgent with a real Chrome > a headless Chrome presents the headed Chrome's own user agent by default and with coherent, and says HeadlessChrome with off",
+    "sighting": { "jobIds": [162327341828, 162311922681], "gotMs": 30000, "boundMs": 30000 }
+  },
+  {
+    "file": "packages/browser/test/agent-cursor-chrome.test.ts",
+    "name": "the agent cursor on real Chrome > strokes down to a click's target at presence visual, never in a batch's steps, and adds nothing at fast",
+    "sighting": { "jobIds": [161865003233, 161954922485], "gotMs": 30000, "boundMs": 30000 }
+  },
+  {
+    "file": "packages/browser/test/cli/bin.test.ts",
+    "name": "shell completion > completes commands, identities, setup agents, do actions and flags",
+    "sighting": { "jobIds": [162098528500], "gotMs": 30000, "boundMs": 30000 }
+  },
+  {
+    "file": "packages/browser/test/network-chrome.test.ts",
+    "name": "identity.json proxy with a real Chrome and a local proxy > records flows and screenshots behind a proxy with a password, and no recording holds it",
+    "sighting": { "jobIds": [162327341828], "gotMs": 30000, "boundMs": 30000 }
+  },
+  {
+    "file": "packages/browser/test/agent-cursor-cdp-chrome.test.ts",
+    "name": "the browser-drawn cursor with a real Chrome > paints the target's highlight above the page, hides it for the screenshot, and adds nothing to the page",
+    "sighting": {
+      "jobIds": [162260404453, 162311922681],
+      "got": "Page.captureScreenshot: Unable to capture screenshot",
+      "expected": "Screenshot captured"
+    }
+  },
+  {
+    "file": "packages/browser/test/capture-mask-chrome.test.ts",
+    "name": "capture covering on real Chrome > off: the bytes of a capture without covering, no read of the page, and strict still refuses",
+    "sighting": {
+      "jobIds": [162323018953, 162276166114],
+      "got": "Page.captureScreenshot: Unable to capture screenshot",
+      "expected": "Screenshot captured"
+    }
+  }
+]

@@ -1,8 +1,32 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { parse } from "yaml";
+
+import { INTEL_LIST, readQuarantine } from "./flake-quarantine.mjs";
 
 const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+const { jobs } = parse(yml);
+
+test("ci.yml: the Intel quarantine requires an Intel route in check-macos", () => {
+  if (readQuarantine(INTEL_LIST).length === 0) return;
+  const checkRunner = jobs["check-macos"]["runs-on"];
+  const expr = /^\$\{\{ (.*) \}\}$/.exec(checkRunner)?.[1];
+  const routes = expr
+    ? ["pull_request", "merge_group"].flatMap((event) => [
+        runner(expr, { event }),
+        runner(expr, { event, variable: "air" }),
+        runner(expr, { event, variable: "air", headRepo: "someone/turno" }),
+      ])
+    : [checkRunner];
+  assert.ok(routes.includes("macos-15-intel"), "Remove scripts/flake-quarantine-intel.json with #1018");
+});
+
+test("ci.yml: both macOS jobs pass their runs-on label to Vitest", () => {
+  for (const job of [jobs["check-macos"], jobs.macos]) {
+    assert.equal(job.env.CI_MACOS_RUNNER, job["runs-on"]);
+  }
+});
 
 /**
  * The runner expression of ci.yml's macOS jobs, evaluated as JavaScript. GitHub compares strings
