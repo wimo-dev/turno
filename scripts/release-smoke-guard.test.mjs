@@ -12,6 +12,8 @@ test("release smoke jobs have no secrets, write permissions or id-token", () => 
     "    env:\n      TOKEN: ${{ secrets['NPM_TOKEN'] }}\n",
     '    env:\n      TOKEN: ${{ secrets["X"] }}\n',
     "    env:\n      TOKEN: ${{ toJSON(secrets) }}\n",
+    "    env:\n      TOKEN: ${{ format('{0}', secrets) }}\n",
+    "    env:\n      TOKEN: ${{ join(secrets, ',') }}\n",
     "    secrets: inherit\n",
     "    permissions: write-all\n",
     "    permissions:\n      contents: write\n",
@@ -38,4 +40,17 @@ test("zizmor ignores only the first line of the global install", () => {
   assert.match(lines[start + 1], /--cache .*--no-audit --no-fund/);
   const ignores = [...config.matchAll(/^\s*-\s*(\S+)/gm)].map((match) => match[1]);
   assert.deepEqual(ignores, [`release.yml:${start + 1}`]);
+});
+
+test("release smoke guard rejects new step or run anchors", () => {
+  const extraStep = workflow.replace(
+    "      - &verify-release",
+    "      - &extra-step\n        run: echo ok\n      - &verify-release",
+  );
+  assert.throws(() => checkSmoke(extraStep), /review the zizmor ignore/i);
+  const extraRun = workflow.replace(
+    "        run: |\n          node scripts/local-registry.mjs",
+    "        run: &install |\n          node scripts/local-registry.mjs",
+  );
+  assert.throws(() => checkSmoke(extraRun), /review the zizmor ignore/i);
 });
