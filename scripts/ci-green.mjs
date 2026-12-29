@@ -90,7 +90,8 @@ function attemptJobs({ repo, run, api }) {
  * The jobs of a run's current attempt that GitHub gave no runner, by name, when those are all that
  * failed in it (the ci passed job aside when it ran, since it fails with them, and the Windows
  * parts, in beta, which nothing waits for); otherwise an empty list. Such a job ran no step, and
- * GitHub's annotation on it says so.
+ * GitHub's annotation on it says so. A failed build step, including any static check, rules out
+ * a runner-cut retry even when another job got no runner.
  */
 export function runnerCuts({ repo, run, api }) {
   const gate = (job) => [PASSED_JOB, MACOS_JOB].includes(job.name) && job.steps?.length;

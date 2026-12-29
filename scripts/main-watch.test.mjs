@@ -125,6 +125,27 @@ test("main-watch: the comment heads with the headline and lists failed jobs with
   assert.match(comment(dispatched, [refused], logOf).lines[0], /ran no macOS or Windows: its sha input was refused/);
 });
 
+test("main-watch: names the failed static step of build on main", () => {
+  const run = { html_url: "https://example.test/run", head_sha: "abcdef1234567890", event: "push" };
+  const jobs = [
+    {
+      id: 1,
+      name: "build",
+      conclusion: "failure",
+      steps: [
+        { name: "Static typecheck", conclusion: "success" },
+        { name: "Static Biome", conclusion: "failure" },
+        { name: "Static knip", conclusion: "skipped" },
+      ],
+    },
+  ];
+  const result = comment(run, jobs, () => {
+    throw new Error("build log should not be needed");
+  });
+  assert.deepEqual(result.lines.slice(2), ["- build: failed", "", "        Static Biome"]);
+  assert.deepEqual(result.unread, []);
+});
+
 test("main-watch: a nightly's Windows failures go apart, on the windows backlog issue", () => {
   const job = (name, conclusion = "failure") => ({ id: name.length, name, conclusion, steps: [{ name: "x" }] });
   const win = job("browser on windows (node 22, 1/2)");

@@ -255,7 +255,7 @@ const MACOS_ONLY = ["macos-commit", "macos", "macos-passed"];
 const WINDOWS_BETA = ["windows"];
 const REQUIRED = [BUILD_JOB];
 // The Linux jobs the nightly runs as a push does, to run the full suite once a night.
-const NIGHTLY_LINUX = ["browser", "turno-input"];
+const NIGHTLY_LINUX = [BUILD_JOB, "browser", "turno-input"];
 
 /**
  * Whether a job whose `if` is `when` runs on `event`, with `inputs`, every other context read as
@@ -309,8 +309,8 @@ test("ci.yml: the ci passed job needs every job a push runs", () => {
     }
   }
   assert.match(block("macos-passed"), new RegExp(`name: ${MACOS_JOB}\\n {4}needs: macos\\n`));
-  // The nightly runs the full suite: macOS, Windows, the Linux browser suite and turno-input,
-  // never a pull request's jobs nor ci passed. A run by hand runs only macOS and Windows.
+  // The nightly runs the full suite: macOS, Windows, the Linux browser suite, turno-input and
+  // the static checks in build. A run by hand runs only macOS and Windows.
   for (const id of ids) {
     const when = /^ {4}if: (.*)$/m.exec(block(id))?.[1] ?? "";
     const byHand = (MACOS_ONLY.includes(id) && id !== "macos-commit") || WINDOWS_BETA.includes(id);
@@ -959,14 +959,22 @@ test("release.yml: publish needs the Linux smoke and the macOS gate, never the m
   assert.match(block("smoke-macos-gate"), /\n {6}- run: node scripts\/ci-green\.mjs smoke-macos --wait-start 30\n/);
 });
 
-test("ci.yml: the build job always runs on the hosted Linux runner, and installs, builds and type checks", () => {
+test("ci.yml: the hosted build job installs, builds and requires the static checks", () => {
   const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
   const job = yml.slice(yml.indexOf("\n  build:\n")).split(/\n {2}[A-Za-z0-9_-]+:\s*\n/)[1];
   assert.match(job, /^ {4}name: build\n/);
   assert.match(job, /\n {4}runs-on: ubuntu-latest\n/);
   assert.doesNotMatch(job, /needs:|LINUX_RUNNER_ROUTE|turno-linux-self-hosted/);
-  const runs = [...job.matchAll(/\n {6}- run: (.*)/g)].map((m) => m[1]);
-  assert.deepEqual(runs, ["pnpm install --frozen-lockfile", "pnpm build", "pnpm typecheck"]);
+  assert.doesNotMatch(job, /continue-on-error|always\(\)/);
+  const runs = [...job.matchAll(/\n {6}- (?:name: Static [^\n]+\n {8})?run: (.*)/g)].map((m) => m[1]);
+  assert.deepEqual(runs, [
+    "pnpm install --frozen-lockfile",
+    "pnpm build",
+    "pnpm typecheck",
+    "pnpm exec biome check",
+    "pnpm exec knip",
+    "pnpm check:guards",
+  ]);
 });
 
 test("ci.yml: a run by hand for a commit is named for it, and the commit is checked before checkout", () => {
