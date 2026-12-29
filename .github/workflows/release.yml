@@ -373,6 +373,7 @@ jobs:
     needs: build
     if: needs.build.outputs.count != '0'
     runs-on: ubuntu-latest
+    timeout-minutes: 250
     permissions:
       actions: write # retry the failed jobs of the exact CI run once
       checks: read # name failed tests from the CI job annotations

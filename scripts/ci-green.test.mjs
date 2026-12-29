@@ -670,6 +670,15 @@ test("release.yml: ci gate requires ci passed from the exact version push", () =
   assert.match(releaseGate({ runId: "x" }).out, /no ci run from the build job: 'x'/);
 });
 
+test("release.yml: the ci gate job outlives its own wait, so the wait decides and not the job limit", () => {
+  const yml = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
+  const gate = yml.slice(yml.indexOf("\n  ci-gate:\n")).split(/\n {2}[A-Za-z0-9_-]+:\s*\n/)[1];
+  const limit = Number(gate.match(/\n {4}timeout-minutes: (\d+)\n/)?.[1]);
+  const wait = Number(gate.match(/deadline=\$\(\(SECONDS \+ (\d+) \* 60\)\)/)?.[1]);
+  assert.ok(wait > 0, "the ci gate waits a known number of minutes");
+  assert.ok(limit > wait && limit < 360, `job limit ${limit} vs wait ${wait}`);
+});
+
 test("release.yml: one failed-jobs retry on the same run reports the failing tests", () => {
   for (const retry of ["success", "failure", "cancelled"]) {
     const result = releaseGate({ conclusion: "failure", retry });

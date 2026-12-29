@@ -27,7 +27,7 @@ on:
         options: [github, air]
         default: github
       # The commit the macos job tests in place of the run's own, to test one commit on macOS by
-      # hand; the macos commit job checks it first. Read by run-name and that job only.
+      # hand; the dispatched commit job checks it first. Read by run-name and that job only.
       sha:
         description: "Commit for the macos job to test: a full id on main (empty: the run's own)"
         type: string
@@ -306,7 +306,7 @@ jobs:
   # The commit a run by hand tests on macOS in place of its own (the sha input), checked before
   # the macos job checks it out: a full commit id, and on main. Anything else fails the run.
   macos-commit:
-    name: ${{ inputs.linux_sha && 'linux commit' || 'macos commit' }}
+    name: dispatched commit
     if: github.event_name == 'workflow_dispatch' && (inputs.sha != '' || inputs.linux_sha != '')
     # GitHub's runner: the route never takes the nightly or a run by hand.
     runs-on: ubuntu-latest
@@ -356,7 +356,7 @@ jobs:
   macos:
     name: browser (macos-latest, node ${{ matrix.node }}, ${{ matrix.part }})
     needs: macos-commit
-    # macos commit is skipped without a sha input; when it fails, this does not run.
+    # dispatched commit is skipped without a sha input; when it fails, this does not run.
     if: ${{ !cancelled() && !failure() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.linux_sha == '') || (github.event_name == 'pull_request' && github.head_ref == 'changeset-release/main' && github.event.pull_request.head.repo.full_name == github.repository)) }}
     strategy:
       fail-fast: false
@@ -407,7 +407,7 @@ jobs:
     # core suite and the npm install.
     name: browser on windows (node ${{ matrix.node }}, ${{ matrix.part }})
     needs: macos-commit
-    # macos commit is skipped without a sha input; when it fails, this does not run.
+    # dispatched commit is skipped without a sha input; when it fails, this does not run.
     if: ${{ !cancelled() && !failure() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.linux_sha == '')) }}
     strategy:
       fail-fast: false
