@@ -40,6 +40,7 @@ import {
   systemTimezone,
   chromeEnv,
 } from "./settings.js";
+import type { HumanizeLevel } from "./humanize.js";
 import { type Tuning, launchTuning } from "./tuning.js";
 import { IdleTimer, idleMs } from "./idle-timer.js";
 import { type ClientInfo, type IdleTimerLike, type McpConfig, upstream } from "./upstream.js";
@@ -343,8 +344,10 @@ const chromeEngine: Engine = {
     }
     const shapeLocale = shape.locale;
     if (shape.humanize !== undefined && tuning)
-      tuning = { ...tuning, humanize: { ...tuning.humanize, level: shape.humanize as typeof tuning.humanize.level } };
-    const humanizeLevel = tuning?.humanize.level;
+      tuning = { ...tuning, humanize: { ...tuning.humanize, level: shape.humanize as HumanizeLevel } };
+    // A tuning built by a caller may carry no humanize (a partial object in a test, a flag-only
+    // launch): the level is then the launch's own, and nothing here reads through it.
+    const humanizeLevel = tuning?.humanize?.level;
     // The profile's switches join the server's own, so every list below reads them once.
     if (shape.args.length) {
       const lo = config.browser.launchOptions;

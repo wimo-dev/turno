@@ -75,6 +75,34 @@ it("the login window and the agent's Chrome both start with the identity's color
   expect(themeOf("home")).toEqual([windowColorOf("home").userColor, "user_color_theme_id"]);
 });
 
+it("a shape with a humanize level starts with a tuning that carries none", async () => {
+  // The engine reads the level a shape settles on. A tuning a caller builds may carry only some
+  // keys (a partial object, a flag-only launch), and the launch must still start.
+  addIdentity("plain", sb.env);
+  sb.write(".local/share/turno/browser/shapes/full.json", JSON.stringify({ name: "full", humanize: "full" }));
+  writeIdentitySettings("plain", { shape: { profile: "full.json" } }, sb.env);
+  vi.spyOn(api.playwright().chromium, "launchPersistentContext").mockRejectedValue(new Error("launch captured"));
+  const config: api.McpConfig = {
+    server: {},
+    browser: {
+      browserName: "chromium",
+      isolated: false,
+      userDataDir: identityDir("plain", sb.env),
+      launchOptions: { channel: "chrome" },
+    },
+  };
+  await expect(
+    createEngine(config).launch({
+      config,
+      clientInfo: { cwd: sb.home, clientName: "test" },
+      cliOptions: {},
+      title: "test",
+      identity: { id: "plain", env: sb.env },
+      tuning: { backgroundThrottling: false } as Tuning,
+    }),
+  ).rejects.toThrow("launch captured");
+});
+
 it("a line about the window color goes to the log once, though a failed user agent check opens Chrome twice", async () => {
   addIdentity("home", sb.env);
   writeIdentitySettings("home", { windowColor: true }, sb.env);
