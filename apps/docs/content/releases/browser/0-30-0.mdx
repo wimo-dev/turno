@@ -1,42 +1,131 @@
 ---
 title: turno-browser 0.30.0
-description: "Every screenshot turno-browser takes of a page, browser_take_screenshot of the page or of one element, the screenshot of browser_save_page and a recording's screenshot included, covers each input, text area and select that holds a password, a one-time code, a card number, a value named like a secret, or a value turno hides from results (a vault value of 4 characters or more), a button's label included."
+description: "Screenshots cover fields that hold a password, a one-time code, a card number, a value named like a secret or one turno hides. Suites and CI reports for saved flows, compact output, an ntfy relay and a WebKit engine come as options."
 product: browser
 version: 0.30.0
 date: 2026-12-29
 with: ["turno-cli@0.15.0"]
 ---
 
-Every screenshot turno-browser takes of a page, browser_take_screenshot of the page or of one element, the screenshot of browser_save_page and a recording's screenshot included, covers each input, text area and select that holds a password, a one-time code, a card number, a value named like a secret, or a value turno hides from results (a vault value of 4 characters or more), a button's label included.
+**[Screenshots now cover fields](/docs/browser/actions#screenshots-and-secret-fields)** that hold a password, a one-time code, a card number, a value named like a secret, or a value turno hides from results. The cover is on by default, and `--capture-cover off` turns it off.
+
+The other new features are off until you turn them on. Saved flows run as **[suites](/docs/browser/flows#run-a-flow-suite)** and write **[CI reports](/docs/browser/flows#expectations-and-ci-reports)**, commands can print **[compact text](/docs/browser/reference/cli)**, a person step can reach your phone through **[your own ntfy relay](/docs/browser/live-view#use-your-own-ntfy-relay)**, and **[WebKit](/docs/browser/engines#webkit)** is an optional engine. Read [Changed behavior](#changed-behavior) if a script of yours takes screenshots or reads base64 in results. It came out with [turno 0.15.0](https://turno-cli.wimo.dev/releases/cli/0-15-0).
+
+## Upgrade
+
+Update turno-browser with `npm install --global turno-browser`, or with the tool that installed it. If you use turno, `turno upgrade` updates turno-browser too when the same tool (npm, pnpm 10 or yarn) installed both; otherwise update it with the tool that installed it. A background server started before the upgrade picks up the new version with:
+
+```sh
+turno-browser background restart <id> --when-idle
+```
+
+An agent's `turno-browser-mcp` keeps its version until the agent session that started it ends.
+
+## Highlights
+
+<Highlight area="Browser" title="Screenshots cover password, code and card fields" href="/docs/browser/actions#screenshots-and-secret-fields" more="Screenshots and secret fields">
+
+A screenshot covers each input, text area and select that holds a password, a one-time code, a card number, a value named like a secret, or a value turno hides from results. The boxes are painted on the image after the shot, not in the page.
+
+Not covered: a value the page shows elsewhere, a field that appears or moves between the read of the fields and the shot, and a PDF.
+
+To turn the cover off for `turno-browser do`, set `TURNO_BROWSER_CAPTURE_COVER=off` before its background server starts.
+
+```sh
+turno-browser do work screenshot --out page.png
+# An agent's server, cover off:
+turno-browser-mcp --identity work --capture-cover off
+```
+
+</Highlight>
+
+<Highlight area="Browser" title="Saved flows as a suite, with CI reports" href="/docs/browser/flows#run-a-flow-suite" more="Run a flow suite">
+
+`flows run --identity <id>` runs an identity's saved flows as a suite, with `--only-changed`, `--detect-flaky` or both. `--only-changed` skips a flow whose inputs match its last recorded run, and `--detect-flaky` retries a failed flow once. Separately, `flows <id> --report junit` or `--report json` prints a report for CI and exits with 1 if any flow fails.
+
+```sh
+turno-browser flows run --identity work --only-changed
+turno-browser flows work --headless --report junit
+```
+
+</Highlight>
+
+<Highlight area="Browser" title="Compact text for agent sessions" href="/docs/browser/reference/cli" more="Command reference">
+
+`--compact-output auto` prints short plain text in agent sessions whose output is not a terminal, and `on` prints it everywhere. JSON and MCP responses stay the same.
+
+```sh
+turno-browser show work --compact-output on
+# For a whole shell:
+export TURNO_BROWSER_COMPACT=auto
+```
+
+</Highlight>
+
+<Highlight area="Browser" title="Answer a person step from your phone" href="/docs/browser/live-view#use-your-own-ntfy-relay" more="Use your own ntfy relay">
+
+With an ntfy server of your own, a step that waits for you sends a notice with three replies: At the machine, Skip and Stop. Set it up from your own terminal, give the topics the permissions it prints, then start the browser server with `--relay on`. The live view has to be on. The relay server and anyone who can read the announcement topic can see the reply codes.
+
+```sh
+turno-browser secret set relay-ntfy
+turno-browser relay ntfy https://relay.example.com --token keychain:relay-ntfy
+# With the permissions set:
+turno-browser relay test
+```
+
+</Highlight>
 
 ## Changes
 
-- Every screenshot turno-browser takes of a page, `browser_take_screenshot` of the page or of one element, the screenshot of `browser_save_page` and a recording's screenshot included, covers each input, text area and select that holds a password, a one-time code, a card number, a value named like a secret, or a value turno hides from results (a vault value of 4 characters or more), a button's label included; a card number is found among other words too, and a list select by every option it lists, by label and text. A child frame that cannot be read in 2 s, has over 20,000 filled fields, sits in a page that rotates, scales or skews a frame, or draws a field to cover with a paint effect turno cannot place is covered whole, and the whole image when the page itself has over 20,000 filled fields or such an effect, or is zoomed in (pinch zoom) with something to cover; the result says why. The boxes are painted on the image after the shot, not in the page. `browser_take_screenshot` and `browser_save_page` say how many fields the image covers. A value the page shows elsewhere, a field that appears or moves between the read of the fields and the shot, and a PDF are not covered. Turn it off with --capture-cover off or TURNO_BROWSER_CAPTURE_COVER=off.
-  
-  turno-browser-mcp takes `--strict-captures on` (or `TURNO_BROWSER_STRICT_CAPTURES=on`): a tab a vault value or a typed secret went into takes no screenshot or PDF while it shows that origin, until its first navigation to another origin. It is off unless you turn it on; `turno-browser doctor` and `turno-browser show <id>` list it when an mcp.toml server turns it on.
-- turno-browser-mcp takes --block-private on (or TURNO_BROWSER_BLOCK_PRIVATE=on), off by default: Chrome's web requests go through a local check that refuses private, loopback, link-local and other restricted addresses after the name resolves. --allow-local \<host:port> allows one loopback destination.
-- Add compact plain text to `turno-browser` and `turno-browser-mcp`. It is off by default. Use `--compact-output auto` or `TURNO_BROWSER_COMPACT=auto` for agent sessions with non-terminal output, or set either to `on` everywhere. JSON and MCP responses stay unchanged.
-- Declare fixed text expectations in saved flows and run flows with CI reports. Report mode is off by default. Set `--report json` or `--report junit` on `flows <id>` to run a report. With `TURNO_BROWSER_FLOW_REPORT=on`, `--report` selects JSON.
-- Run saved flows in a suite with `flows run --identity <id> --only-changed`. Filter by changed inputs with `--only-changed` or `TURNO_BROWSER_ONLY_CHANGED=on`. Retry failed flows once and report flaky results with `--detect-flaky` or `TURNO_BROWSER_DETECT_FLAKY=on`. Allow flaky results with `--allow-flaky` or `TURNO_BROWSER_ALLOW_FLAKY=on`. These options are off by default.
-- Experimental, and off unless `TURNO_BROWSER_EXPERIMENTAL_CDP=1` is set: `turno-browser cdp <identity> -- <program>` runs the program with a DevTools endpoint for one managed Chrome identity, served on 127.0.0.1 behind a token, for one program at a time. The program gets the address in `TURNO_CDP_URL` (WebSocket) and `TURNO_CDP_HTTP`. You approve it in your own terminal, at the prompt or with `--yes`. `turno-browser set <identity> --cdp allow` records consent instead, which lets programs and agents open the endpoint without a prompt until the identity has more vault sites or passkeys than when you consented, or gains its first policy; `--cdp ask` asks each time again, and `--cdp off` refuses new endpoints. Identities in attach mode or on another engine are refused. The endpoint closes when the program exits, after 15 minutes with no program connected (`--idle`), when Chrome closes, or with `turno-browser cdp <identity> --close`, and a program still running is then sent a termination signal.
-- Add an optional WebKit engine for ephemeral browser sessions, with an explicit external installation and a doctor check. It is off by default. Select it with `--engine webkit`, `TURNO_BROWSER_WEBKIT=on`, or the identity engine setting with `--isolated`.
-- turno-browser-mcp takes `--change-waits on` (or `TURNO_BROWSER_CHANGE_WAITS=on`). It is off by default. With it on, a person step (`browser_request_human`, or a page's passkey prompt) waits for a change the page reports instead of reading the page every 150 ms: a click, a changed field or Done in the page, a navigation or a URL change, the end of the pause or of the call, and with `until.selector`, a change to the page's DOM or its open shadow roots. It still reads the page once a second, and for a step with `until.selector` every 150 ms on a page with open shadow roots; a change no observer reports, such as a style that shows an element without changing the DOM, is seen at that read. A reported change that lands while the step reads the page wakes the next wait at once. When a server has it on, `turno browser doctor` and `turno browser show <id>` say so.
-- Send person-step notifications through your own ntfy relay and accept At the machine, Skip and Stop replies. Off by default. Configure the relay with `turno-browser relay ntfy`, then enable it with `--relay on` or `TURNO_BROWSER_RELAY=on`.
+- **[Screenshot cover](/docs/browser/actions#screenshots-and-secret-fields)**, on by default: `browser_take_screenshot` of the page or of one element, the screenshot of `browser_save_page` and a recording's screenshot cover each input, text area and select that holds a password, a one-time code, a card number, a value named like a secret, or a value turno hides from results (a vault value of 4 characters or more), a button's label included. Turn it off with `--capture-cover off` or `TURNO_BROWSER_CAPTURE_COVER=off`.
+  - A card number is found among other words too. A list select is read by every option it lists, by label and text.
+  - A child frame is covered whole when it cannot be read in 2 s, has over 20,000 filled fields, sits in a page that rotates, scales or skews a frame, or draws a field to cover with a paint effect turno cannot place.
+  - The whole image is covered when the page itself has over 20,000 filled fields or such an effect, or is zoomed in (pinch zoom) with something to cover.
+  - The result says why a frame or the whole image is covered.
+  - `browser_take_screenshot` and `browser_save_page` say how many fields the image covers.
+  - Not covered: a value the page shows elsewhere, a field that appears or moves between the read of the fields and the shot, and a PDF.
+- **[Strict captures](/docs/browser/actions#screenshots-and-secret-fields)**, off by default: with `turno-browser-mcp --strict-captures on`, or `TURNO_BROWSER_STRICT_CAPTURES=on`, a tab a vault value or a typed secret went into takes no screenshot or PDF while it shows that origin, until its first navigation to another origin. With turno, `turno browser doctor` and `turno browser show <id>` list it when an `mcp.toml` server turns it on.
+- **[Flow suites](/docs/browser/flows#run-a-flow-suite)**, off by default: `turno-browser flows run --identity <id>` with `--only-changed`, `--detect-flaky` or both. `--only-changed` filters by changed inputs, and `--detect-flaky` retries a failed flow once and reports it as flaky if the retry passes. A flaky result exits with 1 unless you pass `--allow-flaky`. The variables are `TURNO_BROWSER_ONLY_CHANGED=on`, `TURNO_BROWSER_DETECT_FLAKY=on` and `TURNO_BROWSER_ALLOW_FLAKY=on`.
+- **[Flow expectations and CI reports](/docs/browser/flows#expectations-and-ci-reports)**: a saved flow can declare a fixed text it expects. Report mode is off by default: `--report json` or `--report junit` on `turno-browser flows <id>` runs the flows and prints the report. With `TURNO_BROWSER_FLOW_REPORT=on`, `--report` alone selects JSON.
+- **[Compact output](/docs/browser/reference/cli)**, off by default: `turno-browser` and `turno-browser-mcp` print compact plain text with `--compact-output auto` or `TURNO_BROWSER_COMPACT=auto`, in agent sessions with non-terminal output, and everywhere with `on`. JSON and MCP responses stay unchanged.
+- **[ntfy relay](/docs/browser/live-view#use-your-own-ntfy-relay)**, off by default: person-step notifications go through your own ntfy server, which takes the replies At the machine, Skip and Stop. Configure it with `turno-browser relay ntfy`, then enable it with `--relay on` or `TURNO_BROWSER_RELAY=on`.
+- **[WebKit engine](/docs/browser/engines#webkit)**, off by default: ephemeral sessions in WebKit, whose driver and browser you install yourself, with a check in `turno-browser doctor`. Select it with `--engine webkit`, `TURNO_BROWSER_WEBKIT=on`, or the identity's engine setting. With an identity, WebKit always needs `--isolated`.
+- **[Private addresses](/docs/browser/reference/cli#turno-browser-mcp)**, off by default: with `turno-browser-mcp --block-private on`, or `TURNO_BROWSER_BLOCK_PRIVATE=on`, Chrome's web requests go through a local check that refuses private, loopback, link-local and other restricted addresses after the name resolves. `--allow-local <host:port>` allows one loopback destination.
+- **[Change waits](/docs/browser/live-view#when-the-agent-asks-for-you)**, off by default: with `turno-browser-mcp --change-waits on`, or `TURNO_BROWSER_CHANGE_WAITS=on`, a person step (`browser_request_human`, or a page's passkey prompt) waits for a change the page reports instead of reading the page every 150 ms.
+  - The changes are a click, a changed field or Done in the page, a navigation or a URL change, the end of the pause or of the call, and with `until.selector`, a change to the page's DOM or its open shadow roots. One that lands while the step reads the page wakes the next wait at once.
+  - It still reads the page once a second, and for a step with `until.selector` every 150 ms on a page with open shadow roots. A change no observer reports, such as a style that shows an element without changing the DOM, is seen at that read.
+  - `turno browser doctor` and `turno browser show <id>` say so when an `mcp.toml` server turns it on.
+- **CDP endpoint**, experimental, and off unless `TURNO_BROWSER_EXPERIMENTAL_CDP=1` is set: `turno-browser cdp <identity> -- <program>` runs the program with a DevTools endpoint for one managed Chrome identity, served on 127.0.0.1 behind a token, for one program at a time. The program gets the address in `TURNO_CDP_URL` (WebSocket) and `TURNO_CDP_HTTP`.
+  - You approve it in your own terminal, at the prompt or with `--yes`. `turno-browser set <identity> --cdp allow` records consent instead, which lets programs and agents open the endpoint without a prompt until the identity has more vault sites or passkeys than when you consented, or gains its first policy. `--cdp ask` asks each time again, and `--cdp off` refuses new endpoints.
+  - Identities in attach mode or on another engine are refused.
+  - The endpoint closes when the program exits, after 15 minutes with no program connected (`--idle`), when Chrome closes, or with `turno-browser cdp <identity> --close`, and a program still running is then sent a termination signal.
+- **[Checking a flow on save](/docs/browser/flows#check-a-flow-on-save)**, off by default: with `--verify-flows on` or `TURNO_BROWSER_VERIFY_FLOWS=on`, saving a named or taught flow verifies its read-only steps and reports the missing and unverified ones.
+- **[Target reads](/docs/browser/reference/cli#turno-browser-mcp)**, off by default: `--fast-actions on` or `TURNO_BROWSER_FAST_ACTIONS=on` combines the reads of a target before an action.
+- **[Profile permissions](/docs/browser/troubleshooting/profile-permissions)**, off by default: doctor and the launch report shared or differently owned identity folders and vault files. Turn it on with `--profile-permissions on`, for doctor or the MCP server, or `TURNO_BROWSER_PROFILE_PERMISSIONS=on`.
+- **[Orphan guard](/docs/browser/reference/cli#turno-browser-mcp)**, off by default: `--orphan-guard on` or `TURNO_BROWSER_ORPHAN_GUARD=on` cleans up launched Chrome processes when their owner exits, and limits core dumps on supported platforms.
+- **One-pass redaction**, off by default: `TURNO_BROWSER_REDACT_ONE_PASS=1` in the server's environment finds the masked cookie, storage and URL values in a result in one pass of its text, instead of one pass per value. The result is the same.
+
+## Changed behavior
+
+- **Screenshots carry dark boxes** over the fields listed above, and a frame or the whole image can be covered. A script that compares images, or reads a field's value from one, sees the box. When something is covered, the screenshot line of `browser_save_page` says what the image covers, where it always said `(not masked)`. To get the image as Chrome takes it, start the server with `--capture-cover off` or `TURNO_BROWSER_CAPTURE_COVER=off`.
+- **A screenshot can be refused**: with the cover on, turno takes none when it cannot read the page's fields within 2 s, or when the page keeps changing size while the shot is taken. The error says which. Try again, in the first case once the page answers.
+- **Base64 in results**: a run of base64 characters that holds a value turno hides is now replaced whole by that value's mark, or by `[*]`. A script that decodes base64 from a result finds the mark in its place.
+- **A person step with `until.selector`** now ends when the person resumes, the call is cancelled, the tab closes or the step times out, also when a dialog opens right as the step checks the selector. An agent that waited on that call gets its result without anyone answering the dialog.
+- **Arguments after `--`**: `turno-browser-mcp` no longer reads its own options from the first `--` onward. Put turno's options before it.
+- **Startup messages of `turno-browser-mcp`** name the Playwright MCP option they are about. An option with no effect in the server's mode, such as `--bind`, now gets a warning on stderr, and the refusals of `--port` and `--host` with an identity have new words. A script that matches the old text needs the new one from [Playwright MCP compatibility](/docs/browser/reference/mcp-compatibility#options-handled-differently).
+- **`turno-browser show`** describes `presence` at `balanced` and `visual` with the notch, so a script that matches the old sentence needs the new one. Its `--json` output adds `changeWaits`, `strictCaptures` and `captureCover`.
 
 ## Fixes
 
-- Describe the notch in `--presence` help and in `turno-browser show` for balanced and visual presence.
-- The background log is redacted a line at a time.
-- Verify read-only steps when saving a named or taught flow and report missing and unverified steps. Off by default. Enable with `--verify-flows on` or `TURNO_BROWSER_VERIFY_FLOWS=on`.
-- Combine target reads before actions. Off by default; turn on with `--fast-actions on` or `TURNO_BROWSER_FAST_ACTIONS=on`.
-- Name the affected Playwright MCP option in warnings and refusals for server modes.
-- A person step (`browser_request_human`) with `until.selector` ends when the person resumes, the call is cancelled, the tab closes or the step times out, also when the page shows a dialog right as the step checks the selector. Before, the step stayed open until someone answered the dialog.
-- Report shared or differently owned identity folders and vault files in doctor and at launch. Off by default. Enable with `--profile-permissions on` for doctor or the MCP server, or set `TURNO_BROWSER_PROFILE_PERMISSIONS=on`.
-- Clean up launched Chrome processes when their owner exits and limit core dumps on supported platforms. Off by default. Enable with `--orphan-guard on` or `TURNO_BROWSER_ORPHAN_GUARD=on`.
-- Redaction also hides each vault value, sensitive field value and masked cookie or storage value in base64: the standard and the URL-safe alphabet, with or without padding, wherever the value starts inside a longer encoded text, as an `Authorization: Basic` header holds a password; the whole run of base64 characters that holds the value is replaced by its mark, or by `[*]` when that mark would show another hidden value. Marks are read like any other text, except a URL value's mark the URL mask gave. Not caught: a run that the text of another hidden value cuts apart, a value whose base64 a URL path splits at a `/`, a value that only forms where a mark the base64 pass writes meets the text next to it, and other transforms, such as a hash, hex or a value split in parts.
-- `TURNO_BROWSER_REDACT_ONE_PASS=1` in the server's environment finds the masked cookie, storage and URL values in a result in one pass of its text, instead of one pass per value. The result is the same. It is off by default.
-- Preserve arguments from the first `--` onward when extracting browser options.
+- **[Values in base64](/docs/browser/vault#cookies-and-stored-tokens)**: redaction also hides each vault value, sensitive field value and masked cookie or storage value in base64, in the standard and the URL-safe alphabet, with or without padding, wherever the value starts inside a longer encoded text, as an `Authorization: Basic` header holds a password. The whole run of base64 characters that holds the value is replaced by its mark, or by `[*]` when that mark would show another hidden value. Marks are read like any other text, except a URL value's mark the URL mask gave.
+  - Not caught: a run that the text of another hidden value cuts apart, a value whose base64 a URL path splits at a `/`, a value that only forms where a mark the base64 pass writes meets the text next to it, and other transforms, such as a hash, hex or a value split in parts.
+- **[Person step with `until.selector`](/docs/browser/live-view#when-the-agent-asks-for-you)**: when the page showed a dialog right as the step checked the selector, the step stayed open until someone answered the dialog. It now ends when the person resumes, the call is cancelled, the tab closes or the step times out.
+- **Arguments from the first `--` onward** are preserved when turno-browser extracts its browser options.
+- **[Playwright MCP options](/docs/browser/reference/mcp-compatibility#options-handled-differently)**: warnings and refusals for server modes name the affected option.
+- **[Presence help](/docs/browser/agent-cursor#what-you-see)**: the help of `--presence` and `turno-browser show` describe the notch for `balanced` and `visual`.
+- **The background log** is redacted a line at a time.
 
 ## Links
 
 - Full changelog: [turno-browser](https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.30.0/packages/browser/CHANGELOG.md).
+- [turno 0.15.0](https://turno-cli.wimo.dev/releases/cli/0-15-0)

@@ -1,13 +1,13 @@
 ---
 title: turno 0.15.0
-description: "Let stateless MCP clients answer form confirmations and sampling requests during tool calls, including account delegation confirmations."
+description: "The gateway can pass form confirmations and sampling requests to stateless MCP clients during a tool call. It is off by default."
 product: cli
 version: 0.15.0
 date: 2026-12-29
 with: ["turno-browser@0.30.0"]
 ---
 
-Let stateless MCP clients answer form confirmations and sampling requests during tool calls, including account delegation confirmations. It goes with [turno-browser 0.30.0](https://turno.wimo.dev/releases/browser/0-30-0).
+With **[`--mcp-input on`](/docs/reference/cli/mcp#turno-mcp-daemon)**, stateless MCP clients can answer form confirmations and sampling requests during tool calls. It is off by default, and it is the one change of turno's own in this version. It goes with [turno-browser 0.30.0](https://turno.wimo.dev/releases/browser/0-30-0), whose page has the screenshot cover, flow suites and reports, and the other browser changes.
 
 ## Upgrade
 
@@ -19,8 +19,14 @@ Let stateless MCP clients answer form confirmations and sampling requests during
 
 ## Changes
 
-- Let stateless MCP clients answer form confirmations and sampling requests during tool calls, including account delegation confirmations. Off by default. Enable with `turno mcp daemon run --mcp-input on` or `TURNO_BROWSER_MCP_INPUT=on` in the gateway's environment.
+- **[Input for stateless MCP clients](/docs/reference/cli/mcp#turno-mcp-daemon)**, off by default: stateless MCP clients can answer form confirmations and sampling requests during tool calls, including account delegation confirmations. Turn it on with the flag, or with [`TURNO_BROWSER_MCP_INPUT=on`](/docs/reference/environment#how-turno-behaves) in the gateway's environment. The flag wins over the variable.
+
+```sh
+# In the foreground:
+turno mcp daemon run --mcp-input on
+```
 
 ## Links
 
 - Full changelog: [turno-cli](https://github.com/wimo-dev/turno-browser/blob/turno-cli%400.15.0/packages/turno/CHANGELOG.md).
+- [turno-browser 0.30.0](https://turno.wimo.dev/releases/browser/0-30-0)
