@@ -440,10 +440,11 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
   });
 
   it("draws a line found late for 70 ms at least, and an older search never replaces a newer stroke", async () => {
-    // The search ends within the stroke, without an error, and draws the whole line or none of it.
+    // The search draws the whole line in time or reports an empty result at cutoff.
     // Drawing it in time holds on the devbox runner. On a slower one (a GitHub runner, macOS) the
     // search can outlast the stroke of 300 ms, and every other check here still runs (#1074).
     const end = `${TRACE}.getAnimations({ subtree: true }).map((a) => a.effect.getComputedTiming().endTime)`;
+    const SLICE_EVERY = 20; // Matches SLICE_EVERY in agent-cursor-overlay.ts.
     const lateLine = async ({ page, box }: Awaited<ReturnType<typeof rows>>) => {
       const errors: Error[] = [];
       page.on("pageerror", (error) => errors.push(error));
@@ -451,12 +452,17 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
       await send(page, [{ op: "stroke", key: "s1", box, ms: 300 }]);
       await expect.poll(async () => (await overlay(page)).stroke, { timeout: 3000 }).toBeDefined();
       const { stroke } = await overlay(page);
-      console.log(`late line: ${stroke.drawn} of 10 drawn, ${stroke.findMs.toFixed(1)} ms of search`);
+      console.log(
+        `late line: ${stroke.drawn} of 10 drawn, ${stroke.findMs.toFixed(1)} ms of search, ${stroke.elapsedMs.toFixed(1)} ms elapsed`,
+      );
       expect(stroke.looked).toBeGreaterThan(0);
-      expect(stroke.findMs).toBeLessThanOrEqual(stroke.ms);
       if (process.env.CI_LINUX_RUNNER === "turno-linux-self-hosted") expect(stroke.drawn).toBe(10);
       expect([0, 10]).toContain(stroke.drawn);
-      if (stroke.drawn === 10) expect(Math.max(...(await page.evaluate<number[]>(end)))).toBeGreaterThanOrEqual(70);
+      if (stroke.drawn === 10) {
+        expect(stroke.elapsedMs).toBeLessThanOrEqual(stroke.ms + SLICE_EVERY + 4);
+        expect(Math.max(...(await page.evaluate<number[]>(end)))).toBeGreaterThanOrEqual(70);
+      }
+      if (stroke.drawn === 0) expect(stroke.inView).toBe(0);
       // Nothing is left queued once the layer is removed.
       await page.evaluate(`window.__held = ${GLOBAL}`);
       await send(page, [{ op: "remove" }]);

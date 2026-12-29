@@ -293,6 +293,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       looked: number;
       skipped: number;
       findMs: number;
+      elapsedMs: number;
       longest: number;
       ms: number;
       boxes: { x: number; y: number }[];
@@ -750,7 +751,17 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       if (parts.reduced || w[GLOBAL] !== parts) return;
       const start = performance.now();
       if (start - t0 > ms) {
-        parts.stroke = { inView: 0, drawn: 0, looked, skipped, findMs: work, longest, ms, boxes: [] };
+        parts.stroke = {
+          inView: 0,
+          drawn: 0,
+          looked,
+          skipped,
+          findMs: work,
+          elapsedMs: performance.now() - t0,
+          longest,
+          ms,
+          boxes: [],
+        };
         return;
       }
       const end = start + (!d || d.didTimeout ? 4 : Math.min(4, d.timeRemaining()));
@@ -786,7 +797,17 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       const before = hits.sort((a, b) => a.enter - b.enter).map((hit) => hit.block);
       const list = [...before, { x: to.x, y: to.y, w: to.width, h: to.height }];
       const boxes = list.map(({ x, y }) => ({ x, y }));
-      parts.stroke = { inView: blocks.length, drawn: before.length, looked, skipped, findMs: work, longest, ms, boxes };
+      parts.stroke = {
+        inView: blocks.length,
+        drawn: before.length,
+        looked,
+        skipped,
+        findMs: work,
+        elapsedMs: performance.now() - t0,
+        longest,
+        ms,
+        boxes,
+      };
       // Each session's line replaces its own still drawn, not another session's.
       for (const t of parts.shell.querySelectorAll<HTMLElement>(".trace")) if (t.dataset.key === key) t.remove();
       const trace = document.createElement("div");
