@@ -74,6 +74,10 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         "on: mcpd relays form confirmations and sampling during tool calls from stateless clients (default: off; turno mcp daemon run --mcp-input wins)",
       ],
       [
+        "TURNO_BROWSER_COMPACT",
+        "on: use short plain text for browser commands; auto: use it in agent sessions outside a terminal (default: off; --compact-output wins)",
+      ],
+      [
         "TURNO_BROWSER_MAX_BROWSERS",
         "most browsers turno-browser runs at once; more wait in turn (default: `turno browser host set`, or no limit)",
       ],
