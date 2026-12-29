@@ -341,7 +341,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
     await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(10);
     // A look of 5 ms ends a slice of 4, so each slice makes one such look, however busy the machine.
     expect(Math.max(...(await slicesOf(page)).map((c) => c.looks))).toBe(1);
-    // While input waits it looks at nothing, and a search that outlasts the stroke draws nothing.
+    // While input waits the search looks at nothing and draws nothing at cutoff.
     const input = await rows();
     await input.page.evaluate(() => {
       const nav = navigator as unknown as { scheduling?: object };
@@ -384,11 +384,11 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
       await send(page, [{ op: "stroke", key: "s1", box, ms: 320 }]);
       await expect.poll(async () => (await overlay(page)).stroke, { timeout: 3000 }).toBeDefined();
       const { stroke } = await overlay(page);
-      // The last callback gives up when the search outlasts the stroke.
+      // The last callback gives up after the extra slice.
       const slices = (await slicesOf(page)).length - 1;
       const mode = withScheduler ? "scheduler on" : "scheduler off";
       console.log(`never idle (${mode}): ${slices} slices in 320 ms, ${stroke.findMs.toFixed(1)} ms of them`);
-      expect(stroke).toMatchObject({ drawn: 0 });
+      expect([0, 10]).toContain(stroke.drawn);
       // Measured on a 16-core devbox, quiet and with one or two cores shared with busy loops: 9 to 12
       // at 20 ms, 5 at 50 ms, 2 or 3 at 100 ms.
       expect(slices).toBeGreaterThanOrEqual(7);
@@ -442,9 +442,8 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
   it("draws a line found late for 70 ms at least, and an older search never replaces a newer stroke", async () => {
     // The search draws the whole line in time or reports an empty result at cutoff.
     // Drawing it in time holds on the devbox runner. On a slower one (a GitHub runner, macOS) the
-    // search can outlast the stroke of 300 ms, and every other check here still runs (#1074).
+    // search can run past the extra slice, and every other check here still runs (#1074).
     const end = `${TRACE}.getAnimations({ subtree: true }).map((a) => a.effect.getComputedTiming().endTime)`;
-    const SLICE_EVERY = 20; // Matches SLICE_EVERY in agent-cursor-overlay.ts.
     const lateLine = async ({ page, box }: Awaited<ReturnType<typeof rows>>) => {
       const errors: Error[] = [];
       page.on("pageerror", (error) => errors.push(error));
@@ -457,12 +456,19 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
       );
       expect(stroke.looked).toBeGreaterThan(0);
       if (process.env.CI_LINUX_RUNNER === "turno-linux-self-hosted") expect(stroke.drawn).toBe(10);
+      expect(stroke.findMs).toBeLessThanOrEqual(stroke.elapsedMs);
       expect([0, 10]).toContain(stroke.drawn);
       if (stroke.drawn === 10) {
-        expect(stroke.elapsedMs).toBeLessThanOrEqual(stroke.ms + SLICE_EVERY + 4);
+        const SLICE_EVERY = await page.evaluate<number>(`${GLOBAL}.sliceEvery`);
+        // At cutoff the last slice can still use 4 ms plus one last look (5 ms here).
+        // longest includes that overrun. Allow 5 ms more for finish() to filter the blocks.
+        expect(stroke.elapsedMs).toBeLessThanOrEqual(stroke.ms + SLICE_EVERY + stroke.longest + 5);
         expect(Math.max(...(await page.evaluate<number[]>(end)))).toBeGreaterThanOrEqual(70);
       }
-      if (stroke.drawn === 0) expect(stroke.inView).toBe(0);
+      if (stroke.drawn === 0) {
+        expect(stroke.inView).toBe(0);
+        expect(stroke.boxes).toHaveLength(0);
+      }
       // Nothing is left queued once the layer is removed.
       await page.evaluate(`window.__held = ${GLOBAL}`);
       await send(page, [{ op: "remove" }]);
