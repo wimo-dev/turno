@@ -305,3 +305,8 @@ export const TOPICS: Readonly<Record<string, { summary: string; text: () => stri
   "exit-codes": { summary: "what each exit code means", text: exitCodes },
   json: { summary: "the --json contract: fields, schemaVersion, NDJSON, errors", text: json },
 };
+
+// A deliberate lint error that still builds: this pull request only shows where a static failure is reported.
+export function staticFailureProof(): void {
+  debugger;
+}
