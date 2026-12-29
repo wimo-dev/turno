@@ -19,7 +19,6 @@ import {
   withoutAsk,
   wrap,
 } from "turno-core/cli";
-import { compactIo, isCompact, takeCompact } from "../compact-output.js";
 import { enableCompileCache } from "../compile-cache.js";
 import { isValidIdentityId } from "../ids.js";
 import { PACKAGE_VERSION } from "../runtime-stats.js";
@@ -56,11 +55,11 @@ export function version(): string {
 }
 
 /** The main help: every command by section, drawn the way turno draws its own. */
-export function renderHelp(io: Io, cli: BrowserCli): string[] {
+export function renderHelp(io: Io, cli: BrowserCli, compact = false): string[] {
   const s = style(io);
   const width = Math.min(s.width, 100);
   const out: string[] = [];
-  if (!isCompact(io)) {
+  if (!compact) {
     const tagline = `${PROGRAM}: a browser your agents use with your accounts. It stays light on your machine, and the model never sees your passwords.`;
     const first = wrap(tagline, width);
     out.push(s.color ? `${s.bold(s.accent(PROGRAM))}${s.bold(first[0]!.slice(PROGRAM.length))}` : first[0]!);
@@ -108,7 +107,7 @@ export function renderHelp(io: Io, cli: BrowserCli): string[] {
     ]),
   );
   out.push("", s.muted(`${PROGRAM} help <command> prints the same as ${PROGRAM} <command> --help.`));
-  return isCompact(io)
+  return compact
     ? out
         .flatMap((block) => block.split("\n"))
         .filter(Boolean)
@@ -236,15 +235,26 @@ async function loadCli(): Promise<BrowserCli> {
 
 export async function main(args: string[], io: Io = defaultIo()): Promise<number> {
   let picked: ReturnType<typeof takeGlobals>;
+  let compact = false;
   try {
-    const { argv, compact } = takeCompact(args, io.env, io.isTty);
-    picked = takeGlobals(argv);
-    if (compact) io = compactIo(io);
+    const separator = args.indexOf("--");
+    const ownArgs = separator < 0 ? args : args.slice(0, separator);
+    const mode = io.env.TURNO_BROWSER_COMPACT;
+    if (
+      (mode !== undefined && mode !== "off") ||
+      ownArgs.some((arg) => arg === "--compact-output" || arg.startsWith("--compact-output="))
+    ) {
+      const { compactIo, takeCompact } = await import("../compact-output.js");
+      const output = takeCompact(args, io.env, io.isTty);
+      picked = takeGlobals(output.argv);
+      compact = output.compact;
+      if (compact) io = compactIo(io);
+    } else picked = takeGlobals(args);
   } catch (err) {
     io.err(`${PROGRAM}: ${(err as Error).message}`);
     return Exit.usage;
   }
-  if (picked.color && !isCompact(io)) io = { ...io, color: picked.color };
+  if (picked.color && !compact) io = { ...io, color: picked.color };
   // --no-input is TURNO_NO_INPUT=1, as in turno.
   if (picked.noInput) io = { ...withoutAsk(io), env: { ...io.env, TURNO_NO_INPUT: "1" } };
   else if (io.ask && noInputReason(io.env)) io = withoutAsk(io);
@@ -283,7 +293,7 @@ export async function main(args: string[], io: Io = defaultIo()): Promise<number
     }
     const cli = await loadCli();
     if (head === undefined || head === "-h" || head === "--help" || (head === "help" && !tail.length)) {
-      for (const l of renderHelp(io, cli)) io.out(l);
+      for (const l of renderHelp(io, cli, compact)) io.out(l);
       return Exit.ok;
     }
     if (head === "__complete") {
@@ -313,7 +323,9 @@ export async function startCli(args: string[]): Promise<number> {
   const ownArgs = separator < 0 ? args : args.slice(0, separator);
   if (
     ownArgs.some((arg) => arg === "--orphan-guard" || arg.startsWith("--orphan-guard=")) ||
-    Object.entries(process.env).some(([name, value]) => name.startsWith("TURNO_BROWSER_") && value === "on")
+    Object.entries(process.env).some(
+      ([name, value]) => name.startsWith("TURNO_BROWSER_") && name !== "TURNO_BROWSER_COMPACT" && value === "on",
+    )
   ) {
     const { enabledDriverPatches, installDriverHook, takeDriverArgs } = await import("../driver-patches/hook.js");
     const { limitServerCoreDumps, orphanGuardPatch } = await import("../driver-patches/orphan-guard.js");
