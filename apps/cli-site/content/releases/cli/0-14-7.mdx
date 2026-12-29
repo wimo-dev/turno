@@ -1,13 +1,13 @@
 ---
 title: turno 0.14.7
-description: "turno help environment lists TURNO_BROWSER_FLOW_EXPORT and TURNO_BROWSER_FLOW_PARAMS, which the Playwright export of a saved flow reads."
+description: "On some Macs, turno browser do and other gateway commands refused to use your own gateway. turno now reads the pid from the right netstat column."
 product: cli
 version: 0.14.7
-date: 2026-12-28
+date: 2026-12-29
 with: ["turno-browser@0.29.0","turno-fonts@0.1.4"]
 ---
 
-turno help environment lists TURNO_BROWSER_FLOW_EXPORT and TURNO_BROWSER_FLOW_PARAMS, which the Playwright export of a saved flow reads. It goes with [turno-browser 0.29.0](https://turno.wimo.dev/releases/browser/0-29-0).
+On some Macs, [`turno browser do`](/docs/reference/cli/browser#turno-browser-do) and other commands that use the gateway refused with exit 5, even though the gateway was your own. turno now reads the gateway's pid from the column that `netstat` names, and when nothing can name who holds the port, it [says it cannot tell and why](/docs/troubleshooting/port-holder-unknown). It goes with [turno-browser 0.29.0](https://turno.wimo.dev/releases/browser/0-29-0), whose page has the notch, the new side panel and the Dock tile.
 
 ## Upgrade
 
@@ -17,12 +17,22 @@ turno help environment lists TURNO_BROWSER_FLOW_EXPORT and TURNO_BROWSER_FLOW_PA
 
 </Upgrade>
 
+## Fixes
+
+- **Your own gateway refused on some Macs**: `turno browser do` and other commands that use the gateway stopped with `port <port> is held by a process (pid 131072), which is not your mcpd` and exit 5. turno read the pid from the wrong `netstat` column on those macOS releases, and now reads the column that `netstat`'s header names.
+- **[When nothing can name who holds the port](/docs/troubleshooting/port-holder-unknown)**: if neither `netstat` nor `lsof` can (`lsof` is missing, too slow, or lists nothing), turno still sends it nothing, but says it cannot tell and why, instead of calling it another user's.
+
 ## Changes
 
-- `turno help environment` lists `TURNO_BROWSER_FLOW_EXPORT` and `TURNO_BROWSER_FLOW_PARAMS`, which the Playwright export of a saved flow reads.
-- Links point to the wimo-dev/turno-browser repository.
-- On some Macs, `turno browser do` and other commands that use the gateway refused with "port \<port> is held by a process (pid 131072), which is not your mcpd" and exit 5, even though the gateway was your own. turno read the pid from the wrong netstat column on those macOS releases. It now reads the column netstat's header names. When neither netstat nor lsof can name who holds the port (lsof missing, too slow, or listing nothing), turno still sends it nothing, but says it cannot tell and why, instead of calling it another user's.
+- **Role prefilter in turno-browser**: `turno-browser-mcp` takes `--role-prefilter on`, or `TURNO_BROWSER_ROLE_PREFILTER=on`. Role queries with a name then skip the elements whose names cannot match before computing those names. It is off unless you turn it on, because a query that names text a browser extension adds before or after an element, with a style sheet of its own, can miss that element. [`turno browser doctor`](/docs/reference/cli/browser#turno-browser-doctor) and [`turno browser show <id>`](/docs/reference/cli/browser#turno-browser-show) list it when an `mcp.toml` server turns it on. Doctor warns when it cannot apply to the installed driver, in which case the driver runs as shipped.
+- **[`turno help environment`](/docs/reference/environment#how-turno-behaves)** lists `TURNO_BROWSER_FLOW_EXPORT` and `TURNO_BROWSER_FLOW_PARAMS`, which the Playwright export of a saved flow reads.
+- **Repository links** point to [wimo-dev/turno-browser](https://github.com/wimo-dev/turno-browser).
+
+## Changed behavior
+
+- **The message for a port nobody can name**: `turno doctor`, `turno doctor --security`, `turno mcp daemon start`, `turno mcp daemon status` and the refusal of a gateway command now say that turno cannot tell who holds the port, with the reason. A script that looks for `which is not your mcpd`, or for `which runs as another user` in `turno doctor --security`, needs the new words in that case. The refusal still exits with 5.
 
 ## Links
 
 - Full changelog: [turno-cli](https://github.com/wimo-dev/turno-browser/blob/turno-cli%400.14.7/packages/turno/CHANGELOG.md).
+- [turno-browser 0.29.0](https://turno.wimo.dev/releases/browser/0-29-0)

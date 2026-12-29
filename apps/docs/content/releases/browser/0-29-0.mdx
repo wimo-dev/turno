@@ -1,36 +1,97 @@
 ---
 title: turno-browser 0.29.0
-description: "turno-browser-mcp takes --role-prefilter on (or TURNO_BROWSER_ROLE_PREFILTER=on)."
+description: "A notch in the page that says whose turn it is, a new design for the side panel, and a Dock tile in the identity's color on macOS."
 product: browser
 version: 0.29.0
-date: 2026-12-28
+date: 2026-12-29
 with: ["turno-fonts@0.1.4","turno-cli@0.14.7"]
 ---
 
-turno-browser-mcp takes --role-prefilter on (or TURNO_BROWSER_ROLE_PREFILTER=on).
+With `presence` set to `visual` or `balanced`, a **[notch](/docs/browser/agent-cursor#what-you-see)** hangs from the top edge of the page in the badge's place. It changes shape with the state: at `visual` it names the identity and goes from `Thinking` to `Your turn`, and at `balanced` it is an orb that grows when a person is needed or the session looks stuck. The **[side panel](/docs/browser/live-view#the-side-panel-in-the-agents-window)** has a new design, and with [`windowColor`](/docs/browser/identities#window-color) on, the **Dock tile** of the identity's Chrome on macOS takes the identity's color too.
+
+Two more features work once you turn them on: **[exporting a saved flow as a Playwright test](/docs/browser/flows#export-a-playwright-test)**, and a **[prefilter for role queries](/docs/browser/engines#driver-patches)** that name an element. Read [Changed behavior](#changed-behavior) if an identity of yours already has `presence` or `windowColor` set. It came out with [turno 0.14.7](https://turno-cli.wimo.dev/releases/cli/0-14-7).
+
+## Upgrade
+
+Update turno-browser with `npm install --global turno-browser`, or with the tool that installed it. If you use turno, `turno upgrade` brings both, since turno-cli moved to 0.14.7 in this release. A background server started before the upgrade picks up the new version with:
+
+```sh
+turno-browser background restart <id> --when-idle
+```
+
+An agent's `turno-browser-mcp` keeps its version until the agent session that started it ends.
+
+## Highlights
+
+<Highlight area="Browser" title="A notch that says whose turn it is" href="/docs/browser/agent-cursor#what-you-see" more="What you see">
+
+At `--presence visual` the notch names the identity next to an orb in its colors and says what each call does, such as `Opening` with the host or `Clicking` with the element the agent named. At `--presence balanced` it is the bare orb while the agent works, and it grows when a person is needed. Under `Your turn` it says what the step asks of you.
+
+```sh
+turno-browser set work --presence visual
+turno-browser show work
+```
+
+</Highlight>
+
+<Highlight area="Browser" title="A new design for the side panel" href="/docs/browser/live-view#the-side-panel-in-the-agents-window" more="The side panel">
+
+The panel next to the page now puts what the agent does in large type, with the steps before it listed below and its reads in a quieter style. When a step waits for you, the whole panel turns dark, in the light theme too. Pause and Hand back work as before. The panel is on by default in a Chrome with a window, and one setting turns it off for an identity:
+
+```sh
+turno-browser set work --side-panel false
+```
+
+</Highlight>
+
+<Highlight area="Browser" title="The Dock tile in the identity's color" href="/docs/browser/identities#window-color" more="Window color">
+
+On macOS, `--window-color on` now colors the Dock tile of the identity's Chrome as well as its window, while that Chrome runs and in the `login` window too. The tile follows the window: a profile with a theme color of its own, or one signed in to Chrome, keeps Chrome's tile.
+
+```sh
+turno-browser set work --window-color on
+```
+
+</Highlight>
+
+<Highlight area="Browser" title="A saved flow as a Playwright test" href="/docs/browser/flows#export-a-playwright-test" more="Export a Playwright test">
+
+`--playwright <file>` writes a saved flow as a test for a project with `@playwright/test` and `turno-browser` installed. The test reads its vault references when it runs, and a step that needs translating by hand is a numbered TODO, where the run stops. Close the identity's browser before you export.
+
+```sh
+turno-browser flows work sign-in --flow-export on --playwright sign-in.spec.ts
+pnpm exec playwright test sign-in.spec.ts
+```
+
+</Highlight>
 
 ## Changes
 
-- turno-browser-mcp takes `--role-prefilter on` (or `TURNO_BROWSER_ROLE_PREFILTER=on`): role queries with a name skip the elements whose names cannot match before computing those names. It is off unless you turn it on, because a query that names text a browser extension adds before or after an element, with a style sheet of its own, can miss that element. `turno-browser doctor` and `turno-browser show <id>` list it when an mcp.toml server turns it on, and doctor warns when it cannot apply to the installed driver, in which case the driver runs as shipped.
-- With `windowColor` on, the Dock tile of the identity's Chrome on macOS takes the identity's color while it runs, in the `login` window too, whenever the window shows turno's color: a profile with a theme color of its own, or one signed in to Chrome, keeps Chrome's tile, and a headless Chrome sets none. When Chrome does not take the tile, or does not answer within 5 seconds, the log says so in one line and Chrome starts as usual; other systems are unchanged.
-- The side panel has a new design.
-- Export a saved flow as a Playwright test with vault references resolved at run time and TODO steps for manual translation. Off by default. Enable with `--flow-export on` or `TURNO_BROWSER_FLOW_EXPORT=on` and choose a file with `--playwright`.
-- At `presence: visual` and `balanced` a notch replaces the badge: a dark element that hangs from the top edge and changes shape with the state. It names the identity next to an orb in its colors, shows two orbs and the agent with the count when other sessions are at work, and `Thinking` with three dots between calls. At `balanced` it is the bare orb while the agent works, and grows when a person is needed. With reduced motion nothing in it moves. In English and Spanish.
-  
-  - It hangs where it covers the fewest links, buttons and fields, as near the middle as it gets, slides beside the element the agent acts on when that is under it, and hangs from the bottom edge where the whole top band is controls.
+- **[A notch in place of the badge](/docs/browser/agent-cursor#what-you-see)**, at `presence: visual` and `balanced`: a dark element that hangs from the top edge and changes shape with the state. It names the identity next to an orb in its colors, shows two orbs and the agent with the count when other sessions are at work, and says `Thinking` with three dots between calls. At `balanced` it is the bare orb while the agent works, and grows when a person is needed. With reduced motion nothing in it moves. Its words are in English and Spanish.
+  - It hangs where it covers the fewest links, buttons and fields, as near the middle as it gets. It slides beside the element the agent acts on when that is under it, and hangs from the bottom edge where the whole top band is controls.
   - At `visual` it says what each call does: `Opening` with the host, `Reading the page`, `Clicking` and `Typing` with the element the agent named, never a typed value.
-  - While a `browser_login` runs it shows a padlock and `Signing in · the agent never sees the password` on each of its steps.
-  - Under `Your turn` it says what the person's step asks; under `You have the controls`, the rule that hands the browser back, with a ring that empties over the seconds the agent waits after the person's last input; under `Looks stuck`, the target and how many times the step failed.
-  - While a session records a flow it adds a red dot and the steps kept so far, and once a run ends it says `Done` with the run's steps and seconds.
-  
-  At `off` (the default), `auto` and `fast` nothing changes: the page gets no element, style or listener of the notch, and the cursor sends the same batches and protocol calls as before.
-- Update the presence stroke, pointer and session labels.
+  - At `visual`, while a `browser_login` runs it shows a padlock and `Signing in · the agent never sees the password` on each of its steps.
+  - Under `Your turn` it says what the person's step asks. Under `You have the controls` it gives the rule that hands the browser back, with a ring that empties over the seconds the agent waits after the person's last input. Under `Looks stuck` it names the target and how many times the step failed.
+  - At `visual`, while a session records a flow it adds a red dot and the steps kept so far, and once a run ends it says `Done` with the run's steps and seconds.
+  - At `off` (the default), `auto` and `fast` the notch changes nothing: the page gets no element, style or listener of it.
+- **[Side panel](/docs/browser/live-view#the-side-panel-in-the-agents-window)**: a new design. The identity is at the top, what the agent does now is in large type, and the reads among its steps are quieter. The panel turns dark while a step waits for you or you have the controls. In the review of a [taught flow](/docs/browser/teach-mode), the choices for each value sit side by side in place of a menu.
+- **[Dock tile](/docs/browser/identities#window-color)** on macOS: with `windowColor` on, the tile of the identity's Chrome takes the identity's color while it runs, in the `login` window too, whenever the window shows turno's color. A profile with a theme color of its own, or one signed in to Chrome, keeps Chrome's tile, and a headless Chrome sets none. When Chrome does not take the tile, or does not answer within 5 seconds, the log says so in one line and Chrome starts as usual. Other systems are unchanged.
+- **Presence stroke, pointer and session labels**: the line of light now follows the straight path to the element the agent acts on, over the blocks it crosses, and leaves out any block larger than a sixth of the viewport. At `visual` the arrow is larger, and its label is the agent's short name after its initial, such as `Terminal` for `turno-browser do`. The identity's name is in the notch.
+- **[Export a saved flow as a Playwright test](/docs/browser/flows#export-a-playwright-test)**: turn it on with `--flow-export on` or `TURNO_BROWSER_FLOW_EXPORT=on`, and name the new file with `--playwright <file>`. Vault references are resolved at run time, and a step that needs translating by hand becomes a TODO step. `--dry-run` gives the number of TODO steps without writing the file. The exported test reads the flow's parameters from `TURNO_BROWSER_FLOW_PARAMS`, a JSON object.
+- **[Role prefilter](/docs/browser/engines#driver-patches)**: with `turno-browser-mcp --role-prefilter on`, or `TURNO_BROWSER_ROLE_PREFILTER=on`, role queries with a name skip the elements whose names cannot match before computing those names. It is off unless you turn it on, because a query that names text a browser extension adds before or after an element, with a style sheet of its own, can miss that element. With turno, `turno browser doctor` and `turno browser show <id>` list it when a server in `mcp.toml` turns it on, and `turno-browser doctor` lists it when `TURNO_BROWSER_ROLE_PREFILTER=on` is set in the shell it runs in. Doctor warns when it cannot apply to the installed driver, in which case the driver runs as shipped.
+
+## Changed behavior
+
+- **`presence` set to `visual` or `balanced`** now draws the notch. At `balanced`, where the page showed no badge while the agent worked, it now has the notch's orb. An identity with the older `cursor` set to `on` runs `visual`, so it gets the notch too. `turno-browser set <id> --presence ""` goes back to the default.
+- **The arrow's label at `visual`** no longer carries the identity: `Codex · work` is now `Codex`, and the notch says `work`.
+- **`windowColor` on, on macOS**, now covers the Dock tile too, from the next start of the identity's Chrome. No setting turns off the tile alone: `--window-color off` ends both at the next start.
 
 ## Fixes
 
-- Clarify how to clear an identity presence setting.
-- Accept action flags before the action in do commands.
+- **[Clearing `presence`](/docs/browser/reference/cli#turno-browser-set)**: the help of `turno-browser set` now says that an empty value removes the setting, as in `turno-browser set work --presence ""`.
+- **[Flags before the action in `do`](/docs/browser/reference/cli#turno-browser-do)**: `turno-browser do <id>` accepts flags before the action as well as after it, so `turno-browser do work --json snapshot` works like `turno-browser do work snapshot --json`.
 
 ## Links
 
 - Full changelog: [turno-browser](https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.29.0/packages/browser/CHANGELOG.md).
+- [turno 0.14.7](https://turno-cli.wimo.dev/releases/cli/0-14-7)
