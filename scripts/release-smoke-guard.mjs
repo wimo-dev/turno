@@ -1,22 +1,34 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { parse } from "yaml";
 
-export function checkSmoke(workflow) {
-  const anchors = [...workflow.matchAll(/(?<=^|[\s[,])[&*][A-Za-z][\w-]*/gm)].map((match) => match[0]);
-  if (anchors.join(",") !== "&smoke-steps,&verify-release,*smoke-steps,*verify-release")
-    throw new Error("Review the zizmor ignore before changing release workflow anchors or aliases");
-  for (const id of ["smoke", "smoke-macos"]) {
-    const job = new RegExp(`^  ${id}:\\s*\\n([\\s\\S]*?)(?=^  [\\w-]+:|$(?![\\s\\S]))`, "m").exec(workflow)?.[1];
-    if (!job) throw new Error(`Missing release job: ${id}`);
-    const marker = id === "smoke" ? "&smoke-steps" : "*smoke-steps";
-    if (!job.includes(`steps: ${marker}`)) throw new Error(`Missing ${marker} in ${id}`);
-    const secretExpression = /\$\{\{(?:(?!\}\})[\s\S])*?\bsecrets\b(?:(?!\}\})[\s\S])*?\}\}/i;
-    if (secretExpression.test(job) || /\bsecrets\s*[.[]|\bsecrets\s*:\s*inherit\b|\bid-token\b/i.test(job))
-      throw new Error(`${id} must not use secrets or id-token`);
-    const permissions = [...job.matchAll(/^ {4}permissions:[^\n]*\n(?:^ {6}[^\n]*\n)*/gm)];
+export function checkSmoke(source) {
+  const workflow = parse(source, { merge: true, uniqueKeys: true });
+  if (!workflow || typeof workflow.jobs !== "object" || !workflow.jobs || Array.isArray(workflow.jobs))
+    throw new Error("Release workflow must have jobs");
+  for (const key of ["env", "defaults"]) {
+    if (/secrets/i.test(JSON.stringify(workflow[key]) ?? "")) throw new Error(`Workflow ${key} must not use secrets`);
+  }
+  const installers = [];
+  for (const [id, job] of Object.entries(workflow.jobs)) {
+    if (!job || typeof job !== "object" || Array.isArray(job)) throw new Error(`Invalid job: ${id}`);
+    if (job.steps === undefined && job.uses) continue;
+    if (!Array.isArray(job.steps)) throw new Error(`Invalid steps: ${id}`);
+    if (job.steps.some((step) => typeof step?.run === "string" && /\bnpm\s+install\s+--global\b/.test(step.run)))
+      installers.push(id);
+  }
+  if (installers.sort().join(",") !== "smoke,smoke-macos")
+    throw new Error(`Review the zizmor ignore: global install appears in ${installers.join(", ")}`);
+  for (const id of installers) {
+    const job = workflow.jobs[id];
+    if (/secrets|id-token/i.test(JSON.stringify(job))) throw new Error(`${id} must not use secrets or id-token`);
+    const permissions = job.permissions;
     if (
-      permissions.length !== 1 ||
-      !/^ {4}permissions:\s*\n {6}contents: read(?:\s*#.*)?\s*\n$/.test(permissions[0][0])
+      !permissions ||
+      typeof permissions !== "object" ||
+      Array.isArray(permissions) ||
+      Object.keys(permissions).length !== 1 ||
+      permissions.contents !== "read"
     )
       throw new Error(`${id} must have only contents: read`);
   }
