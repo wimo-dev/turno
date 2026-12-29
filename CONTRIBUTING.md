@@ -61,6 +61,10 @@ pnpm cli-site:check               # what the docs workflow runs: generated pages
 pnpm cli-site:tapes               # re-render the text recordings (needs vhs, ttyd and ffmpeg)
 ```
 
+After the workspace build, run `pnpm --filter turno-docs capture:agent-cursor` to refresh the
+agent cursor image. It uses Google Chrome on a private Xvfb display and serves the example page
+on loopback. If Xvfb is missing, the command skips the capture.
+
 ## Rules for changes
 
 - **Tests first** for behavior changes. Integration tests for the gateway use the fixture
