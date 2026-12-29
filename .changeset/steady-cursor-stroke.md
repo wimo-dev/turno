@@ -2,4 +2,4 @@
 "turno-browser": patch
 ---
 
-Keep cursor strokes visible on busy pages by continuing the search in background tasks where available and checking visibility only for blocks the stroke crosses.
+Cursor strokes now draw on pages that are never idle: the search continues in background tasks where available, with the same 20 ms bound, and checks visibility only for blocks the stroke crosses.

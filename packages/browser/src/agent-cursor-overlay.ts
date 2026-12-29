@@ -742,7 +742,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       parts.strokeScans.set(key, cancel);
       if (task && postTask) {
         void postTask(() => run(undefined, true), { priority: "background", signal: task.signal }).catch((error) => {
-          if (!task.signal.aborted || error !== task.signal.reason) throw error;
+          if (!task.signal.aborted) throw error;
         });
       }
     };
