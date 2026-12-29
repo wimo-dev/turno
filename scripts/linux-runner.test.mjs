@@ -31,6 +31,7 @@ const ROUTE =
   "github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-linux-self-hosted' || 'ubuntu-latest'";
 const ROUTED = ["browser", "turno-input", "pull-request"];
 const GATES = ["macos-scope", "macos-commit", "macos-passed", "ci-passed"];
+const MACOS_MATRICES = ["check-macos", "macos"];
 const LINUX_ROUTE = `\${{ ${ROUTE} }}`;
 const GATE_ROUTE = LINUX_ROUTE.replace("vars.LINUX_RUNNER_ROUTE", "vars.LINUX_GATE_ROUTE").replace(LABEL, GATE_LABEL);
 
@@ -209,12 +210,12 @@ test("route: Linux jobs share the guard and use their pool label, with no choose
 test("route: build stays hosted and the macOS and Windows suites keep their platforms", () => {
   assert.equal(runsOn("build"), HOSTED);
   assert.equal(runsOn("windows"), "windows-latest");
-  for (const id of ["check-macos", "macos"]) {
+  for (const id of MACOS_MATRICES) {
     assert.match(runsOn(id), /'macos-15-intel' \}\}$/, id);
     assert.doesNotMatch(runsOn(id), new RegExp(`${LABEL}|${GATE_LABEL}`), id);
   }
   // Every job is one or the other: a new job has to be placed here.
-  const placed = [...ROUTED, ...GATES, "build", "windows", "check-macos", "macos"];
+  const placed = [...ROUTED, ...GATES, "build", "windows", ...MACOS_MATRICES];
   assert.deepEqual([...ids].sort(), placed.sort());
   for (const label of [LABEL, GATE_LABEL])
     assert.equal(yml.split(label).length - 1, 2, `${label} only in its shared route and the comment`);

@@ -27,6 +27,7 @@ can check is in [SECURITY.md](../SECURITY.md#releases-and-how-to-verify-them).
   request, six across the three Linux lines (a merge group runs the same six). A pull request also
   runs the full check on macOS, on Node 24 only, when it changes a path that behaves differently
   there (`scripts/macos-scope.mjs` lists them, each with its reason) or carries the `macos` label.
+  The scoped check splits the browser suite into three parts and runs the other checks in part `1/3`.
   That check is not required: the ruleset does not list it, so a red macOS check does not stop a
   merge, and a change outside the list (a dependency bump among them) is first tested on macOS
   by the nightly after it merges. No gate waits for macOS; the release smoke runs there too (below). A
@@ -39,16 +40,16 @@ can check is in [SECURITY.md](../SECURITY.md#releases-and-how-to-verify-them).
 
 ## The self-hosted Mac (MACOS_RUNNER)
 
-ci.yml's macOS jobs (`check-macos` and `macos`) run on GitHub's `macos-latest` unless the
+ci.yml's macOS jobs (`check-macos` and `macos`) run on GitHub's `macos-15-intel` unless the
 repository variable `MACOS_RUNNER` is `air` (in any case, as GitHub compares strings). Then their
 runner expression sends to the self-hosted Mac, labeled `turno-macos-air`, only this repository's
 own events that run macOS: a merge group, the nightly, a run by hand, and a pull request from a
 branch of this repository that Dependabot did not open. Every other event, a fork's or
-Dependabot's pull request included, gets `macos-latest` from it. Unset, or any other value, means
+Dependabot's pull request included, gets `macos-15-intel` from it. Unset, or any other value, means
 GitHub's. A run by hand (`gh workflow run ci.yml --ref refs/heads/main -f macos_runner=air`) takes its
 `macos_runner` input, `github` by default, instead of the variable, for that run only; no other
 event reads the input. The other workflows' macOS jobs (install, bench, standalone) keep GitHub's
-runners. The scoped check keeps its name, `check (macos-latest, node 24, scoped)`, on either
+runners. The scoped parts use names like `check (macos-latest, node 24, scoped, 1/3)` on either
 runner.
 
 The nightly runs main, which only a merge changes. A run by hand runs a branch of this repository,

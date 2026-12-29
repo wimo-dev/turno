@@ -244,13 +244,13 @@ test("release: a build job GitHub gave no runner is waited for while ci-retry ma
   assert.throws(() => look({ repo, sha, api: cutRun({ conclusion: "cancelled" }), now: minutesAfter(2) }), NotGreen);
 });
 
-// Jobs that run only for a pull request or a merge group, and so are skipped on a push; the
-// macOS jobs, which run on the version pull request, the nightly and by hand, never on a push;
+// Jobs that run only for a pull request or a merge group, and so are skipped on a push;
+// the full macOS matrix, which runs on the version pull request, the nightly and by hand;
 // the Windows job (in beta), which runs on main's nightly and by hand and which nothing reads;
 // and the build job, the required check, which the release reads by its own name. Every other job
 // of ci.yml is one the ci passed job needs.
 const MERGE_GROUP_ONLY = ["macos-scope"];
-const PULL_REQUEST_ONLY = ["check-macos", "pull-request"];
+const PULL_REQUEST_ONLY = ["check-macos", "pull-request"]; // Job IDs, including the scoped matrix.
 const MACOS_ONLY = ["macos-commit", "macos", "macos-passed"];
 const WINDOWS_BETA = ["windows"];
 const REQUIRED = [BUILD_JOB];
@@ -339,9 +339,11 @@ test("ci.yml: the ci passed job needs every job a push runs", () => {
   assert.equal(runsOn(whenHelper, "pull_request", outOfScope), false);
   assert.equal(runsOn(whenHelper, "pull_request"), true);
   for (const event of ["push", "schedule", "merge_group"]) assert.equal(runsOn(whenHelper, event, outOfScope), true);
-  // The version pull request runs the macos job, not the scoped check.
+  // The version pull request runs the macos job instead of any scoped part.
+  const whenScopedMacos = /^ {4}if: (.*)$/m.exec(block("check-macos"))?.[1] ?? "";
+  for (const event of ["pull_request", "merge_group"]) assert.equal(runsOn(whenScopedMacos, event), true);
   assert.match(
-    /^ {4}if: (.*)$/m.exec(block("check-macos"))?.[1] ?? "",
+    whenScopedMacos,
     / && !\(github\.head_ref == 'changeset-release\/main' && github\.event\.pull_request\.head\.repo\.full_name == github\.repository\) \}\}$/,
   );
 });
@@ -421,13 +423,37 @@ test("ci.yml: the macos job and its gate, as the release reads them", () => {
   );
 });
 
+test("ci.yml: the scoped macOS check runs three Node 24 parts with separate cancellation groups", () => {
+  const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const job = yml.split("\n  check-macos:\n")[1].split(/\n {2}[A-Za-z0-9_-]+:\s*\n/)[0];
+  assert.match(job, /^ {4}name: check \(macos-latest, node 24, scoped, \$\{\{ matrix\.part \}\}\)$/m);
+  const matrix =
+    /\n {4}strategy:\n {6}fail-fast: false\n {6}matrix:\n {8}include: >-\n {10}\$\{\{ fromJSON\('([^']+)'\) \}\}\n/.exec(
+      job,
+    );
+  assert.ok(matrix, "the scoped check has a matrix with fail-fast disabled");
+  assert.deepEqual(JSON.parse(matrix[1]), [
+    { node: 24, part: "1/3", fast: true },
+    { node: 24, part: "2/3", fast: false },
+    { node: 24, part: "3/3", fast: false },
+  ]);
+  assert.match(job, /^ {4}timeout-minutes: 45$/m);
+  assert.match(
+    job,
+    /\n {4}concurrency:\n {6}group: check-macos-\$\{\{ github\.event\.pull_request\.number \|\| github\.run_id \}\}-\$\{\{ matrix\.part \}\}\n {6}cancel-in-progress: true\n/,
+  );
+  assert.match(job, /^ {6}NODE_LINE: \$\{\{ matrix\.node \}\}$/m);
+  assert.match(job, /^ {6}CHECK_FAST: \$\{\{ matrix\.fast \}\}$/m);
+  assert.match(job, /^ {4}steps: \*check-steps$/m);
+});
+
 test("ci.yml: every split of the browser suite runs each part exactly once", () => {
   const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
   // The matrices' JSON literals, the push one and the pull request one of each job.
   const lists = [...yml.matchAll(/'(\[\s*\{[^']*\])'/g)].map((m) => JSON.parse(m[1]));
-  assert.ok(lists.length >= 4, "browser lists a push and a pull request matrix, macos and windows one each");
+  assert.ok(lists.length >= 5, "browser lists two matrices, check-macos, macos and windows one each");
   // Each job that splits the suite tells each part which one it is.
-  for (const id of ["browser", "macos", "windows"]) {
+  for (const id of ["browser", "check-macos", "macos", "windows"]) {
     const job = yml.slice(yml.indexOf(`\n  ${id}:\n`) + 1).split(/\n {2}[A-Za-z0-9_-]+:\s*\n/)[0];
     assert.match(job, /\n {6}TURNO_BROWSER_SHARD: \$\{\{ matrix\.part \}\}\n/, id);
   }

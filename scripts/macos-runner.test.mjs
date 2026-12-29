@@ -53,13 +53,13 @@ function runner(
 // This routes trusted events of an unchanged ci.yml. It cannot keep a fork off the Mac: a fork's
 // pull request runs its own copy of the workflows (docs/RELEASING.md, "The self-hosted Mac").
 test("ci.yml: the macOS runner by variable, by the run-by-hand input, never the Mac for a fork's or Dependabot's pull request", () => {
-  // Both macOS jobs (check-macos, macos) share one expression.
-  const macosLines = [...yml.matchAll(/^ {4}runs-on: \$\{\{ (.*) \}\}$/gm)]
-    .map((m) => m[1])
-    .filter((line) => /macos|air/i.test(line));
-  assert.equal(macosLines.length, 2);
-  assert.equal(macosLines[0], macosLines[1]);
-  const expr = macosLines[0];
+  const [expr, full] = ["check-macos", "macos"].map((id) => {
+    const job = yml.split(`\n  ${id}:\n`)[1].split(/\n {2}[A-Za-z0-9_-]+:\s*\n/)[0];
+    const match = /^ {4}runs-on: \$\{\{ (.*) \}\}$/m.exec(job);
+    assert.ok(match, `${id} routes every matrix part with one expression`);
+    return match[1];
+  });
+  assert.equal(expr, full);
   const input = /\n {6}macos_runner:\n(?: {8}.*\n)+/.exec(yml)?.[0] ?? "";
   assert.match(input, /type: choice\n {8}options: \[github, air\]\n {8}default: github\n/);
   assert.doesNotMatch(yml.replaceAll(expr, ""), /inputs\.macos_runner/, "only runs-on reads the input");

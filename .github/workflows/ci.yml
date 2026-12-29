@@ -279,25 +279,30 @@ jobs:
 
   # The scoped macOS check uses the whole browser suite for a matching path or the macos label.
   # The version pull request runs the full macos matrix instead.
+  # Revert this split when #1018 (back to Apple silicon) closes.
   check-macos:
-    name: check (macos-latest, node 24, scoped)
+    name: check (macos-latest, node 24, scoped, ${{ matrix.part }})
     needs: [build, macos-scope]
     if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && !cancelled() && needs.build.outputs.macos != 'false' && needs.macos-scope.outputs.macos != 'false' && !(github.head_ref == 'changeset-release/main' && github.event.pull_request.head.repo.full_name == github.repository) }}
-    # Move back to Apple silicon in #1018, checked in the nightly.
+    strategy:
+      fail-fast: false
+      matrix:
+        include: >-
+          ${{ fromJSON('[
+          {"node":24,"part":"1/3","fast":true},
+          {"node":24,"part":"2/3","fast":false},
+          {"node":24,"part":"3/3","fast":false}]') }}
     runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.macos_runner || vars.MACOS_RUNNER) == 'air' && (contains(fromJSON('["push","merge_group","schedule","workflow_dispatch"]'), github.event_name) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-macos-air' || 'macos-15-intel' }}
-    # One macOS check per pull request: a new push cancels the one of the push before it, queued or
-    # running, so the few macOS runners go to the newest push. A merge group has no pull request
-    # number and gets a group of its own.
+    # A new push cancels the previous push's matching parts. A merge group uses its run ID.
     concurrency:
-      group: check-macos-${{ github.event.pull_request.number || github.run_id }}
+      group: check-macos-${{ github.event.pull_request.number || github.run_id }}-${{ matrix.part }}
       cancel-in-progress: true
-    # Within the merge queue's wait for a required check.
-    timeout-minutes: 90
+    timeout-minutes: 45
     env:
       CI_MACOS_RUNNER: ${{ (github.event_name == 'workflow_dispatch' && inputs.macos_runner || vars.MACOS_RUNNER) == 'air' && (contains(fromJSON('["push","merge_group","schedule","workflow_dispatch"]'), github.event_name) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-macos-air' || 'macos-15-intel' }}
-      NODE_LINE: "24"
-      CHECK_FAST: "true"
-      TURNO_BROWSER_SHARD: ""
+      NODE_LINE: ${{ matrix.node }}
+      CHECK_FAST: ${{ matrix.fast }}
+      TURNO_BROWSER_SHARD: ${{ matrix.part }}
     permissions:
       contents: read # check out the code
     steps: *check-steps
