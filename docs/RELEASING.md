@@ -168,8 +168,8 @@ A sweep on main cancels the one before it, whether the schedule or a dispatch st
 
 ## Required checks
 
-The ruleset on `main` requires two checks of `ci`: `build` (install, build and type check, about
-2 minutes) and `pull request rules` (the title, checked by the commit hook's rules, attribution
+The ruleset on `main` requires two checks of `ci`: `build` (REUSE lint, install, build and the
+static checks: typecheck, Biome, knip and guards, about a minute) and `pull request rules` (the title, checked by the commit hook's rules, attribution
 included, the changeset and the dependency review). `build` always runs on the hosted Linux
 runner (`ubuntu-latest`), never on the self-hosted route, so a stopped box never holds a merge. The other jobs (the browser suite on
 every Linux line, turno-input, the scoped macOS check, short bench) still run on a pull request

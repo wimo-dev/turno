@@ -62,8 +62,9 @@ jobs:
   # scripts/linux-runner.test.mjs pins the guards. On a self-hosted runner the host's firewall
   # enforces egress instead of harden-runner.
 
-  # The required build check always uses a hosted runner. It also scopes the platform checks
-  # on pull requests so they need no separate scope runner there.
+  # The required build check always uses a hosted runner: REUSE lint, install, build and the
+  # static checks. It also scopes the platform checks on pull requests so they need no separate
+  # scope runner there.
   build:
     name: build
     needs: macos-commit
@@ -117,6 +118,9 @@ jobs:
             esac
           done < "$changed"
           echo "turno_input=false" >> "$GITHUB_OUTPUT"
+      # After the scope step, so a failing lint keeps the scope outputs and starts no extra checks.
+      - name: REUSE lint
+        run: pipx run reuse==5.1.1 lint
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

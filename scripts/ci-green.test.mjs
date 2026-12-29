@@ -1111,7 +1111,7 @@ test("release.yml: publish needs the Linux smoke, the macOS gate and the CI gate
   assert.match(block("smoke-macos-gate"), /\n {6}- run: node scripts\/ci-green\.mjs smoke-macos --wait-start 30\n/);
 });
 
-test("ci.yml: the hosted build job installs, builds and requires the static checks", () => {
+test("ci.yml: the hosted build job runs the REUSE lint, installs, builds and requires the static checks", () => {
   const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
   const job = yml.slice(yml.indexOf("\n  build:\n")).split(/\n {2}[A-Za-z0-9_-]+:\s*\n/)[1];
   assert.match(job, /^ {4}name: build\n/);
@@ -1129,6 +1129,11 @@ test("ci.yml: the hosted build job installs, builds and requires the static chec
     "pnpm exec knip",
     "pnpm check:guards",
   ]);
+  assert.match(job, /\n {6}- name: REUSE lint\n {8}run: pipx run reuse==\d+\.\d+\.\d+ lint\n/);
+  // After the scope step, with no condition of its own, so a failing lint keeps the scope outputs.
+  assert.ok(job.indexOf("- name: REUSE lint") > job.indexOf("id: scope"));
+  assert.ok(job.indexOf("id: scope") > 0);
+  assert.match(job, /\n {6}- name: REUSE lint\n {8}run: [^\n]+\n {6}- /);
 });
 
 test("ci.yml: a run by hand for a commit is named for it, and the commit is checked before checkout", () => {
