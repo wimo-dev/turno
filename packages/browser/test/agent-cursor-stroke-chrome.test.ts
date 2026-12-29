@@ -361,7 +361,8 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
       const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
       await page.setContent(ARTICLE);
       const box = await page.evaluate(ARTICLE_TARGET);
-      // At 1 ms each, the added blocks keep the search busy until the cutoff. They overlap the
+      // At 1 ms each, the added blocks keep the search busy: measured on the devbox runner at 143 to
+      // 147 ms of work for this page, about all the time its slices get in 320 ms. They overlap the
       // segment so each one incurs the visibility check.
       await slow(page, 1);
       await countSlices(page);
@@ -388,7 +389,11 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
       const slices = (await slicesOf(page)).length - 1;
       const mode = withScheduler ? "scheduler on" : "scheduler off";
       console.log(`never idle (${mode}): ${slices} slices in 320 ms, ${stroke.findMs.toFixed(1)} ms of them`);
-      expect([0, 10]).toContain(stroke.drawn);
+      // A cutoff draws nothing; a finished search draws every block it crossed, then the target.
+      if (stroke.inView === 0) {
+        expect(stroke.drawn).toBe(0);
+        expect(stroke.boxes).toHaveLength(0);
+      } else expect(stroke.boxes).toHaveLength(stroke.drawn + 1);
       // Measured on a 16-core devbox, quiet and with one or two cores shared with busy loops: 9 to 12
       // at 20 ms, 5 at 50 ms, 2 or 3 at 100 ms.
       expect(slices).toBeGreaterThanOrEqual(7);
