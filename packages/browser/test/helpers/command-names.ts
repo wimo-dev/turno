@@ -44,6 +44,7 @@ export const HOST_ONLY: readonly {
   { file: "cli/init.ts", host: "turno-browser", why: "init is turno-browser's own" },
   { file: "cli/setup.ts", host: "turno-browser", why: "setup is turno-browser's own" },
   { file: "cli/secret.ts", host: "turno-browser", why: "secret is turno-browser's own" },
+  { file: "cli/relay.ts", host: "turno-browser", why: "relay is turno-browser's own" },
   { file: "cli/background.ts", host: "turno-browser", why: "background is turno-browser's own" },
   {
     file: "cli/status.ts",
