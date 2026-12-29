@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { postWarnings } from "./flake-quarantine-warn.mjs";
 import { expiringSoon, quarantineProblems, readQuarantine } from "./flake-quarantine.mjs";
@@ -17,6 +21,82 @@ const on = (day) => new Date(`${day}T12:00:00Z`);
 test("the checked-in list is well formed (its expiry is the script's own check)", () => {
   const problems = quarantineProblems(readQuarantine()).filter((p) => !p.endsWith("no pull request fixes it yet"));
   assert.deepEqual(problems, []);
+});
+
+test("Vitest skips quarantined cases for releases, retries them otherwise, and rejects stale names", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "turno-quarantine-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const require = createRequire(new URL("../packages/core/package.json", import.meta.url));
+  const vitest = dirname(require.resolve("vitest/package.json"));
+  for (const dir of ["node_modules", "scripts", "packages/core/test", "home"]) {
+    mkdirSync(join(root, dir), { recursive: true });
+  }
+  symlinkSync(vitest, join(root, "node_modules/vitest"), "junction");
+  for (const name of ["flake-quarantine-setup.mjs", "flake-quarantine.mjs"]) {
+    copyFileSync(new URL(name, import.meta.url), join(root, "scripts", name));
+  }
+  const fixture = "packages/core/test/quarantine-fixture.test.ts";
+  writeFileSync(
+    join(root, fixture),
+    `
+    import { appendFileSync } from "node:fs";
+    import { test } from "vitest";
+    let attempts = 0;
+    test("listed case", () => {
+      appendFileSync("calls", "listed\\n");
+      if (++attempts === 1) throw new Error("first attempt");
+    });
+    test("unlisted case", () => appendFileSync("calls", "unlisted\\n"));
+  `,
+  );
+  writeFileSync(
+    join(root, "vitest.config.mjs"),
+    `
+    export default { test: { setupFiles: ["./scripts/flake-quarantine-setup.mjs"], pool: "forks" } };
+  `,
+  );
+
+  function run(skip, names) {
+    const calls = join(root, "calls");
+    const report = join(root, "report.json");
+    writeFileSync(calls, "");
+    rmSync(report, { force: true });
+    writeFileSync(
+      join(root, "scripts/flake-quarantine.json"),
+      JSON.stringify(names.map((name) => ({ file: fixture, name }))),
+    );
+    const env = { ...process.env, HOME: join(root, "home") };
+    delete env.CI_SKIP_QUARANTINED;
+    if (skip) env.CI_SKIP_QUARANTINED = "1";
+    const result = spawnSync(
+      process.execPath,
+      [join(vitest, "vitest.mjs"), "run", fixture, "--reporter=json", "--outputFile", report],
+      { cwd: root, encoding: "utf8", env },
+    );
+    assert.ifError(result.error);
+    assert.ok(result.status === 0 || result.status === 1, result.stderr);
+    return {
+      status: result.status,
+      report: JSON.parse(readFileSync(report, "utf8")),
+      calls: readFileSync(calls, "utf8"),
+    };
+  }
+
+  for (const skip of [true, false]) {
+    const result = run(skip, ["listed case"]);
+    assert.equal(result.status, 0, JSON.stringify(result.report));
+    const cases = result.report.testResults[0].assertionResults.map(({ title, status }) => [title, status]);
+    assert.deepEqual(cases, [
+      ["listed case", skip ? "skipped" : "passed"],
+      ["unlisted case", "passed"],
+    ]);
+    assert.equal(result.calls, skip ? "unlisted\n" : "listed\nlisted\nunlisted\n");
+
+    const stale = run(skip, ["listed case", "stale case"]);
+    assert.equal(stale.status, 1);
+    assert.match(stale.report.testResults[0].message, /lists tests that .* does not have: "stale case"/);
+    assert.equal(stale.calls, "");
+  }
 });
 
 test("an entry without a pull request expires after 7 days, naming the entry", () => {

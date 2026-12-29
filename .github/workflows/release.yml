@@ -368,9 +368,116 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+  ci-gate:
+    name: ci gate
+    needs: build
+    if: needs.build.outputs.count != '0'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write # retry the failed jobs of the exact CI run once
+      checks: read # name failed tests from the CI job annotations
+    outputs:
+      attempt: ${{ steps.ci.outputs.attempt }}
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: block
+          allowed-endpoints: api.github.com:443
+      # Verify the run named by the build job against the exact version push, then require its
+      # aggregate CI result while the release smoke jobs run.
+      - name: Wait for ci passed
+        id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.build.outputs.sha }}
+          RUN: ${{ needs.build.outputs.ci-run }}
+        run: |
+          case "$RUN" in ''|*[!0-9]*) echo "no ci run from the build job: '$RUN'" >&2; exit 1 ;; esac
+          if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "no commit from the build job: '$SHA'" >&2
+            exit 1
+          fi
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$RUN"
+          fields='"\(.head_sha) \(.event) \(.path) \(.head_branch) \(.head_repository.full_name) \(.run_attempt) \(.status) \(.conclusion)"'
+          want="$SHA push .github/workflows/ci.yml main $GITHUB_REPOSITORY"
+
+          report_failure() {
+            local failed id name conclusion
+            failed=$(gh api --paginate "$jobs" --jq '.jobs[] |
+              select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") |
+              [.id, .name, .conclusion] | @tsv')
+            {
+              printf '\nCI run %s, attempt %s\n\n' "$RUN" "$attempt"
+              while IFS=$'\t' read -r id name conclusion; do
+                [ -n "$id" ] || continue
+                printf '    %s (%s)\n' "$name" "$conclusion"
+                if ! gh api --paginate "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations?per_page=100" \
+                  --jq '.[] | select(.annotation_level == "failure" and (.path | test("\\.test\\.[cm]?[jt]sx?$"))) |
+                    if (.title // "") == "" then .path else .title end | "        " + gsub("[\r\n]+"; " ")'; then
+                  printf '        Test annotations could not be read.\n'
+                fi
+              done <<< "$failed"
+            } >> "$GITHUB_STEP_SUMMARY"
+          }
+
+          # Use the CI preflight's polling interval and a bounded wait of the same length.
+          deadline=$((SECONDS + 240 * 60))
+          retry_attempt=0
+          while (( SECONDS <= deadline )); do
+            metadata=$(gh api "$run" --jq "$fields")
+            read -r head event path branch repo attempt status run_conclusion <<< "$metadata"
+            if [[ "$head $event $path $branch $repo" != "$want" || ! "$attempt" =~ ^[1-9][0-9]*$ ]]; then
+              echo "ci run $RUN does not identify the version push: $want" >&2
+              exit 1
+            fi
+            if (( retry_attempt && attempt > retry_attempt )); then
+              echo "ci run $RUN moved past the requested attempt $retry_attempt" >&2
+              exit 1
+            fi
+            if [[ "$status" == completed ]] && (( attempt >= retry_attempt )); then
+              jobs="$run/attempts/$attempt/jobs?per_page=100"
+              gate=$(gh api --paginate "$jobs" --jq '.jobs[] | select(.name == "ci passed") | "\(.status) \(.conclusion)"')
+              case "$gate" in
+                'completed success')
+                  if [[ "$run_conclusion" != cancelled ]]; then
+                    current=$(gh api "$run" --jq "$fields")
+                    if [[ "$current" != "$metadata" ]]; then continue; fi
+                    if (( retry_attempt )); then
+                      printf '\nCI passed on the retry. See the original failures above for #665.\n' >> "$GITHUB_STEP_SUMMARY"
+                    fi
+                    printf 'attempt=%s\n' "$attempt" >> "$GITHUB_OUTPUT"
+                    exit 0
+                  fi
+                  ;;
+                'completed failure')
+                  report_failure
+                  if (( !retry_attempt && SECONDS < deadline )) && [[ "$run_conclusion" == failure ]]; then
+                    current=$(gh api "$run" --jq "$fields")
+                    if [[ "$current" != "$metadata" ]]; then continue; fi
+                    retry_attempt=$((attempt + 1))
+                    if ! gh run rerun "$RUN" --failed --repo "$GITHUB_REPOSITORY"; then
+                      current=$(gh api "$run" --jq '.run_attempt')
+                      if [[ "$current" != "$retry_attempt" ]]; then
+                        echo "ci run $RUN did not start the expected attempt $retry_attempt" >&2
+                        exit 1
+                      fi
+                    fi
+                    continue
+                  fi
+                  ;;
+              esac
+              echo "ci run $RUN (attempt $attempt): ci passed is '$gate'; run ended with '$run_conclusion'" >&2
+              exit 1
+            fi
+            if (( SECONDS + 120 > deadline )); then break; fi
+            sleep 120
+          done
+          echo "ci run $RUN did not finish the required attempt within the wait" >&2
+          exit 1
+
   publish:
     name: publish to npm
-    needs: [build, smoke, smoke-macos-gate]
+    needs: [build, smoke, smoke-macos-gate, ci-gate]
     if: needs.build.outputs.count != '0'
     runs-on: ubuntu-latest
     environment: npm
@@ -378,7 +485,7 @@ jobs:
       id-token: write # npm trusted publishing and provenance
       attestations: write # build provenance attestation of the tarballs
       contents: read # read the artifact
-      actions: read # check again that ci passed on this commit
+      actions: read # verify the accepted CI attempt before publishing
     steps:
       # Block mode: only the hosts this job uses (from the Harden-Runner log of the 0.1.1
       # release). Harden-Runner itself allows the Actions service hosts
@@ -399,34 +506,36 @@ jobs:
             release-assets.githubusercontent.com:443
             raw.githubusercontent.com:443
             nodejs.org:443
-      # The ci run the build job named is still the push to main of the very commit it packed (the
-      # version commit), since the build job that named it ran project code, and the build job of
-      # that run's current attempt still passed. It comes first, so a release that stops here has
-      # attested and published nothing. No checkout here, so no script.
-      - name: ci build still passed
+      # Attest and publish only if the same CI attempt that passed the gate is still current.
+      - name: ci still passed
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ needs.build.outputs.sha }}
           RUN: ${{ needs.build.outputs.ci-run }}
+          EXPECTED_ATTEMPT: ${{ needs.ci-gate.outputs.attempt }}
         run: |
-          case "$RUN" in ''|*[!0-9]*) echo "no ci run from the build job: '$RUN'" >&2; exit 1 ;; esac
-          if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "no commit from the build job: '$SHA'" >&2
+          if ! [[ "$RUN" =~ ^[0-9]+$ && "$SHA" =~ ^[0-9a-f]{40}$ && "$EXPECTED_ATTEMPT" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Missing or invalid version push or CI gate attempt" >&2
             exit 1
           fi
-          fields='"\(.head_sha) \(.event) \(.path) \(.head_branch) \(.head_repository.full_name) \(.run_attempt)"'
-          read -r head event path branch repo attempt <<<"$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq "$fields")"
-          now="$head $event $path $branch $repo"
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$RUN"
+          fields='"\(.head_sha) \(.event) \(.path) \(.head_branch) \(.head_repository.full_name) \(.run_attempt) \(.status) \(.conclusion)"'
           want="$SHA push .github/workflows/ci.yml main $GITHUB_REPOSITORY"
-          if [ "$now" != "$want" ]; then
-            echo "ci run $RUN should be: $want" >&2
-            echo "it is now:              $now" >&2
+          metadata=$(gh api "$run" --jq "$fields")
+          read -r head event path branch repo attempt status run_conclusion <<< "$metadata"
+          if [[ "$head $event $path $branch $repo" != "$want" ]]; then
+            echo "ci run $RUN does not identify the version push: $want" >&2
             exit 1
           fi
-          build=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$attempt/jobs?per_page=100" \
-            --jq '.jobs[] | select(.name == "build") | .conclusion')
-          if [ "$build" != success ]; then
-            echo "ci run $RUN (attempt $attempt): build is '$build', not success" >&2
+          if [[ "$attempt" != "$EXPECTED_ATTEMPT" || "$status" != completed || "$run_conclusion" == cancelled ]]; then
+            echo "ci run $RUN: expected completed attempt $EXPECTED_ATTEMPT, found $attempt ($status, $run_conclusion)" >&2
+            exit 1
+          fi
+          jobs="$run/attempts/$attempt/jobs?per_page=100"
+          gate=$(gh api --paginate "$jobs" --jq '.jobs[] | select(.name == "ci passed") | "\(.status) \(.conclusion)"')
+          current=$(gh api "$run" --jq "$fields")
+          if [[ "$gate" != 'completed success' || "$current" != "$metadata" ]]; then
+            echo "ci run $RUN (attempt $attempt): ci passed is '$gate' or the run changed during the recheck" >&2
             exit 1
           fi
       # The gate above may have passed on a macOS smoke job with no runner yet, and that job may

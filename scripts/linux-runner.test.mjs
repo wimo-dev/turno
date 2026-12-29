@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { parse } from "yaml";
 
 const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
 const jobs = yml.slice(yml.indexOf("\njobs:\n") + 7);
@@ -91,12 +92,36 @@ function evaluate(source, context) {
   return value;
 }
 
-test("concurrency: only ordinary main pushes use the shared groups", () => {
+test("concurrency: version pushes keep their own ci passed gate and per-commit group", () => {
   const release = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
+  const gateName = /\n {4}name: (.+)\n/.exec(block("ci-passed"))[1];
+  assert.equal(gateName, "ci passed");
+  const { jobs: releaseJobs } = parse(release);
+  const ciGate = releaseJobs["ci-gate"];
+  assert.equal(ciGate.needs, "build");
+  assert.deepEqual(ciGate.permissions, { actions: "write", checks: "read" });
+  assert.equal(releaseJobs.publish.permissions.actions, "read");
+  assert.equal(releaseJobs.publish.permissions.checks, undefined);
+  for (const [job, name] of [
+    [ciGate, "Wait for ci passed"],
+    [releaseJobs.publish, "ci still passed"],
+  ]) {
+    assert.ok(job.steps.find((step) => step.name === name)?.run.includes(`select(.name == "${gateName}")`), name);
+  }
   const version = /commit-message: "(.*)"/.exec(release)[1];
   assert.equal(version, "chore(release): version packages");
   assert.ok(release.includes(`pr-title: "${version}"`));
   assert.ok(yml.includes(`startsWith(github.event.head_commit.message, '${version}')`));
+  const [, quarantine] = /CI_SKIP_QUARANTINED: >-\n\s+\$\{\{ ([\s\S]*?) \}\}/.exec(block("browser"));
+  for (const [event_name, ref, message, expected] of [
+    ["push", "refs/heads/main", `${version} (#1)`, "1"],
+    ["push", "refs/heads/main", "fix: ordinary change", ""],
+    ["push", "refs/heads/feature", version, ""],
+    ["pull_request", "refs/pull/1/merge", version, ""],
+    ["schedule", "refs/heads/main", version, ""],
+  ]) {
+    assert.equal(evaluate(quarantine, { github: { event_name, ref, event: { head_commit: { message } } } }), expected);
+  }
   const sha = "a".repeat(40);
   const versionPushes = [
     ["9cfb511c37ecb9db57684984ef7976830b353301", "chore(release): version packages (#1012)"],

@@ -532,7 +532,7 @@ function stepScript(file, name) {
 }
 
 /**
- * A fake `gh`, in a directory of its own: `gh workflow ...` is recorded in `calls`; `gh api <path>`
+ * A fake `gh`, in a directory of its own: `gh workflow ...` and `gh run rerun ...` are recorded in `calls`; `gh api <path>`
  * answers from `answers.json`, or from `after.json` once a workflow ran, as `--slurp` pages, or
  * through jq for `--jq`, as gh does. A path without an answer fails.
  */
@@ -540,7 +540,10 @@ const FAKE_GH = `#!/usr/bin/env node
 const { appendFileSync, existsSync, readFileSync } = require("node:fs");
 const dir = process.env.FAKE_GH_DIR;
 const args = process.argv.slice(2).filter((a) => a !== "--paginate");
-if (args[0] === "workflow") { appendFileSync(dir + "/calls", JSON.stringify(args) + "\\n"); process.exit(0); }
+if (args[0] === "workflow" || args[0] === "run" && args[1] === "rerun") {
+  appendFileSync(dir + "/calls", JSON.stringify(args) + "\\n");
+  process.exit(Number(process.env.FAKE_RERUN_REFUSED ?? 0));
+}
 if (args[0] !== "api") process.exit(9);
 const read = (name) => JSON.parse(readFileSync(dir + "/" + name, "utf8"));
 const answers = { ...read("answers.json"), ...(existsSync(dir + "/calls") ? read("after.json") : {}) };
@@ -587,44 +590,152 @@ function withFakeGh(command, args, { answers = {}, after = {}, env = {}, files =
   }
 }
 
-test("release.yml: the publish job checks again the build job of the version commit's push run", () => {
+function releaseGate({
+  runFields = {},
+  conclusion = "success",
+  retry,
+  refused = false,
+  gateName = "ci passed",
+  runId = "1",
+  step = "Wait for ci passed",
+} = {}) {
   const api = `repos/${repo}`;
-  const recheck = (runFields = {}, conclusion = "success") => {
-    const attempt = runFields.run_attempt ?? 2;
-    const answers = {
-      [`${api}/actions/runs/1`]: {
-        head_sha: sha,
-        event: "push",
-        path: ".github/workflows/ci.yml",
-        head_branch: "main",
-        head_repository: { full_name: repo },
-        run_attempt: attempt,
-        ...runFields,
-      },
-      [`${api}/actions/runs/1/attempts/${attempt}/jobs?per_page=100`]: {
-        jobs: [{ name: "browser (ubuntu-latest, node 22, 1/2)", conclusion: "failure" }, build(conclusion)],
-      },
-    };
-    const env = { GH_TOKEN: "x", SHA: sha, RUN: "1" };
-    const files = { "step.sh": stepScript("release.yml", "ci build still passed") };
-    return withFakeGh("bash", ["--noprofile", "--norc", "-eo", "pipefail", "$DIR/step.sh"], { answers, env, files });
+  const runPath = `${api}/actions/runs/1`;
+  const metadata = {
+    head_sha: sha,
+    event: "push",
+    path: ".github/workflows/ci.yml",
+    head_branch: "main",
+    head_repository: { full_name: repo },
+    run_attempt: 1,
+    status: "completed",
+    conclusion,
+    ...runFields,
   };
-  // A rerun of other jobs since (attempt 2), and a red test job: the build job decides.
-  assert.deepEqual([recheck().code, recheck().out], [0, ""]);
-  assert.match(recheck({}, "failure").out, /ci run 1 \(attempt 2\): build is 'failure', not success/);
-  assert.match(recheck({}, null).out, /build is 'null', not success/);
-  for (const fields of [
+  const jobs = (result) => ({
+    jobs: [
+      build(),
+      { id: 21, name: "browser (linux)", conclusion: result },
+      { id: 22, name: gateName, status: "completed", conclusion: result },
+    ],
+  });
+  const answers = {
+    [runPath]: metadata,
+    [`${runPath}/attempts/${metadata.run_attempt}/jobs?per_page=100`]: jobs(conclusion),
+    [`${api}/check-runs/21/annotations?per_page=100`]: [
+      {
+        annotation_level: "failure",
+        path: "test/example.test.ts",
+        title: "test/example.test.ts > retries\r\na\rclick",
+      },
+    ],
+    [`${api}/check-runs/22/annotations?per_page=100`]: [],
+  };
+  const after = retry && {
+    [runPath]: { ...metadata, run_attempt: 2, conclusion: retry },
+    [`${runPath}/attempts/2/jobs?per_page=100`]: jobs(retry),
+  };
+  const script = stepScript("release.yml", step);
+  const env = { GH_TOKEN: "x", SHA: sha, RUN: runId, EXPECTED_ATTEMPT: "1", FAKE_RERUN_REFUSED: refused ? "1" : "0" };
+  const files = { "step.sh": `sleep() { [ "$1" = 120 ]; SECONDS=$((SECONDS + 240 * 60)); }\n${script}` };
+  return withFakeGh("bash", ["--noprofile", "--norc", "-eo", "pipefail", "$DIR/step.sh"], {
+    answers,
+    after,
+    env,
+    files,
+  });
+}
+
+test("release.yml: ci gate requires ci passed from the exact version push", () => {
+  const green = releaseGate();
+  assert.equal(green.code, 0, green.out);
+  assert.equal(green.output, "attempt=1\n");
+  const buildOnly = releaseGate({ gateName: "other check" });
+  assert.equal(buildOnly.code, 1);
+  assert.match(buildOnly.out, /ci passed is ''/);
+  for (const runFields of [
     { head_sha: "b".repeat(40) },
     { event: "workflow_dispatch" },
     { path: ".github/workflows/other.yml" },
     { head_branch: "feature" },
     { head_repository: { full_name: "fork/repo" } },
-  ])
-    assert.match(recheck(fields).out, /should be: a{40} push \.github\/workflows\/ci\.yml main owner\/repo/);
-  const bad = withFakeGh("bash", ["-c", stepScript("release.yml", "ci build still passed")], {
-    env: { SHA: sha, RUN: "x" },
-  });
-  assert.match(bad.out, /no ci run from the build job: 'x'/);
+  ]) {
+    const wrong = releaseGate({ runFields });
+    assert.equal(wrong.code, 1);
+    assert.match(
+      wrong.out,
+      /does not identify the version push: a{40} push \.github\/workflows\/ci\.yml main owner\/repo/,
+    );
+  }
+  assert.match(releaseGate({ runId: "x" }).out, /no ci run from the build job: 'x'/);
+});
+
+test("release.yml: one failed-jobs retry on the same run reports the failing tests", () => {
+  for (const retry of ["success", "failure", "cancelled"]) {
+    const result = releaseGate({ conclusion: "failure", retry });
+    assert.equal(result.code, retry === "success" ? 0 : 1, result.out);
+    assert.deepEqual(result.calls, [["run", "rerun", "1", "--failed", "--repo", repo]]);
+    assert.match(result.summary, /attempt 1/);
+    assert.match(result.summary, /browser \(linux\) \(failure\)/);
+    assert.match(result.summary, /test\/example\.test\.ts > retries a click/);
+    assert.doesNotMatch(result.summary, /\r/);
+    if (retry === "success") {
+      assert.match(result.summary, /#665/);
+      assert.equal(result.output, "attempt=2\n");
+    } else {
+      assert.equal(result.output, "");
+    }
+    if (retry === "failure") {
+      assert.match(result.summary, /attempt 2/);
+      assert.equal(result.summary.match(/retries a click/g)?.length, 2);
+    }
+  }
+});
+
+test("release.yml: a cancelled run or gate cannot pass", () => {
+  for (const changed of [{ conclusion: "cancelled" }, { runFields: { conclusion: "cancelled" } }]) {
+    const outcome = releaseGate(changed);
+    assert.equal(outcome.code, 1);
+    assert.deepEqual(outcome.calls, []);
+  }
+});
+
+test("release.yml: a still-running CI run exhausts the wait even if the gate appears green", () => {
+  const result = releaseGate({ runFields: { status: "in_progress", conclusion: null } });
+  assert.equal(result.code, 1);
+  assert.match(result.out, /did not finish the required attempt within the wait/);
+  assert.deepEqual(result.calls, []);
+});
+
+test("release.yml: a refused retry can proceed only if the expected attempt started", () => {
+  const intended = releaseGate({ conclusion: "failure", refused: true, retry: "success" });
+  assert.equal(intended.code, 0, intended.out);
+  assert.equal(intended.output, "attempt=2\n");
+  assert.equal(intended.calls.length, 1);
+  const refused = releaseGate({ conclusion: "failure", refused: true });
+  assert.equal(refused.code, 1);
+  assert.match(refused.out, /did not start the expected attempt 2/);
+  assert.equal(refused.calls.length, 1);
+});
+
+test("release.yml: publish rechecks the exact accepted attempt without retrying", () => {
+  const recheck = (options) => releaseGate({ ...options, step: "ci still passed" });
+  const green = recheck();
+  assert.equal(green.code, 0, green.out);
+  assert.deepEqual(green.calls, []);
+  for (const [options, reason] of [
+    [{ runFields: { head_sha: "b".repeat(40) } }, /does not identify the version push/],
+    [{ runFields: { run_attempt: 2 } }, /expected completed attempt 1, found 2/],
+    [{ runFields: { conclusion: "cancelled" } }, /cancelled/],
+    [{ runFields: { status: "in_progress", conclusion: null } }, /in_progress/],
+    [{ conclusion: "failure" }, /ci passed is 'completed failure'/],
+    [{ gateName: "other check" }, /ci passed is ''/],
+  ]) {
+    const result = recheck(options);
+    assert.equal(result.code, 1, result.out);
+    assert.match(result.out, reason);
+    assert.deepEqual(result.calls, []);
+  }
 });
 
 /** Runs `ci-green.mjs <args>` with FAKE_GH, over `answers`. */
@@ -935,14 +1046,14 @@ test("smoke-macos: the command reads this run's attempt and writes its verdict t
     assert.match(runCli(args, { answers, env }).out, /usage: ci-green\.mjs smoke-macos --wait-start <minutes>/);
 });
 
-test("release.yml: publish needs the Linux smoke and the macOS gate, never the macOS job itself", () => {
+test("release.yml: publish needs the Linux smoke, the macOS gate and the CI gate", () => {
   const yml = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
   const block = (id) => {
     const header = `\n  ${id}:\n`;
     assert.notEqual(yml.indexOf(header), -1, id);
     return yml.slice(yml.indexOf(header) + header.length).split(/\n {2}[A-Za-z0-9_-]+:\s*\n/)[0];
   };
-  assert.match(block("publish"), /\n {4}needs: \[build, smoke, smoke-macos-gate\]\n/);
+  assert.match(block("publish"), /\n {4}needs: \[build, smoke, smoke-macos-gate, ci-gate\]\n/);
   assert.doesNotMatch(yml, /macos-for-v|macos-dispatch|macOS still passed/);
   // The same steps on both runners, on the build job's artifact and the version commit.
   assert.match(block("smoke"), /^ {4}name: smoke \(ubuntu-latest\)\n(?:.*\n)*? {4}runs-on: ubuntu-latest\n/);
