@@ -99,15 +99,18 @@ Checks
               URLs (asks first)
 
 Flags of every command
-  --json                     machine output, on commands that read
-                             (--json=fields lists the fields)
-  --dry-run                  say what a command that writes would do, and do
-                             nothing
-  --no-input                 never ask a question (also TURNO_NO_INPUT=1)
-  --orphan-guard on|off      clean up Chrome if this process dies (also
-                             TURNO_BROWSER_ORPHAN_GUARD=on)
-  --color auto|always|never  colors in the output (also NO_COLOR, TURNO_COLOR)
-  --version                  the turno-browser version
+  --json                        machine output, on commands that read
+                                (--json=fields lists the fields)
+  --dry-run                     say what a command that writes would do, and do
+                                nothing
+  --no-input                    never ask a question (also TURNO_NO_INPUT=1)
+  --orphan-guard on|off         clean up Chrome if this process dies (also
+                                TURNO_BROWSER_ORPHAN_GUARD=on)
+  --compact-output auto|on|off  short plain text, auto for agents outside a
+                                terminal (TURNO_BROWSER_COMPACT, default off)
+  --color auto|always|never     colors in the output (also NO_COLOR,
+                                TURNO_COLOR)
+  --version                     the turno-browser version
 
 turno-browser help <command> prints the same as turno-browser <command> --help.
 ```
@@ -1332,6 +1335,9 @@ Which browser: the identity's identity.json browser (chrome, edge, brave, chromi
 chrome-for-testing or a path; turno-browser set <id> --browser), else Google Chrome. The
 Playwright MCP flags --browser and --executable-path win over identity.json for this server.
 
+  --compact-output auto|on|off
+                           short plain text, auto for agents outside a terminal
+                           (TURNO_BROWSER_COMPACT, default off)
   --identity <id>          use the identity's saved profile (every agent session at once, each
                            in its own tabs, unless the identity's "sharing" is "session" or it
                            attaches to your Chrome)
