@@ -1,7 +1,9 @@
 name: ci
 # A run by hand for a commit (the sha input) is named for it, so it can be found by that name.
 # Every other run keeps GitHub's name.
-run-name: ${{ inputs.linux_sha && format('ci linux for {0}', inputs.linux_sha) || inputs.sha && format('ci macos for {0}', inputs.sha) || '' }}
+run-name: >-
+  ${{ inputs.linux_sha && format('ci linux for {0}{1}', inputs.linux_sha, inputs.bisect_head && format(' ({0})', inputs.bisect_head) || '') ||
+      inputs.sha && format('ci macos for {0}', inputs.sha) || '' }}
 
 on:
   push:
@@ -32,6 +34,10 @@ on:
         default: ""
       linux_sha:
         description: "Run only the Linux suite on this full commit id on main"
+        type: string
+        default: ""
+      bisect_head:
+        description: "Red head for a bisect probe, used in its run name"
         type: string
         default: ""
 

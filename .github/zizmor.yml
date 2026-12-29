@@ -3,4 +3,4 @@ rules:
     ignore:
       # Mirrors a user's global install on purpose; both jobs have contents: read and no secrets;
       # Linux egress is allowlisted; publish verifies tarball sha256.
-      - release.yml:311
+      - release.yml:312

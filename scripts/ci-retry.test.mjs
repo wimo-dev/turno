@@ -13,7 +13,7 @@ const sha = "a".repeat(40);
 
 /**
  * A run of a push to main that failed, with the given jobs and annotations; main's tip is its
- * commit unless `tip` says otherwise, and `releases` are the release runs of its commit.
+ * commit unless `tip` says otherwise. `releases` lists main's release runs and their jobs.
  */
 function setup(fields = {}, jobs = [cut], notes = { 5: [NO_RUNNER] }, { tip = sha, releases = [] } = {}) {
   const run = {
@@ -29,7 +29,12 @@ function setup(fields = {}, jobs = [cut], notes = { 5: [NO_RUNNER] }, { tip = sh
   };
   const api = (path) => {
     if (path.endsWith("/git/ref/heads/main")) return { object: { sha: tip } };
-    if (path.includes("/workflows/release.yml/runs?")) return { workflow_runs: releases };
+    if (path.includes("/workflows/release.yml/runs?")) {
+      assert.match(path, /event=push&branch=main&status=in_progress/);
+      return [{ workflow_runs: releases.filter(({ status }) => status === "in_progress") }];
+    }
+    const release = releases.find(({ id }) => path.includes(`/runs/${id}/attempts/1/jobs?`));
+    if (release) return [{ jobs: release.jobs }];
     const annotations = /check-runs\/(\d+)\/annotations/.exec(path);
     return annotations ? (notes[annotations[1]] ?? []) : [{ jobs }];
   };
@@ -41,16 +46,26 @@ test("retry: runs again the jobs main's tip, or a commit a release waits on, got
   assert.deepEqual(decide(setup({ run_attempt: 2 })), { rerun: ["browser (macos-latest, node 22, 1/3)"] });
   const older = { tip: "b".repeat(40) };
   const version = { head_commit: { message: "chore(release): version packages (#42)" } };
-  const releasing = { ...older, releases: [{ status: "in_progress" }] };
+  const waitingJob = (target) => ({
+    name: "check and pack",
+    steps: [{ status: "in_progress", name: `Wait for CI build at ${target}` }],
+  });
+  const replaced = { id: 17, run_attempt: 1, head_sha: sha, status: "completed", conclusion: "cancelled" };
+  const successor = { id: 18, run_attempt: 1, head_sha: older.tip, status: "in_progress" };
+  const releasing = { ...older, releases: [replaced, { ...successor, jobs: [waitingJob(sha)] }] };
   assert.deepEqual(decide(setup(version, [cut], { 5: [NO_RUNNER] }, releasing)), {
     rerun: ["browser (macos-latest, node 22, 1/3)"],
   });
   assert.match(decide(setup({}, [cut], { 5: [NO_RUNNER] }, releasing)).skip, /a newer push/);
   // A newer push has its own run, and the release of this commit is over (or there is none).
   assert.match(
-    decide(setup(version, [cut], { 5: [NO_RUNNER] }, { ...older, releases: [{ status: "completed" }] })).skip,
+    decide(setup(version, [cut], { 5: [NO_RUNNER] }, { ...older, releases: [replaced] })).skip,
     /a newer push/,
   );
+  const unrelated = { ...older, releases: [replaced, { ...successor, jobs: [waitingJob(older.tip)] }] };
+  assert.match(decide(setup(version, [cut], { 5: [NO_RUNNER] }, unrelated)).skip, /a newer push/);
+  const release = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
+  assert.match(release, /id: ci\n {8}name: Wait for CI build at \$\{\{ steps\.commit\.outputs\.sha \}\}/);
   assert.match(decide(setup({}, [cut], { 5: [NO_RUNNER] }, older)).skip, /a newer push/);
 });
 
@@ -211,7 +226,7 @@ test("sweep: no API call while the box is up or long off; otherwise the cheap li
       if (path.includes("/annotations?")) return [SWEPT];
       if (path.endsWith("&per_page=1")) return { workflow_runs: [{ id: newest }] };
       if (path.endsWith("/git/ref/heads/main")) return { object: { sha: tip } };
-      if (path.includes("/release.yml/runs?")) return { workflow_runs: [] };
+      if (path.includes("/release.yml/runs?")) return [{ workflow_runs: [] }];
       if (path.includes("status=cancelled"))
         return [{ workflow_runs: cancelled.filter((r) => path.includes(`event=${r.event}&`)) }];
       return [{ workflow_runs: path.includes("status=queued") ? active : [] }];

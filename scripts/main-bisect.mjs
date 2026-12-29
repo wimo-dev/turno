@@ -47,7 +47,8 @@ export function coverageMarker(head, skipped) {
 
 export function coverageLines(head, skipped) {
   const sha = head.head_sha.slice(0, 7);
-  const state = head.conclusion === "success" ? `covered by ${sha}, green` : `unverified, awaiting bisect of ${sha}`;
+  const pending = head.name === "install" ? `install did not pass at ${sha}` : `awaiting bisect of ${sha}`;
+  const state = head.conclusion === "success" ? `covered by ${sha}, green` : `unverified, ${pending}`;
   return skipped.map(({ head_sha: commit }) => `- \`${commit.slice(0, 7)}\` ${state}`);
 }
 

@@ -1,0 +1,5 @@
+paths:
+  .github/workflows/main-watch.yml:
+    ignore:
+      # GitHub supports queue under job concurrency. actionlint 1.7.12 has no schema entry yet.
+      - '^unexpected key "queue" for "concurrency" section\.'

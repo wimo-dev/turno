@@ -989,7 +989,7 @@ test("ci.yml: a run by hand for a commit is named for it, and the commit is chec
   const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
   assert.match(
     yml,
-    /\nrun-name: \$\{\{ inputs\.linux_sha && format\('ci linux for \{0\}', inputs\.linux_sha\) \|\| inputs\.sha && format\('ci macos for \{0\}', inputs\.sha\) \|\| '' \}\}\n/,
+    /\nrun-name: >-\n {2}\$\{\{ inputs\.linux_sha && format\('ci linux for \{0\}\{1\}', inputs\.linux_sha, inputs\.bisect_head && format\(' \(\{0\}\)', inputs\.bisect_head\) \|\| ''\) \|\|\n {6}inputs\.sha && format\('ci macos for \{0\}', inputs\.sha\) \|\| '' \}\}\n/,
   );
   assert.match(yml, /\n {6}sha:\n(?: {8}.*\n)*? {8}type: string\n {8}default: ""\n/);
   const job = yml.slice(yml.indexOf("\n  macos-commit:\n"), yml.indexOf("\n  macos:\n"));

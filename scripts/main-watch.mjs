@@ -74,7 +74,7 @@ export const SHA_CHECKS = ["A full commit id", "On main"];
  * its two checks, ran no macOS or Windows: it says that instead.
  */
 export function headline(run, jobs = []) {
-  const linux = /^ci linux for ([0-9a-f]{40})$/.exec(run.display_title ?? "")?.[1];
+  const linux = /^ci linux for ([0-9a-f]{40})(?: \([0-9a-f]{40}\))?$/.exec(run.display_title ?? "")?.[1];
   if (run.event === "workflow_dispatch" && linux)
     return `[CI run](${run.html_url}) (workflow_dispatch, Linux) failed for \`${linux.slice(0, 7)}\`.`;
   const refused = jobs.some(
@@ -199,7 +199,7 @@ function post(issue, body) {
   api(`issues/${issue}/comments`, ["--input", "-", "--silent"], JSON.stringify({ body }));
 }
 
-function report(run) {
+function report(run, extra = []) {
   const jobs = jobsOf(run);
   // Vitest colours its FAIL lines, and gh refuses to print escape codes unless told to.
   const logOf = (id) => api(`actions/jobs/${id}/logs`, ["--allow-escape-sequences"]);
@@ -216,7 +216,7 @@ function report(run) {
     const said = comment(run, jobs, logOf);
     unread.push(...said.unread);
     // The body goes on stdin: a long one would not fit in one command-line argument.
-    post(issue, said.lines.join("\n"));
+    post(issue, [...said.lines, ...extra].join("\n"));
   }
   for (const job of unread) console.error(`Cannot read the log of ${job}`);
   // The comment is posted all the same; the job still fails so that a missing log is seen.
@@ -263,10 +263,11 @@ function watchPush(run) {
       return;
     }
   }
-  if (run.name === "ci" && process.env.GITHUB_OUTPUT && coveredRuns(run, pushRuns(run), jobsOf, ancestor).length) {
+  const covered = coveredRuns(run, pushRuns(run), jobsOf, ancestor);
+  report(run, covered.length ? ["", coverageMarker(run, covered), ...coverageLines(run, covered)] : []);
+  if (run.name === "ci" && process.env.GITHUB_OUTPUT && covered.length) {
     appendFileSync(process.env.GITHUB_OUTPUT, "bisect=true\n");
   }
-  report(run);
 }
 
 function getRun(id) {
@@ -281,17 +282,28 @@ async function waitForRun(id) {
   }
 }
 
-async function linuxCheck(sha, onResult) {
-  const path = "actions/workflows/ci.yml/dispatches";
+const LINUX_RUNS =
+  "actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=main&actor=github-actions%5Bbot%5D&per_page=100";
+
+function linuxRuns(filter) {
+  return JSON.parse(api(`${LINUX_RUNS}&${filter}`, ["--paginate", "--slurp"])).flatMap((page) => page.workflow_runs);
+}
+
+function dispatchLinux(sha, head) {
   const { workflow_run_id: id } = JSON.parse(
     api(
-      path,
-      ["--header", "X-GitHub-Api-Version: 2026-03-10", "--input", "-"],
-      JSON.stringify({ ref: "main", inputs: { linux_sha: sha } }),
+      "actions/workflows/ci.yml/dispatches",
+      ["--input", "-"],
+      JSON.stringify({ ref: "main", return_run_details: true, inputs: { linux_sha: sha, bisect_head: head } }),
     ),
   );
   if (!Number.isSafeInteger(id) || id < 1) throw new Error("The Linux dispatch did not return a run id.");
-  const run = await waitForRun(id);
+  return id;
+}
+
+async function linuxCheck(id) {
+  let run = await waitForRun(id);
+  if (run.run_attempt !== 1) run = JSON.parse(api(`actions/runs/${id}/attempts/1`));
   const jobs = jobsOf(run);
   const linux = jobs.filter(
     ({ name }) => name === "build" || name === "turno-input (linux)" || name.startsWith("browser (ubuntu-latest,"),
@@ -303,8 +315,7 @@ async function linuxCheck(sha, onResult) {
     ["success", "failure"].includes(run.conclusion)
       ? run.conclusion
       : "inconclusive";
-  onResult(run, sha, verdict);
-  return verdict;
+  return { run, verdict };
 }
 
 async function bisectPush(run) {
@@ -316,43 +327,63 @@ async function bisectPush(run) {
   )
     return;
   if (replacementRun(run, pushRuns(run), jobsOf, ancestor)) return;
-  const covered = coveredRuns(run, pushRuns(run), jobsOf, ancestor);
-  if (!covered.length) return;
   const issue = trackingIssue();
-  // Claim the head before dispatching. A retry of the watcher must not spend another budget on it.
-  const marker = `<!-- main-watch bisect ${run.head_sha} -->`;
+  const head = run.head_sha;
+  const marker = `<!-- main-watch bisect finished ${head} -->`;
   const comments = JSON.parse(api(`issues/${issue}/comments?per_page=100`, ["--paginate", "--slurp"])).flat();
-  if (comments.some(({ user, body }) => user?.login === "github-actions[bot]" && body?.includes(marker))) return;
-  post(
-    issue,
-    [
-      marker,
-      coverageMarker(run, covered),
-      `${headline(run)} The covered commits await Linux bisect.`,
-      ...coverageLines(run, covered),
-    ].join("\n"),
-  );
+  const records = comments.filter(({ user }) => user?.login === "github-actions[bot]").map(({ body }) => body ?? "");
+  if (records.some((body) => body.startsWith(marker))) return;
+  const saved = records
+    .map((body) => new RegExp(`^<!-- main-watch bisect start ${head} ([0-9a-f ]+) -->`).exec(body)?.[1])
+    .find(Boolean);
+  const covered = saved
+    ? saved.split(" ").map((head_sha) => ({ head_sha }))
+    : coveredRuns(run, pushRuns(run), jobsOf, ancestor);
+  if (!covered.length) return;
+  const range = covered.map((item) => item.head_sha);
+  if (!saved) {
+    post(
+      issue,
+      [
+        `<!-- main-watch bisect start ${head} ${range.join(" ")} -->`,
+        `Starting the Linux bisect for [${head.slice(0, 7)}](${run.html_url}).`,
+      ].join("\n"),
+    );
+  }
+
+  const probes = new Map();
+  for (const body of records) {
+    const match = new RegExp(`^<!-- main-watch bisect probe ${head} ([0-9a-f]{40}) ([1-9][0-9]*) -->`).exec(body);
+    if (match) probes.set(match[1], Number(match[2]));
+  }
 
   // A previous watcher may have stopped while its dispatch was still running. Wait for it too.
-  const query =
-    "actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=main&actor=github-actions%5Bbot%5D&per_page=100";
   for (const status of ["requested", "waiting", "pending", "queued", "in_progress"]) {
-    const pages = JSON.parse(api(`${query}&status=${status}`, ["--paginate", "--slurp"]));
-    for (const active of pages.flatMap((page) => page.workflow_runs)) {
+    for (const active of linuxRuns(`status=${status}`)) {
       if (active.display_title?.startsWith("ci linux for ")) await waitForRun(active.id);
     }
   }
   const checks = [];
-  const result = await bisect(
-    covered.map((item) => item.head_sha),
-    run.head_sha,
-    (sha) =>
-      linuxCheck(sha, (probe, tested, verdict) =>
-        checks.push(`- [${tested.slice(0, 7)}](${probe.html_url}) ${verdict}`),
-      ),
-  );
+  const limit = Math.ceil(Math.log2(range.length + 1)) + 1;
+  const result = await bisect(range, head, async (sha) => {
+    let id = probes.get(sha);
+    if (!id) {
+      if (probes.size >= limit) throw new Error("The Linux bisect has used its dispatch budget.");
+      // Recover a dispatch accepted just before the watcher stopped recording its response.
+      if (saved) {
+        const since = encodeURIComponent(`>=${run.created_at}`);
+        id = linuxRuns(`created=${since}`).find((item) => item.display_title === `ci linux for ${sha} (${head})`)?.id;
+      }
+      id ??= dispatchLinux(sha, head);
+      post(issue, `<!-- main-watch bisect probe ${head} ${sha} ${id} -->`);
+      probes.set(sha, id);
+    }
+    const { run: probe, verdict } = await linuxCheck(id);
+    checks.push(`- [${sha.slice(0, 7)}](${probe.html_url}) ${verdict}`);
+    return verdict;
+  });
   const intro = `Linux bisect for [${run.head_sha.slice(0, 7)}](${run.html_url})`;
-  const lines = [intro, ...checks];
+  const lines = [marker, intro, ...checks];
   if (result.flake) {
     lines.push(
       coverageMarker(run, covered),

@@ -19,17 +19,24 @@ import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { ghApi, MAX_ATTEMPTS, NIGHTLY_EVENTS, runnerCuts } from "./ci-green.mjs";
 
-const WAITING = ["queued", "in_progress", "waiting", "requested", "pending"];
-
 /** Whether the run's commit is main's tip, or a release still waits for its isolated version push. */
 function stillMatters({ repo, run, api }) {
   if (api(`repos/${repo}/git/ref/heads/main`).object?.sha === run.head_sha) return true;
   // Same title as the Changesets action in release.yml and ci's concurrency group.
   if (!run.head_commit?.message?.toLowerCase().startsWith("chore(release): version packages")) return false;
-  const query = `head_sha=${run.head_sha}&event=push&per_page=20`;
-  return api(`repos/${repo}/actions/workflows/release.yml/runs?${query}`).workflow_runs.some((release) =>
-    WAITING.includes(release.status),
-  );
+  const root = `repos/${repo}/actions`;
+  const query = "event=push&branch=main&status=in_progress&per_page=100";
+  const releases = api(`${root}/workflows/release.yml/runs?${query}`, true).flatMap((page) => page.workflow_runs);
+  const gate = `Wait for CI build at ${run.head_sha}`;
+  return releases.some((release) => {
+    const jobs = api(`${root}/runs/${release.id}/attempts/${release.run_attempt}/jobs?per_page=100`, true).flatMap(
+      (page) => page.jobs,
+    );
+    return jobs.some(
+      (job) =>
+        job.name === "check and pack" && job.steps?.some((step) => step.name === gate && step.status === "in_progress"),
+    );
+  });
 }
 
 /** `{ rerun }` with the names of the jobs to run again, or `{ skip }` with the reason. */

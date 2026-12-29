@@ -200,6 +200,7 @@ jobs:
       # a job GitHub gave no runner; a build that failed fails this step at once. It comes before
       # the upload, so a run whose build failed leaves no artifact. The approval stays a person's.
       - id: ci
+        name: Wait for CI build at ${{ steps.commit.outputs.sha }}
         if: steps.plan.outputs.count != '0'
         run: node scripts/ci-green.mjs release --wait 240 --sha "$SHA"
         env:
