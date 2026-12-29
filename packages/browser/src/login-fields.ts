@@ -1,4 +1,4 @@
-import type { Frame, JSHandle, Locator, Page } from "patchright-core";
+import type { ElementHandle, Frame, JSHandle, Locator, Page } from "patchright-core";
 import { VaultError, type VaultSite } from "./vault.js";
 
 /**
@@ -38,21 +38,20 @@ interface Described {
   autocomplete: string[];
 }
 
+/** What the element is, in the page (no value goes in or out). */
+function described(el: Element): Described {
+  return {
+    tag: el.tagName.toLowerCase(),
+    type: ((el as HTMLInputElement).type || "text").toLowerCase(),
+    multiple: (el as HTMLSelectElement).multiple === true,
+    origin: el.ownerDocument.defaultView?.origin ?? "null",
+    search: !!el.closest('[role="search" i], search, form[role="search" i]'),
+    autocomplete: (el.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/).filter(Boolean),
+  };
+}
+
 async function describe(locator: Locator): Promise<Described | undefined> {
-  return await locator
-    .evaluate(
-      (el) => ({
-        tag: el.tagName.toLowerCase(),
-        type: ((el as HTMLInputElement).type || "text").toLowerCase(),
-        multiple: (el as HTMLSelectElement).multiple === true,
-        origin: el.ownerDocument.location.origin,
-        search: !!el.closest('[role="search" i], search, form[role="search" i]'),
-        autocomplete: (el.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/).filter(Boolean),
-      }),
-      undefined,
-      { timeout: 2_000 },
-    )
-    .catch(() => undefined);
+  return await locator.evaluate(described, undefined, { timeout: 2_000 }).catch(() => undefined);
 }
 
 /** Why `d` cannot take the field, or undefined. */
@@ -76,10 +75,11 @@ function misfit(d: Described, choice: boolean): string | undefined {
  * the rules above (in the page: no value goes in or out).
  */
 function matching(
-  els: Element[],
+  one: Element[] | Element,
   arg: { name: string; anchored: boolean; form: Element | null; anyForm?: boolean },
 ): number[] {
   const { name } = arg;
+  const els = Array.isArray(one) ? one : [one];
   const words = (text: string | null | undefined): string[] =>
     (text ?? "")
       .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
@@ -262,11 +262,56 @@ export async function nextPassword(anchor: Locator, frames: Frame[], skip: Locat
   }
 }
 
-/** An extra field found on the page, and whether it is a select. */
+/** An extra field found on the page, whether it is a select, and whether the model named it by ref. */
 export interface ExtraField {
   name: string;
   locator: Locator;
   select: boolean;
+  byRef: boolean;
+}
+
+/**
+ * Why the element about to take an extra field's value is no longer that field, by the rules it was
+ * found by (above), or undefined. A page may rebuild its form after a choice, and the same place
+ * among its fields may then hold another one: a contact phone where the PIN was.
+ */
+export async function stillExtra(
+  element: ElementHandle<Element>,
+  extra: ExtraField,
+  choice: boolean,
+  frames: Frame[],
+  /** The field whose form the extra fields share, as `extraFields` got it. */
+  anchor: Locator | undefined,
+): Promise<string | undefined> {
+  const d = await element.evaluate(described).catch(() => undefined);
+  if (!d) return `the ${extra.name} field left the page`;
+  const why = misfit(d, choice);
+  if (why) return `the ${extra.name} field is now ${why}`;
+  const scope = anchor ? await scopeOf(anchor, frames) : undefined;
+  try {
+    if (scope) {
+      const inForm = await element
+        .evaluate((el, form) => ((el as HTMLInputElement).form ?? el.closest("form")) === form, scope.form)
+        .catch(() => false);
+      if (!inForm)
+        return `the ${extra.name} field is no longer in the form of the password (or username) browser_login fills`;
+    }
+    // Found by name, it still carries the name; named by ref, a tel input still says it is the field.
+    if (!extra.byRef || (!choice && d.type === "tel")) {
+      const says = await element
+        .evaluate(matching, {
+          name: extra.name,
+          anchored: !!scope && !extra.byRef,
+          form: scope?.form ?? null,
+          anyForm: extra.byRef,
+        } as never)
+        .catch(() => [] as number[]);
+      if (!says.length) return `the ${extra.name} field no longer carries the name ${extra.name}`;
+    }
+  } finally {
+    await scope?.form.dispose().catch(() => {});
+  }
+  return undefined;
 }
 
 /**
@@ -306,16 +351,10 @@ export async function extraFields(
         continue;
       }
       const d = await describe(locator);
-      found.push({ name, locator, select: d?.tag === "select" });
+      found.push({ name, locator, select: d?.tag === "select", byRef: !!target });
     }
   } finally {
     await scope?.form.dispose().catch(() => {});
   }
   return { found, missing };
-}
-
-/** Fills one extra field: a select by the option whose value or label is the stored value. */
-export async function fillExtra(field: ExtraField, value: string, typed: Locator): Promise<void> {
-  if (field.select) await field.locator.selectOption([{ value }, { label: value }], { timeout: 5_000 });
-  else await typed.fill(value, { timeout: 5_000 });
 }

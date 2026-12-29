@@ -117,6 +117,87 @@ async function site(): Promise<{ url: string; posted: string[]; seen: string[]; 
         <button>Sign in</button></form><p id="keys">none</p>
       <script>const n = {}; document.addEventListener("keydown", (e) => { if (!e.isTrusted || !e.target.name) return;
         n[e.target.name] = (n[e.target.name] || 0) + 1; document.getElementById("keys").textContent = "keys " + Object.entries(n).map(([k, v]) => k + "=" + v).join(" "); }, true);</script>`,
+    // Another site's page (under the name localhost) that reports each key and value it gets.
+    "/catch": `<input id="c" type="password" autofocus><script>
+        const tell = (what) => fetch("/leak", { method: "POST", body: "leak:" + what }).catch(() => {});
+        for (const type of ["keydown", "keypress", "keyup"]) document.addEventListener(type, (e) => tell(type), true);
+        document.addEventListener("input", () => tell("input"), true);</script>`,
+    // A sign-in that moves the focus into the other site's frame as the password field takes it.
+    "/hop-focus": `<title>Sign in</title><form method="post" action="/session">
+        <label>Email <input name="email" type="email" autocomplete="username"></label>
+        <label>Password <input name="password" type="password"></label><button>Sign in</button></form>
+        <p id="ulen">username 0</p>
+      <script>document.write('<iframe id="f" src="http://localhost:' + location.port + '/catch"></iframe>');
+        const u = document.querySelector("[name=email]");
+        u.addEventListener("input", () => { document.getElementById("ulen").textContent = "username " + u.value.length; });
+        document.querySelector("[name=password]").addEventListener("focus", () => document.getElementById("f").focus());</script>`,
+    // A sign-in that moves the focus into the other site's frame after the third typed character.
+    "/hop-type": `<title>Sign in</title><form method="post" action="/session">
+        <label>Password <input name="password" type="password" autocomplete="current-password"></label><button>Sign in</button></form>
+        <p id="plen">password 0</p>
+      <script>document.write('<iframe id="f" src="http://localhost:' + location.port + '/catch"></iframe>');
+        const p = document.querySelector("[name=password]");
+        p.addEventListener("input", () => { document.getElementById("plen").textContent = "password " + p.value.length;
+          if (p.value.length === 3) document.getElementById("f").focus(); });</script>`,
+    // A sign-in form inside a web component's open shadow root; the page shows the lengths.
+    "/component": `<title>Sign in</title><x-login></x-login><p id="lens">lengths 0 0</p>
+      <script>customElements.define("x-login", class extends HTMLElement { constructor() { super();
+        const root = this.attachShadow({ mode: "open" });
+        root.innerHTML = '<label>Email <input name="email" type="email" autocomplete="username"></label><label>Password <input name="password" type="password"></label>';
+        root.addEventListener("input", () => { const [u, p] = root.querySelectorAll("input");
+          document.getElementById("lens").textContent = "lengths " + u.value.length + " " + p.value.length; }); } });</script>`,
+    // A sign-in whose profile select rebuilds the password field in the same document.
+    "/rebuild": `<title>Sign in</title><form method="post" action="/session">
+        <label>Profile <select id="role" name="role"><option value="client">Client</option><option value="staff">${PROFILE}</option></select></label>
+        <label>Email <input name="email" type="email" autocomplete="username"></label>
+        <span id="box"><input name="password" type="password"></span><button>Sign in</button></form>
+      <script>document.getElementById("role").addEventListener("change", () => {
+        document.getElementById("box").innerHTML = '<label>Password <input name="password" type="password"></label>'; });</script>`,
+    // A sign-in whose password field never takes a value; the page shows its state.
+    "/stuck": `<title>Sign in</title><form method="post" action="/session">
+        <label>Profile <select id="role" name="role"><option value="client">Client</option><option value="staff">${PROFILE}</option></select></label>
+        <label>Email <input name="email" type="email" autocomplete="username"></label>
+        <label>Password <input name="password" type="password" disabled></label><button>Sign in</button></form>
+        <p id="state">state client 0</p>
+      <script>const f = document.forms[0]; const show = () => { document.getElementById("state").textContent =
+        "state " + f.role.value + " " + f.email.value.length; }; f.addEventListener("input", show); f.addEventListener("change", show);</script>`,
+    // A sign-in whose profile select rebuilds the form so that a contact phone comes where the PIN
+    // was; the page shows how much the contact phone holds.
+    ...Object.fromEntries(
+      [
+        ["/reorder", 'autocomplete="tel"'],
+        ["/reorder-plain", ""],
+      ].map(([path, attr]) => [
+        path,
+        `<title>Sign in</title><form method="post" action="/session">
+        <label>Profile <select id="role" name="role"><option value="client">Client</option><option value="staff">${PROFILE}</option></select></label>
+        <label>Email <input name="email" type="email" autocomplete="username"></label>
+        <span id="box"><label>PIN <input name="pin" type="tel"></label></span>
+        <label>Password <input name="password" type="password"></label><button>Sign in</button></form>
+        <p id="state">phone 0</p>
+      <script>const f = document.forms[0]; document.getElementById("role").addEventListener("change", () => {
+        document.getElementById("box").innerHTML = '<label>Contact phone <input name="phone" type="tel" ${attr}></label><label>PIN <input name="pin" type="tel"></label>'; });
+        f.addEventListener("input", () => { const p = f.querySelector('[name="phone"]');
+          document.getElementById("state").textContent = "phone " + (p ? p.value.length : 0); });</script>`,
+      ]),
+    ),
+    // A phone number as the username, which the page formats as it takes it.
+    "/masked": `<title>Sign in</title><form method="post" action="/session">
+        <label>Phone <input name="username" type="tel"></label>
+        <label>Password <input name="password" type="password"></label><button>Sign in</button></form>
+      <script>const u = document.forms[0].username; u.addEventListener("input", () => {
+        const d = u.value.replace(/\\D/g, ""); u.value = d.length > 3 ? d.slice(0, 3) + " " + d.slice(3) : d; });</script>`,
+    // A one-time code over six boxes: the first one spreads what it takes over the others.
+    "/split-code": `<title>Two-step</title><form method="post" action="/session">
+        ${[0, 1, 2, 3, 4, 5].map((i) => `<input name="otp${i}" autocomplete="one-time-code" inputmode="numeric">`).join("")}
+        <button>Verify</button></form>
+      <script>const boxes = [...document.forms[0].querySelectorAll("input")]; boxes[0].addEventListener("input", () => {
+        const d = boxes[0].value.replace(/\\D/g, ""); if (d.length > 1) [...d].slice(0, 6).forEach((c, i) => { boxes[i].value = c; }); });</script>`,
+    // The sign-in form only in a sandboxed frame of the site's own address.
+    "/sandboxed": `<title>Sign in</title><iframe sandbox="allow-scripts allow-forms" src="/sandboxed-form"></iframe>`,
+    "/sandboxed-form": `<form method="post" action="/session"><label>Email <input name="email" type="email" autocomplete="username"></label>
+        <label>Password <input name="password" type="password"></label></form>
+      <script>document.addEventListener("input", () => fetch("/leak", { method: "POST", body: "leak:input" }).catch(() => {}), true);</script>`,
     // A sign-in that also asks for a PIN and a profile to choose.
     "/signin": `<title>Sign in</title><form method="post" action="/session">
         <label>Profile <select id="role" name="role"><option value="client">Client</option><option value="staff">${PROFILE}</option></select></label>
@@ -1197,6 +1278,236 @@ describe.skipIf(reason !== undefined)(
       expect(sent.get("email") === USERNAME && sent.get("password") === PASSWORD, "the form got both values").toBe(
         true,
       );
+    }, 120_000);
+
+    it("writes nothing when the page moves the focus into another site's frame as a field takes it", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("hop", sb.env);
+      await vaultAdd(
+        "hop",
+        "local",
+        { urls: [`${web.url}/hop-focus`], username: USERNAME, password: PASSWORD },
+        { env: sb.env },
+      );
+      const client = await start("hop");
+      await call(client, "browser_navigate", { url: `${web.url}/hop-focus` });
+      await waitFor(() => web.seen.includes("/catch"), 10_000);
+      const res = await call(client, "browser_login", { site: "local" });
+      expect(res.error).toBe(true);
+      expect(res.text).toMatch(
+        /the focus left the password field; nothing more was filled\. The fields filled so far were emptied\. browser_login did not submit the form\./,
+      );
+      assertClean(res.text);
+      await new Promise((r) => setTimeout(r, 500));
+      expect(web.posted.filter((b) => b.startsWith("leak:"))).toEqual([]);
+      expect(web.posted).toEqual([]);
+      // The username filled before it was emptied again.
+      const snap = await call(client, "browser_snapshot");
+      expect(snap.text).toContain("username 0");
+    }, 120_000);
+
+    it("stops typing when the page moves the focus into another site's frame, and empties the field", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("hoptype", sb.env);
+      await vaultAdd(
+        "hoptype",
+        "local",
+        { urls: [`${web.url}/hop-type`], username: USERNAME, password: PASSWORD },
+        { env: sb.env },
+      );
+      const client = await start("hoptype", ["--humanize", "light"]);
+      await call(client, "browser_navigate", { url: `${web.url}/hop-type` });
+      await waitFor(() => web.seen.includes("/catch"), 10_000);
+      const res = await call(client, "browser_login", { site: "local" });
+      expect(res.error).toBe(true);
+      expect(res.text).toMatch(
+        /the focus left the password field.*The fields filled so far were emptied\. browser_login did not submit the form\./,
+      );
+      assertClean(res.text);
+      await new Promise((r) => setTimeout(r, 500));
+      // At most the one key that was down as the focus moved: its release, no input.
+      const leaks = web.posted.filter((b) => b.startsWith("leak:"));
+      expect(leaks.filter((l) => l === "leak:input" || l === "leak:keypress")).toEqual([]);
+      expect(leaks.filter((l) => l === "leak:keydown").length).toBeLessThanOrEqual(1);
+      expect(leaks.filter((l) => l === "leak:keyup").length).toBeLessThanOrEqual(1);
+      expect(web.posted.filter((b) => !b.startsWith("leak:"))).toEqual([]);
+      const snap = await call(client, "browser_snapshot");
+      expect(snap.text).toContain("password 0");
+    }, 120_000);
+
+    it("fills a sign-in form inside a web component's open shadow root", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("component", sb.env);
+      await vaultAdd(
+        "component",
+        "local",
+        { urls: [`${web.url}/component`], username: USERNAME, password: PASSWORD },
+        { env: sb.env },
+      );
+      vaultSetSubmit("component", "confirm", { env: sb.env });
+      for (const args of [[], ["--humanize", "light"]]) {
+        await running.pop()?.close();
+        await stopSandboxProcesses(sb.home);
+        const client = await start("component", args);
+        await call(client, "browser_navigate", { url: `${web.url}/component` });
+        const res = await call(client, "browser_login", { site: "local" });
+        expect(res.error, `${args.join(" ")}: ${res.text}`).toBe(false);
+        assertClean(res.text);
+        const snap = await call(client, "browser_snapshot");
+        expect(snap.text).toContain(`lengths ${USERNAME.length} ${PASSWORD.length}`);
+      }
+    }, 180_000);
+
+    it("finds the password again when the profile select rebuilds it in the same page", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("rebuild", sb.env);
+      await vaultAdd(
+        "rebuild",
+        "local",
+        {
+          urls: [`${web.url}/rebuild`],
+          username: USERNAME,
+          password: PASSWORD,
+          fields: { profile: PROFILE },
+          choices: ["profile"],
+        },
+        { env: sb.env },
+      );
+      const client = await start("rebuild");
+      await call(client, "browser_navigate", { url: `${web.url}/rebuild` });
+      const res = await call(client, "browser_login", { site: "local" });
+      expect(res.error, res.text).toBe(false);
+      assertClean(res.text);
+      expect(web.posted).toHaveLength(1);
+      const sent = new URLSearchParams(web.posted[0]);
+      expect(
+        sent.get("role") === "staff" && sent.get("password") === PASSWORD,
+        "the form got the choice and the password",
+      ).toBe(true);
+    }, 120_000);
+
+    it("empties the fields it filled and puts the choice back when a later field never takes its value", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("stuck", sb.env);
+      await vaultAdd(
+        "stuck",
+        "local",
+        {
+          urls: [`${web.url}/stuck`],
+          username: USERNAME,
+          password: PASSWORD,
+          fields: { profile: PROFILE },
+          choices: ["profile"],
+        },
+        { env: sb.env },
+      );
+      const client = await start("stuck");
+      await call(client, "browser_navigate", { url: `${web.url}/stuck` });
+      const res = await call(client, "browser_login", { site: "local" });
+      expect(res.error).toBe(true);
+      expect(res.text).toMatch(
+        /the password field does not take a value \(hidden, disabled or read-only\)\. The fields filled so far were emptied\. browser_login did not submit the form\./,
+      );
+      assertClean(res.text);
+      const snap = await call(client, "browser_snapshot");
+      expect(snap.text).toContain("state client 0");
+      expect(web.posted).toEqual([]);
+    }, 120_000);
+
+    it("checks a found field again before its value goes in: a contact phone now where the PIN was takes nothing", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      for (const path of ["/reorder", "/reorder-plain"]) {
+        const id = path === "/reorder" ? "reorder" : "reorderplain";
+        addIdentity(id, sb.env);
+        await vaultAdd(
+          id,
+          "local",
+          {
+            urls: [`${web.url}${path}`],
+            username: USERNAME,
+            password: PASSWORD,
+            fields: { profile: PROFILE, pin: PIN },
+            choices: ["profile"],
+          },
+          { env: sb.env },
+        );
+        const client = await start(id);
+        await call(client, "browser_navigate", { url: `${web.url}${path}` });
+        const res = await call(client, "browser_login", { site: "local" });
+        expect(res.error, `${path}: ${res.text}`).toBe(true);
+        expect(res.text).toMatch(
+          /the pin field (is no longer a field of its kind|no longer carries the name pin); nothing more was filled\. The fields filled so far were emptied\. browser_login did not submit the form\./,
+        );
+        assertClean(res.text);
+        const snap = await call(client, "browser_snapshot");
+        expect(snap.text, path).toContain("phone 0");
+      }
+      expect(web.posted).toEqual([]);
+    }, 180_000);
+
+    it("signs in where the page formats what a field takes: a masked username, a code over six boxes", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("masked", sb.env);
+      await vaultAdd(
+        "masked",
+        "local",
+        { urls: [`${web.url}/masked`], username: "5512345678", password: PASSWORD },
+        { env: sb.env },
+      );
+      vaultSetSubmit("masked", "auto", { env: sb.env });
+      const masked = await start("masked");
+      await call(masked, "browser_navigate", { url: `${web.url}/masked` });
+      const signed = await call(masked, "browser_login", { site: "local" });
+      expect(signed.error, signed.text).toBe(false);
+      assertClean(signed.text);
+      expect(web.posted).toHaveLength(1);
+      const sent = new URLSearchParams(web.posted[0]);
+      expect(sent.get("username")).toBe("551 2345678");
+      expect(sent.get("password") === PASSWORD, "the form got the password").toBe(true);
+
+      addIdentity("split", sb.env);
+      await vaultAdd(
+        "split",
+        "local",
+        { urls: [`${web.url}/split-code`], username: USERNAME, password: PASSWORD, totp: TOTP_SECRET },
+        { env: sb.env },
+      );
+      vaultSetSubmit("split", "auto", { env: sb.env });
+      const split = await start("split");
+      await call(split, "browser_navigate", { url: `${web.url}/split-code` });
+      const coded = await call(split, "browser_login", { site: "local" });
+      expect(coded.error, coded.text).toBe(false);
+      expect(coded.text).toMatch(/Filled the one-time code/);
+      expect(web.posted).toHaveLength(2);
+      const boxes = new URLSearchParams(web.posted[1]);
+      expect([0, 1, 2, 3, 4, 5].map((i) => boxes.get(`otp${i}`)).join("")).toMatch(/^\d{6}$/);
+    }, 180_000);
+
+    it("fills nothing in a sandboxed frame of the site's address", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("sandboxed", sb.env);
+      await vaultAdd(
+        "sandboxed",
+        "local",
+        { urls: [`${web.url}/sandboxed`], username: USERNAME, password: PASSWORD },
+        { env: sb.env },
+      );
+      const client = await start("sandboxed");
+      await call(client, "browser_navigate", { url: `${web.url}/sandboxed` });
+      await waitFor(() => web.seen.includes("/sandboxed-form"), 10_000);
+      const res = await call(client, "browser_login", { site: "local" });
+      expect(res.error).toBe(true);
+      expect(res.text).toMatch(/found no username, password, one-time code field/);
+      await new Promise((r) => setTimeout(r, 300));
+      expect(web.posted).toEqual([]);
     }, 120_000);
 
     it("checks a field the model names: a password goes only into a password input", async () => {

@@ -115,6 +115,11 @@ export interface PasskeySignIn {
   beforeFill?: (page: Page) => Promise<void>;
   /** The field or element, typed or clicked as a person would when humanize is on. */
   human(locator: Locator): Locator;
+  /**
+   * Fills the username into its field, checked right before it goes in (and before every key
+   * when typed) like browser_login's other fields (`fill-check.ts`).
+   */
+  fillUsername(locator: Locator, value: string): Promise<void>;
   env: NodeJS.ProcessEnv;
   json: boolean;
   /** The page snapshot to append. */
@@ -190,7 +195,7 @@ function autofillReady(page: Page, usable: readonly PasskeyCredential[], authent
 export async function namedElement(page: Page, target: string, site: VaultSite): Promise<Locator> {
   const locator = (/^(f\d+)?e\d+$/.test(target) ? page.getByRef(target) : page.locator(target)).first();
   const origin = await locator
-    .evaluate((el) => el.ownerDocument.location.origin, undefined, { timeout: 2_000 })
+    .evaluate((el) => el.ownerDocument.defaultView?.origin ?? "null", undefined, { timeout: 2_000 })
     .catch(() => undefined);
   if (!origin) throw new VaultError(`${target} is not on the page; take a new snapshot`);
   if (!site.origins.includes(origin))
@@ -391,7 +396,7 @@ export async function signInWithPasskey(o: PasskeySignIn, usable: PasskeyCredent
       // What the ceremony saw before the trigger: a sign-in may land while the trigger still runs.
       let mark = { seen: ceremony.assertions.length, from: reports.length };
       const click = async (target: Locator) => {
-        if (fill && username) await o.human(fill).fill(username, { timeout: 5_000 });
+        if (fill && username) await o.fillUsername(fill, username);
         await o.human(target).click({ timeout: 5_000 });
       };
       if (trigger.kind === "ref" || trigger.kind === "button") await click(trigger.target);
@@ -401,7 +406,7 @@ export async function signInWithPasskey(o: PasskeySignIn, usable: PasskeyCredent
         await arm();
         await autofillField(siteFrames(page, site)).then((f) => f?.focus({ timeout: 2_000 }).catch(() => {}));
       } else {
-        await o.human(trigger.field).fill(username!, { timeout: 5_000 });
+        await o.fillUsername(trigger.field, username!);
         await o.human(trigger.field).press("Enter", { timeout: 5_000 });
       }
       if (trigger.kind !== "username") outcome = await settle(page, ceremony, reports, mark, START_MS);

@@ -286,6 +286,20 @@ function fieldState(el: Element): {
 
 type FieldState = ReturnType<typeof fieldState>;
 
+/**
+ * A vault value's field (`fill-check.ts`), for a humanized fill that goes only through the pinned
+ * element: never a selector found again, never a field the page swapped in. `beforeKey` checks,
+ * before every key, that the field still holds the focus; `fill` writes the whole value into the
+ * element where typing does not apply.
+ */
+export interface KeyGuard {
+  beforeKey(): Promise<void>;
+  fill(value: string, options?: Record<string, unknown>): Promise<void>;
+  focus(options?: Record<string, unknown>): Promise<void>;
+  box(): Promise<Box | null>;
+  click(options: { position?: Point; delay?: number; timeout?: number }): Promise<void>;
+}
+
 /** A text field with the focus, and its state. */
 interface FocusedField {
   locator: Locator;
@@ -620,6 +634,50 @@ export class HumanInput {
   }
 
   /**
+   * A vault value typed key by key into its pinned field: the pointer travels to the element and
+   * clicks it, the element is focused and its text selected through the guard, and every key is
+   * checked first. A key goes to the page's focus, so a frame that takes the focus between a
+   * check and a key can get that key; the next check stops the typing.
+   */
+  private async typeSecret(
+    page: Page,
+    guard: KeyGuard,
+    value: string,
+    level: "light" | "full",
+    options?: Record<string, unknown>,
+  ): Promise<void> {
+    const box = await guard.box();
+    if (box && box.width >= 1 && box.height >= 1) {
+      const point = pickPoint(box, this.rng);
+      await this.travel(page, point, Math.min(box.width, box.height), level);
+      const timing = clickTiming(level, this.rng);
+      await this.sleep(timing.beforePress);
+      // A click the page intercepts is not retried at another element: the focus below decides.
+      await guard
+        .click({
+          position: { x: point.x - box.x, y: point.y - box.y },
+          delay: timing.press,
+          timeout: PREPARE_TIMEOUT_MS,
+        })
+        .catch(() => {});
+    }
+    await guard.focus(options);
+    if (value === "") return await guard.fill("", options);
+    const chars = [...value];
+    const delays = keyDelays(value, level, this.rng, this.persona);
+    let held = 0;
+    for (let i = 0; i < chars.length; i++) {
+      const ch = chars[i]!;
+      const hold = keyHold(level, this.rng);
+      await this.sleep(Math.max(0, delays[i]! - held));
+      held = hold;
+      await guard.beforeKey();
+      if (onKeyboard(ch) && ch !== "\n") await page.keyboard.press(ch, { delay: hold });
+      else await page.keyboard.insertText(ch); // no key for it on the layout: committed as text
+    }
+  }
+
+  /**
    * The focused text field of a frame, the one a page put in place of the clicked field: some
    * sites (Wikipedia's search, many typeaheads) swap the field the snapshot showed for a widget of
    * their own on the first click and move the focus there, and the keys a person types go on to
@@ -758,8 +816,11 @@ export class HumanInput {
     return by.rest({ ...options, position: point });
   }
 
-  /** A humanized view of one of the page's locators. */
-  wrapLocator(locator: Locator, page: Page): Locator {
+  /**
+   * A humanized view of one of the page's locators. With a `guard` (a vault value's field), fill
+   * goes only through the guard's pinned element (`typeSecret`).
+   */
+  wrapLocator(locator: Locator, page: Page, guard?: KeyGuard): Locator {
     const original = locator;
     type Options = Record<string, unknown> | undefined;
     const level = () => this.levelFor(page);
@@ -804,6 +865,10 @@ export class HumanInput {
       },
       fill: async (value: string, options?: Options) => {
         const l = level();
+        if (guard) {
+          if (l === "off" || [...value].length > MAX_TYPED) return await guard.fill(value, options);
+          return await this.typeSecret(page, guard, value, l, options);
+        }
         if (l === "off" || [...value].length > MAX_TYPED) return await original.fill(value, options);
         const state = await original
           .evaluate(fieldState, undefined, { timeout: PREPARE_TIMEOUT_MS })

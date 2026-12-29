@@ -528,6 +528,60 @@ describe("humanized typing", () => {
   });
 });
 
+describe("a guarded fill (a vault value)", () => {
+  /** A pinned field that lets `allowed` keys through, then stops the typing as a moved field does. */
+  function guard(allowed: number) {
+    const log: string[] = [];
+    let keys = 0;
+    return {
+      log,
+      beforeKey: async () => {
+        log.push("check");
+        if (++keys > allowed) throw new Error("the field moved");
+      },
+      fill: async (value: string) => {
+        log.push(`fill ${value.length}`);
+      },
+      focus: async () => {
+        log.push("focus");
+      },
+      box: async () => ({ x: 400, y: 300, width: 120, height: 40 }),
+      click: async () => {
+        log.push("click");
+      },
+    };
+  }
+
+  it("clicks and focuses the pinned field, checks before every key, and stops at the first failed check", async () => {
+    const { page, locator, input } = setup("light");
+    const g = guard(3);
+    const wrapped = input.wrapLocator(locator as unknown as Locator, page as unknown as Page, g);
+    await expect(wrapped.fill("secret")).rejects.toThrow("the field moved");
+    expect(page.log.filter((c) => c[0] === "press").map((c) => c[1])).toEqual(["s", "e", "c"]);
+    expect(g.log).toEqual(["click", "focus", "check", "check", "check", "check"]);
+    // Nothing goes through the locator, which would find its element again.
+    expect(locator.calls).toEqual([]);
+  });
+
+  it("writes through the pinned field where typing does not apply", async () => {
+    const { page, locator, input } = setup("full");
+    const g = guard(0);
+    const wrapped = input.wrapLocator(locator as unknown as Locator, page as unknown as Page, g);
+    await wrapped.fill("x".repeat(81));
+    expect(g.log).toEqual(["fill 81"]);
+    expect(locator.calls).toEqual([]);
+    expect(page.log).toEqual([]);
+  });
+
+  it("writes through the pinned field with humanize off", async () => {
+    const { page, locator, input } = setup("off");
+    const g = guard(0);
+    await input.wrapLocator(locator as unknown as Locator, page as unknown as Page, g).fill("abc");
+    expect(g.log).toEqual(["fill 3"]);
+    expect(locator.calls).toEqual([]);
+  });
+});
+
 describe("drag, check and the mouse tools", () => {
   it("drags with the button down along a path to a point inside the target", async () => {
     const { page, input } = setup("light");

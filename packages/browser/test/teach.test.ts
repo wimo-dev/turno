@@ -685,19 +685,85 @@ describe("a taught sign-in at replay", () => {
   async function replay(flow: Flow, store: ReturnType<typeof memorySecretStore>, inForm = true, url = LOGIN) {
     writeFlow("teach", flow, sb.env);
     const called: string[] = [];
-    const field = {
-      count: async () => 1,
-      fill: async () => {},
-      evaluate: async () => inForm,
-      press: async () => void called.push("Enter (browser_login)"),
+    const origin = new URL(url).origin;
+    /** Element handles of the stand-in: what they stand for, to unwrap them in an evaluated argument. */
+    const targets = new WeakMap<object, unknown>();
+    const unwrap = (arg: unknown): unknown =>
+      arg && typeof arg === "object" && !targets.has(arg)
+        ? Object.fromEntries(
+            Object.entries(arg).map(([k, v]) => [k, targets.has(v as object) ? targets.get(v as object) : v]),
+          )
+        : arg;
+    const handleOf = (target: unknown): object => {
+      const handle = {
+        evaluate: async (fn: (t: unknown, a: unknown) => unknown, arg?: unknown) => fn(target, unwrap(arg)),
+        evaluateHandle: async (fn: (t: unknown, a: unknown) => unknown, arg?: unknown) =>
+          handleOf(fn(target, unwrap(arg))),
+        ownerFrame: async () => ({ parentFrame: () => null }),
+        dispose: async () => {},
+      };
+      targets.set(handle, target);
+      return handle;
     };
+    /**
+     * A field of the stand-in page: its locator, and an element of the frame's document that the
+     * fill's own checks run on (`fill-check.ts`), so they are not stubbed out.
+     */
+    const field = (type: string) => {
+      const win = {
+        origin,
+        top: { origin },
+        location: { ancestorOrigins: { length: 0 } },
+        getComputedStyle: () => ({ visibility: "visible" }),
+      };
+      const doc: Record<string, unknown> = { defaultView: win, activeElement: null, querySelectorAll: () => [] };
+      const el = {
+        ownerDocument: doc,
+        isConnected: true,
+        tagName: "INPUT",
+        type,
+        value: "",
+        closest: () => null,
+        getAttribute: () => null,
+        getBoundingClientRect: () => ({ width: 200, height: 24 }),
+        focus: () => {
+          doc.activeElement = el;
+        },
+        select: () => {},
+      };
+      doc.execCommand = (_command: string, _ui: boolean, value: string) => {
+        el.value = value;
+        return true;
+      };
+      return {
+        count: async () => 1,
+        evaluate: async () => inForm,
+        elementHandle: async () => handleOf(el),
+        press: async () => void called.push("Enter (browser_login)"),
+      };
+    };
+    const username = field("email");
+    const password = field("password");
     const frame = {
       url: () => url,
+      evaluate: async () => origin,
       locator: (selector: string) => ({
-        filter: () => ({ first: () => (selector === LOGIN_SELECTORS.code ? { count: async () => 0 } : field) }),
+        filter: () => ({
+          first: () =>
+            selector === LOGIN_SELECTORS.code
+              ? { count: async () => 0 }
+              : selector === LOGIN_SELECTORS.password
+                ? password
+                : username,
+        }),
       }),
     };
-    const page = { url: () => url, frames: () => [frame], waitForLoadState: async () => {} };
+    const page = {
+      url: () => url,
+      frames: () => [frame],
+      mainFrame: () => frame,
+      waitForLoadState: async () => {},
+    };
     const ok = { safeParse: () => ({ success: true }) };
     const stock = {
       schemas: new Map([
