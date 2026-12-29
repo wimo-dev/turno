@@ -10,6 +10,13 @@ on:
     branches: [main]
   pull_request:
     paths:
+      # Root files that npm, pnpm, yarn or the node version manager read when they run.
+      - ".npmrc"
+      - ".yarnrc"
+      - ".yarnrc.yml"
+      - ".pnpmfile.cjs"
+      - ".node-version"
+      - ".nvmrc"
       - ".gitattributes"
       - "package.json"
       - "pnpm-workspace.yaml"
