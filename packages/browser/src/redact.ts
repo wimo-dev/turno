@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
-import { inspect } from "node:util";
+import { inspect, types } from "node:util";
 import type { Locator, Page } from "patchright-core";
 import type { ToolResult } from "./upstream.js";
 import { tokenLike } from "./storage-mask.js";
@@ -1529,30 +1529,28 @@ type WriteCallback = (error?: Error | null) => void;
 export function redactStream(stream: NodeJS.WritableStream, redactor: Redactor): () => void {
   const state = streamRedactors.get(stream) ?? bufferStream(stream);
   streamRedactors.set(stream, state);
-  state.redactors.add(redactor);
-  return () => {
-    if (!state.redactors.has(redactor)) return;
-    if (state.redactors.size === 1) state.stop();
-    else state.redactors.delete(redactor);
-  };
+  return state.add(redactor);
 }
 
 /**
  * Patches `stream.write` (and `end`) to hold text until a newline and redact each line whole. A
  * partial line is redacted and written at STREAM_LINE_LIMIT, after STREAM_IDLE_MS without a write,
- * when the stream ends, when the last redactor stops and when the process exits.
+ * when the stream ends, when a redactor stops and when the process exits.
  */
 function bufferStream(stream: NodeJS.WritableStream) {
   const redactors = new Set<Redactor>();
   const originalWrite = stream.write;
   const originalEnd = (stream as Partial<NodeJS.WritableStream>).end;
-  const decoder = new StringDecoder("utf8");
+  const decoder = new StringDecoder("utf8") as StringDecoder & { readonly lastNeed: number };
   let pending = "";
+  const callbacks: { end: number; done: WriteCallback }[] = [];
   let timer: NodeJS.Timeout | undefined;
   let exiting = false;
+  let stopFatal: (() => void) | undefined;
+  let queued: (() => boolean)[] | undefined;
 
-  const redact = (text: string) => {
-    for (const redactor of redactors) text = redactor.text(text);
+  const redact = (text: string, active: ReadonlySet<Redactor>) => {
+    for (const redactor of active) text = redactor.text(text);
     return text;
   };
 
@@ -1565,30 +1563,12 @@ function bufferStream(stream: NodeJS.WritableStream) {
       callback?.();
       return true;
     }
-    // Buffered log text is written as UTF-8.
     return originalWrite.call(stream, text, "utf8", callback);
   };
 
-  const flush = (): boolean => {
+  const emitPending = (finish: boolean, active = redactors): boolean => {
     clearTimeout(timer);
-    const text = pending + decoder.end();
-    pending = "";
-    return !text || stream.writable === false || emit(redact(text));
-  };
-
-  const onExit = () => {
-    exiting = true;
-    flush();
-  };
-  const write = (chunk: unknown, ...rest: [encoding?: BufferEncoding | WriteCallback, callback?: WriteCallback]) => {
-    const [encoding, callback] = rest;
-    if ((typeof chunk !== "string" && !Buffer.isBuffer(chunk)) || stream.writable === false) {
-      const flushed = flush();
-      const written = Reflect.apply(originalWrite, stream, [chunk, ...rest]) as boolean;
-      return flushed && written;
-    }
-
-    pending += Buffer.isBuffer(chunk) ? decoder.write(chunk) : decoder.end() + chunk;
+    if (finish) pending += decoder.end();
     const parts: string[] = [];
     let start = 0;
     let newline = pending.indexOf("\n");
@@ -1603,50 +1583,142 @@ function bufferStream(stream: NodeJS.WritableStream) {
       ) {
         end--;
       }
-      parts.push(redact(pending.slice(start, end)));
+      parts.push(pending.slice(start, end));
       start = end;
       if (start > newline && newline !== -1) newline = pending.indexOf("\n", start);
     }
+    if (finish && start < pending.length) {
+      parts.push(pending.slice(start));
+      start = pending.length;
+    }
+
     pending = pending.slice(start);
-    clearTimeout(timer);
-    if (!exiting) timer = setTimeout(flush, STREAM_IDLE_MS).unref();
+    // The underlying write completes only callbacks whose text is included in this output.
+    const waiting = callbacks.findIndex(({ end }) => end > start);
+    const ready = callbacks.splice(0, waiting === -1 ? callbacks.length : waiting);
+    if (start) for (const callback of callbacks) callback.end -= start;
+    if (!finish && (pending || decoder.lastNeed)) timer = setTimeout(flush, STREAM_IDLE_MS).unref();
 
-    const done = typeof encoding === "function" ? encoding : callback;
-    if (parts.length) return emit(parts.join(""), done);
-    // A write that only fills the buffer acknowledges acceptance on the next tick.
-    if (done) process.nextTick(done);
-    return true;
+    if (!parts.length && !ready.length) return true;
+    return emit(
+      parts.map((part) => redact(part, active)).join(""),
+      ready.length
+        ? (error) => {
+            for (const { done } of ready) done(error);
+          }
+        : undefined,
+    );
   };
 
-  const stop = () => {
+  // A redactor or the original writer may write again. Process those writes in order
+  // after the current output, outside the current call to the redactor or writer.
+  const run = (operation: () => boolean): boolean => {
+    if (queued) {
+      queued.push(operation);
+      return true;
+    }
+    queued = [];
+    try {
+      const written = operation();
+      for (const next of queued) next();
+      return written;
+    } finally {
+      queued = undefined;
+    }
+  };
+
+  const flush = () => run(() => emitPending(true));
+  const onExit = () => {
+    exiting = true;
     flush();
-    process.off("exit", onExit);
-    stream.off?.("finish", stop);
-    stream.off?.("close", stop);
-    stopFatal?.();
-    stream.write = originalWrite;
-    if (originalEnd) stream.end = originalEnd;
-    streamRedactors.delete(stream);
-    redactors.clear();
   };
 
-  stream.write = write;
+  const accept = (
+    chunk: string | Uint8Array,
+    encoding?: BufferEncoding,
+    done?: WriteCallback,
+    finish = false,
+    active = redactors,
+  ): boolean => {
+    const bytes = typeof chunk === "string" ? Buffer.from(chunk, encoding) : chunk;
+    pending += decoder.write(bytes);
+    // A write ending inside a UTF-8 character completes with that character.
+    if (done) callbacks.push({ end: pending.length + Number(decoder.lastNeed > 0), done });
+    return emitPending(finish, active);
+  };
+
+  stream.write = (chunk: unknown, ...rest: [encoding?: BufferEncoding | WriteCallback, callback?: WriteCallback]) => {
+    const nested = queued !== undefined;
+    // A write made during a stop still belongs to the redactors active at that write.
+    const active = nested ? new Set(redactors) : redactors;
+    return run(() => {
+      if (!active.size || (typeof chunk !== "string" && !types.isUint8Array(chunk))) {
+        const flushed = emitPending(true);
+        const written = Reflect.apply(originalWrite, stream, [chunk, ...rest]) as boolean;
+        return flushed && written;
+      }
+      const [encoding, callback] = rest;
+      const flushed = !nested || emitPending(true);
+      const written = accept(
+        chunk,
+        typeof encoding === "string" ? encoding : undefined,
+        typeof encoding === "function" ? encoding : callback,
+        nested || exiting,
+        active,
+      );
+      return flushed && written;
+    });
+  };
+
   if (originalEnd) {
-    stream.end = (chunk?: unknown, encoding?: BufferEncoding | WriteCallback, callback?: WriteCallback) => {
-      if (chunk != null && typeof chunk !== "function")
-        write(chunk, typeof encoding === "string" ? encoding : undefined);
-      // Writable emits finish after it has stopped accepting writes.
-      flush();
-      const done = typeof chunk === "function" ? chunk : typeof encoding === "function" ? encoding : callback;
-      return Reflect.apply(originalEnd, stream, [done]) as NodeJS.WritableStream;
+    stream.end = (...args: [chunk?: unknown, encoding?: BufferEncoding | WriteCallback, callback?: WriteCallback]) => {
+      run(() => {
+        const [chunk, encoding, callback] = args;
+        let endArgs: unknown[] = args;
+        if (redactors.size && (typeof chunk === "string" || types.isUint8Array(chunk))) {
+          accept(chunk, typeof encoding === "string" ? encoding : undefined, undefined, true);
+          endArgs = [typeof encoding === "function" ? encoding : callback];
+        } else {
+          emitPending(true);
+        }
+        // Finish after any writes made while processing the final chunk.
+        run(() => {
+          Reflect.apply(originalEnd, stream, endArgs);
+          return true;
+        });
+        return true;
+      });
+      return stream;
     };
   }
-  stream.once?.("finish", stop);
-  stream.once?.("close", stop);
-  process.on("exit", onExit);
-  const stopFatal = stream === process.stderr ? redactFatal(stream, onExit) : undefined;
 
-  return { redactors, stop };
+  stream.once?.("finish", flush);
+  stream.once?.("close", flush);
+
+  return {
+    add(redactor: Redactor) {
+      if (!redactors.size) {
+        process.on("exit", onExit);
+        if (stream === process.stderr) stopFatal = redactFatal(stream, onExit);
+      }
+      redactors.add(redactor);
+      return () => {
+        run(() => {
+          if (!redactors.has(redactor)) return true;
+          try {
+            return emitPending(true);
+          } finally {
+            redactors.delete(redactor);
+            if (!redactors.size) {
+              process.off("exit", onExit);
+              stopFatal?.();
+              stopFatal = undefined;
+            }
+          }
+        });
+      };
+    },
+  };
 }
 
 /**

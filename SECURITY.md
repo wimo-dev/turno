@@ -209,11 +209,11 @@ What it guards against:
 - **Leaking into files.** The same redactor covers what the server writes: the snapshots,
   console logs and saved bodies in `.playwright-mcp`, flows, and its stderr (the background
   server's `server.log`), a fatal error that ends the server included. The server redacts its
-  stderr a whole line at a time: a line longer than 65,536 characters is redacted in parts, and a
-  partial line is written after 250 ms without a write and when the server exits. Screenshots,
-  PDFs, videos and traces are images or archives it cannot redact (a screenshot covers some
-  fields, below);
-  `browser_login` refuses to run while a
+  stderr a whole line at a time. A line longer than 65,536 characters (UTF-16 code units) is
+  written in parts, and the server writes a partial line after 250 ms without a write and when it
+  exits; each part is redacted on its own. Screenshots, PDFs, videos and traces are images or
+  archives it cannot redact (a screenshot covers some fields, below); `browser_login` refuses to
+  run while a
   trace, video or session log is recorded. Files written before the server knew a value (by an
   older version, or before the site was added to the vault) are cleaned with
   `turno browser scrub <identity>`, which replaces the values in the identity's state folder and

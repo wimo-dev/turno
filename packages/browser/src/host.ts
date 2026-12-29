@@ -383,6 +383,8 @@ export interface Host {
   factory: ServerBackendFactory;
   /** Hides vault values in a text this server is about to send. */
   redact(text: string): string;
+  /** Releases the host's stderr redactor after the server finishes closing. */
+  close?(): void;
   /** The live view server, when the live view is on for the identity served. */
   live?: LiveServer;
   /** True while the identity's pace holds a request for the agent, until its slot at most (`pace-gate.ts`). */
@@ -6079,7 +6081,7 @@ export function createHost(options: HostOptions): Host {
     : undefined;
   void vaultRedaction?.refresh();
   // What the server says on stderr (server.log for a background server) leaves through it too.
-  if (options.identity) redactStream(process.stderr, redactor);
+  const stopRedacting = options.identity ? redactStream(process.stderr, redactor) : undefined;
   const guard = new VaultGuard();
   const agentCode = new AgentCode();
   // A page the guard holds is one a value went into: a route with a body of its own stays off its site.
@@ -6136,6 +6138,7 @@ export function createHost(options: HostOptions): Host {
     config,
     ...(live ? { live } : {}),
     redact: (text) => redactor.text(text),
+    ...(stopRedacting ? { close: stopRedacting } : {}),
     ...(pace ? { holding: () => pace.holding() } : {}),
     listTools: (client) => (client?.sampling === false ? withoutSampling : schemas).map(toMcpTool),
     factory: {
@@ -6364,7 +6367,12 @@ function createServer(host: Host, shared?: SharedBackend): Server {
   server.onclose = () => {
     previous?.();
     if (shared) shared.servers.delete(server);
-    else void own?.then((b) => b.dispose()).catch(() => {});
+    else {
+      void Promise.resolve(own)
+        .then((b) => b?.dispose())
+        .catch(() => {})
+        .finally(() => host.close?.());
+    }
   };
   return server;
 }

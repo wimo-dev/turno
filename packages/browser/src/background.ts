@@ -549,6 +549,7 @@ export async function serveBackground(host: Host, options: BackgroundOptions): P
       await host.live?.close().catch((error) => log(String(error)));
       removeFiles();
       process.off("exit", removeFiles);
+      host.close?.();
       resolveClosed();
       (options.onClosed ?? (() => process.exit(0)))(reason);
     })();
