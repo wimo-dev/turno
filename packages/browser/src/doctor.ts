@@ -875,6 +875,13 @@ function identityChecks(
     const proxy = proxyInUse(settings, effective, env);
     for (const { text, set } of exitFindings(id, settings, effective, proxy?.server, env))
       add({ level: "warn", text, ...(set ? { fix: `turno identity set browser:${id} ${set}` } : {}) });
+    // The opt-ins that decide where a launch goes and how it looks, listed as show lists them.
+    if (settings?.egress)
+      add({
+        level: "info",
+        text: `egress ${settings.egress.rotation} over ${settings.egress.rows.join(", ")}: the exit changes on each new start, including the do calls an agent makes`,
+      });
+    if (settings?.shape) add({ level: "info", text: `shape ${settings.shape.profile}: read at every start` });
     const decided = defaultLines(effective, "auto", SAID_APART);
     if (decided.length)
       add({

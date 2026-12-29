@@ -1,6 +1,4 @@
 import { classifyPage } from "./challenge.js";
-import { readExits } from "./exits.js";
-import { readIdentitySettings } from "./settings.js";
 import { readLaunchRecord } from "./shapes.js";
 import type { TurnoTool } from "./tools.js";
 import { type ToolSchema, upstream } from "./upstream.js";
@@ -44,7 +42,7 @@ function probeSchema(): ToolSchema {
     description: [
       "Load one page in the session's browser and report what the site answers to this identity's shape and exit, typing nothing: the HTTP status, the WAF headers (server, CDN, ray or incident id), and a verdict, form, captcha, block, unavailable or unknown, read from the page.",
       "Use it to find out whether a site refuses the network or the browser before anyone signs in; browser_shape says which shape and exit the launch used.",
-      "The URL goes through the identity's policy like a navigation, and a redirect to another origin the policy does not allow is stopped.",
+      "The URL goes through the identity's policy like a navigation, its requests leave through the identity's current exit, and the page is not redirected to another origin.",
     ].join(" "),
     inputSchema: z.object({
       url: z.string().describe("The page to load"),
@@ -85,19 +83,20 @@ export function probeTool(): TurnoTool {
       const context = ctx.browserContext;
       if (!context) return fail("browser_probe needs the browser: the host opens it for this tool");
       const origin = new URL(url).origin;
-      // The policy already refused a host it does not allow (`policy.ts`); a redirect leaves only
-      // within that host, so the probe never ends on an origin the call did not ask for.
+      // The policy already refused a host it does not allow (`policy.ts`); a redirect of the page
+      // leaves only within that origin, so the probe never ends on one the call did not ask for. A
+      // child frame may come from another origin: a captcha lives there, and it is read, not typed.
       const sameOriginRule = (
         route: {
-          request(): { isNavigationRequest(): boolean; url(): string };
+          request(): { isNavigationRequest(): boolean; url(): string; frame(): { parentFrame(): unknown } };
           abort(): Promise<void>;
-          continue(): Promise<void>;
+          fallback(): Promise<void>;
         },
         limit: string,
       ) => {
-        if (!route.request().isNavigationRequest()) return route.continue();
-        const to = new URL(route.request().url());
-        if (to.origin === limit) return route.continue();
+        const request = route.request();
+        if (!request.isNavigationRequest() || request.frame().parentFrame() !== null) return route.fallback();
+        if (new URL(request.url()).origin === limit) return route.fallback();
         return route.abort();
       };
       const page = await context.newPage();
@@ -161,30 +160,23 @@ export function shapeTool(): TurnoTool {
       const vault = ctx.vault;
       if (!vault) return fail("browser_shape needs a browser identity: this server runs without --identity");
       const { id, env } = vault.identity;
-      // What the last launch recorded, never a fresh read of files a person may have edited since.
+      // What the last launch recorded and nothing else: the files it read may change after it, so a
+      // fresh read here would mix an old launch with new files.
       const recorded = readLaunchRecord(id, env);
-      const settings = readIdentitySettings(id, env);
-      let egress: Record<string, unknown> | undefined;
-      if (settings?.egress) {
-        const catalog = readExits(env);
-        egress = {
-          rotation: settings.egress.rotation,
-          rows: settings.egress.rows.map((row) => ({
-            name: row,
-            declared: row in catalog.exits,
-            kind: catalog.exits[row]?.kind,
-            enabled: catalog.exits[row]?.enabled !== false,
-          })),
-          used: recorded?.exit ?? null,
+      if (!recorded)
+        return {
+          content: [
+            {
+              type: "text",
+              text: `### Result\n${JSON.stringify({ recorded: false, note: "no launch has been recorded for this identity yet" })}`,
+            },
+          ],
         };
-      }
       const output = {
-        engine: ctx.engine ?? recorded?.engine ?? "chrome",
-        profile: settings?.shape?.profile,
-        launch: recorded
-          ? { at: recorded.at, userAgent: recorded.shape?.userAgent, window: recorded.shape?.window }
-          : null,
-        egress,
+        recorded: true,
+        engine: recorded.engine,
+        launch: { at: recorded.at, shape: recorded.shape ?? null },
+        egress: recorded.egress ?? null,
       };
       return { content: [{ type: "text", text: `### Result\n${JSON.stringify(output)}` }] };
     },

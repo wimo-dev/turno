@@ -10,6 +10,7 @@ import {
   group,
   jsonOutput,
   parseFlags,
+  stdinIsTty,
   str,
   style,
 } from "turno-core/cli";
@@ -73,7 +74,8 @@ async function add(args: string[], io: Io): Promise<number> {
         .filter(Boolean) as ExitRole[])
     : undefined;
   const wantsPassword = bool(p, "password-stdin");
-  if (wantsPassword && io.isTty) return fail(EXAMPLE_STDIN);
+  // The password comes in on stdin: check stdin, not stdout, as the other commands do.
+  if (wantsPassword && stdinIsTty()) return fail(EXAMPLE_STDIN);
   const record: ExitRecord = {
     server,
     ...(str(p, "username") === undefined ? {} : { username: str(p, "username") }),
@@ -97,19 +99,21 @@ async function add(args: string[], io: Io): Promise<number> {
     return fail((err as Error).message);
   }
   const store = secretStore(io.env);
-  if (wantsPassword) {
-    const value = await readStdin();
-    if (!value) return fail("--password-stdin read nothing");
-    if (!store) return fail("this machine has no secret store (macOS Keychain or libsecret) to keep the password in");
-    await store.set(itemOf(id), value);
-  } else if (previous?.password?.startsWith("keychain:")) {
-    // A re-add without a password no longer uses the old one: the item goes with the reference.
-    await store?.remove(previous.password.slice("keychain:".length));
-  }
+  if (wantsPassword && !store)
+    return fail("this machine has no secret store (macOS Keychain or libsecret) to keep the password in");
+  const value = wantsPassword ? await readStdin() : undefined;
+  if (wantsPassword && !value) return fail("--password-stdin read nothing");
+  // The catalog is written first and the secret after it, so a failed write leaves the old item in
+  // place and an item is never orphaned behind a record that was not saved.
   try {
     writeExit(id, record, io.env);
   } catch (err) {
     return fail((err as Error).message);
+  }
+  if (wantsPassword && value) await store?.set(itemOf(id), value);
+  else if (previous?.password?.startsWith("keychain:")) {
+    // A re-add without a password no longer uses the old one: the item goes with the reference.
+    await store?.remove(previous.password.slice("keychain:".length));
   }
   if (bool(p, "json")) {
     emit(io, p, EXITS_JSON, { version: 1, exits: { [id]: publicExit(record) } });

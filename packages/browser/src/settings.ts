@@ -136,20 +136,28 @@ import { parseDuration, parseSize } from "./units.js";
  * only when it uses one of them, so an older turno-browser keeps reading every other file and
  * refuses one it would misread with "update turno-browser".
  */
-/** What this build writes and reads by default: 22 when an exit or a shape is used, 20 for the rest. */
-export const IDENTITY_FORMAT_VERSION = 22;
-/** The newest format this build reads fully: 21 is the experimental CDP keys, 22 the exits and shapes. */
-const READ_FORMAT_VERSION = 22;
+/**
+ * What this build writes and reads by default: 20 for the rest, 21 once the file uses one of
+ * format 21's keys (the experimental CDP keys under their flag, and the exits and shape profile).
+ */
+export const IDENTITY_FORMAT_VERSION = 21;
+/** The newest format this build reads: 21, the experimental CDP keys and the exits and shape profile. */
+const READ_FORMAT_VERSION = 21;
 
-/** What this build writes by default: the CDP keys under their flag, and the exits and shape profile. */
+/** What this build writes by default: 21 under the CDP flag, and 20 for the rest. */
 export function identityFormatVersion(env: NodeJS.ProcessEnv): number {
   return cdpEnabled(env) ? IDENTITY_FORMAT_VERSION : 20;
 }
 
-/** The newest format this build reads: 22 when the file uses an exit or a shape, else `identityFormatVersion`. */
+/** The newest format this build reads: 21 when the file uses an exit or a shape, else `identityFormatVersion`. */
 function readFormatVersion(v: Record<string, unknown>, env: NodeJS.ProcessEnv): number {
-  return FORMAT_22_KEYS.some((k) => v[k] !== undefined) ? READ_FORMAT_VERSION : identityFormatVersion(env);
+  return FORMAT_21_EXITS_KEYS.some((k) => v[k] !== undefined) ? READ_FORMAT_VERSION : identityFormatVersion(env);
 }
+
+/** A 21 file without the CDP flag stays readable: this build writes 21 with the exits and shapes,
+ *  and the `cdp` keys, the only others format 21 adds, are refused by key below. */
+const legacy21 = (v: Record<string, unknown>, env: NodeJS.ProcessEnv): boolean =>
+  v.version === 21 && !cdpEnabled(env) && !FORMAT_21_EXITS_KEYS.some((k) => v[k] !== undefined);
 
 /** The keys format 2 added. */
 const FORMAT_2_KEYS = ["tabs", "backgroundThrottling", "settle", "block", "cache"] as const;
@@ -229,8 +237,8 @@ const FORMAT_19_KEYS = ["presence", "color"] as const;
 /** The keys format 20 added: the window color (`window-color.ts`). */
 const FORMAT_20_KEYS = ["windowColor"] as const;
 const FORMAT_21_KEYS = ["cdp"] as const;
-/** The keys format 22 added: named exits with a rotation (`exits.ts`) and a shape profile (`shapes.ts`). */
-const FORMAT_22_KEYS = ["egress", "shape"] as const;
+/** The other keys of format 21: named exits with a rotation (`exits.ts`) and a shape profile (`shapes.ts`). */
+const FORMAT_21_EXITS_KEYS = ["egress", "shape"] as const;
 
 /** The values of `componentUpdates` (`network.ts`). */
 const COMPONENT_UPDATE_MODES = ["proxy", "off"] as const;
@@ -361,9 +369,9 @@ export interface IdentitySettings {
    * `"auto"` (the default): coherent in a headless Chrome; `false`: never.
    */
   userAgent?: UserAgentMode | "auto" | false;
-  /** Format 22: the named exits this identity may leave through, and how they rotate (`exits.ts`). */
+  /** Format 21: the named exits this identity may leave through, and how they rotate (`exits.ts`). */
   egress?: EgressSettings;
-  /** Format 22: a browser shape profile read at every launch (`shapes.ts`). Only the person sets it. */
+  /** Format 21: a browser shape profile read at every launch (`shapes.ts`). Only the person sets it. */
   shape?: ShapeSettings;
   /** A proxy for the identity's traffic; credentials only as `keychain:` references. `false`: none, not even the system's. */
   proxy?: ProxySettings | false;
@@ -446,7 +454,10 @@ export type SettingsPatch = {
     | (typeof FORMAT_19_KEYS)[number]
     | (typeof FORMAT_20_KEYS)[number]
     | (typeof FORMAT_21_KEYS)[number]
-    | (typeof FORMAT_22_KEYS)[number]]?: IdentitySettings[K] | null;
+    | (typeof FORMAT_21_EXITS_KEYS)[number]]?: IdentitySettings[K] | null;
+} & {
+  /** Internal: the engine clash is reported for a launch (`patchProblems`), not for every write. */
+  launchCheck?: boolean;
 };
 
 const KEYS = new Set([
@@ -476,7 +487,7 @@ const KEYS = new Set([
   ...FORMAT_19_KEYS,
   ...FORMAT_20_KEYS,
   ...FORMAT_21_KEYS,
-  ...FORMAT_22_KEYS,
+  ...FORMAT_21_EXITS_KEYS,
   "created",
   "updated",
 ]);
@@ -601,8 +612,18 @@ function browserProblems(v: Record<string, unknown>, out: string[], enabling: Se
   networkProblems(v, out);
   egressProblems(v.egress, out);
   shapeProblems(v.shape, out);
-  const networkClash = networkEngineClash(engineOf(v), v);
+  // The clash is checked on every write, as before, except for the two keys this change adds: they
+  // are marked on a patch that touches them and checked at launch, since an identity is built key by
+  // key (`engine: camoufox` first, `shape` next) and every intermediate step must stay writable.
+  const added = (["egress", "shape"] as const).filter((k) => enabling[k] !== undefined);
+  const clashSettings = { ...v };
+  for (const k of added) delete clashSettings[k];
+  const networkClash = networkEngineClash(engineOf(v), clashSettings);
   if (networkClash) out.push(networkClash);
+  else if (enabling.launchCheck === true) {
+    const launchClash = networkEngineClash(engineOf(v), v);
+    if (launchClash) out.push(launchClash);
+  }
   if (v.typeCodes !== undefined && typeof v.typeCodes !== "boolean") out.push("typeCodes must be true or false");
   if (v.consent !== undefined && v.consent !== "full") out.push('consent must be "full" (--consent off removes it)');
   if (v.windowColor !== undefined && v.windowColor !== true)
@@ -833,9 +854,10 @@ function problemsOf(raw: unknown, enabling: SettingsPatch, env: NodeJS.ProcessEn
   const out: string[] = [];
   if (v.version !== undefined && (typeof v.version !== "number" || !Number.isInteger(v.version) || v.version < 1))
     out.push("version must be a positive integer");
-  // A newer file stops here: 20 without the CDP flag, 21 with it, and 22 when this build wrote an
-  // exit rotation or a shape profile (the only keys of format 22).
-  else if (typeof v.version === "number" && v.version > readFormatVersion(v, env)) {
+  // A newer file stops here: 20 without the CDP flag and 21 with it; a file that carries an exit
+  // rotation or a shape profile (the other keys of format 21) is read as 21 whatever the flag. A 21
+  // file without either is read and its `cdp` keys are refused one by one (see `legacy21`).
+  else if (typeof v.version === "number" && !legacy21(v, env) && v.version > readFormatVersion(v, env)) {
     return [
       `is format ${v.version}, from a newer turno-browser (this one reads up to ${
         v.version > 21 ? READ_FORMAT_VERSION : identityFormatVersion(env)
@@ -966,7 +988,8 @@ export function patchProblems(
   patch: SettingsPatch,
   env: NodeJS.ProcessEnv = process.env,
 ): string[] {
-  return problemsOf(patched(current, patch, new Date(), env, true), patch, env);
+  const next = patched(current, patch, new Date(), env, true);
+  return problemsOf(next, { ...patch, launchCheck: true }, env);
 }
 
 /** `current` with `patch` applied, in the format version its keys need, and canonical tags. */
@@ -980,7 +1003,7 @@ function patched(
   const stamp = now.toISOString();
   const next: Record<string, unknown> = { ...current, created: current?.created ?? stamp, updated: stamp };
   for (const [key, value] of Object.entries(patch)) {
-    if (value === undefined) continue;
+    if (value === undefined || key === "launchCheck") continue;
     if (value === null) delete next[key];
     else next[key] = value;
   }
@@ -1012,21 +1035,19 @@ function patched(
     next.version = 18;
   if (FORMAT_19_KEYS.some((k) => next[k] !== undefined)) next.version = 19;
   if (FORMAT_20_KEYS.some((k) => next[k] !== undefined)) next.version = 20;
-  // A patch that sets (or clears) an exit rotation or a shape profile writes 22.
-  // The CDP keys write 21 only under their flag, and never pull a file that is already newer back.
-  if (FORMAT_22_KEYS.some((k) => next[k] !== undefined)) next.version = 22;
-  else if (
-    cdpEnabled(env) &&
-    (next.version as number) < 22 &&
-    (next.cdp !== undefined || (Array.isArray(disabled) && disabled.includes("cdp")))
-  )
-    next.version = 21;
+  // A patch that sets (or clears) an exit rotation or a shape profile writes 21, and so do the CDP
+  // keys under their flag; neither pulls a file that is already newer back.
+  const format21 =
+    FORMAT_21_EXITS_KEYS.some((k) => next[k] !== undefined) ||
+    (cdpEnabled(env) && (next.cdp !== undefined || (Array.isArray(disabled) && disabled.includes("cdp"))));
+  if ((next.version as number) < 21 && format21) next.version = 21;
   // Only the keys still in the file count: removing one goes back to what the rest need.
   if (typeof next.locale === "string") next.locale = canonicalLocale(next.locale) ?? next.locale;
   if (Array.isArray(next.languages)) next.languages = (next.languages as string[]).map((l) => canonicalLocale(l) ?? l);
   if (typeof next.region === "string" && /^[a-z]{2}$/i.test(next.region)) next.region = next.region.toUpperCase();
   // A newer group's key raises a lower format to its own, whatever order the groups were set in.
-  if (versions && (next.version as number) < 22 && FORMAT_22_KEYS.some((k) => next[k] !== undefined)) next.version = 22;
+  if (versions && (next.version as number) < 21 && FORMAT_21_EXITS_KEYS.some((k) => next[k] !== undefined))
+    next.version = 21;
   return next;
 }
 

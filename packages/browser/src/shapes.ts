@@ -20,7 +20,7 @@ import { browserPaths } from "turno-core/paths";
  *       "locale": "es-MX",
  *       "humanize": "full" }         // "off" | "full" | "auto"
  *
- * `shape` in `identity.json` (format 22):
+ * `shape` in `identity.json` (format 21):
  *
  *     "shape": { "profile": "bench/headless-clock.json" }
  *
@@ -169,13 +169,12 @@ export function describeShape(settled: {
 
 /**
  * The Chrome switches a shape profile may not set. An exit comes from `egress`/`proxy` only, the
- * profile directory is the launch's, section 7's site isolation stays on, extensions have their
- * own key and a user agent goes through `userAgent`. Names match case-insensitively, in the
- * `--switch=value` and the `--switch value` forms; a `--disable-features` that names a
- * site-isolation feature is refused too. Every other switch is allowed, with a launch note.
+ * profile directory is the launch's, site isolation stays on, extensions have their own key and a
+ * user agent goes through `userAgent`. Names match whatever prefix the switch was typed with (`--`,
+ * `-`, `/` on Windows) and ignore case and surrounding spaces, which is how Chromium reads argv
+ * entries. Every other switch is allowed, with a launch note.
  */
 const FORBIDDEN_ARGS: readonly string[] = [
-  // The network route.
   "--proxy-server",
   "--proxy-bypass-list",
   "--proxy-pac-url",
@@ -183,29 +182,30 @@ const FORBIDDEN_ARGS: readonly string[] = [
   "--winhttp-proxy-resolver",
   "--no-proxy-server",
   "--host-resolver-rules",
+  "--host-rules",
   "--ignore-certificate-errors",
   "--ignore-certificate-errors-spki-list",
-  // Section 7: the browser's own separation between sites.
   "--disable-site-isolation-trials",
   "--disable-web-security",
   "--no-sandbox",
+  "--no-zygote",
+  "--disable-setuid-sandbox",
+  "--disable-gpu-sandbox",
   "--remote-debugging-port",
   "--remote-debugging-pipe",
   "--remote-allow-origins",
-  // Extensions, which load through identity.json's `extensions`.
   "--load-extension",
   "--disable-extensions-except",
-  // A user agent goes through `userAgent`, so it is validated with the rest of the shape.
   "--user-agent",
-  // The profile folder is the launch's.
   "--user-data-dir",
 ];
-/** The features a `--disable-features` may not turn off: site isolation, by any of its names. */
-const FORBIDDEN_FEATURES = ["isolateorigins", "site-per-process", "isolate-origins"];
+/** The features a `--disable-features` may not turn off: site isolation, under any of its names. */
+const FORBIDDEN_FEATURES = ["isolateorigins", "isolate-origins", "siteperprocess"];
 
-/** The name of a Chrome switch: `--name=value` or `--name value` both give `--name`, lowercased. */
+/** The name of a Chrome switch, as Chromium reads it: no leading spaces, any prefix, lowercased. */
 function switchName(arg: string): string {
-  return arg.split(/[=\s]/, 1)[0]!.toLowerCase();
+  const first = arg.trim().split(/[=\s]/, 1)[0] ?? "";
+  return `--${first.replace(/^[-/]+/, "").toLowerCase()}`;
 }
 
 /** Why a switch is refused, or undefined when it is allowed. */
@@ -215,7 +215,8 @@ export function switchRefusal(arg: string): string | undefined {
   if (name === "--dns-over-https-templates" || name.startsWith("--dns-over-https")) return name;
   if (name === "--disable-features") {
     const value = arg.slice(arg.indexOf("=") + 1).toLowerCase();
-    const hit = FORBIDDEN_FEATURES.find((f) => value.split(",").some((v) => v.trim() === f));
+    // A feature may be named with a trial suffix (`IsolateOrigins<Foo:Trial`): take its head.
+    const hit = FORBIDDEN_FEATURES.find((f) => value.split(",").some((v) => v.trim().split(/[<:]/, 1)[0] === f));
     if (hit) return `${name} ${hit}`;
   }
   return undefined;
@@ -285,6 +286,8 @@ export interface LaunchRecord {
   shape?: LaunchedShape;
   /** The named exit the rotation chose, when one did. */
   exit?: string;
+  /** The rotation in force at this launch and its rows, as identity.json had them then. */
+  egress?: { rotation: string; rows: string[]; used?: string };
 }
 
 /** Where the launch record lives: the identity's state folder, beside its other runtime files. */

@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { describeShape, applyShape, switchRefusal, writeLaunchRecord, readLaunchRecord } from "../src/shapes.js";
 import { networkEngineClash } from "../src/network.js";
 import { effectiveSettings, proxyInUse } from "../src/effective.js";
-import { writeExit } from "../src/exits.js";
+import { chooseExit, exitRecordProblems, readExits, writeExit } from "../src/exits.js";
+import { exitsCommand } from "../src/cli/exits.js";
+import { ctx, fakeIo } from "./cli/helpers.js";
 import { sandbox } from "./helpers/sandbox.js";
 
 describe("r258: engines", () => {
@@ -88,5 +90,65 @@ describe("r258: launch record and show", () => {
     expect(before).not.toHaveProperty("egress.lastUsed");
     expect(before).not.toHaveProperty("server");
     box.cleanup();
+  });
+});
+
+describe("review B2: the launch record is what browser_shape reports", () => {
+  it("carries the rotation and rows the launch ran with, so a later edit does not rewrite it", () => {
+    const box = sandbox();
+    const record = {
+      at: "2026-12-29T00:00:00.000Z",
+      engine: "chrome",
+      exit: "office",
+      egress: { rotation: "round-robin", rows: ["office", "peer"], used: "office" },
+      shape: describeShape({ userAgent: "coherent", engine: "chrome", headless: true }),
+    };
+    writeLaunchRecord("work", record, box.env);
+    // The files change after the launch; the record still says what the launch did.
+    writeExit("office", { server: "http://192.0.2.10:8080" }, box.env);
+    expect(readLaunchRecord("work", box.env)?.egress).toEqual(record.egress);
+    box.cleanup();
+  });
+});
+
+describe("review B4/B5: secrets cannot slip in", () => {
+  it("refuses a server with userinfo even when the URL does not parse (a bad port)", () => {
+    for (const server of ["http://u:p@h:99999", "http://u:p@h:80x", "socks5://u:p@192.0.2.10:1080"])
+      expect(exitRecordProblems("office", { server }).join(" ")).toMatch(/user name or password in the URL/);
+  });
+
+  it("keeps a password out of exits ls and the no-usable-exit error", async () => {
+    const box = sandbox();
+    box.write(
+      ".local/share/turno/browser/exits.json",
+      JSON.stringify({
+        version: 1,
+        exits: { office: { server: "http://192.0.2.10:8080", username: "me", password: "keychain:turno-exit-office" } },
+      }),
+    );
+    const io = fakeIo(box.env);
+    await exitsCommand(ctx(undefined as never)).run(["ls", "--json"], io);
+    const printed = io.lines.join("\n");
+    expect(printed).not.toContain("keychain:");
+    expect(printed).not.toContain("turno-exit-office");
+    expect(() => chooseExit("work", { rotation: "single", rows: ["absent"] }, readExits(box.env), box.env)).toThrow(
+      /no usable exit for "work"/,
+    );
+    box.cleanup();
+  });
+});
+
+describe("review B3: switch spellings", () => {
+  it("refuses the single-dash, leading-space, slash, site-per-process and host-rules forms", () => {
+    for (const bad of [
+      "-proxy-server=http://x",
+      " --proxy-server=x",
+      "/proxy-server=x",
+      "--disable-features=SitePerProcess",
+      "--disable-features=IsolateOrigins<Foo:Trial",
+      "--host-rules=MAP x y",
+      "--no-zygote",
+    ])
+      expect(switchRefusal(bad), bad).toBeDefined();
   });
 });

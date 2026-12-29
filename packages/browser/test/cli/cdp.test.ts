@@ -63,7 +63,8 @@ it("reads the CDP format and policy only when enabled", () => {
     const settings = readIdentitySettings("work", sb.env);
     const path = identitySettingsPath("work", sb.env);
     writeFileSync(path, JSON.stringify({ ...settings, version: 21 }));
-    expect(() => readIdentitySettings("work", sb.env)).toThrow(/is format 21.*reads up to 20/);
+    // A 21 file is read without the flag; the cdp key is refused by key when it carries one.
+    expect(readIdentitySettings("work", sb.env)?.version).toBe(21);
     expect(readIdentitySettings("work", enabled)?.version).toBe(21);
 
     const policy = { disabled: ["cdp" as const] };

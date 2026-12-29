@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import {
   type EgressSettings,
   type ExitRecord,
-  ExitError,
   chooseExit,
   egressProblems,
   exitsPath,
@@ -105,18 +104,13 @@ describe("egress rotation", () => {
     box.cleanup();
   });
 
-  it("honors TURNO_BROWSER_EGRESS_FORCE only for a row the identity lists", () => {
-    const { env, box } = withCatalog({
-      office: office as ExitRecord,
-      peer: peer as ExitRecord,
-      home: home as ExitRecord,
-    });
-    expect(chooseExit("work", roundRobin, readExits(env), { ...env, TURNO_BROWSER_EGRESS_FORCE: "peer" }, 1).row).toBe(
-      "peer",
-    );
-    expect(() =>
-      chooseExit("work", roundRobin, readExits(env), { ...env, TURNO_BROWSER_EGRESS_FORCE: "home" }, 1),
-    ).toThrow(ExitError);
+  it("cannot be steered by an agent's environment: no variable picks the row", () => {
+    const { env, box } = withCatalog({ office, peer, home } as Record<string, ExitRecord>);
+    // Round-robin over two rows: the order is the file's, and an env var a process sets changes nothing.
+    const steered = { ...env, TURNO_BROWSER_EGRESS_FORCE: "home" } as NodeJS.ProcessEnv;
+    const first = chooseExit("work", roundRobin, readExits(env), steered, 1).row;
+    const second = chooseExit("work", roundRobin, readExits(env), steered, 2).row;
+    expect([first, second]).toEqual(["office", "peer"]);
     box.cleanup();
   });
 

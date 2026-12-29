@@ -145,7 +145,17 @@ export function networkEngineClash(
   if (engine === "lightpanda")
     return `${asked.join(" and ")} ${asked.length > 1 ? "do" : "does"} not go with engine "lightpanda": read mode presents Lightpanda's own user agent and was not checked with a proxy. Use engine "chrome"`;
   if (engine === "camoufox" && userAgent)
-    return 'userAgent does not go with engine "camoufox": Camoufox is Firefox, which sends no client hints, and it presents its own values. Drop userAgent, and shape with it (proxy and egress work with Camoufox)';
+    return 'userAgent does not go with engine "camoufox": Camoufox is Firefox, which sends no client hints, and it presents its own values. Drop userAgent (proxy and egress work with Camoufox)';
+  // The shape is how the chrome engine presents the browser; Camoufox and WebKit run their own and
+  // ignore it, so asking for one there is refused rather than silently dropped.
+  if ((engine === "camoufox" || engine === "webkit") && settings.shape !== undefined)
+    return `shape does not go with engine "${engine}": it presents its own browser, and the profile is read by the chrome engine only. Drop shape, or use engine "chrome"`;
+  // WebKit presents its own browser and takes no proxy: an exit or a proxy would be dropped there.
+  if (
+    engine === "webkit" &&
+    (settings.egress !== undefined || (settings.proxy !== undefined && settings.proxy !== false))
+  )
+    return 'an exit (egress) or a proxy does not go with engine "webkit": WebKit takes neither, and would go out directly. Drop it, or use engine "chrome"';
   return undefined;
 }
 

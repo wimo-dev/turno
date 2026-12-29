@@ -30,13 +30,13 @@ import { type ProxySettings, resolveProxy, type ResolvedProxy } from "./network.
  *       }
  *     }
  *
- * `egress` in `identity.json` (format 22) names the exits and how to rotate:
+ * `egress` in `identity.json` (format 21) names the exits and how to rotate:
  *
  *     "egress": { "rotation": "round-robin", "rows": ["office", "peer-dc-1"],
  *                 "stickyTtl": "30m", "roles": ["login"] }
  *
- * Never a fallback: a rotation with no usable exit fails loud. `TURNO_BROWSER_EGRESS_FORCE=<row>`
- * picks one exit for the next launches, for running the same scenario again.
+ * Never a fallback: a rotation with no usable exit fails loud. Which row a launch takes is decided
+ * by the identity's rotation alone, from its state file: nothing in an agent's environment picks it.
  */
 
 const EXITS_FILE = "exits.json";
@@ -112,7 +112,7 @@ export interface ExitCatalog {
   exits: Record<string, ExitRecord>;
 }
 
-export class ExitError extends Error {
+class ExitError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "ExitError";
@@ -121,14 +121,20 @@ export class ExitError extends Error {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** The user name or password a proxy URL carries (`scheme://user:pass@host`), which an exit never keeps. */
-function userinfoOf(server: string): string | undefined {
+/** Why a server URL is refused for carrying credentials, or undefined. Fails closed: a URL this
+ *  build cannot parse is refused too, so a password never slips into `exits.json` through it. */
+function userinfoProblem(server: string): string | undefined {
+  // The authority is what sits between "://" and the first "/", "?" or "#": any "@" in it is a
+  // user name or a password, whether or not the URL parses.
+  const authority = server.replace(/^[a-z0-9+.-]+:\/\//i, "").split(/[/?#]/, 1)[0]!;
+  if (authority.includes("@"))
+    return "server carries a user name or password in the URL: give them with --username and --password-stdin";
   try {
-    const url = new URL(server);
-    return url.username || url.password ? "userinfo" : undefined;
+    new URL(server);
   } catch {
-    return undefined;
+    return "server is not a URL this build can read: give a host and a port, like http://proxy.example.com:8080";
   }
+  return undefined;
 }
 
 /** Where the shared catalog lives: `<data>/browser/exits.json`, beside the identities. */
@@ -185,8 +191,10 @@ export function exitRecordProblems(id: string, v: unknown): string[] {
   for (const k of Object.keys(v)) if (!EXIT_KEYS.has(k)) out.push(`unknown key "${k}"`);
   if (typeof v.server !== "string" || !/^(https?|socks[45]?):\/\/[^/\s]+/.test(v.server))
     out.push('server must be a URL like "http://proxy.example.com:8080"');
-  else if (userinfoOf(v.server) !== undefined)
-    out.push("server carries a user name or password in the URL: give them with --username and --password-stdin");
+  else {
+    const problem = userinfoProblem(v.server);
+    if (problem) out.push(problem);
+  }
   if (v.password !== undefined && (typeof v.password !== "string" || !v.password.startsWith(KEYCHAIN)))
     out.push("password must be a keychain:<item> reference, never a value");
   if (v.username === undefined && v.password !== undefined) out.push("a password needs a username");
@@ -263,10 +271,7 @@ export function chooseExit(
   now: number = Date.now(),
   advance: boolean = true,
 ): { row: string; record: ExitRecord } {
-  const forced = env.TURNO_BROWSER_EGRESS_FORCE?.trim();
-  if (forced && !egress.rows.includes(forced))
-    throw new ExitError(`TURNO_BROWSER_EGRESS_FORCE names "${forced}", which is not in this identity's egress.rows`);
-  const rows = forced ? [forced] : egress.rows;
+  const rows = egress.rows;
   const role = egress.roles?.[0];
   const usable: { row: string; record: ExitRecord }[] = [];
   const why: string[] = [];

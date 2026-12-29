@@ -45,10 +45,15 @@ describe("identity.json location", () => {
     expect(launchSettings(undefined, [], "Europe/Madrid")).toEqual({ args: [] });
   });
 
-  it("rejects format 21 on an identity that does not select WebKit", () => {
+  it("reads a format 21 file without the CDP flag and refuses its cdp key by key", () => {
     const settings = writeIdentitySettings("work", { engine: "chrome" }, sb.env, T0);
+    // 21 is what this build writes once an exit rotation or a shape profile is set: readable.
     writeFileSync(identitySettingsPath("work", sb.env), JSON.stringify({ ...settings, version: 21 }));
-    expect(() => readIdentitySettings("work", sb.env)).toThrow(/is format 21.*reads up to 20/);
+    expect(readIdentitySettings("work", sb.env)?.version).toBe(21);
+    // The CDP keys are still only known with their flag: refused one by one, not the whole file.
+    writeFileSync(identitySettingsPath("work", sb.env), JSON.stringify({ ...settings, version: 21, cdp: false }));
+    expect(() => readIdentitySettings("work", sb.env)).toThrow(/unknown key "cdp"/);
+    expect(() => readIdentitySettings("work", sb.env)).not.toThrow(/reads up to/);
   });
 
   it("reads and writes WebKit with the existing identity formats", () => {

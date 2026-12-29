@@ -1,6 +1,6 @@
 ---
 title: "Several exits and browser shapes for one identity"
-description: "Measure what a site refuses: its network or its browser, one identity over several named exits and shape profiles."
+description: "Compare how a site answers one identity over several named exits and shape profiles."
 ---
 
 A site that worked yesterday and refuses today usually changed one gate: the network it lets in, the
@@ -34,8 +34,8 @@ turno-browser set work --egress rotation=round-robin --egress row=office --egres
 
 A server serving an agent keeps the exit it launched with for its whole lifetime, so one scenario
 stays on one network. `turno-browser do` and `turno-browser login` are new starts and take the next
-one, which is how a bench walks exits one call at a time. `TURNO_BROWSER_EGRESS_FORCE=<name>` repeats
-one for the next launches.
+one, which is how a bench walks exits one call at a time. No environment variable picks a row: what
+a launch takes comes from the identity's rotation alone.
 
 An exit that is disabled, over its byte budget, or not for the role or kind asked for is skipped and
 named; when none is usable the launch fails with the reason and never goes out directly.
@@ -66,11 +66,12 @@ shape.
 
 ## Measuring
 
-Two read-only tools come with them. `browser_probe` loads one page in a fresh context, typing
+Two read-only tools come with them. `browser_probe` loads one page in the session's browser, typing
 nothing, and reports the status, the WAF headers (server, CDN, ray or incident id) and a verdict:
-`form`, `captcha`, `block`, `unavailable` or `unknown`, from the same challenge detector a failed sync
-is named by. `browser_shape` reports the user agent, engine, window, locale, humanize, the profile in
+`form`, `captcha`, `block`, `unavailable` or `unknown`, from the same challenge detector turno names a challenge with. It uses the identity's current exit and
+shape, obeys its policy (a policy that turns navigation off turns it off too), and writes nothing to
+the vault or the reputation log beyond what a normal navigation writes. `browser_shape` reports the user agent, engine, window, locale, humanize, the profile in
 use and the exits the rotation may use, never a secret.
 
-Together they answer the question the guesses get wrong: does this site refuse the network or the
-browser, and which one fixes it.
+Together they show whether the same identity gets the same answer from a site over each exit and
+each shape.

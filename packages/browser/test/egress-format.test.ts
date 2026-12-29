@@ -3,20 +3,22 @@ import { describe, expect, it } from "vitest";
 import { checkIdentitySettings, identitySettingsPath, writeIdentitySettings } from "../src/settings.js";
 import { AGENT_PROXY } from "../src/cli/identity.js";
 import { exitsCommand } from "../src/cli/exits.js";
+import { set } from "../src/cli/identity.js";
 import { ctx, fakeIo } from "./cli/helpers.js";
 import { fakeSecretStore } from "./helpers/fake-secret-store.js";
+import { addIdentity } from "../src/identities.js";
 import { sandbox } from "./helpers/sandbox.js";
 
 const agent = (env: NodeJS.ProcessEnv) => ({ ...env, CLAUDECODE: "1" });
 
 describe("r258 Q1: the format numbers", () => {
-  it("writes a file that uses egress or shape as format 22", () => {
+  it("writes a file that uses egress or shape as format 21", () => {
     const box = sandbox();
     const s = writeIdentitySettings("work", { egress: { rotation: "round-robin", rows: ["office"] } }, box.env);
-    expect(s.version).toBe(22);
+    expect(s.version).toBe(21);
     // A one-key patch is what `set --shape` writes: no export to complain about a newer format.
     const t = writeIdentitySettings("other", { shape: { profile: "bench.json" } }, box.env);
-    expect(t.version).toBe(22);
+    expect(t.version).toBe(21);
     box.cleanup();
   });
 
@@ -33,7 +35,7 @@ describe("r258 Q1: the format numbers", () => {
     box.cleanup();
   });
 
-  it("refuses a format 21 file without the CDP flag, as 0.29.0 did", () => {
+  it("reads a 21 file without the CDP flag and refuses its cdp key by key", () => {
     const box = sandbox();
     box.write(
       ".local/share/turno/browser/identities/work.json",
@@ -44,7 +46,8 @@ describe("r258 Q1: the format numbers", () => {
         updated: "2026-01-01T00:00:00.000Z",
       }),
     );
-    expect(checkIdentitySettings("work", box.env).problems.join("\n")).toMatch(/is format 21.*reads up to 20/);
+    expect(checkIdentitySettings("work", box.env).problems.join("\n")).toMatch(/unknown key "cdp"/);
+    expect(checkIdentitySettings("work", box.env).problems.join("\n")).not.toMatch(/reads up to/);
     expect(readFileSync(identitySettingsPath("work", box.env), "utf8")).toContain("cdp");
     box.cleanup();
   });
@@ -130,5 +133,47 @@ describe("r258 Q3: the exit's secret item", () => {
     );
     expect(store.services()).not.toContain("turno-exit-office");
     box.cleanup();
+  });
+});
+
+describe("r270: the rotation warns when it is set", () => {
+  it("prints one line saying the exit changes on each new start, agent calls included", async () => {
+    const box = sandbox();
+    box.write(
+      ".local/share/turno/browser/exits.json",
+      JSON.stringify({ version: 1, exits: { office: { server: "http://192.0.2.10:8080" } } }),
+    );
+    addIdentity("work", box.env);
+    const real = await import("../src/api.js").then((m) => m.api);
+    const io = fakeIo(box.env);
+    await set(ctx(real), "work", ["--egress", "rotation=round-robin", "--egress", "row=office"], io);
+    const printed = io.lines.join("\n") + io.errors.join("\n");
+    expect(printed).toMatch(/egress round-robin: this identity's exit changes on each new start/);
+    expect(printed).toMatch(/do calls an agent makes/);
+    box.cleanup();
+  });
+});
+
+describe("review B5: --password-stdin reads stdin, not stdout", () => {
+  it("refuses it only when stdin is a terminal, whatever stdout is", async () => {
+    const box = sandbox();
+    const descriptor = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    // A terminal on stdin is the case that must be refused: nothing waits for EOF there.
+    Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: true });
+    try {
+      const io = fakeIo(box.env) as ReturnType<typeof fakeIo> & { isTty: boolean };
+      // The old check looked at stdout (io.isTty): a piped password with a terminal stdout was refused.
+      io.isTty = false;
+      await expect(
+        exitsCommand(ctx(undefined as never)).run(
+          ["add", "office", "--server", "http://192.0.2.10:8080", "--username", "me", "--password-stdin"],
+          io,
+        ),
+      ).rejects.toThrow(/no-echo: pipe it instead/);
+    } finally {
+      if (descriptor) Object.defineProperty(process.stdin, "isTTY", descriptor);
+      else delete (process.stdin as unknown as { isTTY?: boolean }).isTTY;
+      box.cleanup();
+    }
   });
 });

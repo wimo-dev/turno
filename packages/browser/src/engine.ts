@@ -105,6 +105,10 @@ export interface LaunchedBrowser {
   /** The browser the chrome engine launched (`launchedBrowser`), for the reputation log. */
   browser?: BrowserId | "other";
   cdp?: { pin?: (page: Page) => Promise<void>; restorePermissions(): Promise<void> };
+  /** The humanize level this launch runs with (a shape profile may set it): the host reads it. */
+  humanizeLevel?: string;
+  /** The named exit the rotation chose for this launch (`egress`): the network tools name it. */
+  exit?: string;
 }
 
 export interface LaunchRequest {
@@ -340,6 +344,7 @@ const chromeEngine: Engine = {
     const shapeLocale = shape.locale;
     if (shape.humanize !== undefined && tuning)
       tuning = { ...tuning, humanize: { ...tuning.humanize, level: shape.humanize as typeof tuning.humanize.level } };
+    const humanizeLevel = tuning?.humanize.level;
     // The profile's switches join the server's own, so every list below reads them once.
     if (shape.args.length) {
       const lo = config.browser.launchOptions;
@@ -500,6 +505,15 @@ const chromeEngine: Engine = {
             at: new Date().toISOString(),
             engine: "chrome",
             exit: network?.exit,
+            ...(settings?.egress
+              ? {
+                  egress: {
+                    rotation: settings.egress.rotation,
+                    rows: settings.egress.rows,
+                    ...(network?.exit ? { used: network.exit } : {}),
+                  },
+                }
+              : {}),
             ...(shapeProfile || settings?.shape
               ? {
                   shape: describeShape({
@@ -614,6 +628,8 @@ const chromeEngine: Engine = {
       context,
       ...(pid !== undefined ? { pid } : {}),
       ...(network?.proxy ? { proxy: network.proxy } : {}),
+      ...(network?.exit ? { exit: network.exit } : {}),
+      ...(humanizeLevel ? { humanizeLevel } : {}),
       ...(devtools ? { cdp: devtools } : {}),
       ...(idleTimer ? { idleTimer } : {}),
       isOpen: () => !closing && browser.isConnected(),

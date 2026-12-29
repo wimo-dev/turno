@@ -1118,6 +1118,8 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
         id,
       )}`,
     );
+  // The shape profile is a decision at launch too, and the file it reads changes the next start.
+  if (settings?.shape) io.out(`${indent}${personOnly(`shape: ${settings.shape.profile} (read at every start)`, id)}`);
   for (const problem of exitProblems(id, settings, effective, proxy?.server, io.env)) io.out(s.note("warn", problem));
   for (const problem of problems) io.out(s.note("err", `identity.json ${problem}`));
   if (health?.status === "needs_auth") io.out(s.note("info", `sign in again: ${c.names.browser} login ${id}`));
@@ -1136,7 +1138,7 @@ const SET_FLAGS: FlagSpec = {
   geolocation: { type: "string" },
   // The window color (format 20): only `set` takes it, from the person's own terminal.
   "window-color": { type: "string" },
-  // Exits and the shape (format 22): the person's, from their own terminal (exits.ts, shapes.ts).
+  // Exits and the shape (format 21): the person's, from their own terminal (exits.ts, shapes.ts).
   egress: { type: "string", multiple: true },
   shape: { type: "string" },
   force: { type: "boolean" },
@@ -1513,6 +1515,14 @@ export function optInNotes(c: Ctx, id: string, patch: SettingsPatch): string[] {
   if (patch.engine === "camoufox")
     notes.push(
       `engine camoufox: a Firefox build that reports values other than the computer's own is something sites look for, the Chrome profile's sign-ins do not carry over, and it needs Camoufox and playwright-core (${c.names.browser} doctor). ${own}`,
+    );
+  if (patch.egress !== undefined && patch.egress !== null)
+    notes.push(
+      `egress ${patch.egress.rotation}: this identity's exit changes on each new start, including the ${c.names.browser} do calls an agent makes, so a sign-in or a session in progress may move to another exit. ${own}`,
+    );
+  if (patch.shape !== undefined && patch.shape !== null)
+    notes.push(
+      `shape ${patch.shape.profile}: every start presents the browser shape in that file, and editing it changes the next start. ${own}`,
     );
   return notes;
 }
