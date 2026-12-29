@@ -346,23 +346,6 @@ function extractPrivateNetwork(
   return { rest, ...(enabled ? { blockPrivate: { allowLocal } } : {}) };
 }
 
-function extractFastActions(args: string[]): { fastActions?: "on" | "off"; rest: string[] } {
-  const rest: string[] = [];
-  let fastActions: "on" | "off" | undefined;
-  for (let i = 0; i < args.length; i++) {
-    const given = valueAt(args, i, "--fast-actions");
-    if (!given) {
-      rest.push(args[i]!);
-      continue;
-    }
-    if (given.value !== "on" && given.value !== "off")
-      throw new Error(`--fast-actions must be "on" or "off", not "${given.value}"`);
-    fastActions = given.value;
-    i += given.used - 1;
-  }
-  return fastActions ? { fastActions, rest } : { rest };
-}
-
 /** Removes `--identity <id>` / `--identity=<id>` from args and returns the id. */
 export function extractIdentity(args: string[]): { identity?: string; rest: string[] } {
   const rest: string[] = [];
@@ -418,15 +401,13 @@ export function playwrightFlags(rawArgs: string[]): string[] {
   // Every option turno-browser-mcp takes out before the agent's parser runs (buildArgv, and the
   // driver patches' settings in bin/mcp.ts): one left in makes that parser refuse the arguments.
   const afterLive = extractLive(extractEngine(afterTuning).rest).rest;
-  const afterOwn = ["--nearest", "--change-waits", "--strict-captures", "--capture-cover"].reduce(
+  const afterOwn = ["--nearest", "--change-waits", "--strict-captures", "--capture-cover", "--fast-actions"].reduce(
     (args, flag) => extractOnOff(args, flag).rest,
     afterLive,
   );
   const afterVerification = extractVerifyFlows(afterOwn).rest;
   const afterPermissions = extractProfilePermissions(afterVerification).rest;
   const rest = withoutDriverSettings(extractPrivateNetwork(afterPermissions).rest);
-  const afterNearest = extractNearest(extractLive(extractEngine(afterTuning).rest).rest).rest;
-  const rest = withoutDriverSettings(extractFastActions(afterNearest).rest);
   const turno = [ALLOW_HTTP_IDENTITY, VIRTUAL_DISPLAY, "--background", "--background-idle"];
   const args = rest.filter((a, i) => !turno.includes(a.split("=")[0]!) && rest[i - 1] !== "--background-idle");
   if (!hasAny(args, EXTERNAL_BROWSER) && !hasFlag(args, "--browser")) args.push("--browser", "chrome");
@@ -443,9 +424,8 @@ export function buildArgv(rawArgs: string[], options: BuildOptions = {}): BuiltA
   const { value: changeWaits, rest: afterChangeWaits } = extractOnOff(afterNearest, "--change-waits");
   const { value: strictCaptures, rest: afterStrict } = extractOnOff(afterChangeWaits, "--strict-captures");
   const { value: captureCover, rest: afterCaptureCover } = extractOnOff(afterStrict, "--capture-cover");
-  const { blockPrivate, rest } = extractPrivateNetwork(afterCaptureCover, env);
-  const { nearest, rest: afterNearest } = extractNearest(afterLive);
-  const { fastActions, rest } = extractFastActions(afterNearest);
+  const { blockPrivate, rest: afterPrivateNetwork } = extractPrivateNetwork(afterCaptureCover, env);
+  const { value: fastActions, rest } = extractOnOff(afterPrivateNetwork, "--fast-actions");
   // The live view's control socket and live.json belong to the identity's state folder.
   if (live && identity === undefined) throw new Error("--live and --live-wait apply only with --identity");
   const allowHttp = rest.includes(ALLOW_HTTP_IDENTITY);

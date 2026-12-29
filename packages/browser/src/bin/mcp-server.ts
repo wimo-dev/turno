@@ -1,4 +1,3 @@
-import { fastActionsSetting } from "../fast-actions.js";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { type BuiltArgv, buildArgv, extractProfilePermissions, extractVerifyFlows } from "../argv.js";
@@ -10,6 +9,7 @@ import { engineChoice } from "../engine.js";
 import { lightpandaCookieJar, sweepOrphanLightpandas } from "../engine-lightpanda.js";
 import { runHost } from "../host.js";
 import { COVER_OFF_LINE, captureCoverSetting, strictCapturesSetting } from "../capture-mask.js";
+import { fastActionsSetting } from "../fast-actions.js";
 import { nearestSetting } from "../nearest.js";
 import { changeWaitsSetting } from "../step-wait.js";
 import { VERIFY_FLOWS_ENV } from "../verify-flow.js";

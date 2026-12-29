@@ -1,4 +1,3 @@
-import { fastActionsSetting } from "./fast-actions.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
@@ -149,6 +148,7 @@ import { PaceGate } from "./pace-gate.js";
 import { PaceRoute, paceLines, tagSource, untag } from "./pace-route.js";
 import { FlowRecorder, type PendingStep } from "./recorder.js";
 import type { Flow } from "./flows.js";
+import { fastActionsSetting } from "./fast-actions.js";
 import { type VerificationStep, type VerifyExtraction, verifyFlowsEnabled, verifySavedFlow } from "./verify-flow.js";
 import { DEFAULT_ACTION_TIMEOUT_MS, type Deadline, TargetReads, within } from "./target-read.js";
 import { writesSettled } from "./write-queue.js";
@@ -6539,8 +6539,8 @@ export async function runHost(
     captureCover,
     compact,
     blockPrivate,
+    fastActions,
   } = options;
-  const { identity, tuning, engineFlags, live, nearest, fastActions } = options;
   const serveWith = options.serve;
   const Command = utils.program.constructor;
   const program = new Command().version(`Version ${version}`).name("Playwright MCP");
@@ -6581,6 +6581,7 @@ export async function runHost(
         ...(strictCaptures !== undefined ? { strictCaptures } : {}),
         ...(captureCover !== undefined ? { captureCover } : {}),
         ...(privateNetwork ? { privateNetwork } : {}),
+        ...(fastActions !== undefined ? { fastActions } : {}),
       });
       if (serveWith) await serveWith(host);
       else await serve(host);
@@ -6588,18 +6589,6 @@ export async function runHost(
       privateNetwork?.close();
       throw error;
     }
-    const host = createHost({
-      config,
-      cliOptions: options,
-      ...(identity ? { identity } : {}),
-      ...(tuning ? { tuning } : {}),
-      ...(engineFlags ? { engineFlags } : {}),
-      ...(live ? { live } : {}),
-      ...(nearest !== undefined ? { nearest } : {}),
-      ...(fastActions !== undefined ? { fastActions } : {}),
-    });
-    if (serveWith) await serveWith(host);
-    else await serve(host);
   });
   try {
     await program.parseAsync(args, { from: "user" });
