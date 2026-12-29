@@ -46,5 +46,14 @@
       "got": "Page.captureScreenshot: Unable to capture screenshot",
       "expected": "Screenshot captured"
     }
+  },
+  {
+    "file": "packages/browser/test/agent-cursor-stroke-chrome.test.ts",
+    "name": "the stroke with a real Chrome > on a page that is never idle asks for a slice every 20 ms: at least 7 in a stroke of 320 ms",
+    "sighting": {
+      "jobIds": [162547442577, 162568826653],
+      "got": "1 to 6 slices in 320 ms with the scheduler on",
+      "expected": "At least 7 slices in 320 ms"
+    }
   }
 ]

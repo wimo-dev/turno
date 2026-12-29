@@ -330,4 +330,13 @@ test("route: the CDP pin wait bound runs only where the browser job lands on the
     source,
     new RegExp(`if \\(process\\.env\\.CI_LINUX_RUNNER === "${LABEL}"\\)\\s*expect\\(reports\\[1\\]\\.pinMedianMs\\)`),
   );
+  const stroke = readFileSync(
+    new URL("../packages/browser/test/agent-cursor-stroke-chrome.test.ts", import.meta.url),
+    "utf8",
+  );
+  // The late line drawn in time is asserted only on the devbox runner (#1074).
+  assert.match(
+    stroke,
+    new RegExp(`if \\(process\\.env\\.CI_LINUX_RUNNER === "${LABEL}"\\) expect\\(stroke\\.drawn\\)\\.toBe\\(10\\)`),
+  );
 });
