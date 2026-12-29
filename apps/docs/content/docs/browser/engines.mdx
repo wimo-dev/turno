@@ -94,8 +94,10 @@ driver, in memory, as turno-browser's own programs load it: `turno-browser-mcp` 
 turno-browser-mcp --identity work --role-prefilter on
 ```
 
-A server with a patch on says so when it starts, and `turno-browser doctor` and
-`turno-browser show <id>` list the patches each mcp.toml server turns on. A patch edits only
+A server with a patch on says so when it starts. For servers configured in `mcp.toml`,
+`turno browser doctor` lists the patches they turn on, and `turno browser show <id>` lists them
+for that identity. The standalone `turno-browser doctor` checks the current shell and lists the
+role prefilter when `TURNO_BROWSER_ROLE_PREFILTER=on` is set there. A patch edits only
 turno-browser's own copy of the driver, and only the version it is written for: when the
 installed driver is another version, or the code a patch edits is not there exactly
 once, the patch does not apply, the driver runs as shipped, the server prints one line about it

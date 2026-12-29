@@ -137,10 +137,11 @@ The rules for values are those of `browser_record`:
 
 **Stop** ends the listening and shows the review. You can rename the element of a step that has
 one (the name the flow and the agent see), choose how a typed value is kept, and remove any step.
+For a value you can keep, the three choices sit side by side below the field's name.
 The values you typed are never shown in the panel, only their length, and not even that for a
 value that is never kept.
 
-![The side panel's review of a taught sign-in: the Username field (13 characters typed, asked at each run with that value as default), the Password field marked as never kept, and a click on Login, each with a name to edit and a button to remove it, then Save flow and Discard](/browser-teach-review.png)
+![The side panel's review of a taught sign-in, with three choices for keeping the Username value side by side and Save flow and Discard below the steps.](/browser-teach-review.png)
 
 **Save flow** writes it to `~/.local/share/turno/browser/flows/<id>/<name>.json` and gives the
 browser back to the agent; **Discard** drops it. `turno-browser flows work submit-timesheet` lists
