@@ -40,12 +40,15 @@ test("retry: runs again the jobs main's tip, or a commit a release waits on, got
   assert.deepEqual(decide(setup()), { rerun: ["browser (macos-latest, node 22, 1/3)"] });
   assert.deepEqual(decide(setup({ run_attempt: 2 })), { rerun: ["browser (macos-latest, node 22, 1/3)"] });
   const older = { tip: "b".repeat(40) };
-  assert.deepEqual(decide(setup({}, [cut], { 5: [NO_RUNNER] }, { ...older, releases: [{ status: "in_progress" }] })), {
+  const version = { head_commit: { message: "chore(release): version packages (#42)" } };
+  const releasing = { ...older, releases: [{ status: "in_progress" }] };
+  assert.deepEqual(decide(setup(version, [cut], { 5: [NO_RUNNER] }, releasing)), {
     rerun: ["browser (macos-latest, node 22, 1/3)"],
   });
+  assert.match(decide(setup({}, [cut], { 5: [NO_RUNNER] }, releasing)).skip, /a newer push/);
   // A newer push has its own run, and the release of this commit is over (or there is none).
   assert.match(
-    decide(setup({}, [cut], { 5: [NO_RUNNER] }, { ...older, releases: [{ status: "completed" }] })).skip,
+    decide(setup(version, [cut], { 5: [NO_RUNNER] }, { ...older, releases: [{ status: "completed" }] })).skip,
     /a newer push/,
   );
   assert.match(decide(setup({}, [cut], { 5: [NO_RUNNER] }, older)).skip, /a newer push/);
@@ -60,6 +63,7 @@ test("retry: a nightly or by-hand macOS run on main is run again, even once main
     });
   // Not off main, not at its last attempt, not for another failure.
   assert.ok(decide(setup({ event: "workflow_dispatch", head_branch: "feature" })).skip);
+  assert.match(decide(setup({ event: "workflow_dispatch", display_title: `ci linux for ${sha}` })).skip, /bisect/);
   assert.ok(decide(setup({ event: "schedule", run_attempt: 3 })).skip);
   assert.ok(
     decide(setup({ event: "schedule" }, [cut], { 5: [{ message: "Process completed with exit code 1." }] })).skip,

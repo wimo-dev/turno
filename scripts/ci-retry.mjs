@@ -21,9 +21,11 @@ import { ghApi, MAX_ATTEMPTS, NIGHTLY_EVENTS, runnerCuts } from "./ci-green.mjs"
 
 const WAITING = ["queued", "in_progress", "waiting", "requested", "pending"];
 
-/** Whether the run's commit is main's tip, or a release run of it has not finished. */
+/** Whether the run's commit is main's tip, or a release still waits for its isolated version push. */
 function stillMatters({ repo, run, api }) {
   if (api(`repos/${repo}/git/ref/heads/main`).object?.sha === run.head_sha) return true;
+  // Same title as the Changesets action in release.yml and ci's concurrency group.
+  if (!run.head_commit?.message?.toLowerCase().startsWith("chore(release): version packages")) return false;
   const query = `head_sha=${run.head_sha}&event=push&per_page=20`;
   return api(`repos/${repo}/actions/workflows/release.yml/runs?${query}`).workflow_runs.some((release) =>
     WAITING.includes(release.status),
@@ -35,6 +37,8 @@ export function decide({ repo, run, attempt, api }) {
   const onMain = run.head_branch === "main" && run.head_repository?.full_name === repo;
   if (!onMain || !(run.event === "push" || NIGHTLY_EVENTS.includes(run.event)))
     return { skip: "not a push to main, nor a nightly run on main" };
+  if (run.event === "workflow_dispatch" && run.display_title?.startsWith("ci linux for "))
+    return { skip: "the Linux bisect driver owns dispatch attempts" };
   if (run.run_attempt !== attempt) return { skip: `the run is at attempt ${run.run_attempt} now, not ${attempt}` };
   if (run.status !== "completed" || run.conclusion !== "failure")
     return { skip: `the run is ${run.status}, ${run.conclusion ?? "no conclusion"}` };
@@ -104,8 +108,8 @@ const BOT = "github-actions[bot]";
  * sweep cancelled (`notes(job)`: GitHub's note, on a label job that ran no step, names the bot),
  * once per run (an attempt the bot started is not run again: ci-retry's retry job is the bot too).
  * A pull request run only while it is the newest ci run of its branch (`newest(run)`): a rerun of
- * an older one would cancel the newer one in its concurrency group. A main push run, whose group is
- * its commit's, also while it still matters (`matters(run)`: main's tip, or a release waits on it).
+ * an older one would cancel the newer one in its concurrency group. A main push can also be rerun
+ * while it still matters (`matters(run)`: main's tip, or a release waits on its isolated push).
  * The rerun keeps its commit and its Linux jobs go where ci.yml's route sends them (GitHub's
  * runners once the route says hosted, if a rerun reads the route again: to confirm,
  * docs/RELEASING.md), so the required checks, or the push's run the release reads, can come back.
@@ -191,8 +195,7 @@ export function sweep({ env = process.env, now = Date.now(), api = ghApi, gh, lo
         ).workflow_runs[0]?.id,
       matters: (run) => stillMatters({ repo, run, api }),
     });
-    // A push that lands between newest() and the rerun can still be cancelled by it, in its pull
-    // request's group: a window of seconds, which the author's next push closes.
+    // A push between newest() and the rerun can still be cancelled by it in the shared group.
     for (const id of plan.cancel) {
       gh("api", "--method", "POST", `repos/${repo}/actions/runs/${id}/cancel`);
       log(`ci run ${id}: a job waited ${STUCK_MINUTES} minutes or more on ${LINUX_LABEL}, which takes none; cancelled`);

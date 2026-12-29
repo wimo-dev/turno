@@ -33,12 +33,28 @@ function evaluate(source, context) {
   const next = () => tokens[at++];
   const primary = () => {
     const token = next();
+    if (token === "!") return !truthy(primary());
     if (token === "(") {
       const value = or();
       assert.equal(next(), ")");
       return value;
     }
     if (token.startsWith("'")) return token.slice(1, -1).replaceAll("''", "'");
+    if (token === "startsWith" || token === "format") {
+      assert.equal(next(), "(");
+      const args = [or()];
+      while (tokens[at] === ",") {
+        next();
+        args.push(or());
+      }
+      assert.equal(next(), ")");
+      const [first, second] = args;
+      return token === "startsWith"
+        ? String(first ?? "")
+            .toLowerCase()
+            .startsWith(second.toLowerCase())
+        : first.replace(/\{(\d+)\}/g, (_, index) => args[Number(index) + 1]);
+    }
     if (token === "null") return null;
     assert.match(token, /^[A-Za-z_][\w.-]*$/, `unexpected ${token}`);
     return token.split(".").reduce((value, key) => value?.[key] ?? null, context);
@@ -74,6 +90,34 @@ function evaluate(source, context) {
   assert.equal(at, tokens.length, `left over: ${tokens.slice(at).join(" ")}`);
   return value;
 }
+
+test("concurrency: only ordinary main pushes use the shared groups", () => {
+  const release = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
+  const version = /commit-message: "(.*)"/.exec(release)[1];
+  assert.ok(release.includes(`pr-title: "${version}"`));
+  const sha = "a".repeat(40);
+  for (const name of ["ci", "install"]) {
+    const workflow = readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), "utf8");
+    const [, group, cancel] = /^concurrency:\n {2}group: (.*(?:\n {4}.*)*)\n {2}cancel-in-progress: (.*)$/m.exec(
+      workflow,
+    );
+    const groupExpression = group.replace(/^>-\n/, "").replace(/\s+/g, " ").trim();
+    const run = (event, ref, message = "fix: ordinary change") => {
+      const context = { github: { event_name: event, ref, sha, run_id: "19", event: { head_commit: { message } } } };
+      const expand = (line) => line.replace(/\$\{\{ (.*?) \}\}/g, (_, expression) => evaluate(expression, context));
+      return [expand(groupExpression), expand(cancel)];
+    };
+    const main = "refs/heads/main";
+    assert.deepEqual(run("push", main), [`${name}-main`, "false"]);
+    for (const title of [version, `${version} (#42)\n\nSquash body`])
+      assert.deepEqual(run("push", main, title), [name === "ci" ? `ci-${main}-${sha}` : "install-main", "false"]);
+    assert.deepEqual(run("push", "refs/heads/other"), [`${name}-refs/heads/other-${sha}`, "false"]);
+    assert.deepEqual(run("pull_request", "refs/pull/12/merge"), [`${name}-refs/pull/12/merge-`, "true"]);
+    assert.deepEqual(run("merge_group", "refs/heads/queue"), [`${name}-refs/heads/queue-`, "false"]);
+    for (const event of ["schedule", "workflow_dispatch"])
+      assert.deepEqual(run(event, main), [`${name}-${main}-${name === "ci" ? "19" : ""}`, "false"]);
+  }
+});
 
 /** A run's contexts: the route (null: unset), the event, and for a pull request its head repository and author. */
 const run = ({

@@ -322,6 +322,17 @@ test("ci.yml: the ci passed job needs every job a push runs", () => {
       byHand || id === "macos-commit",
       `${id} by hand for a commit`,
     );
+    const linux = { linux_sha: sha, "needs.macos-commit.outputs.sha": sha, "needs.macos.result": "skipped" };
+    assert.equal(
+      runsOn(when, "workflow_dispatch", linux),
+      ["macos-commit", "build", "browser", "turno-input"].includes(id),
+      `${id} for a Linux commit`,
+    );
+    assert.equal(
+      runsOn(when, "workflow_dispatch", { linux_sha: sha, "needs.macos.result": "skipped" }),
+      id === "macos-commit",
+      `${id} before the Linux commit is validated`,
+    );
   }
   const whenHelper = /^ {4}if: (.*)$/m.exec(block("turno-input"))?.[1];
   const outOfScope = { "needs.build.outputs.turno_input": "false" };
@@ -344,7 +355,7 @@ test("ci.yml: Windows (in beta) runs only on main's nightly and by hand, and not
   const when = (id) => /^ {4}if: (.*)$/m.exec(block(id))?.[1];
   assert.equal(
     when("windows"),
-    "${{ !cancelled() && !failure() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}",
+    "${{ !cancelled() && !failure() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.linux_sha == '')) }}",
   );
   // A run by hand with the sha input tests that commit, once macos commit checked it.
   assert.match(block("windows"), /\n {4}needs: macos-commit\n/);
@@ -379,7 +390,7 @@ test("ci.yml: Windows (in beta) runs only on main's nightly and by hand, and not
   assert.match(block("windows"), /\n {4}timeout-minutes: 50\n/);
 });
 
-test("ci.yml: the macos job, its gate and the runs' concurrency, as the release reads them", () => {
+test("ci.yml: the macos job and its gate, as the release reads them", () => {
   const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
   const block = (id) => {
     const header = `\n  ${id}:\n`;
@@ -406,12 +417,7 @@ test("ci.yml: the macos job, its gate and the runs' concurrency, as the release 
   // Only this repository's version pull request, never a fork's branch of the same name.
   assert.equal(
     /^ {4}if: (.*)$/m.exec(block("macos"))?.[1],
-    "${{ !cancelled() && !failure() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.head_ref == 'changeset-release/main' && github.event.pull_request.head.repo.full_name == github.repository)) }}",
-  );
-  // A nightly and every run by hand get a group of their own: a later one never cancels them.
-  assert.match(
-    yml,
-    /\nconcurrency:\n {2}group: ci-\$\{\{ github\.ref \}\}-\$\{\{ github\.event_name == 'push' && github\.sha \|\| \(github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'\) && github\.run_id \|\| '' \}\}\n {2}cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}\n/,
+    "${{ !cancelled() && !failure() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.linux_sha == '') || (github.event_name == 'pull_request' && github.head_ref == 'changeset-release/main' && github.event.pull_request.head.repo.full_name == github.repository)) }}",
   );
 });
 
@@ -964,7 +970,9 @@ test("ci.yml: the hosted build job installs, builds and requires the static chec
   const job = yml.slice(yml.indexOf("\n  build:\n")).split(/\n {2}[A-Za-z0-9_-]+:\s*\n/)[1];
   assert.match(job, /^ {4}name: build\n/);
   assert.match(job, /\n {4}runs-on: ubuntu-latest\n/);
-  assert.doesNotMatch(job, /needs:|LINUX_RUNNER_ROUTE|turno-linux-self-hosted/);
+  assert.match(job, /\n {4}needs: macos-commit\n/);
+  assert.match(job, /\n {10}ref: \$\{\{ needs\.macos-commit\.outputs\.sha \}\}\n/);
+  assert.doesNotMatch(job, /LINUX_RUNNER_ROUTE|turno-linux-self-hosted/);
   assert.doesNotMatch(job, /continue-on-error|always\(\)/);
   const runs = [...job.matchAll(/\n {6}- (?:name: Static [^\n]+\n {8})?run: (.*)/g)].map((m) => m[1]);
   assert.deepEqual(runs, [
@@ -979,7 +987,10 @@ test("ci.yml: the hosted build job installs, builds and requires the static chec
 
 test("ci.yml: a run by hand for a commit is named for it, and the commit is checked before checkout", () => {
   const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
-  assert.match(yml, /\nrun-name: \$\{\{ inputs\.sha && format\('ci macos for \{0\}', inputs\.sha\) \|\| '' \}\}\n/);
+  assert.match(
+    yml,
+    /\nrun-name: \$\{\{ inputs\.linux_sha && format\('ci linux for \{0\}', inputs\.linux_sha\) \|\| inputs\.sha && format\('ci macos for \{0\}', inputs\.sha\) \|\| '' \}\}\n/,
+  );
   assert.match(yml, /\n {6}sha:\n(?: {8}.*\n)*? {8}type: string\n {8}default: ""\n/);
   const job = yml.slice(yml.indexOf("\n  macos-commit:\n"), yml.indexOf("\n  macos:\n"));
   const order = ["- name: A full commit id", "- uses: actions/checkout@", "- name: On main"].map((s) => job.indexOf(s));

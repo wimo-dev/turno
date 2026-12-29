@@ -40,10 +40,10 @@ on:
 
 permissions: {}
 
-# A new push to a pull request cancels the run of the push before it. Every push to main gets a
-# group of its own and is never cancelled, so each merge's run on main finishes.
+# A new pull request push cancels its older run. On main, a newer pending push replaces the old
+# pending push while the running one finishes. Release reads ci's version push only.
 concurrency:
-  group: install-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || '' }}
+  group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'install-main' || format('install-{0}-{1}', github.ref, github.event_name == 'push' && github.sha || '') }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

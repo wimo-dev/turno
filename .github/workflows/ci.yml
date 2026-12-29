@@ -1,7 +1,7 @@
 name: ci
 # A run by hand for a commit (the sha input) is named for it, so it can be found by that name.
 # Every other run keeps GitHub's name.
-run-name: ${{ inputs.sha && format('ci macos for {0}', inputs.sha) || '' }}
+run-name: ${{ inputs.linux_sha && format('ci linux for {0}', inputs.linux_sha) || inputs.sha && format('ci macos for {0}', inputs.sha) || '' }}
 
 on:
   push:
@@ -12,7 +12,7 @@ on:
   merge_group:
   # The nightly runs the full suite on main: build, the Linux browser suite and turno-input as a
   # push does, plus macOS and Windows. It blocks nothing. main-watch opens a backlog issue when
-  # it fails. A run by hand runs only the macOS and Windows jobs.
+  # it fails. A run by hand runs macOS and Windows unless it requests a Linux commit.
   schedule:
     - cron: "41 6 * * *"
   workflow_dispatch:
@@ -30,15 +30,22 @@ on:
         description: "Commit for the macos job to test: a full id on main (empty: the run's own)"
         type: string
         default: ""
+      linux_sha:
+        description: "Run only the Linux suite on this full commit id on main"
+        type: string
+        default: ""
 
 permissions: {}
 
-# A new push to a pull request cancels the run of the push before it. Every push to main, every
-# nightly and every run by hand gets a group of its own and is never cancelled, so each merge's
-# run on main finishes, and a run by hand neither waits for the
-# nightly nor is cancelled by a later one.
+# A new pull request push cancels its older run. On main, a newer pending push replaces the old
+# pending push while the running one finishes. The Changesets title from release.yml keeps the
+# version push in its own group: release needs the successful build of that exact push.
 concurrency:
-  group: ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.run_id || '' }}
+  group: >-
+    ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        !startsWith(github.event.head_commit.message, 'chore(release): version packages') && 'ci-main' ||
+        format('ci-{0}-{1}', github.ref, github.event_name == 'push' && github.sha ||
+          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.run_id || '') }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -57,7 +64,8 @@ jobs:
   # on pull requests so they need no separate scope runner there.
   build:
     name: build
-    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'schedule'
+    needs: macos-commit
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'schedule' || (inputs.linux_sha != '' && needs.macos-commit.outputs.sha != '')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -72,6 +80,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ needs.macos-commit.outputs.sha }}
       - name: Scope the platform checks
         id: scope
         if: github.event_name == 'pull_request'
@@ -155,12 +164,13 @@ jobs:
   # platform guards and the pack check. The build job runs the portable static checks once.
   browser:
     name: browser (${{ matrix.os }}, node ${{ matrix.node }}, ${{ matrix.part }})
-    if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    needs: macos-commit
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || (inputs.linux_sha != '' && needs.macos-commit.outputs.sha != '')) }}
     strategy:
       fail-fast: false
       matrix:
         include: >-
-          ${{ fromJSON((github.event_name == 'push' || github.event_name == 'schedule') && '[
+          ${{ fromJSON((github.event_name == 'push' || github.event_name == 'schedule' || inputs.linux_sha != '') && '[
           {"os":"ubuntu-latest","node":22,"part":"1/2","fast":true},{"os":"ubuntu-latest","node":22,"part":"2/2","fast":false},
           {"os":"ubuntu-latest","node":24,"part":"1/2","fast":true},{"os":"ubuntu-latest","node":24,"part":"2/2","fast":false},
           {"os":"ubuntu-latest","node":26,"part":"1/2","fast":true},{"os":"ubuntu-latest","node":26,"part":"2/2","fast":false}]' || '[
@@ -171,10 +181,11 @@ jobs:
     runs-on: ${{ matrix.os == 'ubuntu-latest' && (vars.LINUX_RUNNER_ROUTE == 'self-hosted' && github.repository == 'wimo-dev/turno-browser' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-linux-self-hosted' || 'ubuntu-latest') || matrix.os }}
     # A part takes about 7 minutes on a pull request and 20 to 25 on main. A run that hangs gives
     # its runner back at the limit.
-    timeout-minutes: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && 45 || 30 }}
+    timeout-minutes: ${{ (github.event_name == 'push' || github.event_name == 'schedule' || inputs.linux_sha != '') && 45 || 30 }}
     permissions:
       contents: read # check out the code
     env:
+      CHECKOUT_REF: ${{ needs.macos-commit.outputs.sha }}
       NODE_LINE: ${{ matrix.node }}
       CHECK_FAST: ${{ matrix.fast }}
       TURNO_BROWSER_SHARD: ${{ matrix.part }}
@@ -285,8 +296,8 @@ jobs:
   # The commit a run by hand tests on macOS in place of its own (the sha input), checked before
   # the macos job checks it out: a full commit id, and on main. Anything else fails the run.
   macos-commit:
-    name: macos commit
-    if: github.event_name == 'workflow_dispatch' && inputs.sha != ''
+    name: ${{ inputs.linux_sha && 'linux commit' || 'macos commit' }}
+    if: github.event_name == 'workflow_dispatch' && (inputs.sha != '' || inputs.linux_sha != '')
     # GitHub's runner: the route never takes the nightly or a run by hand.
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -301,7 +312,7 @@ jobs:
       - name: A full commit id
         shell: bash
         env:
-          SHA: ${{ inputs.sha }}
+          SHA: ${{ inputs.linux_sha || inputs.sha }}
         run: |
           if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
             echo "sha is not a full commit id (40 lowercase hex characters): '$SHA'" >&2
@@ -318,7 +329,7 @@ jobs:
         id: on-main
         shell: bash
         env:
-          SHA: ${{ inputs.sha }}
+          SHA: ${{ inputs.linux_sha || inputs.sha }}
         run: |
           # Fully named: a tag called origin/main would win over the bare name.
           if ! git merge-base --is-ancestor "$SHA" refs/remotes/origin/main; then
@@ -336,7 +347,7 @@ jobs:
     name: browser (macos-latest, node ${{ matrix.node }}, ${{ matrix.part }})
     needs: macos-commit
     # macos commit is skipped without a sha input; when it fails, this does not run.
-    if: ${{ !cancelled() && !failure() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.head_ref == 'changeset-release/main' && github.event.pull_request.head.repo.full_name == github.repository)) }}
+    if: ${{ !cancelled() && !failure() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.linux_sha == '') || (github.event_name == 'pull_request' && github.head_ref == 'changeset-release/main' && github.event.pull_request.head.repo.full_name == github.repository)) }}
     strategy:
       fail-fast: false
       matrix:
@@ -387,7 +398,7 @@ jobs:
     name: browser on windows (node ${{ matrix.node }}, ${{ matrix.part }})
     needs: macos-commit
     # macos commit is skipped without a sha input; when it fails, this does not run.
-    if: ${{ !cancelled() && !failure() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !cancelled() && !failure() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.linux_sha == '')) }}
     strategy:
       fail-fast: false
       matrix:
@@ -476,8 +487,8 @@ jobs:
   # it and scopes its test steps. Pushes to main and the nightly always run the tests.
   turno-input:
     name: turno-input (linux)
-    needs: [build, macos-scope]
-    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'pull_request' && needs.build.outputs.turno_input != 'false')) }}
+    needs: [build, macos-scope, macos-commit]
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'pull_request' && needs.build.outputs.turno_input != 'false') || (inputs.linux_sha != '' && needs.macos-commit.outputs.sha != '')) }}
     # The self-hosted Linux runner has xvfb-run, so the Xvfb step's sudo apt-get runs only on GitHub's.
     runs-on: ${{ vars.LINUX_RUNNER_ROUTE == 'self-hosted' && github.repository == 'wimo-dev/turno-browser' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-linux-self-hosted' || 'ubuntu-latest' }}
     timeout-minutes: 20
@@ -493,6 +504,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ needs.macos-commit.outputs.sha }}
       # The toolchain is the one rust-toolchain.toml pins, installed by the runner's rustup.
       - name: Rust toolchain
         if: github.event_name != 'merge_group' || needs.macos-scope.outputs.turno_input != 'false'

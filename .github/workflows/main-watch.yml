@@ -1,8 +1,7 @@
 name: main-watch
 
-# When ci or zizmor fails on a push to main, or ci fails on the nightly or a run by hand,
-# a comment on one tracking issue says which run, which jobs and which tests, so a red main is seen
-# at once. Test names only: never a test's output.
+# Track superseded ci and install pushes on main and report failures from those workflows and
+# zizmor. A red ci head backfills the skipped ancestors on Linux. Reports keep test names only.
 # It runs on workflow_run, with what the default branch holds: it reads the failed run through the
 # API only, never checking out its code or downloading its artifacts.
 # The nightly runs the full suite and blocks nothing: its failures go to a `backlog` issue instead,
@@ -10,7 +9,7 @@ name: main-watch
 # priority; the labels are created when missing (scripts/main-watch.mjs, backlogReports).
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers]
-    workflows: [ci, zizmor]
+    workflows: [ci, install, zizmor]
     types: [completed]
     branches: [main]
 
@@ -23,9 +22,17 @@ concurrency:
 
 jobs:
   report:
-    name: report main failure
-    if: (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch') && github.event.workflow_run.conclusion == 'failure'
+    name: report main result
+    if: >-
+      (github.event.workflow_run.event == 'push' &&
+        (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled' ||
+         (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.name != 'zizmor'))) ||
+      ((github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch') &&
+       github.event.workflow_run.conclusion == 'failure' &&
+       !(github.event.workflow_run.actor.login == 'github-actions[bot]' && startsWith(github.event.workflow_run.display_title, 'ci linux for ')))
     runs-on: ubuntu-latest
+    outputs:
+      bisect: ${{ steps.report.outputs.bisect }}
     permissions:
       actions: read # read the failed run's jobs and logs
       contents: read # check out the script, from the default branch
@@ -43,7 +50,40 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: node scripts/main-watch.mjs
+          fetch-depth: 0
+          filter: blob:none
+      - id: report
+        run: node scripts/main-watch.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAIN_WATCH_ISSUE: ${{ vars.MAIN_WATCH_ISSUE }}
+
+  bisect:
+    name: bisect a red main head
+    needs: report
+    if: ${{ !cancelled() && needs.report.outputs.bisect == 'true' }}
+    concurrency:
+      group: main-watch-bisect
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write # dispatch Linux ci on main and wait for each result
+      contents: read # read main's history and the driver
+      issues: write # record the covered commits and the bisect result
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - run: node scripts/main-watch.mjs bisect
         env:
           GH_TOKEN: ${{ github.token }}
           MAIN_WATCH_ISSUE: ${{ vars.MAIN_WATCH_ISSUE }}

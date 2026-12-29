@@ -4,16 +4,18 @@
  * (the full suite, which blocks nothing): one open `backlog` issue, opened or commented on, and
  * the failed Windows jobs apart, on a `backlog` issue also labeled `windows` (see backlogReports).
  */
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { appendFileSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { stripVTControlCharacters } from "node:util";
+import { setTimeout as delay } from "node:timers/promises";
 import { BUILD_JOB, WINDOWS_PART } from "./ci-green.mjs";
+import { bisect, coverageLines, coverageMarker, coveredRuns, replacementRun } from "./main-bisect.mjs";
 
 // After a test's name Vitest may say which attempts failed ("(initial run, 1st retry)", "(2 times
 // in 1st repeat)"), and after a file that failed as a whole, the file's path in brackets.
 const ORDINAL = String.raw`\d+(?:st|nd|rd|th)`;
-const RUN = String.raw`(?:initial run|${ORDINAL} retry(?: of ${ORDINAL} repeat)?|${ORDINAL} repeat)`;
+const RUN = `(?:initial run|${ORDINAL} retry(?: of ${ORDINAL} repeat)?|${ORDINAL} repeat)`;
 const ATTEMPT = String.raw`(?:\d+ times in ${RUN}|\d+ times|${RUN})`;
 const FAIL_LINE = new RegExp(
   String.raw`^\s*FAIL\s+(\S+\.test\.[cm]?[jt]sx?)( > .+?)?(?: \(${ATTEMPT}(?:, ${ATTEMPT})*\))?(?: \[ \S+ \])?$`,
@@ -72,6 +74,9 @@ export const SHA_CHECKS = ["A full commit id", "On main"];
  * its two checks, ran no macOS or Windows: it says that instead.
  */
 export function headline(run, jobs = []) {
+  const linux = /^ci linux for ([0-9a-f]{40})$/.exec(run.display_title ?? "")?.[1];
+  if (run.event === "workflow_dispatch" && linux)
+    return `[CI run](${run.html_url}) (workflow_dispatch, Linux) failed for \`${linux.slice(0, 7)}\`.`;
   const refused = jobs.some(
     (job) =>
       job.name === "macos commit" &&
@@ -79,12 +84,13 @@ export function headline(run, jobs = []) {
   );
   if (refused)
     return `[CI run](${run.html_url}) (workflow_dispatch) ran no macOS or Windows: its sha input was refused, not a full commit id on main.`;
-  const label = run.name === "zizmor" ? "zizmor" : "CI";
+  const label = run.name === "zizmor" || run.name === "install" ? run.name : "CI";
   const kind = run.event === "push" ? "" : ` (${run.event}, macOS and Windows)`;
+  const status = run.conclusion === "cancelled" ? "was cancelled" : "failed";
   const tested = /^ci macos for ([0-9a-f]{40})$/.exec(run.display_title ?? "")?.[1];
   if (run.event === "workflow_dispatch" && tested)
     return `[CI run](${run.html_url})${kind} failed for \`${tested.slice(0, 7)}\`, run by hand on main.`;
-  return `[${label} run](${run.html_url})${kind} failed on main at \`${run.head_sha.slice(0, 7)}\`.`;
+  return `[${label} run](${run.html_url})${kind} ${status} on main at \`${run.head_sha.slice(0, 7)}\`.`;
 }
 
 /** The comment's lines for a run's jobs, and the jobs whose log `logOf(id)` could not read. */
@@ -184,9 +190,17 @@ function postBacklog(report, body) {
   api("issues", ["--input", "-", "--silent"], JSON.stringify(issue));
 }
 
-function report(run) {
+function jobsOf(run) {
   const pages = JSON.parse(api(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`, ["--paginate", "--slurp"]));
-  const jobs = pages.flatMap((page) => page.jobs);
+  return pages.flatMap((page) => page.jobs);
+}
+
+function post(issue, body) {
+  api(`issues/${issue}/comments`, ["--input", "-", "--silent"], JSON.stringify({ body }));
+}
+
+function report(run) {
+  const jobs = jobsOf(run);
   // Vitest colours its FAIL lines, and gh refuses to print escape codes unless told to.
   const logOf = (id) => api(`actions/jobs/${id}/logs`, ["--allow-escape-sequences"]);
   const unread = [];
@@ -202,13 +216,164 @@ function report(run) {
     const said = comment(run, jobs, logOf);
     unread.push(...said.unread);
     // The body goes on stdin: a long one would not fit in one command-line argument.
-    api(`issues/${issue}/comments`, ["--input", "-", "--silent"], JSON.stringify({ body: said.lines.join("\n") }));
+    post(issue, said.lines.join("\n"));
   }
   for (const job of unread) console.error(`Cannot read the log of ${job}`);
   // The comment is posted all the same; the job still fails so that a missing log is seen.
   if (unread.length) process.exitCode = 1;
 }
 
+function ancestor(older, newer) {
+  if (![older, newer].every((sha) => /^[0-9a-f]{40}$/.test(sha))) throw new Error("Expected two full commit ids.");
+  const result = spawnSync("git", ["merge-base", "--is-ancestor", older, newer], { encoding: "utf8" });
+  if (result.status === 0 || result.status === 1) return result.status === 0;
+  console.error(`Cannot compare ${older} and ${newer}: ${result.error ?? result.stderr}`);
+  process.exitCode = 1;
+  return false;
+}
+
+function* pushRuns(run) {
+  const query = `actions/workflows/${run.workflow_id}/runs?event=push&branch=main&per_page=100`;
+  for (let page = 1; ; page++) {
+    const { workflow_runs: runs } = JSON.parse(api(`${query}&page=${page}`));
+    yield* runs.sort((a, b) => b.run_number - a.run_number);
+    if (runs.length < 100) return;
+  }
+}
+
+function watchPush(run) {
+  if (run.conclusion === "success") {
+    const covered = coveredRuns(run, pushRuns(run), jobsOf, ancestor);
+    if (covered.length) {
+      post(
+        trackingIssue(),
+        [
+          coverageMarker(run, covered),
+          `[${run.name} run](${run.html_url}) passed on main.`,
+          ...coverageLines(run, covered),
+        ].join("\n"),
+      );
+    }
+    return;
+  }
+  if (run.conclusion === "cancelled") {
+    const next = replacementRun(run, pushRuns(run), jobsOf, ancestor);
+    if (next) {
+      console.log(`${run.html_url} was superseded by ${next.html_url} before any step started.`);
+      return;
+    }
+  }
+  if (run.name === "ci" && process.env.GITHUB_OUTPUT && coveredRuns(run, pushRuns(run), jobsOf, ancestor).length) {
+    appendFileSync(process.env.GITHUB_OUTPUT, "bisect=true\n");
+  }
+  report(run);
+}
+
+function getRun(id) {
+  return JSON.parse(api(`actions/runs/${id}`));
+}
+
+async function waitForRun(id) {
+  for (;;) {
+    const run = getRun(id);
+    if (run.status === "completed") return run;
+    await delay(30_000);
+  }
+}
+
+async function linuxCheck(sha, onResult) {
+  const path = "actions/workflows/ci.yml/dispatches";
+  const { workflow_run_id: id } = JSON.parse(
+    api(
+      path,
+      ["--header", "X-GitHub-Api-Version: 2026-03-10", "--input", "-"],
+      JSON.stringify({ ref: "main", inputs: { linux_sha: sha } }),
+    ),
+  );
+  if (!Number.isSafeInteger(id) || id < 1) throw new Error("The Linux dispatch did not return a run id.");
+  const run = await waitForRun(id);
+  const jobs = jobsOf(run);
+  const linux = jobs.filter(
+    ({ name }) => name === "build" || name === "turno-input (linux)" || name.startsWith("browser (ubuntu-latest,"),
+  );
+  const verdict =
+    jobs.some(({ name, conclusion }) => name === "linux commit" && conclusion === "success") &&
+    linux.length === 8 &&
+    linux.every(({ conclusion }) => ["success", "failure"].includes(conclusion)) &&
+    ["success", "failure"].includes(run.conclusion)
+      ? run.conclusion
+      : "inconclusive";
+  onResult(run, sha, verdict);
+  return verdict;
+}
+
+async function bisectPush(run) {
+  const current = getRun(run.id);
+  if (
+    current.status !== "completed" ||
+    current.conclusion !== run.conclusion ||
+    current.run_attempt !== run.run_attempt
+  )
+    return;
+  if (replacementRun(run, pushRuns(run), jobsOf, ancestor)) return;
+  const covered = coveredRuns(run, pushRuns(run), jobsOf, ancestor);
+  if (!covered.length) return;
+  const issue = trackingIssue();
+  // Claim the head before dispatching. A retry of the watcher must not spend another budget on it.
+  const marker = `<!-- main-watch bisect ${run.head_sha} -->`;
+  const comments = JSON.parse(api(`issues/${issue}/comments?per_page=100`, ["--paginate", "--slurp"])).flat();
+  if (comments.some(({ user, body }) => user?.login === "github-actions[bot]" && body?.includes(marker))) return;
+  post(
+    issue,
+    [
+      marker,
+      coverageMarker(run, covered),
+      `${headline(run)} The covered commits await Linux bisect.`,
+      ...coverageLines(run, covered),
+    ].join("\n"),
+  );
+
+  // A previous watcher may have stopped while its dispatch was still running. Wait for it too.
+  const query =
+    "actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=main&actor=github-actions%5Bbot%5D&per_page=100";
+  for (const status of ["requested", "waiting", "pending", "queued", "in_progress"]) {
+    const pages = JSON.parse(api(`${query}&status=${status}`, ["--paginate", "--slurp"]));
+    for (const active of pages.flatMap((page) => page.workflow_runs)) {
+      if (active.display_title?.startsWith("ci linux for ")) await waitForRun(active.id);
+    }
+  }
+  const checks = [];
+  const result = await bisect(
+    covered.map((item) => item.head_sha),
+    run.head_sha,
+    (sha) =>
+      linuxCheck(sha, (probe, tested, verdict) =>
+        checks.push(`- [${tested.slice(0, 7)}](${probe.html_url}) ${verdict}`),
+      ),
+  );
+  const intro = `Linux bisect for [${run.head_sha.slice(0, 7)}](${run.html_url})`;
+  const lines = [intro, ...checks];
+  if (result.flake) {
+    lines.push(
+      coverageMarker(run, covered),
+      "No commit reproduced the failure. The head passed on its one rerun.",
+      "If a test caused the original failure, review it and record the confirmed flake in scripts/flake-quarantine.json under #665 through a pull request.",
+      ...coverageLines({ ...run, conclusion: "success" }, covered),
+    );
+  } else if (result.firstRed) {
+    lines.push(`First red commit from the bisect is ${result.firstRed.slice(0, 7)}.`);
+  } else {
+    lines.push(
+      `The check at ${result.inconclusive.slice(0, 7)} was inconclusive. The covered range remains unverified.`,
+    );
+    process.exitCode = 1;
+  }
+  post(issue, lines.join("\n"));
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  report(JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8")).workflow_run);
+  const run = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8")).workflow_run;
+  if (process.argv[2] === "bisect") await bisectPush(run);
+  else if (run.event === "push" && ["ci", "install"].includes(run.name)) watchPush(run);
+  else report(run);
 }
