@@ -186,7 +186,9 @@ describe("cdp-endpoint server", () => {
       expect((await raw(port, path, {}, upgrade)).status).toBe(upgrade ? 403 : 400);
       for (const origin of ["https://example.com", "null", `http://127.0.0.1:${port}`, "chrome-extension://abc"])
         expect((await raw(port, path, { ...good, origin }, upgrade)).status).toBe(403);
-      const wrong = upgrade ? `/devtools/browser/${token.slice(0, -1)}A` : `/${token}x/json/version`;
+      // The token's last base64url character holds 4 bits: a fixed last letter would match it 1 time in 16.
+      const last = token.endsWith("A") ? "B" : "A";
+      const wrong = upgrade ? `/devtools/browser/${token.slice(0, -1)}${last}` : `/${token}x/json/version`;
       expect((await raw(port, wrong, good, upgrade)).status).toBe(404);
     }
     expect(endpoint.refused).toEqual({ host: 5, origin: 8, token: 2, busy: 0 });
