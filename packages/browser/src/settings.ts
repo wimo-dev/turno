@@ -612,17 +612,13 @@ function browserProblems(v: Record<string, unknown>, out: string[], enabling: Se
   networkProblems(v, out);
   egressProblems(v.egress, out);
   shapeProblems(v.shape, out);
-  // The clash is checked on every write, as before, except for the two keys this change adds: they
-  // are marked on a patch that touches them and checked at launch, since an identity is built key by
-  // key (`engine: camoufox` first, `shape` next) and every intermediate step must stay writable.
-  const added = (["egress", "shape"] as const).filter((k) => enabling[k] !== undefined);
-  const clashSettings = { ...v };
-  for (const k of added) delete clashSettings[k];
-  const networkClash = networkEngineClash(engineOf(v), clashSettings);
-  if (networkClash) out.push(networkClash);
-  else if (enabling.launchCheck === true) {
-    const launchClash = networkEngineClash(engineOf(v), v);
-    if (launchClash) out.push(launchClash);
+  // The engine clash is a launch and write concern: at launch it stops the browser, and a patch
+  // that writes what it names is refused (`set --egress` on WebKit, `set --shape` on Camoufox).
+  // A clash already in the file is what an older build wrote (a WebKit identity with a proxy, which
+  // 0.30.0 accepted): the file still opens, so a person can always undo it with `set ... off`.
+  if (enabling.launchCheck === true) {
+    const clash = networkEngineClash(engineOf(v), v);
+    if (clash) out.push(clash);
   }
   if (v.typeCodes !== undefined && typeof v.typeCodes !== "boolean") out.push("typeCodes must be true or false");
   if (v.consent !== undefined && v.consent !== "full") out.push('consent must be "full" (--consent off removes it)');
@@ -970,6 +966,10 @@ export function writeIdentitySettings(
   const current = existsSync(path) ? readIdentitySettings(id, env) : undefined;
   const next = patched(current, patch, now, env, true);
   const problems = problemsOf(next, patch, env);
+  // The engine clash is refused on write, as it always was: an identity left with one is one that
+  // cannot open (`set --shape off` must stay possible, which it is, since it removes the clash).
+  const clash = networkEngineClash(engineOf(next), next);
+  if (clash && !problems.includes(clash)) problems.push(clash);
   if (problems.length) throw new IdentityError(`identity "${id}": ${problems.join("; ")}`);
   // Stable key order, whatever order the patch came in.
   const ordered = Object.fromEntries(
@@ -988,8 +988,18 @@ export function patchProblems(
   patch: SettingsPatch,
   env: NodeJS.ProcessEnv = process.env,
 ): string[] {
+  // A patch into an identity that runs another engine is refused before it is written, with the
+  // same check a launch does: `set --egress` on WebKit or `set --shape` on Camoufox never lands.
+  // Only a patch that would leave an identity whose own keys still clash is reported, since the
+  // keys it does not touch are the file's (an undo like `set --shape off` must always work).
   const next = patched(current, patch, new Date(), env, true);
-  return problemsOf(next, { ...patch, launchCheck: true }, env);
+  const problems = problemsOf(next, { ...patch, launchCheck: true }, env);
+  const clash = networkEngineClash(engineOf(next), next);
+  // The clash belongs to the identity, not to the run of `set`: a patch that leaves one (even by
+  // touching another key) is refused on write, as it always was, so nothing is left half-done.
+  const introduced = Boolean(clash);
+  if (introduced && !problems.includes(clash!)) problems.push(clash!);
+  return problems;
 }
 
 /** `current` with `patch` applied, in the format version its keys need, and canonical tags. */

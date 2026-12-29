@@ -11,8 +11,8 @@ import { type ToolSchema, upstream } from "./upstream.js";
  *
  * It runs in the session's own browser context, the one a benchmark has launched through an exit,
  * because a persistent context has no `browser()` to open a fresh one from. It types nothing and
- * signs in nowhere; the URL goes through the identity's policy like a navigation, and a redirect
- * to another origin is stopped if the policy does not allow that host. A page it opened itself is
+ * signs in nowhere; the URL goes through the identity's policy like a navigation. A redirect of the
+ * page to another origin is followed and marked as cross-origin. A page it opened itself is
  * closed after the read, and the tab the session was on is left as it was.
  */
 
@@ -42,7 +42,7 @@ function probeSchema(): ToolSchema {
     description: [
       "Load one page in the session's browser and report what the site answers to this identity's shape and exit, typing nothing: the HTTP status, the WAF headers (server, CDN, ray or incident id), and a verdict, form, captcha, block, unavailable or unknown, read from the page.",
       "Use it to find out whether a site refuses the network or the browser before anyone signs in; browser_shape says which shape and exit the launch used.",
-      "The URL goes through the identity's policy like a navigation, its requests leave through the identity's current exit, and the page is not redirected to another origin.",
+      "The URL goes through the identity's policy like a navigation, its requests leave through the identity's current exit, and a redirect of the page to another origin is followed and marked as cross-origin.",
     ].join(" "),
     inputSchema: z.object({
       url: z.string().describe("The page to load"),

@@ -295,13 +295,18 @@ function recordPath(id: string, env: NodeJS.ProcessEnv): string {
   return join(identityStateDir(id, env), "shape.json");
 }
 
-/** Writes the shape and exit a launch used. Best effort: a launch never fails over this note. */
+/**
+ * Writes the shape and exit a launch used. Best effort: a launch never fails over this note, and a
+ * folder a test made is never kept: under a test HOME (`TURNO_TEST_HOME`, set by the sandbox) a
+ * failed write throws, so the test's teardown runs with the sandbox still in place.
+ */
 export function writeLaunchRecord(id: string, record: LaunchRecord, env: NodeJS.ProcessEnv): void {
   try {
     const path = recordPath(id, env);
     mkdirFS(dirname(path), { recursive: true });
     writeFileSync(path, `${JSON.stringify(record)}\n`, { mode: 0o600 });
-  } catch {
+  } catch (error) {
+    if (process.env.TURNO_TEST_HOME) throw error;
     // A read-only state folder keeps the launch working; browser_shape then says nothing was recorded.
   }
 }

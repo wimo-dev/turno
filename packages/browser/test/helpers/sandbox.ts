@@ -68,6 +68,9 @@ export function sandbox(): Sandbox {
     // and then the client's 60 s can still run out first.
     TURNO_BROWSER_CALL_TIMEOUT: "50s",
     TURNO_BROWSER_VIRTUAL_DISPLAY: "off", // no Xvfb per test server (`auto`); virtual-display.test.ts sets its own
+    // A test HOME: a best-effort write that fails (a file where a folder goes) throws, so the
+    // test's teardown runs instead of the process dying before it.
+    TURNO_TEST_HOME: "1",
     ...(process.platform === "win32" ? windowsEnv(home) : {}),
   };
   return {

@@ -132,7 +132,7 @@ function userinfoProblem(server: string): string | undefined {
   try {
     new URL(server);
   } catch {
-    return "server is not a URL this build can read: give a host and a port, like http://proxy.example.com:8080";
+    return "the server URL could not be read: give a host and a port, like http://proxy.example.com:8080";
   }
   return undefined;
 }

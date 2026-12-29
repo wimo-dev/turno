@@ -352,6 +352,8 @@ function captcha(s: IdentitySettings | undefined, ctx: DefaultsContext): Effecti
 function proxy(s: IdentitySettings | undefined, ctx: DefaultsContext): Effective<boolean> {
   if (s?.proxy === false) return file(false);
   if (s?.proxy) return file(true);
+  // An egress identity leaves through an exit the rotation chose, never the system's proxy.
+  if (s?.egress) return file(true);
   if (ctx.serverProxy) return flag(true);
   if (ctx.engine === "attach") return auto(false, "attach mode: your Chrome follows its own settings");
   if (ctx.engine === "lightpanda") return auto(false, "read mode does not read the system's proxy");
