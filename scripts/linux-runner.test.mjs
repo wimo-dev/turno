@@ -316,3 +316,17 @@ test("route: the required checks keep their names", () => {
   for (const name of ["build", "pull request rules", "ci passed"]) assert.ok(names.includes(name), name);
   assert.ok(!ids.includes("check"));
 });
+
+test("route: the CDP pin wait bound runs only where the browser job lands on the devbox", () => {
+  const { jobs: parsed } = parse(yml);
+  // The env is the browser job's own runner, so it names the devbox label exactly when the job runs there.
+  assert.equal(parsed.browser.env.CI_LINUX_RUNNER, LINUX_ROUTE);
+  assert.equal(parsed.browser.env.CI_LINUX_RUNNER, parsed.browser["runs-on"]);
+  for (const [id, job] of Object.entries(parsed))
+    if (id !== "browser") assert.equal(job.env?.CI_LINUX_RUNNER, undefined, id);
+  const source = readFileSync(new URL("../packages/browser/test/cdp-identity-chrome.test.ts", import.meta.url), "utf8");
+  assert.match(
+    source,
+    new RegExp(`if \\(process\\.env\\.CI_LINUX_RUNNER === "${LABEL}"\\)\\s*expect\\(reports\\[1\\]\\.pinMedianMs\\)`),
+  );
+});

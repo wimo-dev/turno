@@ -191,6 +191,8 @@ jobs:
       NODE_LINE: ${{ matrix.node }}
       CHECK_FAST: ${{ matrix.fast }}
       TURNO_BROWSER_SHARD: ${{ matrix.part }}
+      # The runner this job got. Timing bounds measured on the devbox hold only there (#1071).
+      CI_LINUX_RUNNER: *linux-runner
       # The release gate uses this push's result. Other runs still exercise quarantined tests.
       CI_SKIP_QUARANTINED: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&

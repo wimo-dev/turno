@@ -127,7 +127,10 @@ describe.skipIf(reason)("the identity CDP endpoint", () => {
       expect(headers[0]).not.toContain("HeadlessChrome");
       expect(existsSync(join(identityDir("work", sb.env), "DevToolsActivePort"))).toBe(false);
       expect(readRuntimeLock("work", sb.env)).toBeUndefined();
-      expect(reports[1].pinMedianMs).toBeLessThanOrEqual(50);
+      // The 50 ms median holds on the devbox runner. Elsewhere (a GitHub runner, macOS, Windows) the
+      // median is only logged below: every check above still runs (#1071).
+      if (process.env.CI_LINUX_RUNNER === "turno-linux-self-hosted")
+        expect(reports[1].pinMedianMs).toBeLessThanOrEqual(50);
       console.log(
         `CDP pin waits: ${SAMPLES} samples, median ${Number(reports[1].pinMedianMs).toFixed(2)} ms, ${reports[1].pin_late} late. First requests: ${headers.length} pinned. Chrome sandbox on.`,
       );
