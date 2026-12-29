@@ -6512,9 +6512,18 @@ export async function runHost(
   } = {},
 ): Promise<void> {
   const { utils, core, version } = upstream();
-  const { identity, tuning, engineFlags, live, nearest, changeWaits, browserFlag, strictCaptures, captureCover } =
-    options;
-  const { identity, tuning, engineFlags, live, nearest, changeWaits, browserFlag, compact } = options;
+  const {
+    identity,
+    tuning,
+    engineFlags,
+    live,
+    nearest,
+    changeWaits,
+    browserFlag,
+    strictCaptures,
+    captureCover,
+    compact,
+  } = options;
   const serveWith = options.serve;
   const Command = utils.program.constructor;
   const program = new Command().version(`Version ${version}`).name("Playwright MCP");
