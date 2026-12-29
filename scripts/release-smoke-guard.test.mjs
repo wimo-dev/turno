@@ -9,6 +9,9 @@ test("release smoke jobs have no secrets, write permissions or id-token", () => 
   assert.doesNotThrow(() => checkSmoke(workflow));
   for (const addition of [
     "    env:\n      TOKEN: ${{ secrets.TOKEN }}\n",
+    "    env:\n      TOKEN: ${{ secrets['NPM_TOKEN'] }}\n",
+    '    env:\n      TOKEN: ${{ secrets["X"] }}\n',
+    "    env:\n      TOKEN: ${{ toJSON(secrets) }}\n",
     "    secrets: inherit\n",
     "    permissions: write-all\n",
     "    permissions:\n      contents: write\n",
@@ -20,14 +23,19 @@ test("release smoke jobs have no secrets, write permissions or id-token", () => 
     }
   }
   assert.throws(() => checkSmoke(workflow.replace("  smoke:\n", "  renamed:\n")));
+  const third =
+    "  extra-smoke:\n    permissions: write-all\n    env:\n      TOKEN: ${{ secrets.TOKEN }}\n    steps: *smoke-steps\n\n";
+  assert.throws(() => checkSmoke(workflow.replace("  publish:\n", `${third}  publish:\n`)));
+  const safeThird = "  extra-smoke:\n    permissions:\n      contents: read\n    steps: *smoke-steps\n\n";
+  assert.throws(() => checkSmoke(workflow.replace("  publish:\n", `${safeThird}  publish:\n`)));
 });
 
-test("zizmor ignores only the two lines of the global install", () => {
+test("zizmor ignores only the first line of the global install", () => {
   const config = readFileSync(new URL("../.github/zizmor.yml", import.meta.url), "utf8");
   const lines = workflow.split("\n");
   const start = lines.findIndex((line) => line.includes("npm install --global --prefix"));
   assert.notEqual(start, -1);
   assert.match(lines[start + 1], /--cache .*--no-audit --no-fund/);
   const ignores = [...config.matchAll(/^\s*-\s*(\S+)/gm)].map((match) => match[1]);
-  assert.deepEqual(ignores, [`release.yml:${start + 1}`, `release.yml:${start + 2}`]);
+  assert.deepEqual(ignores, [`release.yml:${start + 1}`]);
 });
