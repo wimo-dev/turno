@@ -1,5 +1,5 @@
 /**
- * Reports a failed ci run on main: the run, the failed jobs and their failing tests, by name only
+ * Reports a failed ci or zizmor run on main: the run, the failed jobs and their failing tests, by name only
  * (`main-watch.yml`). A push's run or a run by hand: a comment on the tracking issue. The nightly
  * (the full suite, which blocks nothing): one open `backlog` issue, opened or commented on, and
  * the failed Windows jobs apart, on a `backlog` issue also labeled `windows` (see backlogReports).
@@ -79,11 +79,12 @@ export function headline(run, jobs = []) {
   );
   if (refused)
     return `[CI run](${run.html_url}) (workflow_dispatch) ran no macOS or Windows: its sha input was refused, not a full commit id on main.`;
+  const label = run.name === "zizmor" ? "zizmor" : "CI";
   const kind = run.event === "push" ? "" : ` (${run.event}, macOS and Windows)`;
   const tested = /^ci macos for ([0-9a-f]{40})$/.exec(run.display_title ?? "")?.[1];
   if (run.event === "workflow_dispatch" && tested)
     return `[CI run](${run.html_url})${kind} failed for \`${tested.slice(0, 7)}\`, run by hand on main.`;
-  return `[CI run](${run.html_url})${kind} failed on main at \`${run.head_sha.slice(0, 7)}\`.`;
+  return `[${label} run](${run.html_url})${kind} failed on main at \`${run.head_sha.slice(0, 7)}\`.`;
 }
 
 /** The comment's lines for a run's jobs, and the jobs whose log `logOf(id)` could not read. */

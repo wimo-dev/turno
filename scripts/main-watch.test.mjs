@@ -242,3 +242,13 @@ test("main-watch: a failed nightly opens its backlog issue with the labels, or c
   assert.match(last.input.body, /^\[Nightly run\]/);
   assert.ok(!commented.calls.some((c) => c.path === "repos/owner/repo/issues"));
 });
+
+test("main-watch: watches and reports a failed workflow analysis on main", () => {
+  const yml = readFileSync(new URL("../.github/workflows/main-watch.yml", import.meta.url), "utf8");
+  assert.match(yml, /workflows: \[ci, zizmor\]/);
+  const run = { name: "zizmor", html_url: "https://example.test/run", head_sha: "abcdef1234567890", event: "push" };
+  const jobs = [{ id: 1, name: "workflow analysis", conclusion: "failure", steps: [{ name: "Run zizmor" }] }];
+  const result = comment(run, jobs, () => "adhoc-packages");
+  assert.equal(result.lines[0], "[zizmor run](https://example.test/run) failed on main at `abcdef1`.");
+  assert.ok(result.lines.includes("- workflow analysis: failed"));
+});

@@ -296,6 +296,8 @@ jobs:
           echo "${#tarballs[@]} tarball(s), each the file the build job packed"
       # Every package of plan.json, and turno-browser at the version commit's version (from the
       # package registry when this release does not carry it), with an empty cache.
+      # Mirrors a user's global install on purpose; both jobs have contents: read and no secrets;
+      # Linux egress is allowlisted; publish verifies tarball sha256.
       - name: Install the tarballs with npm into a clean prefix
         run: |
           node scripts/local-registry.mjs release > "$RUNNER_TEMP/registry.url" &
