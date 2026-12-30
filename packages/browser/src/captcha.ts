@@ -762,7 +762,10 @@ export function solveCaptchaTool(): TurnoTool {
         }
       }
       const widgets = await findWidgets(page);
-      const widget = widgets[0];
+      // A widget this browser answers itself comes first: a generic checkbox beside it (a Turnstile
+      // on a Cloudflare page that also carries a slide) is not the check the person is asked about.
+      const localOnlyKinds = ["datadome", "perimeterx", "geetest"];
+      const widget = widgets.find((w) => localOnlyKinds.includes(w.kind)) ?? widgets[0];
       if (!widget) {
         // A v3 page has nothing to answer: say so instead of looking for a grid that is not there.
         const v3 = await readRecaptchaV3(page);
@@ -800,10 +803,16 @@ export function solveCaptchaTool(): TurnoTool {
       // A widget this browser answers itself takes the call; one whose switch is off, or that has
       // no pointer to play it, is not a task for the solver: it is no answer at all, as before.
       const localOnly = (["datadome", "perimeterx", "geetest"] as const).find((kind) => kind === widget.kind);
-      if (localOnly && !pointerFor(localOnly))
+      if (localOnly && !pointerFor(localOnly)) {
+        const why = [
+          `captchaLocal.${localOnly} is ${modes[localOnly]}`,
+          ...(consent ? [] : ["consent is not full"]),
+          ...(click ? [] : ["this session has no pointer to play it with"]),
+        ].join(", ");
         return fail(
-          `a ${localOnly} check is on the page and this browser does not answer it now (captchaLocal.${localOnly} is ${modes[localOnly]}${consent ? "" : ", and consent is not full"}). A solver cannot play it either, so hand it to the person with browser_request_human.`,
+          `a ${localOnly} check is on the page and this browser does not answer it now (${why}). A solver cannot play it either, so it is for the person to handle.`,
         );
+      }
       const geetest = pointerFor("geetest");
       if (widget.kind === "geetest" && geetest) {
         const run = await solveGeetest({
