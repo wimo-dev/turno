@@ -120,3 +120,42 @@ async function solveDatadomeUnsafe(options: DatadomeOptions): Promise<DatadomeOu
   }
   return { state: "failed" };
 }
+
+/**
+ * DataDome's device check, the interstitial with no slide: nothing to drag and nothing to type. The
+ * wait ends when the check's frame or page leaves; a blank page that lasts, or the page closing, is
+ * a hang. Like the slider, nothing here is clicked.
+ */
+export type DatadomeCheck = { state: "checked" } | { state: "waiting" } | { state: "hang"; why: string };
+
+/** Whether the page shows DataDome's device check rather than the slider. */
+export async function datadomeCheckShowing(page: Page): Promise<boolean> {
+  return await page
+    .evaluate(() =>
+      Boolean(
+        document.querySelector(
+          "iframe[src*='captcha-delivery.com/interstitial/'], iframe[src*='geo.captcha-delivery.com/interstitial/']",
+        ),
+      ),
+    )
+    .catch(() => false);
+}
+
+export async function waitDatadomeCheck(
+  page: Page,
+  { timeoutMs = 60_000, pollMs = 500 }: { timeoutMs?: number; pollMs?: number } = {},
+): Promise<DatadomeCheck> {
+  const started = Date.now();
+  let blankSince: number | undefined;
+  while (Date.now() - started < timeoutMs) {
+    if (page.isClosed()) return { state: "hang", why: "the page closed while the check was waiting" };
+    if (!(await datadomeCheckShowing(page))) return { state: "checked" };
+    const url = page.url();
+    const blank = url === "about:blank" || url === "";
+    blankSince = blank ? (blankSince ?? Date.now()) : undefined;
+    if (blankSince !== undefined && Date.now() - blankSince >= 10_000)
+      return { state: "hang", why: "the check left a blank page for more than ten seconds" };
+    await new Promise<void>((resolve) => setTimeout(resolve, pollMs));
+  }
+  return { state: "waiting" };
+}

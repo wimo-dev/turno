@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { DATADOME_DROP_X, DATADOME_DROP_Y, solveDatadome } from "../src/datadome.js";
+import {
+  DATADOME_DROP_X,
+  DATADOME_DROP_Y,
+  datadomeCheckShowing,
+  solveDatadome,
+  waitDatadomeCheck,
+} from "../src/datadome.js";
 import { perimeterxHoldMs, readPerimeterxButton, solvePerimeterx } from "../src/perimeterx.js";
 
 /**
@@ -114,5 +120,28 @@ describe("the PerimeterX hold", () => {
     const outcome = await solvePerimeterx({ page, input, capMs: 100, timeoutMs: 100 });
     expect(outcome.state).toBe("asked-again");
     expect(drags).toEqual([]);
+  });
+});
+
+describe("DataDome's device check", () => {
+  it("is not showing when the page carries no interstitial frame", async () => {
+    const { page } = fakePage(() => false);
+    expect(await datadomeCheckShowing(page)).toBe(false);
+  });
+
+  it("ends when the check's frame leaves, and hangs on a page that closes", async () => {
+    let showing = true;
+    const page = {
+      isClosed: () => false,
+      url: () => "https://example.com/",
+      evaluate: async () => showing,
+    } as never;
+    const pending = waitDatadomeCheck(page, { timeoutMs: 2_000, pollMs: 10 });
+    setTimeout(() => {
+      showing = false;
+    }, 30);
+    expect(await pending).toEqual({ state: "checked" });
+    const closed = { isClosed: () => true, url: () => "", evaluate: async () => true } as never;
+    expect((await waitDatadomeCheck(closed, { timeoutMs: 200, pollMs: 10 })).state).toBe("hang");
   });
 });
