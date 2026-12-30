@@ -1,5 +1,11 @@
 # turno-browser-native-linux-x64
 
+## 0.31.1
+
+### Patch Changes
+
+- 53233a7: The native packages' repository field points at wimo-dev/turno-browser, so npm can verify their provenance.
+
 ## 0.31.0
 
 ### Minor Changes
