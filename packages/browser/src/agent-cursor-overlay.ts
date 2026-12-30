@@ -202,8 +202,8 @@ export interface OverlayReport {
 export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
   // On a page that is never idle (busy, or on a busy machine) the search asks for a slice at least
   // this often (ms): the timeout is the longest wait before the slice is queued, and it then waits
-  // behind the page's own tasks (10 to 12 slices in a stroke of 320 ms measured on a page that never
-  // idles, some 50 ms of them). So a search of some 20 ms of work still ends within one slice of the stroke's time.
+  // behind the page's own tasks. With the priority raised halfway through, the never-idle test on
+  // the devbox saw at least 35 slices for a 320 ms stroke with the scheduler (142 to 150 ms of work).
   // Keep this constant local because cursorOverlay runs serialized in the page.
   const SLICE_EVERY = 20;
   const strokeTiming = { minBlock: 70, maxBlock: 200, maxRun: 400, trail: 380, landing: 0.3 };
@@ -300,6 +300,8 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       looked: number;
       skipped: number;
       findMs: number;
+      /** Time in finish() up to the result, before painting. Zero at cutoff. */
+      finishMs: number;
       elapsedMs: number;
       longest: number;
       ms: number;
@@ -778,6 +780,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
           looked,
           skipped,
           findMs: work,
+          finishMs: 0,
           elapsedMs: performance.now() - t0,
           longest,
           ms,
@@ -802,6 +805,7 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       return !done;
     };
     const finish = () => {
+      const start = performance.now();
       // A block that holds the target is not before it, and its parts are.
       const kept = found.filter((b) => b.e === at || !b.e.contains(at));
       const all = new Set(kept.map((b) => b.e));
@@ -818,13 +822,15 @@ export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
       const before = hits.sort((a, b) => a.enter - b.enter).map((hit) => hit.block);
       const list = [...before, { x: to.x, y: to.y, w: to.width, h: to.height }];
       const boxes = list.map(({ x, y }) => ({ x, y }));
+      const finished = performance.now();
       parts.stroke = {
         inView: blocks.length,
         drawn: before.length,
         looked,
         skipped,
         findMs: work,
-        elapsedMs: performance.now() - t0,
+        finishMs: finished - start,
+        elapsedMs: finished - t0,
         longest,
         ms,
         boxes,
