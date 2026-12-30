@@ -2,8 +2,8 @@
  * Is ci green on this commit? Used three ways, so the list of what must pass lives only in ci.yml.
  *
  * `node scripts/ci-green.mjs needs`: the `ci passed` job of ci.yml. It reads its jobs' results
- * (`NEEDS`, the `needs` context as JSON). Only the helper can be skipped, and only when build
- * confirmed that it was out of scope on a pull request.
+ * (`NEEDS`, the `needs` context as JSON). Only the helper and the native core can be skipped, and
+ * only when build confirmed that the skipped one was out of scope on a pull request.
  *
  * `node scripts/ci-green.mjs release --wait <minutes> [--sha <commit>]`: release.yml, before the
  * npm approval. It finds the ci run of the push of the commit to main (`--sha`, the commit the
@@ -72,7 +72,8 @@ export function needsProblems(needs, event) {
   const scoped = { "turno-input": "turno_input", native: "native" };
   return jobs
     .filter(
-      ([id, { result }]) => result !== "success" && !(result === "skipped" && scoped[id] && outOfScope(scoped[id])),
+      ([id, { result }]) =>
+        result !== "success" && !(result === "skipped" && Object.hasOwn(scoped, id) && outOfScope(scoped[id])),
     )
     .map(([id, need]) => `${id}: ${need.result}`);
 }
