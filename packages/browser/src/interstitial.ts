@@ -29,7 +29,7 @@ export interface CloudflareCheck {
 export type InterstitialOutcome = { state: "cleared" } | { state: "waiting" } | { state: "hang"; why: string };
 
 /** The cookies Cloudflare sets once the check is passed. */
-export const CLEARANCE_COOKIES = ["cf_clearance"] as const;
+const CLEARANCE_COOKIES = ["cf_clearance"] as const;
 
 /** Why a hang: the browser went away, or a blank page took over for too long, or Cloudflare stalled. */
 export function interstitialHang({
@@ -94,7 +94,7 @@ export async function readCloudflareCheck(page: Page): Promise<CloudflareCheck |
 }
 
 /** Whether the page still shows the check: its title's ellipsis and its own marks. */
-export async function interstitialShowing(page: Page): Promise<boolean> {
+async function interstitialShowing(page: Page): Promise<boolean> {
   return await page
     .evaluate(() => {
       const title = document.title ?? "";

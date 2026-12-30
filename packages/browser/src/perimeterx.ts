@@ -47,7 +47,7 @@ export async function readPerimeterxButton(page: Page): Promise<PerimeterxButton
 }
 
 /** The state the page shows on the widget's button, when it shows one. */
-export async function perimeterxState(page: Page): Promise<PerimeterxState> {
+async function perimeterxState(page: Page): Promise<PerimeterxState> {
   const state = await page
     .evaluate(() => {
       const widget = document.getElementById("px-captcha");
@@ -71,7 +71,7 @@ export type PerimeterxOutcome =
   | { state: "asked-again" };
 
 /** The share of the ring (0 to 100) that the hold waits for before it lets go, 150 to 250 ms later. */
-export const PERIMETERX_DONE = 90;
+const PERIMETERX_DONE = 90;
 
 /**
  * How much longer to hold by: the time the page still needs to show {@link PERIMETERX_DONE} at the

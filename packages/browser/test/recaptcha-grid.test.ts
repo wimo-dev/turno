@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isGridTraffic, readGridRound, readGridVerdict, roundAnswer, stripXssi } from "../src/recaptcha-grid.js";
+import { isGridTraffic, readGridRound, readGridVerdict, stripXssi } from "../src/recaptcha-grid.js";
 
 /**
  * The grid's traffic and its policy, read without a browser: the bodies Google sends, and the band
@@ -35,14 +35,5 @@ describe("the grid's own traffic", () => {
   });
 });
 
-describe("one round's answer", () => {
-  it("reloads when a tile stays in the band, as the plan says", () => {
-    expect(roundAnswer([0.9, 0.5, 0.1], 3)).toEqual({ reload: true });
-    expect(roundAnswer([0.9, 0.35, 0.1], 3)).toEqual({ reload: true });
-    expect(roundAnswer([0.9, 0.66, 0.1], 3)).toEqual({ reload: false, answer: [true, true, false] });
-  });
-
-  it("answers nothing when the scores do not match the tiles", () => {
-    expect(roundAnswer([0.9], 3)).toBeUndefined();
-  });
-});
+// The round policy (the band that reloads) is tested in the native core, as band_policy.
+// One round's answer is tested there too, through round_decision.

@@ -35,7 +35,7 @@ export type DatadomeOutcome = { state: "passed" } | { state: "failed" } | { stat
  * is the one the challenge is served from; the slider is `div.slider` and the target
  * `div.sliderTarget`, as SeleniumBase finds them.
  */
-export async function readDatadomeSlide(page: Page): Promise<DatadomeSlide | undefined> {
+async function readDatadomeSlide(page: Page): Promise<DatadomeSlide | undefined> {
   const slide = { from: { x: 0, y: 0 }, to: { x: 0, y: 0 } };
   const found = await page
     .evaluate((out: typeof slide) => {
@@ -56,7 +56,7 @@ export async function readDatadomeSlide(page: Page): Promise<DatadomeSlide | und
 }
 
 /** Whether the page still shows the DataDome frame. */
-export async function datadomeShowing(page: Page): Promise<boolean> {
+async function datadomeShowing(page: Page): Promise<boolean> {
   return await page
     .evaluate(() => document.querySelector("iframe[src*='captcha-delivery.com']") !== null)
     .catch(() => false);

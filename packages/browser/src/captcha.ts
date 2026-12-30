@@ -12,6 +12,7 @@ import { solveGeetest } from "./geetest.js";
 import { classifyChallenge } from "./detectors.js";
 import { siteKey } from "./health.js";
 import type { HumanInput } from "./human-input.js";
+import { readCloudflareCheck, waitInterstitial } from "./interstitial.js";
 import { readPerimeterxButton, solvePerimeterx } from "./perimeterx.js";
 import { readRecaptchaV3, recaptchaV3Note } from "./recaptcha-v3.js";
 import { type CaptchaSettings, allowedEndpoint, captchaTimeoutMs } from "./opt-in-settings.js";
@@ -733,6 +734,33 @@ export function solveCaptchaTool(): TurnoTool {
         return fail("the current page has no web address");
       }
       if (url.protocol !== "https:" && url.protocol !== "http:") return fail("the current page is not a web page");
+      // Cloudflare's interstitial is waited out, never clicked: a Turnstile inside it is the
+      // widget the branches below answer, under its own switch and consent.
+      const settingsRead = readIdentitySettings(identity.id, identity.env);
+      const interstitialMode = captchaLocalModes(settingsRead?.captchaLocal).interstitial;
+      if (settingsRead?.consent === "full" && interstitialMode !== "off") {
+        const hazard = await readCloudflareCheck(page);
+        if (hazard) {
+          const waited = await waitInterstitial({ page, context: page.context() });
+          if (waited.state === "hang")
+            return fail(
+              `the browser's check did not clear: ${waited.why}. Hand it to the person with browser_request_human.`,
+            );
+          if (waited.state === "waiting")
+            return fail(
+              "the browser's check is still running: call this tool again when the page settles, or hand it to the person with browser_request_human.",
+            );
+          if (!hazard.turnstile)
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: "### Captcha\nThe page's own check cleared with this browser's pointer and nothing else was clicked.",
+                },
+              ],
+            };
+        }
+      }
       const widgets = await findWidgets(page);
       const widget = widgets[0];
       if (!widget) {
