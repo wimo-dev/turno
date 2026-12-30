@@ -584,8 +584,14 @@ jobs:
         run: cargo fmt --all --check
       - working-directory: native
         run: cargo clippy --locked --all-targets -- -D warnings
+      # The optional model runtime is off by default: it is linted once with the feature on, so a
+      # change that only breaks its build fails here and not in a person's install.
+      - working-directory: native
+        run: cargo clippy --locked -p turno-captcha-core --features vision --all-targets -- -D warnings
       - working-directory: native
         run: cargo test --locked
+      - working-directory: native
+        run: cargo test --locked -p turno-captcha-core --features vision
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm native:build
