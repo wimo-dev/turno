@@ -12,6 +12,7 @@
  */
 
 import type { BrowserContext, Page } from "patchright-core";
+import { hasClearance } from "./captcha-core/signals.js";
 
 /** Cloudflare's check types, as `_cf_chl_opt` names them. */
 export type CloudflareCtype = "non-interactive" | "managed" | "interactive";
@@ -44,6 +45,14 @@ export function interstitialHang({
   if (blankForMs >= 10_000) return "the check left a blank page for more than ten seconds";
   if (holdsText) return "Cloudflare says the verification is taking longer than expected";
   return undefined;
+}
+
+/**
+ * Whether a request's own `set-cookie` headers set the clearance: the cookie in the context can
+ * take a turn before it shows, and this answer comes from the tab's list the solver already reads.
+ */
+export function clearanceIn(headers: readonly string[]): boolean {
+  return hasClearance(headers);
 }
 
 /** Whether any of the context's cookies is Cloudflare's clearance. */
@@ -110,6 +119,11 @@ export interface InterstitialOptions {
   pollMs?: number;
   /** What the original page was, to see a navigation away from the check. */
   originalUrl?: string;
+  /**
+   * The tab's requests with their response headers, when the caller has them: a clearance set in
+   * a `set-cookie` there ends the wait before the cookie store shows it.
+   */
+  headers?: () => Promise<readonly (readonly string[])[]>;
 }
 
 /**
@@ -126,6 +140,7 @@ export async function waitInterstitial(options: InterstitialOptions): Promise<In
   while (Date.now() - started < timeoutMs) {
     if (page.isClosed()) return { state: "hang", why: "the page closed while the check was waiting" };
     if (await hasClearanceCookie(context)) return { state: "cleared" };
+    if (options.headers && (await options.headers().catch(() => [])).some(clearanceIn)) return { state: "cleared" };
     const url = page.url();
     if (options.originalUrl && url.startsWith(options.originalUrl) && url !== options.originalUrl)
       return { state: "cleared" };

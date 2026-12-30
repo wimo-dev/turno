@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { interstitialHang, hasClearanceCookie, readCloudflareCheck } from "../src/interstitial.js";
+import { clearanceIn, hasClearanceCookie, interstitialHang, readCloudflareCheck } from "../src/interstitial.js";
 
 /**
  * Cloudflare's interstitial, read without a browser: the page stand-in answers the module's own
@@ -46,5 +46,13 @@ describe("the Cloudflare check", () => {
     expect(await hasClearanceCookie(context as never)).toBe(true);
     const without = { cookies: async () => [{ name: "cf_clearance_x", value: "v" }] };
     expect(await hasClearanceCookie(without as never)).toBe(false);
+  });
+});
+
+describe("the clearance in a response's own headers", () => {
+  it("ends the wait at the set-cookie that carries it, and at nothing else", () => {
+    expect(clearanceIn(["cf_clearance=v; Path=/; Secure"])).toBe(true);
+    expect(clearanceIn(["cf_clearance_x=v", "session=1"])).toBe(false);
+    expect(clearanceIn([])).toBe(false);
   });
 });
