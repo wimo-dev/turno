@@ -84,13 +84,14 @@ jobs:
   sweep:
     name: move runs off a stale self-hosted Linux runner
     # Nothing here reads who started the run: its steps use this workflow's own token either way.
-    if: (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && vars.LINUX_RUNNER_HEARTBEAT != ''
+    if: (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && (vars.LINUX_RUNNER_HEARTBEAT != '' || vars.LINUX_GATE_ROUTE != '')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: write # read ci's runs and jobs, cancel a stuck run and run a cancelled one again
       checks: read # read the note that says this sweep cancelled a run
       contents: read # check out the script, from main: a schedule's ref, or a dispatch on main
+      pull-requests: read # check that a held gate still belongs to an open pull request head
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
@@ -105,3 +106,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HEARTBEAT: ${{ vars.LINUX_RUNNER_HEARTBEAT }}
+          LINUX_GATE_ROUTE: ${{ vars.LINUX_GATE_ROUTE }}

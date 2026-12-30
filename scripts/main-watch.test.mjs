@@ -5,7 +5,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { WINDOWS_PART } from "./ci-green.mjs";
-import { backlogReports, comment, failedTests, headline, LABELS, nightlyHeadline, SHA_CHECKS } from "./main-watch.mjs";
+import {
+  backlogReports,
+  COMMIT_JOB,
+  comment,
+  failedTests,
+  headline,
+  LABELS,
+  nightlyHeadline,
+  SHA_CHECKS,
+} from "./main-watch.mjs";
 
 test("keeps distinct Vitest names through runner and workspace prefixes, and a file that failed with no test named", () => {
   const name = "test/x.test.ts > describe > it";
@@ -59,11 +68,11 @@ test("main-watch: reports a failed push, nightly or by-hand run on main, and nam
   for (const title of ["ci macos for 1111111", `ci macos for ${"1".repeat(41)}`, `x ${forV.display_title}`])
     assert.match(headline({ ...forV, display_title: title }), /failed on main at `abcdef1`\.$/, title);
   assert.match(headline({ ...forV, event: "push" }), /failed on main at `abcdef1`\.$/);
-  // A sha the macos commit job refused, at either check, ran no macOS or Windows.
+  // A sha the dispatched commit job refused, at either check, ran no macOS or Windows.
   const refusedText =
     "[CI run](https://example.test/run) (workflow_dispatch) ran no macOS or Windows: its sha input was refused, not a full commit id on main.";
   const macosCommit = (failedStep) => ({
-    name: "macos commit",
+    name: "dispatched commit",
     conclusion: "failure",
     steps: ["Set up job", "Run actions/checkout", ...SHA_CHECKS].map((name) => ({
       name,
@@ -78,8 +87,8 @@ test("main-watch: reports a failed push, nightly or by-hand run on main, and nam
     conclusion: "failure",
     steps: [{ name: "On main", conclusion: "failure" }],
   };
-  assert.match(headline(forV, [{ name: "macos commit", conclusion: "success" }, browser]), /failed for `1111111`/);
-  // The two checks are the steps ci.yml's macos commit job has.
+  assert.match(headline(forV, [{ name: "dispatched commit", conclusion: "success" }, browser]), /failed for `1111111`/);
+  // The two checks are the steps ci.yml's dispatched commit job has.
   const ci = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
   const job = /\n {2}macos-commit:\n[\s\S]*?(?=\n {2}\S)/.exec(ci)?.[0] ?? "";
   for (const check of SHA_CHECKS) assert.match(job, new RegExp(`\\n {6}- name: ${check}\\n`), check);
@@ -118,7 +127,7 @@ test("main-watch: the comment heads with the headline and lists failed jobs with
   const dispatched = { ...run, event: "workflow_dispatch", display_title: `ci macos for ${"1".repeat(40)}` };
   const refused = {
     id: 5,
-    name: "macos commit",
+    name: "dispatched commit",
     conclusion: "failure",
     steps: [{ name: "On main", conclusion: "failure" }],
   };
@@ -285,7 +294,7 @@ test("main-watch resumes bisect after a dispatch error, preserving its run ids a
   const [, skipped, head] = runs;
   const check = (name) => ({ name, conclusion: "success", steps: [{ conclusion: "success" }] });
   const linux = [
-    check("linux commit"),
+    check("dispatched commit"),
     check("build"),
     check("turno-input (linux)"),
     ...Array.from({ length: 6 }, (_, index) => check(`browser (ubuntu-latest, node 24, ${index})`)),
@@ -424,4 +433,10 @@ test("main-watch: watches and reports a failed workflow analysis on main", () =>
   const result = comment(run, jobs, () => "adhoc-packages");
   assert.equal(result.lines[0], "[zizmor run](https://example.test/run) failed on main at `abcdef1`.");
   assert.ok(result.lines.includes("- workflow analysis: failed"));
+});
+
+test("main-watch reads ci.yml's commit check job by the name ci.yml gives it", () => {
+  const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const job = yml.slice(yml.indexOf("\n  macos-commit:\n")).split(/\n {2}[A-Za-z0-9_-]+:\s*\n/)[1];
+  assert.equal(job.match(/^ {4}name: (.+)$/m)?.[1], COMMIT_JOB);
 });

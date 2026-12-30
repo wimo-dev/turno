@@ -149,6 +149,11 @@ describe("policyRefusal", () => {
     );
   });
 
+  it("gives browser_probe the same host check as a navigation", () => {
+    expect(policyRefusal(call(), "browser_probe", { url: "https://example.com/a" })).toBeUndefined();
+    expect(policyRefusal(call(), "browser_probe", { url: "https://evil.test/x" })).toContain("evil.test");
+  });
+
   it("refuses a file argument inside turno's own folders for any identity, policy or not, by any path", () => {
     addIdentity("plain", sb.env);
     const file = identitySettingsPath("plain", sb.env);

@@ -11,7 +11,7 @@ import { type ToolSchema, upstream } from "./upstream.js";
  * time, so it reads the page as it is now; refs are upstream's and do not change.
  *
  * With `text: true` it returns the page's text instead (`pageText`): turno reads it itself, in
- * Patchright's isolated script world (Playwright's utility world on Camoufox, `camoufoxText`), so
+ * Patchright's isolated script world or stock Playwright's locator text methods, so
  * it runs no script of the agent, marks no origin (`agent-code.ts`), and a getter the page
  * overrides does not change it. The result goes through the same masking as every other result.
  */
@@ -56,7 +56,7 @@ function tidy(text: string): string {
  * first body (`document.body`), or the root element when there is none; an element that is not
  * HTML (an SVG part) has no innerText and gives its textContent.
  */
-async function camoufoxText(page: Page, target: string): Promise<string> {
+async function stockText(page: Page, target: string): Promise<string> {
   const locator = target
     ? page.locator(`aria-ref=${target}`).first()
     : page.locator(":root, :root > body:first-of-type").last();
@@ -71,7 +71,7 @@ async function camoufoxText(page: Page, target: string): Promise<string> {
 
 /** The text of the page or of `target` on it, read without a script of the agent. */
 async function readText(page: Page, target: string, engine: string | undefined): Promise<string> {
-  if (engine === "camoufox") return await camoufoxText(page, target);
+  if (engine === "camoufox" || engine === "webkit") return await stockText(page, target);
   if (!target) return await page.evaluate(pageText, undefined, { isolatedContext: true });
   const locator = page.getByRef(target).first();
   return await locator.evaluate(pageText, undefined, { timeout: TARGET_MS, isolatedContext: true });

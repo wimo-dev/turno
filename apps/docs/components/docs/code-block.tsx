@@ -2,22 +2,20 @@
 
 import { CodeBlock, Pre } from "fumadocs-ui/components/codeblock";
 import { useI18n } from "fumadocs-ui/contexts/i18n";
-import { type ComponentProps, type HTMLAttributes, isValidElement, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ComponentProps, type HTMLAttributes, type ReactNode, useEffect, useRef, useState } from "react";
 
 /*
  * The code blocks of the docs, on Fumadocs' CodeBlock: a command or a file is
  * the dark block with three dots, a label and a Copy button in its bar; what a command
  * prints (a `text` fence) is the light block, with its title as the label when it has one.
- * Styles: app/docs-theme.css. The blog has its own (components/blog/code-block.tsx).
+ * docs-pre.tsx picks between them. Styles: app/docs-theme.css. The blog has its own
+ * (components/blog/code-block.tsx).
  */
 
 const COPY: Record<string, { copy: string; copied: string }> = {
   en: { copy: "Copy", copied: "Copied" },
   es: { copy: "Copiar", copied: "Copiado" },
 };
-
-const SHELLS = new Set(["sh", "bash", "shell", "shellscript", "zsh", "console"]);
-const TEXT = new Set(["text", "plaintext", "txt"]);
 
 /** A Copy button for a code block; it copies the block it sits in, as Fumadocs' own button does. */
 export function CopyCode({ text }: { text?: string }) {
@@ -63,9 +61,9 @@ const DOTS = (
 
 /**
  * A code block of the docs: `cb` is the dark block with the dots, `out` the light one. Used by
- * the fenced blocks (DocsPre).
+ * the fenced blocks (DocsPre, in docs-pre.tsx).
  */
-function CodeFrame({
+export function CodeFrame({
   kind,
   title,
   className,
@@ -87,27 +85,7 @@ function CodeFrame({
         </div>
       )}
     >
-      {children}
+      <Pre>{children}</Pre>
     </CodeBlock>
   );
-}
-
-/**
- * The `pre` of a fenced block, as Shiki rendered it. The language comes from the class that
- * lib/source.ts adds to its <code>, the label from the fence's title when it has one.
- */
-export function DocsPre({ title, icon: _icon, children, ...props }: ComponentProps<"pre"> & { title?: string; icon?: unknown }) {
-  const lang = languageOf(children);
-  const out = lang === undefined || TEXT.has(lang);
-  const label = out || lang === undefined ? title : (title ?? (SHELLS.has(lang) ? "terminal" : lang));
-  return (
-    <CodeFrame {...(props as ComponentProps<"figure">)} kind={out ? "out" : "cb"} title={label}>
-      <Pre>{children}</Pre>
-    </CodeFrame>
-  );
-}
-
-function languageOf(children: ReactNode): string | undefined {
-  if (!isValidElement<{ className?: string }>(children)) return undefined;
-  return /(?:^|\s)language-(\S+)/.exec(children.props.className ?? "")?.[1];
 }

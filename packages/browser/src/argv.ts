@@ -2,10 +2,12 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { browserPaths as paths } from "turno-core/paths";
+import { splitArgs } from "./arg-separator.js";
 import { DRIVER_PATCH_SETTINGS } from "./driver-patches/settings.js";
 import { HUMANIZE_LEVELS, type HumanizeLevel } from "./humanize.js";
 import { assertIdentityId, identityDir } from "./identities.js";
 import type { EngineFlags } from "./engine.js";
+import { WEBKIT_ATTACH, WEBKIT_LIVE, WEBKIT_PANEL, WEBKIT_PROFILE, webkitOptIn } from "./engine-webkit.js";
 import type { LiveFlags } from "./live.js";
 import {
   CURSOR_MODES,
@@ -14,6 +16,7 @@ import {
   MIN_LIVE_WAIT_MS,
   RESOURCE_MODES,
   type ResourceMode,
+  checkIdentitySettings,
 } from "./settings.js";
 import { parseAttachTarget } from "./engine-attach.js";
 import { PRESENCE_LEVELS, type PresenceLevel } from "./presence.js";
@@ -210,7 +213,8 @@ function tuningValue(flag: keyof typeof TUNING_FLAGS, value: string, out: Tuning
 }
 
 /** Removes turno's tuning flags (`TUNING_FLAGS`) from args and returns their values. */
-export function extractTuning(args: string[]): { tuning?: TuningFlags; rest: string[] } {
+export function extractTuning(rawArgs: string[]): { tuning?: TuningFlags; rest: string[] } {
+  const [args, suffix] = splitArgs(rawArgs);
   const rest: string[] = [];
   const out: TuningFlags = {};
   let any = false;
@@ -237,6 +241,7 @@ export function extractTuning(args: string[]): { tuning?: TuningFlags; rest: str
     }
     tuningValue(name, value, out);
   }
+  rest.push(...suffix);
   return any ? { tuning: out, rest } : { rest };
 }
 
@@ -251,15 +256,23 @@ function valueAt(args: string[], i: number, flag: string): { value: string; used
 }
 
 /** Removes `--engine` and `--attach` from args and returns their values, checked. */
-export function extractEngine(args: string[]): { engineFlags?: EngineFlags; rest: string[] } {
+export function extractEngine(rawArgs: string[]): { engineFlags?: EngineFlags; rest: string[] } {
+  const [args, suffix] = splitArgs(rawArgs);
   const rest: string[] = [];
   const out: EngineFlags = {};
   for (let i = 0; i < args.length; i++) {
     const engine = valueAt(args, i, "--engine");
     const attach = engine ? undefined : valueAt(args, i, "--attach");
     if (engine) {
-      if (engine.value !== "chrome" && engine.value !== "lightpanda" && engine.value !== "camoufox")
-        throw new Error(`--engine must be "chrome", "lightpanda" (read mode) or "camoufox", not "${engine.value}"`);
+      if (
+        engine.value !== "chrome" &&
+        engine.value !== "lightpanda" &&
+        engine.value !== "camoufox" &&
+        engine.value !== "webkit"
+      )
+        throw new Error(
+          `--engine must be "chrome", "lightpanda" (read mode), "camoufox" or "webkit", not "${engine.value}"`,
+        );
       out.engine = engine.value;
       i += engine.used - 1;
     } else if (attach) {
@@ -271,11 +284,14 @@ export function extractEngine(args: string[]): { engineFlags?: EngineFlags; rest
   }
   if ((out.engine === "lightpanda" || out.engine === "camoufox") && out.attach !== undefined)
     throw new Error(`--attach and --engine ${out.engine} do not go together: pick one`);
+  rest.push(...suffix);
+  if (out.engine === "webkit" && out.attach !== undefined) throw new Error(WEBKIT_ATTACH);
   return out.engine !== undefined || out.attach !== undefined ? { engineFlags: out, rest } : { rest };
 }
 
 /** Removes `--live` and `--live-wait <duration>` from args and returns their values, checked. */
-function extractLive(args: string[]): { live?: LiveFlags; rest: string[] } {
+function extractLive(rawArgs: string[]): { live?: LiveFlags; rest: string[] } {
+  const [args, suffix] = splitArgs(rawArgs);
   const rest: string[] = [];
   const out: LiveFlags = {};
   for (let i = 0; i < args.length; i++) {
@@ -296,11 +312,13 @@ function extractLive(args: string[]): { live?: LiveFlags; rest: string[] } {
     out.waitMs = ms;
     i += wait.used - 1;
   }
+  rest.push(...suffix);
   return out.live !== undefined || out.waitMs !== undefined ? { live: out, rest } : { rest };
 }
 
 /** Removes `<flag> <on|off>` from args and returns its last value, checked. */
-function extractOnOff(args: string[], flag: string): { value?: "on" | "off"; rest: string[] } {
+function extractOnOff(rawArgs: string[], flag: string): { value?: "on" | "off"; rest: string[] } {
+  const [args, suffix] = splitArgs(rawArgs);
   const rest: string[] = [];
   let value: "on" | "off" | undefined;
   for (let i = 0; i < args.length; i++) {
@@ -314,6 +332,7 @@ function extractOnOff(args: string[], flag: string): { value?: "on" | "off"; res
     value = given.value;
     i += given.used - 1;
   }
+  rest.push(...suffix);
   return value ? { value, rest } : { rest };
 }
 
@@ -326,9 +345,10 @@ export function extractProfilePermissions(args: string[]) {
 }
 
 function extractPrivateNetwork(
-  args: string[],
+  rawArgs: string[],
   env?: NodeJS.ProcessEnv,
 ): { blockPrivate?: PrivateNetworkOptions; rest: string[] } {
+  const [args, suffix] = splitArgs(rawArgs);
   const rest: string[] = [];
   const allowLocal: PrivateNetworkOptions["allowLocal"] = [];
   let enabled = env?.TURNO_BROWSER_BLOCK_PRIVATE === "on";
@@ -344,11 +364,12 @@ function extractPrivateNetwork(
       i += target.used - 1;
     } else rest.push(args[i]!);
   }
-  return { rest, ...(enabled ? { blockPrivate: { allowLocal } } : {}) };
+  return { rest: [...rest, ...suffix], ...(enabled ? { blockPrivate: { allowLocal } } : {}) };
 }
 
 /** Removes `--identity <id>` / `--identity=<id>` from args and returns the id. */
-export function extractIdentity(args: string[]): { identity?: string; rest: string[] } {
+export function extractIdentity(rawArgs: string[]): { identity?: string; rest: string[] } {
+  const [args, suffix] = splitArgs(rawArgs);
   const rest: string[] = [];
   let identity: string | undefined;
   for (let i = 0; i < args.length; i++) {
@@ -365,6 +386,7 @@ export function extractIdentity(args: string[]): { identity?: string; rest: stri
     }
   }
   if (identity !== undefined) assertIdentityId(identity);
+  rest.push(...suffix);
   return identity === undefined ? { rest } : { identity, rest };
 }
 
@@ -376,7 +398,8 @@ function defaultTempDir(): string {
 }
 
 /** Args without the driver patches' `--<setting> <value>` / `--<setting>=<value>`. */
-function withoutDriverSettings(args: string[]): string[] {
+function withoutDriverSettings(rawArgs: string[]): string[] {
+  const [args, suffix] = splitArgs(rawArgs);
   const out: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
@@ -388,7 +411,7 @@ function withoutDriverSettings(args: string[]): string[] {
     const value = arg === setting ? args[++i] : arg.slice(setting.length + 1);
     if (value !== "on" && value !== "off") throw new Error(`${setting} takes on or off`);
   }
-  return out;
+  return [...out, ...suffix];
 }
 
 /**
@@ -397,7 +420,8 @@ function withoutDriverSettings(args: string[]): string[] {
  */
 export function playwrightFlags(rawArgs: string[]): string[] {
   // A bridge (`--connect`) runs no browser: the background server it starts does.
-  const own = rawArgs.some((a) => a === "--connect" || a.startsWith("--connect=")) ? [] : rawArgs;
+  const [options, suffix] = splitArgs(rawArgs);
+  const own = hasFlag(options, "--connect") ? suffix : rawArgs;
   const afterTuning = extractTuning(extractIdentity(own).rest).rest;
   // Every option turno-browser-mcp takes out before the agent's parser runs (buildArgv, and the
   // driver patches' settings in bin/mcp.ts): one left in makes that parser refuse the arguments.
@@ -412,11 +436,11 @@ export function playwrightFlags(rawArgs: string[]): string[] {
   ].reduce((args, flag) => extractOnOff(args, flag).rest, afterLive);
   const afterVerification = extractVerifyFlows(afterOwn).rest;
   const afterPermissions = extractProfilePermissions(afterVerification).rest;
-  const rest = withoutDriverSettings(extractPrivateNetwork(afterPermissions).rest);
+  const [rest] = splitArgs(withoutDriverSettings(extractPrivateNetwork(afterPermissions).rest));
   const turno = [ALLOW_HTTP_IDENTITY, VIRTUAL_DISPLAY, "--background", "--background-idle"];
   const args = rest.filter((a, i) => !turno.includes(a.split("=")[0]!) && rest[i - 1] !== "--background-idle");
   if (!hasAny(args, EXTERNAL_BROWSER) && !hasFlag(args, "--browser")) args.push("--browser", "chrome");
-  return args;
+  return [...args, ...suffix];
 }
 
 export function buildArgv(rawArgs: string[], options: BuildOptions = {}): BuiltArgv {
@@ -432,18 +456,39 @@ export function buildArgv(rawArgs: string[], options: BuildOptions = {}): BuiltA
   const { blockPrivate, rest: afterPrivateNetwork } = extractPrivateNetwork(afterCaptureCover, env);
   const { value: fastActions, rest: afterFastActions } = extractOnOff(afterPrivateNetwork, "--fast-actions");
   const { value: relay, rest } = extractOnOff(afterFastActions, "--relay");
+  const settings = identity === undefined ? undefined : checkIdentitySettings(identity, env).settings;
+  const webkit = engineFlags
+    ? engineFlags.engine === "webkit"
+    : settings?.engine === "webkit" || (settings?.engine === undefined && webkitOptIn(env));
   // The live view's control socket and live.json belong to the identity's state folder.
+  if (webkit && (live || settings?.live?.enabled)) throw new Error(WEBKIT_LIVE);
+  if (webkit && settings?.sidePanel === true) throw new Error(WEBKIT_PANEL);
   if (live && identity === undefined) throw new Error("--live and --live-wait apply only with --identity");
-  const allowHttp = rest.includes(ALLOW_HTTP_IDENTITY);
-  if (rest.some((a) => a.startsWith(`${VIRTUAL_DISPLAY}=`))) throw new Error(`${VIRTUAL_DISPLAY} takes no value`);
-  const virtualDisplay = rest.includes(VIRTUAL_DISPLAY);
-  const args = rest.filter((a) => a !== ALLOW_HTTP_IDENTITY && a !== VIRTUAL_DISPLAY);
+  const [flags, suffix] = splitArgs(rest);
+  const allowHttp = flags.includes(ALLOW_HTTP_IDENTITY);
+  if (flags.some((a) => a.startsWith(`${VIRTUAL_DISPLAY}=`))) throw new Error(`${VIRTUAL_DISPLAY} takes no value`);
+  const virtualDisplay = flags.includes(VIRTUAL_DISPLAY);
+  const args = flags.filter((a) => a !== ALLOW_HTTP_IDENTITY && a !== VIRTUAL_DISPLAY);
   guardHttp(args, identity, allowHttp);
   const external = hasAny(args, EXTERNAL_BROWSER);
+  if (webkit) {
+    if (settings?.attach || external || env.PLAYWRIGHT_MCP_CDP_ENDPOINT || env.PLAYWRIGHT_MCP_EXTENSION)
+      throw new Error(WEBKIT_ATTACH);
+    if (
+      hasFlag(args, "--user-data-dir") ||
+      env.PLAYWRIGHT_MCP_USER_DATA_DIR ||
+      (identity && !hasFlag(args, "--isolated"))
+    )
+      throw new Error(WEBKIT_PROFILE);
+    if (hasFlag(args, "--browser") || hasFlag(args, "--executable-path"))
+      throw new Error("The WebKit engine uses its own browser executable.");
+    if (!hasFlag(args, "--isolated")) args.push("--isolated");
+    args.push("--browser", "webkit");
+  }
   const out: BuiltArgv = {
     args,
     ...(tuning ? { tuning } : {}),
-    ...(engineFlags ? { engineFlags } : {}),
+    ...(webkit ? { engineFlags: { engine: "webkit" } } : engineFlags ? { engineFlags } : {}),
     ...(live ? { live } : {}),
     ...(nearest ? { nearest } : {}),
     ...(changeWaits ? { changeWaits } : {}),
@@ -457,7 +502,9 @@ export function buildArgv(rawArgs: string[], options: BuildOptions = {}): BuiltA
   const otherEngine =
     engineFlags?.engine === "lightpanda" || engineFlags?.engine === "camoufox" || engineFlags?.attach !== undefined;
   if (identity !== undefined) {
-    const clash = ["--user-data-dir", "--isolated", ...EXTERNAL_BROWSER].find((f) => hasFlag(args, f));
+    const clash = ["--user-data-dir", ...(webkit ? [] : ["--isolated"]), ...EXTERNAL_BROWSER].find((f) =>
+      hasFlag(args, f),
+    );
     if (clash === "--isolated")
       throw new Error(
         "--identity cannot be combined with --isolated: an identity keeps its cookies and profile between sessions. Leave out --identity for a session that keeps nothing",
@@ -513,5 +560,6 @@ export function buildArgv(rawArgs: string[], options: BuildOptions = {}): BuiltA
     hasFlag(args, "--idle-timeout")
   )
     out.tuning = { ...out.tuning, idleSet: true };
+  args.push(...suffix);
   return out;
 }

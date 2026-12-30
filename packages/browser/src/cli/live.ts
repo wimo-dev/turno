@@ -11,6 +11,8 @@ import {
   style,
 } from "turno-core/cli";
 import type { BrowserFunctions } from "../api.js";
+import { engineChoice } from "../engine.js";
+import { WEBKIT_LIVE } from "../engine-webkit.js";
 import { RELAY_STOP_BY } from "../live.js";
 import { type Ctx, openInBrowser } from "./context.js";
 import { needIdentity } from "./flows.js";
@@ -89,6 +91,8 @@ export async function live(c: Ctx, args: string[], io: Io): Promise<number> {
   const open = c.deps.openUrl ?? openInBrowser;
   const p = parseFlags(args, LIVE_FLAGS, 1);
   const id = needIdentity(c, p.positionals[0], "live", io);
+  if (engineChoice({}, mod.checkIdentitySettings(id, io.env).settings, io.env).kind === "webkit")
+    return fail(WEBKIT_LIVE);
   const status = await mod.liveStatus(id, io.env);
   if (!status) return notServing(c, id, io);
   if (bool(p, "json")) {

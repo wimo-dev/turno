@@ -4,11 +4,14 @@ import { dirname, join } from "node:path";
 import { browserPaths as paths, replaceFileSync } from "turno-core/paths";
 import { type ActSettings, type CaptchaSettings, actProblems, captchaProblems } from "./opt-in-settings.js";
 import { parseAttachTarget } from "./engine-attach.js";
+import { type EgressSettings, egressProblems } from "./exits.js";
+import { type ShapeSettings, shapeProblems } from "./shapes.js";
 import { IdentityError, assertIdentityId } from "./ids.js";
 import { type BrowserChoice, browserProblem } from "./browsers.js";
 import { HUMANIZE_LEVELS, type HumanizeSettings } from "./humanize.js";
 import { type ProxySettings, type UserAgentMode, networkEngineClash, networkProblems } from "./network.js";
 import { type IdentityPolicy, policyProblems } from "./policy.js";
+import { cdpEnabled } from "./cdp-gate.js";
 import { type PaceSettings, paceProblems } from "./pace.js";
 import { PALETTE_NAMES, PRESENCE_LEVELS, type PaletteName, type PresenceLevel, isPaletteName } from "./presence.js";
 import { extensionProblems, extensionsEngineClash } from "./extensions.js";
@@ -139,7 +142,32 @@ import { captchaLocalProblems, type CaptchaLocalSettings } from "./captcha-local
  * only when it uses one of them, so an older turno-browser keeps reading every other file and
  * refuses one it would misread with "update turno-browser".
  */
+/**
+ * What this build writes and reads by default: 20 for the rest, 21 once the file uses one of
+ * format 21's keys (the experimental CDP keys under their flag, the exits and shape profile, and
+ * the widgets this browser answers).
+ */
 export const IDENTITY_FORMAT_VERSION = 21;
+/** The newest format this build reads: 21, the experimental CDP keys and the exits and shape profile. */
+const READ_FORMAT_VERSION = 21;
+
+/** What this build writes by default: 21 under the CDP flag, and 20 for the rest. */
+export function identityFormatVersion(env: NodeJS.ProcessEnv): number {
+  return cdpEnabled(env) ? IDENTITY_FORMAT_VERSION : 20;
+}
+
+/** The newest format this build reads: 21 when the file uses an exit or a shape, else `identityFormatVersion`. */
+function readFormatVersion(v: Record<string, unknown>, env: NodeJS.ProcessEnv): number {
+  return FORMAT_21_EXITS_KEYS.some((k) => v[k] !== undefined) ? READ_FORMAT_VERSION : identityFormatVersion(env);
+}
+
+/** A 21 file without the CDP flag stays readable: this build writes 21 with the exits and shapes,
+ *  and the `cdp` keys, the only others format 21 adds, are refused by key below. */
+const legacy21 = (v: Record<string, unknown>, env: NodeJS.ProcessEnv): boolean =>
+  v.version === 21 &&
+  !cdpEnabled(env) &&
+  !FORMAT_21_EXITS_KEYS.some((k) => v[k] !== undefined) &&
+  v.captchaLocal === undefined;
 
 /** The keys format 2 added. */
 const FORMAT_2_KEYS = ["tabs", "backgroundThrottling", "settle", "block", "cache"] as const;
@@ -218,8 +246,10 @@ const FORMAT_18_KEYS = ["extensions", "geolocation"] as const;
 const FORMAT_19_KEYS = ["presence", "color"] as const;
 /** The keys format 20 added: the window color (`window-color.ts`). */
 const FORMAT_20_KEYS = ["windowColor"] as const;
-/** The keys format 21 added: which widgets the person lets this browser answer (`captcha-local.ts`). */
-const FORMAT_21_KEYS = ["captchaLocal"] as const;
+/** The keys format 21 added: the CDP flag (`cdp.ts`, under its flag) and the widgets this browser answers (`captcha-local.ts`). */
+const FORMAT_21_KEYS = ["cdp", "captchaLocal"] as const;
+/** The other keys of format 21: named exits with a rotation (`exits.ts`) and a shape profile (`shapes.ts`). */
+const FORMAT_21_EXITS_KEYS = ["egress", "shape"] as const;
 
 /** The values of `componentUpdates` (`network.ts`). */
 const COMPONENT_UPDATE_MODES = ["proxy", "off"] as const;
@@ -237,7 +267,7 @@ export const CURSOR_MODES = ["auto", "on", "off"] as const;
 export type CursorMode = (typeof CURSOR_MODES)[number];
 
 /** The values of `engine`: `"chrome"` (the default), read mode, and Camoufox (format 11). */
-const ENGINE_VALUES = ["chrome", "lightpanda", "camoufox"] as const;
+const ENGINE_VALUES = ["chrome", "lightpanda", "camoufox", "webkit"] as const;
 
 /** What turno-browser records for an identity (`recorder.ts`, `recordings.ts`); defaults in `defaults.ts`. */
 export interface RecordSettings {
@@ -350,6 +380,10 @@ export interface IdentitySettings {
    * `"auto"` (the default): coherent in a headless Chrome; `false`: never.
    */
   userAgent?: UserAgentMode | "auto" | false;
+  /** Format 21: the named exits this identity may leave through, and how they rotate (`exits.ts`). */
+  egress?: EgressSettings;
+  /** Format 21: a browser shape profile read at every launch (`shapes.ts`). Only the person sets it. */
+  shape?: ShapeSettings;
   /** A proxy for the identity's traffic; credentials only as `keychain:` references. `false`: none, not even the system's. */
   proxy?: ProxySettings | false;
   /**
@@ -391,11 +425,18 @@ export interface IdentitySettings {
   geolocation?: Geolocation;
   /** The identity's color on its Chrome window (`window-color.ts`); off by default. */
   windowColor?: boolean;
+  cdp?: CdpConsent | false;
   /** Which captcha widgets this browser's own input may answer (`captcha-local.ts`). */
   captchaLocal?: CaptchaLocalSettings;
   /** ISO dates. */
   created: string;
   updated: string;
+}
+
+export interface CdpConsent {
+  allow: string;
+  warning: number;
+  named: { vaultSites: number; passkeys: number; policy: boolean };
 }
 
 /** A change to identity.json: a value sets the key, `null` removes it. */
@@ -425,7 +466,11 @@ export type SettingsPatch = {
     | (typeof FORMAT_18_KEYS)[number]
     | (typeof FORMAT_19_KEYS)[number]
     | (typeof FORMAT_20_KEYS)[number]
-    | (typeof FORMAT_21_KEYS)[number]]?: IdentitySettings[K] | null;
+    | (typeof FORMAT_21_KEYS)[number]
+    | (typeof FORMAT_21_EXITS_KEYS)[number]]?: IdentitySettings[K] | null;
+} & {
+  /** Internal: the engine clash is reported for a launch (`patchProblems`), not for every write. */
+  launchCheck?: boolean;
 };
 
 const KEYS = new Set([
@@ -455,6 +500,7 @@ const KEYS = new Set([
   ...FORMAT_19_KEYS,
   ...FORMAT_20_KEYS,
   ...FORMAT_21_KEYS,
+  ...FORMAT_21_EXITS_KEYS,
   "created",
   "updated",
 ]);
@@ -493,7 +539,7 @@ function unknownKeys(v: Record<string, unknown>, allowed: string[], prefix: stri
 }
 
 /** Problems with the format 2 keys, in key order. */
-function browserProblems(v: Record<string, unknown>, out: string[], enabling: SettingsPatch): void {
+function browserProblems(v: Record<string, unknown>, out: string[], enabling: SettingsPatch, cdp: boolean): void {
   if (v.tabs !== undefined) {
     const t = v.tabs;
     if (!isObject(t)) out.push("tabs must be an object with max, popups, park or close");
@@ -566,7 +612,7 @@ function browserProblems(v: Record<string, unknown>, out: string[], enabling: Se
   if (v.browser !== undefined) {
     const problem = browserProblem(v.browser);
     if (problem) out.push(problem);
-    else if (v.engine === "camoufox" || v.engine === "lightpanda")
+    else if (v.engine === "camoufox" || v.engine === "lightpanda" || v.engine === "webkit")
       out.push(
         `browser does not go with engine "${v.engine}": it picks the Chromium-based browser of the chrome engine`,
       );
@@ -577,8 +623,16 @@ function browserProblems(v: Record<string, unknown>, out: string[], enabling: Se
   tabLockProblems(v.tabLocks, out);
   liveProblems(v.live, out);
   networkProblems(v, out);
-  const networkClash = networkEngineClash(engineOf(v), v);
-  if (networkClash) out.push(networkClash);
+  egressProblems(v.egress, out);
+  shapeProblems(v.shape, out);
+  // The engine clash is a launch and write concern: at launch it stops the browser, and a patch
+  // that writes what it names is refused (`set --egress` on WebKit, `set --shape` on Camoufox).
+  // A clash already in the file is what an older build wrote (a WebKit identity with a proxy, which
+  // 0.30.0 accepted): the file still opens, so a person can always undo it with `set ... off`.
+  if (enabling.launchCheck === true) {
+    const clash = networkEngineClash(engineOf(v), v);
+    if (clash) out.push(clash);
+  }
   if (v.typeCodes !== undefined && typeof v.typeCodes !== "boolean") out.push("typeCodes must be true or false");
   if (v.consent !== undefined && v.consent !== "full") out.push('consent must be "full" (--consent off removes it)');
   if (v.windowColor !== undefined && v.windowColor !== true)
@@ -596,7 +650,7 @@ function browserProblems(v: Record<string, unknown>, out: string[], enabling: Se
     consent: enabling.consent ?? undefined,
     extensions: enabling.extensions ?? undefined,
   };
-  policyProblems(v.policy, engineOf(v), { ...v, ...turningOn }, out);
+  policyProblems(v.policy, engineOf(v), { ...v, ...turningOn }, out, cdp);
   if (v.cache !== undefined && v.cache !== false) {
     const c = v.cache;
     if (!isObject(c)) out.push('cache must be an object, like {} or { "maxSize": "100MB" }, or false');
@@ -657,7 +711,12 @@ function engineOf(v: Record<string, unknown>): string {
 /** Problems with the format 6 keys (and the format 11 `"camoufox"` engine). */
 function engineProblems(v: Record<string, unknown>, out: string[]): void {
   if (v.engine !== undefined && !(ENGINE_VALUES as readonly unknown[]).includes(v.engine))
-    out.push('engine must be "chrome" (the default), "lightpanda" (read mode) or "camoufox"');
+    out.push('engine must be "chrome" (the default), "lightpanda" (read mode), "camoufox" or "webkit"');
+  if (v.engine === "webkit") {
+    if (v.attach !== undefined) out.push("The WebKit engine does not support attach.");
+    if (isObject(v.live) && v.live.enabled === true) out.push("The WebKit engine does not support live view or teach.");
+    if (v.sidePanel === true) out.push("The WebKit engine does not support the side panel.");
+  }
   if (v.engine === "camoufox" && v.keychain === "system")
     out.push('keychain does not go with engine "camoufox": it sets how Chrome encrypts its cookies');
   if (v.keepSessionCookies === true && v.attach !== undefined)
@@ -799,15 +858,20 @@ function canonicalLocale(tag: string): string | undefined {
 const isoDate = (v: unknown) => typeof v === "string" && !Number.isNaN(Date.parse(v)) && /^\d{4}-\d{2}-\d{2}T/.test(v);
 
 /** Everything wrong with a parsed identity.json, in key order; empty when it is valid. */
-function problemsOf(raw: unknown, enabling: SettingsPatch = {}): string[] {
+function problemsOf(raw: unknown, enabling: SettingsPatch, env: NodeJS.ProcessEnv): string[] {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return ["must be a JSON object"];
   const v = raw as Record<string, unknown>;
   const out: string[] = [];
   if (v.version !== undefined && (typeof v.version !== "number" || !Number.isInteger(v.version) || v.version < 1))
     out.push("version must be a positive integer");
-  else if (typeof v.version === "number" && v.version > IDENTITY_FORMAT_VERSION) {
+  // A newer file stops here: 20 without the CDP flag and 21 with it; a file that carries an exit
+  // rotation or a shape profile (the other keys of format 21) is read as 21 whatever the flag. A 21
+  // file without either is read and its `cdp` keys are refused one by one (see `legacy21`).
+  else if (typeof v.version === "number" && !legacy21(v, env) && v.version > readFormatVersion(v, env)) {
     return [
-      `is format ${v.version}, from a newer turno-browser (this one reads up to ${IDENTITY_FORMAT_VERSION}); update turno-browser`,
+      `is format ${v.version}, from a newer turno-browser (this one reads up to ${
+        v.version > 21 ? READ_FORMAT_VERSION : identityFormatVersion(env)
+      }); update turno-browser`,
     ];
   }
   if (v.timezone !== undefined) {
@@ -843,10 +907,24 @@ function problemsOf(raw: unknown, enabling: SettingsPatch = {}): string[] {
         if (!["url", "text", "selector"].includes(k)) out.push(`unknown key "health.${k}"`);
     }
   }
-  browserProblems(v, out, enabling);
+  const cdp = cdpEnabled(env);
+  browserProblems(v, out, enabling, cdp);
+  if (cdp && v.cdp !== undefined && v.cdp !== false) {
+    const r = v.cdp;
+    if (
+      !isObject(r) ||
+      !isoDate(r.allow) ||
+      !Number.isSafeInteger(r.warning) ||
+      !isObject(r.named) ||
+      !Number.isSafeInteger(r.named.vaultSites) ||
+      !Number.isSafeInteger(r.named.passkeys) ||
+      typeof r.named.policy !== "boolean"
+    )
+      out.push("cdp must be false or a CDP consent record");
+  }
   if (!isoDate(v.created)) out.push("created must be an ISO date");
   if (!isoDate(v.updated)) out.push("updated must be an ISO date");
-  for (const k of Object.keys(v)) if (!KEYS.has(k)) out.push(`unknown key "${k}"`);
+  for (const k of Object.keys(v)) if (!KEYS.has(k) || (k === "cdp" && !cdp)) out.push(`unknown key "${k}"`);
   return out;
 }
 
@@ -874,7 +952,7 @@ export function checkIdentitySettings(id: string, env: NodeJS.ProcessEnv = proce
   } catch {
     return { path, problems: ["is not valid JSON"] };
   }
-  const problems = problemsOf(raw);
+  const problems = problemsOf(raw, {}, env);
   return problems.length ? { path, problems } : { path, settings: raw as IdentitySettings, problems };
 }
 
@@ -900,8 +978,12 @@ export function writeIdentitySettings(
 ): IdentitySettings {
   const path = identitySettingsPath(id, env);
   const current = existsSync(path) ? readIdentitySettings(id, env) : undefined;
-  const next = patched(current, patch, now);
-  const problems = problemsOf(next, patch);
+  const next = patched(current, patch, now, env, true);
+  const problems = problemsOf(next, patch, env);
+  // The engine clash is refused on write, as it always was: an identity left with one is one that
+  // cannot open (`set --shape off` must stay possible, which it is, since it removes the clash).
+  const clash = networkEngineClash(engineOf(next), next);
+  if (clash && !problems.includes(clash)) problems.push(clash);
   if (problems.length) throw new IdentityError(`identity "${id}": ${problems.join("; ")}`);
   // Stable key order, whatever order the patch came in.
   const ordered = Object.fromEntries(
@@ -915,16 +997,34 @@ export function writeIdentitySettings(
 }
 
 /** Why `patch` on top of `current` would not be a valid identity.json; empty when it would be. Writes nothing. */
-export function patchProblems(current: IdentitySettings | undefined, patch: SettingsPatch): string[] {
-  return problemsOf(patched(current, patch, new Date()), patch);
+export function patchProblems(
+  current: IdentitySettings | undefined,
+  patch: SettingsPatch,
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
+  // A patch that would leave an identity its engine cannot run is refused before it is written,
+  // with the same check a launch does: `set --egress` on WebKit, `set --shape` on Camoufox, or any
+  // edit of an older identity already in that state (removing the setting, which removes the clash,
+  // passes). The clash belongs to the resulting identity, not to the run of `set`.
+  const next = patched(current, patch, new Date(), env, true);
+  const problems = problemsOf(next, { ...patch, launchCheck: true }, env);
+  const clash = networkEngineClash(engineOf(next), next);
+  if (clash && !problems.includes(clash)) problems.push(clash);
+  return problems;
 }
 
 /** `current` with `patch` applied, in the format version its keys need, and canonical tags. */
-function patched(current: IdentitySettings | undefined, patch: SettingsPatch, now: Date): Record<string, unknown> {
+function patched(
+  current: IdentitySettings | undefined,
+  patch: SettingsPatch,
+  now: Date,
+  env: NodeJS.ProcessEnv,
+  versions = false,
+): Record<string, unknown> {
   const stamp = now.toISOString();
   const next: Record<string, unknown> = { ...current, created: current?.created ?? stamp, updated: stamp };
   for (const [key, value] of Object.entries(patch)) {
-    if (value === undefined) continue;
+    if (value === undefined || key === "launchCheck") continue;
     if (value === null) delete next[key];
     else next[key] = value;
   }
@@ -956,10 +1056,20 @@ function patched(current: IdentitySettings | undefined, patch: SettingsPatch, no
     next.version = 18;
   if (FORMAT_19_KEYS.some((k) => next[k] !== undefined)) next.version = 19;
   if (FORMAT_20_KEYS.some((k) => next[k] !== undefined)) next.version = 20;
-  if (FORMAT_21_KEYS.some((k) => next[k] !== undefined)) next.version = 21;
+  // A patch that sets (or clears) an exit rotation or a shape profile writes 21, and so does the
+  // captcha switch; neither pulls a file that is already newer back.
+  const format21 =
+    FORMAT_21_EXITS_KEYS.some((k) => next[k] !== undefined) ||
+    next.captchaLocal !== undefined ||
+    (cdpEnabled(env) && (next.cdp !== undefined || (Array.isArray(disabled) && disabled.includes("cdp"))));
+  if ((next.version as number) < 21 && format21) next.version = 21;
+  // Only the keys still in the file count: removing one goes back to what the rest need.
   if (typeof next.locale === "string") next.locale = canonicalLocale(next.locale) ?? next.locale;
   if (Array.isArray(next.languages)) next.languages = (next.languages as string[]).map((l) => canonicalLocale(l) ?? l);
   if (typeof next.region === "string" && /^[a-z]{2}$/i.test(next.region)) next.region = next.region.toUpperCase();
+  // A newer group's key raises a lower format to its own, whatever order the groups were set in.
+  if (versions && (next.version as number) < 21 && FORMAT_21_EXITS_KEYS.some((k) => next[k] !== undefined))
+    next.version = 21;
   return next;
 }
 

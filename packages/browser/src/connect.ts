@@ -1,6 +1,7 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, type CallToolResult, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { splitArgs } from "./arg-separator.js";
 import { type BackgroundSession, backgroundStatus, openBackgroundSession } from "./client.js";
 import { SERVER_INFO } from "./host.js";
 import { assertIdentityId } from "./ids.js";
@@ -28,6 +29,7 @@ export interface ConnectFlags {
   connect?: string;
   /** Flags for a background server the bridge starts (`--headless`, `--background-idle <d>`). */
   serverArgs?: string[];
+  rest: string[];
 }
 
 /** The flags a bridge passes to a background server it starts; the one a running server has win. */
@@ -39,9 +41,10 @@ const SERVER_FLAGS_WITH_VALUE = new Set(["--background-idle"]);
  * starts: `--headless` and `--background-idle <duration>`. Any other flag is an error: a bridge
  * runs no browser of its own, so it would have nothing to apply it to.
  */
-export function extractConnect(argv: readonly string[]): ConnectFlags {
+export function extractConnect(rawArgs: readonly string[]): ConnectFlags {
+  const [argv, suffix] = splitArgs(rawArgs);
   const at = argv.findIndex((a) => a === "--connect" || a.startsWith("--connect="));
-  if (at < 0) return {};
+  if (at < 0) return { rest: [...argv, ...suffix] };
   const arg = argv[at]!;
   const id = arg.startsWith("--connect=") ? arg.slice("--connect=".length) : argv[at + 1];
   if (id === undefined || id === "" || id.startsWith("-"))
@@ -65,7 +68,7 @@ export function extractConnect(argv: readonly string[]): ConnectFlags {
       i++;
     }
   }
-  return { connect: id, ...(serverArgs.length ? { serverArgs } : {}) };
+  return { connect: id, ...(serverArgs.length ? { serverArgs } : {}), rest: suffix };
 }
 
 /** Serves the bridge on stdio until stdin closes. */

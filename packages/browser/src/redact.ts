@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs";
+import { StringDecoder } from "node:string_decoder";
 import { inspect } from "node:util";
 import type { Locator, Page } from "patchright-core";
 import type { ToolResult } from "./upstream.js";
@@ -1508,49 +1510,243 @@ function withinMs<T>(promise: Promise<T>, ms: number): Promise<T> {
   ]).finally(() => clearTimeout(timer));
 }
 
-/** The redactors each patched stream applies, in the order they asked. */
-const streamRedactors = new WeakMap<NodeJS.WritableStream, Set<Redactor>>();
+// The line limit is measured in UTF-16 code units. A value that spans a cut in a
+// long line is read in separate parts, as it is across a newline.
+const STREAM_LINE_LIMIT = 65_536;
+const STREAM_IDLE_MS = 250;
+
+const streamRedactors = new WeakMap<NodeJS.WritableStream, ReturnType<typeof bufferStream>>();
+
+type WriteCallback = (error?: Error | null) => void;
 
 /**
  * Passes what is written to `stream` (the server's stderr, which a background server keeps in
  * `server.log`) through `redactor` until the returned function is called: a line about a page
- * (a failed health check, a launch error) may hold a URL with a vault value in it.
+ * (a failed health check, a launch error) may hold a URL with a vault value in it. The text is
+ * redacted a whole line at a time, so the redactors see a line as one text however many writes
+ * make it up (`bufferStream`).
  */
 export function redactStream(stream: NodeJS.WritableStream, redactor: Redactor): () => void {
-  let set = streamRedactors.get(stream);
-  if (!set) {
-    const active = new Set<Redactor>();
-    set = active;
-    streamRedactors.set(stream, active);
-    const write = stream.write.bind(stream) as (...args: unknown[]) => boolean;
-    stream.write = ((chunk: unknown, ...rest: unknown[]) => {
-      if (active.size && (typeof chunk === "string" || Buffer.isBuffer(chunk))) {
-        let text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
-        for (const r of active) text = r.text(text);
-        return write(text, ...rest);
+  const state = streamRedactors.get(stream) ?? bufferStream(stream);
+  streamRedactors.set(stream, state);
+  return state.add(redactor);
+}
+
+/**
+ * Patches `stream.write` (and `end`) to hold text until a newline and redact each line whole. A
+ * partial line is redacted and written at STREAM_LINE_LIMIT, after STREAM_IDLE_MS without a write,
+ * when the stream ends, when a redactor stops and when the process exits.
+ */
+function bufferStream(stream: NodeJS.WritableStream) {
+  const redactors = new Map<Redactor, Set<symbol>>();
+  const originalWrite = stream.write;
+  const originalEnd = (stream as Partial<NodeJS.WritableStream>).end;
+  const decoder = new StringDecoder("utf8") as StringDecoder & { readonly lastNeed: number };
+  let pending = "";
+  const callbacks: { end: number; done: WriteCallback }[] = [];
+  let timer: NodeJS.Timeout | undefined;
+  let exiting = false;
+  let stopFatal: (() => void) | undefined;
+  let queued: (() => boolean)[] | undefined;
+
+  const redact = (text: string, active: Iterable<Redactor>) => {
+    for (const redactor of active) text = redactor.text(text);
+    return text;
+  };
+
+  const emit = (text: string, callback?: WriteCallback): boolean => {
+    if (exiting && stream === process.stderr && typeof process.stderr.fd === "number") {
+      // A POSIX pipe can queue stderr writes. Use the descriptor in blocking mode when exiting.
+      const stderr = process.stderr as typeof process.stderr & { _handle?: { setBlocking?(blocking: boolean): void } };
+      stderr._handle?.setBlocking?.(true);
+      writeFileSync(stderr.fd, text);
+      callback?.();
+      return true;
+    }
+    return originalWrite.call(stream, text, "utf8", callback);
+  };
+
+  const emitPending = (finish: boolean, active = redactors): boolean => {
+    clearTimeout(timer);
+    if (finish) pending += decoder.end();
+    const parts: string[] = [];
+    let start = 0;
+    let newline = pending.indexOf("\n");
+    while (newline !== -1 || pending.length - start > STREAM_LINE_LIMIT) {
+      const cap = start + STREAM_LINE_LIMIT;
+      let end = newline === -1 ? cap : Math.min(cap, newline + 1);
+      // Keep a surrogate pair intact when a long line is cut.
+      if (
+        end === cap &&
+        /[\uD800-\uDBFF]/.test(pending.charAt(end - 1)) &&
+        /[\uDC00-\uDFFF]/.test(pending.charAt(end))
+      ) {
+        end--;
       }
-      return write(chunk, ...rest);
-    }) as NodeJS.WritableStream["write"];
-    if (stream === process.stderr) redactFatal(stream);
+      parts.push(pending.slice(start, end));
+      start = end;
+      if (start > newline && newline !== -1) newline = pending.indexOf("\n", start);
+    }
+    if (finish && start < pending.length) {
+      parts.push(pending.slice(start));
+      start = pending.length;
+    }
+
+    pending = pending.slice(start);
+    // The underlying write completes only callbacks whose text is included in this output.
+    const waiting = callbacks.findIndex(({ end }) => end > start);
+    const ready = callbacks.splice(0, waiting === -1 ? callbacks.length : waiting);
+    if (start) for (const callback of callbacks) callback.end -= start;
+    if (!finish && (pending || decoder.lastNeed)) timer = setTimeout(flush, STREAM_IDLE_MS).unref();
+
+    if (!parts.length && !ready.length) return true;
+    return emit(
+      parts.map((part) => redact(part, active.keys())).join(""),
+      ready.length
+        ? (error) => {
+            for (const { done } of ready) done(error);
+          }
+        : undefined,
+    );
+  };
+
+  // A redactor or the original writer may write again. Process those writes in order
+  // after the current output, outside the current call to the redactor or writer.
+  const run = (operation: () => boolean): boolean => {
+    if (queued) {
+      queued.push(operation);
+      return true;
+    }
+    queued = [];
+    try {
+      const written = operation();
+      for (const next of queued) next();
+      return written;
+    } finally {
+      queued = undefined;
+    }
+  };
+
+  const flush = () => run(() => emitPending(true));
+  const onExit = () => {
+    exiting = true;
+    flush();
+  };
+
+  const accept = (
+    chunk: string | ArrayBufferView,
+    encoding?: BufferEncoding,
+    done?: WriteCallback,
+    finish = false,
+    active = redactors,
+  ): boolean => {
+    const bytes =
+      typeof chunk === "string"
+        ? Buffer.from(chunk, encoding)
+        : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+    pending += decoder.write(bytes);
+    // A write ending inside a UTF-8 character completes with that character.
+    if (done) callbacks.push({ end: pending.length + Number(decoder.lastNeed > 0), done });
+    return emitPending(finish, active);
+  };
+
+  stream.write = (chunk: unknown, ...rest: [encoding?: BufferEncoding | WriteCallback, callback?: WriteCallback]) => {
+    const nested = queued !== undefined;
+    // A write made during a stop still belongs to the redactors active at that write.
+    const active = nested ? new Map(redactors) : redactors;
+    return run(() => {
+      if (!active.size || (typeof chunk !== "string" && !ArrayBuffer.isView(chunk))) {
+        const flushed = emitPending(true);
+        const written = Reflect.apply(originalWrite, stream, [chunk, ...rest]) as boolean;
+        return flushed && written;
+      }
+      const [encoding, callback] = rest;
+      const flushed = !nested || emitPending(true);
+      // During exit or a reentrant write, each piece of a value split across writes is redacted on its own.
+      const written = accept(
+        chunk,
+        typeof encoding === "string" ? encoding : undefined,
+        typeof encoding === "function" ? encoding : callback,
+        nested || exiting,
+        active,
+      );
+      return flushed && written;
+    });
+  };
+
+  if (originalEnd) {
+    stream.end = (...args: [chunk?: unknown, encoding?: BufferEncoding | WriteCallback, callback?: WriteCallback]) => {
+      run(() => {
+        const [chunk, encoding, callback] = args;
+        let endArgs: unknown[] = args;
+        if (redactors.size && (typeof chunk === "string" || ArrayBuffer.isView(chunk))) {
+          accept(chunk, typeof encoding === "string" ? encoding : undefined, undefined, true);
+          endArgs = [typeof encoding === "function" ? encoding : callback];
+        } else {
+          emitPending(true);
+        }
+        // Finish after any writes made while processing the final chunk.
+        run(() => {
+          Reflect.apply(originalEnd, stream, endArgs);
+          return true;
+        });
+        return true;
+      });
+      return stream;
+    };
   }
-  set.add(redactor);
-  return () => set.delete(redactor);
+
+  stream.once?.("finish", flush);
+  stream.once?.("close", flush);
+
+  return {
+    add(redactor: Redactor) {
+      if (!redactors.size) {
+        process.on("exit", onExit);
+        if (stream === process.stderr) stopFatal = redactFatal(stream, onExit);
+      }
+      const registrations = redactors.get(redactor) ?? new Set<symbol>();
+      const registration = Symbol();
+      registrations.add(registration);
+      redactors.set(redactor, registrations);
+      return () => {
+        run(() => {
+          if (!registrations.has(registration)) return true;
+          try {
+            return emitPending(true);
+          } finally {
+            registrations.delete(registration);
+            if (!registrations.size) redactors.delete(redactor);
+            if (!redactors.size) {
+              process.off("exit", onExit);
+              stopFatal?.();
+              stopFatal = undefined;
+            }
+          }
+        });
+      };
+    },
+  };
 }
 
 /**
  * Node prints an uncaught error (or an unhandled rejection, which it raises as one) with a write
  * of its own that a patched `stream.write` never sees, so its message (a URL, a body) would land
- * in `server.log` in clear. While nothing else handles them, this prints the error, as
- * `util.inspect` shows it, through the patched stream and exits with the code Node uses for one (1).
+ * in `server.log` as it is. While nothing else handles them, this writes out the held partial
+ * line, prints the error, as `util.inspect` shows it, through the patched stream and exits with
+ * the code Node uses for one (1).
  */
-function redactFatal(stream: NodeJS.WritableStream): void {
+function redactFatal(stream: NodeJS.WritableStream, flushForExit: () => void): () => void {
   const fatal = (error: unknown) => {
     // Another handler owns the error: it prints through the patched stream, and decides.
     if (process.listenerCount("uncaughtException") > 1) return;
+    flushForExit();
     // As Node prints it: the stack with the cause and the error's own properties, and a thrown
     // object by its fields rather than "[object Object]".
     stream.write(`${inspect(error)}\n`);
+    flushForExit();
     process.exit(1);
   };
   process.on("uncaughtException", fatal);
+  return () => process.off("uncaughtException", fatal);
 }

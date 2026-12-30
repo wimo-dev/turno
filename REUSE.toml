@@ -1,4 +1,4 @@
-# Machine-readable licensing (https://reuse.software). `uvx reuse lint` checks it.
+# Machine-readable licensing (https://reuse.software). The build job of ci.yml checks it with a pinned `reuse lint`.
 version = 1
 
 [[annotations]]

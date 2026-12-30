@@ -1,15 +1,13 @@
 import { AGENT_SESSION_VARIABLES, type Io } from "turno-core/cli";
+import { splitArgs } from "./arg-separator.js";
 
-export function takeCompact(args: readonly string[], env: NodeJS.ProcessEnv, tty = false) {
+export function takeCompact(rawArgs: readonly string[], env: NodeJS.ProcessEnv, tty = false) {
+  const [args, suffix] = splitArgs(rawArgs);
   const argv: string[] = [];
   let mode = env.TURNO_BROWSER_COMPACT ?? "off";
   let source = "TURNO_BROWSER_COMPACT";
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
-    if (arg === "--") {
-      argv.push(...args.slice(i));
-      break;
-    }
     if (arg === "--compact-output" || arg.startsWith("--compact-output=")) {
       source = "--compact-output";
       mode = arg === source ? (args[++i] ?? "") : arg.slice(source.length + 1);
@@ -26,7 +24,7 @@ export function takeCompact(args: readonly string[], env: NodeJS.ProcessEnv, tty
         const value = env[name];
         return !!value && value !== "0" && value.toLowerCase() !== "false";
       }));
-  return { argv, compact };
+  return { argv: [...argv, ...suffix], compact };
 }
 
 const compactKey = Symbol("compact");

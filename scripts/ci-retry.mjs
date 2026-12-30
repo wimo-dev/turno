@@ -9,11 +9,10 @@
  * retried: a release may take its macOS from it. Any other failure is left as it is. main-watch
  * still reports the cut attempt.
  *
- * `node scripts/ci-retry.mjs sweep`, on each sweep (the watcher's dispatch, or the schedule): while
- * the self-hosted Linux runner does not take jobs (HEARTBEAT, the repository variable
- * LINUX_RUNNER_HEARTBEAT), a ci run with a job queued for its label for STUCK_MINUTES or more is
- * cancelled, and a later sweep runs a pull request's or a main push's cancelled run again
- * (sweepPlan).
+ * `node scripts/ci-retry.mjs sweep`, on the watcher's dispatch or the schedule: if a pool cannot
+ * take jobs, an eligible run queued on its label for STUCK_MINUTES or more is cancelled and a
+ * later sweep reruns it. The main pool uses the heartbeat's main state. The gate pool uses
+ * its own state and route, even while the main pool is taking jobs.
  */
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
@@ -39,13 +38,14 @@ function stillMatters({ repo, run, api }) {
   });
 }
 
+const isLinuxDispatch = (run) => run.event === "workflow_dispatch" && run.display_title?.startsWith("ci linux for ");
+
 /** `{ rerun }` with the names of the jobs to run again, or `{ skip }` with the reason. */
 export function decide({ repo, run, attempt, api }) {
   const onMain = run.head_branch === "main" && run.head_repository?.full_name === repo;
   if (!onMain || !(run.event === "push" || NIGHTLY_EVENTS.includes(run.event)))
     return { skip: "not a push to main, nor a nightly run on main" };
-  if (run.event === "workflow_dispatch" && run.display_title?.startsWith("ci linux for "))
-    return { skip: "the Linux bisect driver owns dispatch attempts" };
+  if (isLinuxDispatch(run)) return { skip: "the Linux bisect driver owns dispatch attempts" };
   if (run.run_attempt !== attempt) return { skip: `the run is at attempt ${run.run_attempt} now, not ${attempt}` };
   if (run.status !== "completed" || run.conclusion !== "failure")
     return { skip: `the run is ${run.status}, ${run.conclusion ?? "no conclusion"}` };
@@ -57,14 +57,16 @@ export function decide({ repo, run, attempt, api }) {
   return { rerun };
 }
 
-/** The self-hosted Linux runner's label, and how old its heartbeat may be while it takes jobs. */
+/** The devbox runner labels and the maximum heartbeat age while they take jobs. */
 export const LINUX_LABEL = "turno-linux-self-hosted";
+export const GATE_LABEL = "turno-linux-gate";
 export const HEARTBEAT_MAX_AGE = 180;
 export const STUCK_MINUTES = 15;
 /** Ten minutes more, the time between sweeps: a heartbeat stale by less is a short gap, and cancels nothing. */
 export const CANCEL_AFTER = HEARTBEAT_MAX_AGE + 600;
-/** GitHub drops a job queued 24 hours, and a cancelled run is a candidate for an hour: past 25 hours off, nothing waits. */
+/** Shared pool recovery stops after 25 hours without a heartbeat. */
 export const OFF_HOURS = 25;
+const recentlyCancelled = (run, now) => now - Date.parse(run.updated_at) < 3_600_000;
 /** The states the box writes: it takes jobs in the first two, and says it takes none in the rest. */
 const STATES = ["ready", "busy", "stuck", "draining", "stopping"];
 const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
@@ -76,7 +78,8 @@ const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
  * seconds, or null when it cannot be read: no real UTC timestamp, or a state outside the box's five
  * while the ts is CANCEL_AFTER seconds old or less (older, the box stopped writing whatever it wrote).
  * `free` does not count here: a busy box with no free slot still takes the jobs queued for it as
- * slots free up.
+ * slots free up. When the heartbeat reports a gate state, gateUp records whether the gate pool
+ * is healthy independently of the main state.
  */
 export function readHeartbeat(heartbeat, now) {
   let beat;
@@ -94,8 +97,12 @@ export function readHeartbeat(heartbeat, now) {
   if (Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 19) !== beat.ts.slice(0, 19))
     return { up: false, age: null };
   const age = (now - ms) / 1000;
-  if (!STATES.includes(beat.state)) return { up: false, age: age > CANCEL_AFTER ? age : null };
-  return { up: age <= HEARTBEAT_MAX_AGE && age >= -60 && ["ready", "busy"].includes(beat.state), age };
+  const fresh = age >= -60 && age <= HEARTBEAT_MAX_AGE;
+  return {
+    up: fresh && ["ready", "busy"].includes(beat.state),
+    age: STATES.includes(beat.state) || age > CANCEL_AFTER ? age : null,
+    ...(["ready", "busy", "down"].includes(beat.gate_state) ? { gateUp: fresh && beat.gate_state !== "down" } : {}),
+  };
 }
 
 /**
@@ -110,84 +117,125 @@ const BOT = "github-actions[bot]";
 /**
  * One sweep while the box is not up, from ci's queued or running runs (`active`) and
  * its recently cancelled ones (`cancelled`), each `{ run, jobs }` with its latest attempt's jobs.
- * `cancel`: every run with a job queued on the label for STUCK_MINUTES or more. `rerun`: every
+ * `cancel`: every run with a job queued on either label for STUCK_MINUTES or more. `rerun`: every
  * pull request run of this repository, and every run of a push to main, whose latest attempt this
  * sweep cancelled (`notes(job)`: GitHub's note, on a label job that ran no step, names the bot),
- * once per run (an attempt the bot started is not run again: ci-retry's retry job is the bot too).
+ * once per run (`wasRecovered(run)` checks its attempt history). The sweep can recover a normal
+ * retry, with one extra attempt beyond the normal retry limit.
  * A pull request run only while it is the newest ci run of its branch (`newest(run)`): a rerun of
  * an older one would cancel the newer one in its concurrency group. A main push can also be rerun
  * while it still matters (`matters(run)`: main's tip, or a release waits on its isolated push).
- * The rerun keeps its commit and its Linux jobs go where ci.yml's route sends them (GitHub's
- * runners once the route says hosted, if a rerun reads the route again: to confirm,
- * docs/RELEASING.md), so the required checks, or the push's run the release reads, can come back.
+ * The rerun keeps its commit and reads the current Linux route, so the required checks can
+ * report on GitHub's runners after the watcher sets the route to hosted.
  * A merge group's or a fork's run is only cancelled.
  * `skipped` says why for the rest.
  */
-export function sweepPlan({ repo, now, active, cancelled, notes, newest, matters }) {
-  const onLabel = (job) => job.labels?.includes(LINUX_LABEL);
+export function sweepPlan({
+  repo,
+  now,
+  active,
+  cancelled,
+  notes,
+  newest,
+  matters,
+  wasRecovered,
+  isOpenPullRequestHead,
+  cancelLabels,
+  recoveryLabels,
+  gateBlocked,
+}) {
+  const onLabel = (job, labels) => job.labels?.some((label) => labels.includes(label));
   const stuck = (job) =>
-    onLabel(job) && job.status === "queued" && now - Date.parse(job.created_at) >= STUCK_MINUTES * 60_000;
-  const why = ({ run, jobs }) => {
+    onLabel(job, cancelLabels) && job.status === "queued" && now - Date.parse(job.created_at) >= STUCK_MINUTES * 60_000;
+  const why = ({ run, jobs }, labels, recent) => {
     if (!(run.event === "pull_request" || (run.event === "push" && run.head_branch === "main")))
       return "a merge group's run, or a push to another branch, is only cancelled";
     if (run.head_repository?.full_name !== repo) return "another repository's run is only cancelled";
-    if (run.run_attempt > 1 && run.triggering_actor?.login === BOT)
-      return "the bot started this attempt (this sweep or ci-retry's retry), and runs a run again once";
+    if (run.run_attempt > MAX_ATTEMPTS) return "the run has reached the sweep's attempt limit";
     // Only GitHub writes on a job that ran no step: a step's ::notice:: cannot pose as the note.
-    const job = jobs.find((job) => onLabel(job) && job.conclusion === "cancelled" && !job.steps?.length);
-    const seen = job ? notes(job).map((note) => note.message) : [];
+    const queued = jobs.filter((job) => onLabel(job, labels) && job.conclusion === "cancelled" && !job.steps?.length);
+    const seen = queued.flatMap((job) => notes(job).map((note) => note.message));
     if (!seen.some((message) => SWEPT.test(message ?? "")))
       return `not cancelled by this sweep, notes: ${JSON.stringify(seen)}`;
-    if (newest(run) === run.id) return "";
-    if (run.event === "push" && matters(run)) return "";
-    return run.event === "push"
-      ? "a newer push to main has its own run, and no release waits on this one"
-      : "a newer ci run of its branch has replaced it";
+    if (gateBlocked && queued.some((job) => onLabel(job, [GATE_LABEL]))) return "the gate route still says self-hosted";
+    if (newest(run) !== run.id && !(run.event === "push" && matters(run)))
+      return run.event === "push"
+        ? "a newer push to main has its own run, and no release waits on this one"
+        : "a newer ci run of its branch has replaced it";
+    if (!recent && run.event === "pull_request" && !isOpenPullRequestHead(run))
+      return "no open pull request has this commit at its head";
+    if (run.run_attempt > 1 && wasRecovered(run)) return "the sweep already ran this run again";
+    return "";
   };
   const plan = { cancel: [], rerun: [], skipped: [] };
   // A run the listing returned twice (it can grow while it pages) is cancelled or run again once.
   const ids = new Set();
   for (const { run, jobs } of active) {
-    if (!jobs.some(stuck) || ids.has(run.id)) continue;
+    if (isLinuxDispatch(run) || !jobs.some(stuck) || ids.has(run.id)) continue;
     ids.add(run.id);
     plan.cancel.push(run.id);
   }
-  for (const one of cancelled.filter(({ jobs }) => jobs.some(onLabel))) {
-    if (ids.has(one.run.id)) continue;
+  // Only gate cancellations can outlast the one-hour recovery window while they wait for the route.
+  const heldLabels = recoveryLabels.includes(GATE_LABEL) ? [GATE_LABEL] : [];
+  for (const one of cancelled) {
+    const recent = recentlyCancelled(one.run, now);
+    const labels = recent ? recoveryLabels : heldLabels;
+    if (ids.has(one.run.id) || !one.jobs.some((job) => onLabel(job, labels))) continue;
     ids.add(one.run.id);
-    const reason = why(one);
+    const reason = why(one, labels, recent);
     if (reason) plan.skipped.push({ id: one.run.id, why: reason });
     else plan.rerun.push(one.run.id);
   }
   return plan;
 }
 
-/** `node scripts/ci-retry.mjs sweep`: no API call while the box is up, or off for OFF_HOURS. */
+/** The normal retry follows a failure. A bot rerun after a cancellation is sweep recovery. */
+function wasRecovered({ repo, run, api }) {
+  let next = run;
+  for (let attempt = run.run_attempt - 1; attempt >= 1; attempt--) {
+    const previous = api(`repos/${repo}/actions/runs/${run.id}/attempts/${attempt}`);
+    if (previous.conclusion === "cancelled" && next.triggering_actor?.login === BOT) return true;
+    next = previous;
+  }
+  return false;
+}
+
+/** `node scripts/ci-retry.mjs sweep`: query CI only when there is a pool to sweep. */
 export function sweep({ env = process.env, now = Date.now(), api = ghApi, gh, log = console.log } = {}) {
   const { GITHUB_REPOSITORY: repo, HEARTBEAT: heartbeat = "" } = env;
   if (!repo) throw new Error("GITHUB_REPOSITORY must be set");
   const beat = readHeartbeat(heartbeat, now);
-  if (beat.up) return log("the self-hosted Linux runner takes jobs");
-  if (!heartbeat || beat.age > OFF_HOURS * 3600) return log(`the self-hosted Linux runner is off: nothing waits`);
-  // No cancel while the heartbeat cannot be read or is over 60 s ahead (a writer's bug, on a box that
-  // may be fine), nor while it is stale by less than CANCEL_AFTER (a few missed writes on a busy
-  // box). A box that says it takes no jobs (stuck, draining, stopping) is not waited for. Reruns go
-  // on either way.
-  const unreadable = beat.age === null || beat.age < -60;
-  const gap = beat.age > HEARTBEAT_MAX_AGE && beat.age <= CANCEL_AFTER;
-  if (gap) log(`the heartbeat is ${beat.age} s old: no cancel before it is ${CANCEL_AFTER} s old`);
-  // The cheap look first: no run old enough to hold a job queued that long, and no pull request
-  // or main push run cancelled in the last hour, means nothing to do.
+  const gateRoute = (env.LINUX_GATE_ROUTE ?? "").toLowerCase();
+  const gateConfigured = gateRoute !== "" || beat.gateUp !== undefined;
+  // A fresh ready or busy gate heartbeat wins over the route. Missing health also counts as down.
+  const gateDown = gateConfigured && !beat.gateUp;
+  const mainDown = Boolean(heartbeat) && !beat.up && !(beat.age > OFF_HOURS * 3600);
+  if (!mainDown && !gateConfigured) return log("neither devbox pool needs a sweep");
+  // The shared pool has a grace period for missed writes on a busy box. An unreadable or future
+  // heartbeat also stops shared pool cancellations. These checks do not block gate recovery.
+  const unreadable = mainDown && (beat.age === null || beat.age < -60);
+  const gap = mainDown && beat.age > HEARTBEAT_MAX_AGE && beat.age <= CANCEL_AFTER;
+  if (gap) log(`the heartbeat is ${beat.age} s old: no shared pool cancel before it is ${CANCEL_AFTER} s old`);
+  const cancelLabels = [];
+  const recoveryLabels = [];
+  if (mainDown) {
+    if (!unreadable && !gap) cancelLabels.push(LINUX_LABEL);
+    recoveryLabels.push(LINUX_LABEL);
+  }
+  if (gateDown) cancelLabels.push(GATE_LABEL);
+  if (gateConfigured) recoveryLabels.push(GATE_LABEL);
+  // Limit cancellation discovery to runs from the last day. Only an enabled gate pool needs
+  // older cancellations inspected, since a held gate may outlast the shared pool's hour.
   const iso = (ms) => new Date(now - ms).toISOString().replace(/\.\d+Z$/, "Z");
   const pages = (path, key) => api(`repos/${repo}/actions/${path}&per_page=100`, true).flatMap((page) => page[key]);
   const runs = (query) => pages(`workflows/ci.yml/runs?${query}`, "workflow_runs");
   const old = `created=<=${iso(STUCK_MINUTES * 60_000)}`;
-  const active = unreadable || gap ? [] : [...runs(`status=queued&${old}`), ...runs(`status=in_progress&${old}`)];
+  const active = cancelLabels.length ? [...runs(`status=queued&${old}`), ...runs(`status=in_progress&${old}`)] : [];
   const day = `status=cancelled&created=>=${iso(86_400_000)}`;
   const cancelled = [...runs(`${day}&event=pull_request`), ...runs(`${day}&event=push&branch=main`)].filter(
-    (run) => now - Date.parse(run.updated_at) < 3_600_000,
+    (run) => gateConfigured || recentlyCancelled(run, now),
   );
-  if (!active.length && !cancelled.length) log(`nothing waits for ${LINUX_LABEL}`);
+  if (!active.length && !cancelled.length) log("nothing waits for the devbox runners");
   else {
     const withJobs = (run) => ({ run, jobs: pages(`runs/${run.id}/jobs?filter=latest`, "jobs") });
     const plan = sweepPlan({
@@ -195,17 +243,27 @@ export function sweep({ env = process.env, now = Date.now(), api = ghApi, gh, lo
       now,
       active: active.map(withJobs),
       cancelled: cancelled.map(withJobs),
+      cancelLabels,
+      recoveryLabels,
+      gateBlocked: gateDown && gateRoute === "self-hosted",
       notes: (job) => api(`repos/${repo}/check-runs/${job.id}/annotations?per_page=100`),
       newest: (run) =>
         api(
           `repos/${repo}/actions/workflows/ci.yml/runs?event=${run.event}&branch=${encodeURIComponent(run.head_branch)}&per_page=1`,
         ).workflow_runs[0]?.id,
       matters: (run) => stillMatters({ repo, run, api }),
+      wasRecovered: (run) => wasRecovered({ repo, run, api }),
+      isOpenPullRequestHead: (run) => {
+        const head = encodeURIComponent(`${repo.split("/")[0]}:${run.head_branch}`);
+        return api(`repos/${repo}/pulls?state=open&head=${head}&per_page=100`, true)
+          .flat()
+          .some((pull) => pull.head.repo?.full_name === repo && pull.head.sha === run.head_sha);
+      },
     });
     // A push between newest() and the rerun can still be cancelled by it in the shared group.
     for (const id of plan.cancel) {
       gh("api", "--method", "POST", `repos/${repo}/actions/runs/${id}/cancel`);
-      log(`ci run ${id}: a job waited ${STUCK_MINUTES} minutes or more on ${LINUX_LABEL}, which takes none; cancelled`);
+      log(`ci run ${id}: cancelled after a job waited at least ${STUCK_MINUTES} minutes for a devbox runner`);
     }
     for (const id of plan.rerun) {
       gh("run", "rerun", String(id), "--repo", repo);

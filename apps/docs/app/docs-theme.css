@@ -508,7 +508,7 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
   border-color: var(--line);
 }
 
-/* Inline code: a chip in mono. */
+/* Inline code: a chip in mono. A token longer than its line breaks inside; a block keeps its scroll. */
 #nd-page .prose :not(pre) > code {
   padding: 2px 6px;
   border: 0;
@@ -516,6 +516,7 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
   background: var(--chip);
   color: inherit;
   font: 400 0.88em/1.4 var(--mono);
+  overflow-wrap: break-word;
 }
 /* A link set in code sits on the chip, where the accent alone falls under 4.5 to 1: a little ink goes in. */
 #nd-page .prose a > code {
@@ -630,6 +631,14 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
   border-radius: 8px;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+}
+/* On a phone a first line reaches under that button: the output starts below it (8 px and its 28).
+   The room is a margin, so it stays outside the block's height limit and scrolled lines stay below the button. */
+@media (max-width: 639px) {
+  #nd-page .d-out > div:first-child:not(:has(figcaption)) + [role="region"] {
+    margin-top: 36px;
+    padding-top: 4px;
+  }
 }
 
 /* The install block: the package managers as tabs in the bar of a dark block (.d-cmd). */
@@ -2391,6 +2400,15 @@ a.d-card:focus-visible {
   }
   .d-rc-desc {
     font-size: 15px;
+  }
+  /* A pill wider than its card takes a second line; on one line it stays 24 px high. */
+  .tb-pill.d-first {
+    height: auto;
+    min-height: 24px;
+    padding-block: 4px;
+    line-height: 1.3;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 

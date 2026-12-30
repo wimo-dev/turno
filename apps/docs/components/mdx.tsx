@@ -4,7 +4,7 @@ import defaultMdxComponents from "fumadocs-ui/mdx";
 import type { MDXComponents } from "mdx/types";
 import type { ComponentProps } from "react";
 import { Callout, Card, Cards } from "@/components/docs/cards";
-import { DocsPre } from "@/components/docs/code-block";
+import { DocsPre } from "@/components/docs/docs-pre";
 import { FindingFilter } from "@/components/docs/finding-filter";
 import { BrowserLayers } from "@/components/diagrams/browser-layers";
 import { EngineCards } from "@/components/diagrams/engine-cards";
@@ -37,7 +37,7 @@ export function getMDXComponents(components?: MDXComponents) {
     // The id, the link to it and the contents rail come from the source, so they stay the same.
     h2: (props: ComponentProps<typeof MdxH2>) => <MdxH2 {...props}>{openHyphensIn(props.children)}</MdxH2>,
     // Fenced code: the dark block for commands and files, the light one
-    // for what a command prints (components/docs/code-block.tsx).
+    // for what a command prints (components/docs/docs-pre.tsx).
     pre: DocsPre,
     // Cards and callouts in the site's own look (components/docs/cards.tsx), same props.
     Card,

@@ -9,6 +9,9 @@ description: "Developer tool: compare browser engines (needs turno-browser)"
 Usage:
   turno browser identities [--json]     list browser identities and whether they
                                         are in use
+  turno browser exits add|ls|rm ...     named exits an identity may leave
+                                        through, chosen per launch by its egress
+                                        rotation
   turno browser add <id> [--timezone <zone>] [--locale <tag>] [--languages
       <tag,...>] [--region <CC>] [--health-url <url> --health-text <text>]
       [--browser <name|path>] [--dry-run]
@@ -33,24 +36,25 @@ Usage:
       [--side-panel true|false] [--keep-session-cookies true|false]
       [--permissions <name>=grant@<site>|deny|ask|default,...] [--sharing
       session|tabs] [--tab-lock-wait <duration>] [--tab-lock-release <duration>]
-      [--tab-lock-ended keep|close] [--engine chrome|lightpanda] [--attach
-      auto|<dir>|<url>] [--record-flows true|false] [--record-traces true|false]
-      [--record-screenshots true|false] [--record-max-size <size>] [--no-record]
-      [--act] [--act-sampling true|false] [--act-provider chat-completions]
-      [--act-endpoint <url>] [--act-model <name>] [--act-key keychain:<item>]
-      [--act-max-steps <n>] [--act-max-tokens <n>] [--act-timeout <duration>]
-      [--no-act] [--captcha-provider task-api] [--captcha-endpoint <url>]
-      [--captcha-key keychain:<item>] [--captcha-timeout <duration>]
-      [--no-captcha] [--live true|false|auto] [--live-wait <duration>]
-      [--no-live] [--user-agent coherent|auto|off] [--proxy
-      [<scheme>://]<user>@<host>:<port>|-] [--proxy-server <url>|off]
+      [--tab-lock-ended keep|close] [--engine chrome|lightpanda|webkit]
+      [--attach auto|<dir>|<url>] [--record-flows true|false] [--record-traces
+      true|false] [--record-screenshots true|false] [--record-max-size <size>]
+      [--no-record] [--act] [--act-sampling true|false] [--act-provider
+      chat-completions] [--act-endpoint <url>] [--act-model <name>] [--act-key
+      keychain:<item>] [--act-max-steps <n>] [--act-max-tokens <n>]
+      [--act-timeout <duration>] [--no-act] [--captcha-provider task-api]
+      [--captcha-endpoint <url>] [--captcha-key keychain:<item>]
+      [--captcha-timeout <duration>] [--no-captcha] [--live true|false|auto]
+      [--live-wait <duration>] [--no-live] [--user-agent coherent|auto|off]
+      [--proxy [<scheme>://]<user>@<host>:<port>|-] [--proxy-server <url>|off]
       [--proxy-username <name|keychain:item>] [--proxy-password keychain:<item>]
       [--no-proxy] [--component-updates proxy|off] [--policy-file <file>]
       [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit
       true|false] [--no-policy] [--consent full|off] [--geolocation
-      <lat>,<lon>[,<m>]|exit|none] [--window-color on|off] [--type-codes]
-      [--no-type-codes] [--extension <folder>]... [--no-extension <folder>]...
-      [--no-extensions] [--browser
+      <lat>,<lon>[,<m>]|exit|none] [--window-color on|off] [--egress
+      rotation=<r>|row=<name>|no-row=<name>|sticky-ttl=<duration>|roles=<a,b>]...
+      [--shape <profile|off>] [--type-codes] [--no-type-codes] [--extension
+      <folder>]... [--no-extension <folder>]... [--no-extensions] [--browser
       chrome|edge|brave|chromium|chrome-for-testing|<path>] [--pace
       <host/path>=<n>/<window>]... [--pace-default <interval>~<jitter>%]
       [--no-pace] [--force] [--dry-run] [--json]
@@ -208,6 +212,26 @@ Examples:
   $ turno browser identities
 ```
 
+### turno browser exits
+
+```text
+Usage:
+  turno browser exits add <name> --server <url> [--username <u>]
+      [--password-stdin] [--kind hosting|isp|residential] [--country <CC>]
+      [--asn <asn>] [--roles login,run] [--provider <p>] [--notes <text>]
+      [--json]
+                                   declare an exit (a named proxy) an identity's
+                                   egress rotation can choose
+  turno browser exits ls [--json]  the exits declared, without their passwords
+  turno browser exits rm <name> [--json]
+                                   remove an exit and the secret store item that
+                                   held its password
+
+Examples:
+  $ turno browser exits add office --server http://192.0.2.10:8080 --kind isp --country MX
+  $ turno browser exits ls
+```
+
 ### turno browser add
 
 ```text
@@ -271,24 +295,25 @@ Usage:
       [--side-panel true|false] [--keep-session-cookies true|false]
       [--permissions <name>=grant@<site>|deny|ask|default,...] [--sharing
       session|tabs] [--tab-lock-wait <duration>] [--tab-lock-release <duration>]
-      [--tab-lock-ended keep|close] [--engine chrome|lightpanda] [--attach
-      auto|<dir>|<url>] [--record-flows true|false] [--record-traces true|false]
-      [--record-screenshots true|false] [--record-max-size <size>] [--no-record]
-      [--act] [--act-sampling true|false] [--act-provider chat-completions]
-      [--act-endpoint <url>] [--act-model <name>] [--act-key keychain:<item>]
-      [--act-max-steps <n>] [--act-max-tokens <n>] [--act-timeout <duration>]
-      [--no-act] [--captcha-provider task-api] [--captcha-endpoint <url>]
-      [--captcha-key keychain:<item>] [--captcha-timeout <duration>]
-      [--no-captcha] [--live true|false|auto] [--live-wait <duration>]
-      [--no-live] [--user-agent coherent|auto|off] [--proxy
-      [<scheme>://]<user>@<host>:<port>|-] [--proxy-server <url>|off]
+      [--tab-lock-ended keep|close] [--engine chrome|lightpanda|webkit]
+      [--attach auto|<dir>|<url>] [--record-flows true|false] [--record-traces
+      true|false] [--record-screenshots true|false] [--record-max-size <size>]
+      [--no-record] [--act] [--act-sampling true|false] [--act-provider
+      chat-completions] [--act-endpoint <url>] [--act-model <name>] [--act-key
+      keychain:<item>] [--act-max-steps <n>] [--act-max-tokens <n>]
+      [--act-timeout <duration>] [--no-act] [--captcha-provider task-api]
+      [--captcha-endpoint <url>] [--captcha-key keychain:<item>]
+      [--captcha-timeout <duration>] [--no-captcha] [--live true|false|auto]
+      [--live-wait <duration>] [--no-live] [--user-agent coherent|auto|off]
+      [--proxy [<scheme>://]<user>@<host>:<port>|-] [--proxy-server <url>|off]
       [--proxy-username <name|keychain:item>] [--proxy-password keychain:<item>]
       [--no-proxy] [--component-updates proxy|off] [--policy-file <file>]
       [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit
       true|false] [--no-policy] [--consent full|off] [--geolocation
-      <lat>,<lon>[,<m>]|exit|none] [--window-color on|off] [--type-codes]
-      [--no-type-codes] [--extension <folder>]... [--no-extension <folder>]...
-      [--no-extensions] [--browser
+      <lat>,<lon>[,<m>]|exit|none] [--window-color on|off] [--egress
+      rotation=<r>|row=<name>|no-row=<name>|sticky-ttl=<duration>|roles=<a,b>]...
+      [--shape <profile|off>] [--type-codes] [--no-type-codes] [--extension
+      <folder>]... [--no-extension <folder>]... [--no-extensions] [--browser
       chrome|edge|brave|chromium|chrome-for-testing|<path>] [--pace
       <host/path>=<n>/<window>]... [--pace-default <interval>~<jitter>%]
       [--no-pace] [--force] [--dry-run] [--json]
@@ -396,6 +421,8 @@ Which engine runs this identity (all off by default):
   --engine camoufox               Camoufox (a Firefox build) with its own profile; needs
                                   Camoufox and playwright-core (turno browser doctor says how); no
                                   captcha solving, and no picture in the live view
+  --engine webkit                 WebKit with an ephemeral context; start the server with
+                                  --isolated. Requires an external driver and browser
   --attach auto|<dir>|<url>       use the Chrome you have open instead of the identity's own:
                                   "auto" is your default Chrome profile, after you turn on
                                   chrome://inspect/#remote-debugging; Chrome asks you to allow
@@ -767,6 +794,10 @@ referenced vault entries. --detect-flaky retries a failed flow
 once and reports it as flaky if the retry passes. A flaky result exits 1 unless --allow-flaky
 is set. These flags are off by default and can also be set with TURNO_BROWSER_ONLY_CHANGED=on,
 TURNO_BROWSER_DETECT_FLAKY=on and TURNO_BROWSER_ALLOW_FLAKY=on.
+
+Run flows for CI with turno browser flows <id> [<flow> ...] --report <json|junit> [--headless].
+Without names, runs the saved named flows. It prints one report and exits 1 if any flow fails.
+Report output is off by default. With TURNO_BROWSER_FLOW_REPORT=on, --report alone selects JSON.
 
 Examples:
   $ turno browser flows work

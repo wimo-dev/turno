@@ -17,6 +17,7 @@ import {
   reducedUserAgent,
   resolveProxy,
 } from "./network.js";
+import { type LaunchKind, resolveEgressProxy } from "./exits.js";
 import { type IdentitySettings, acceptLanguages, chromeEnv } from "./settings.js";
 import type { McpConfig } from "./upstream.js";
 
@@ -44,6 +45,8 @@ import type { McpConfig } from "./upstream.js";
  */
 
 export interface ChromeNetwork {
+  /** The named exit the proxy is (`egress` rotation), for the launch note and `browser_shape`. */
+  exit?: string;
   /** Chrome switches to add. */
   args: string[];
   /** Playwright's `proxy` launch option, credentials included. */
@@ -230,10 +233,25 @@ export async function chromeProxy(
   config: McpConfig,
   env: NodeJS.ProcessEnv,
   secret: (value: string, label: string) => void,
+  id?: string,
+  launchKind: LaunchKind = "server",
 ): Promise<ChromeNetwork> {
   const out: ChromeNetwork = { args: [] };
   const userArgs = (config.browser.launchOptions.args as string[] | undefined) ?? [];
-  if (settings.proxy) {
+  // An egress rotation chooses one named exit per launch and outranks the single `proxy`. A server
+  // serving an agent keeps the exit it had; `turno-browser do` and a hand login take the next.
+  if (settings.egress) {
+    if (!id) throw new Error("identity.json egress needs the identity to choose an exit for this launch");
+    if (config.browser.launchOptions.proxy !== undefined || hasArg(userArgs, "--proxy-server"))
+      throw new Error(
+        "identity.json egress and a proxy of the server's own (--proxy-server, or the config's launchOptions.proxy) are both set: keep one",
+      );
+    const chosen = await resolveEgressProxy(id, settings.proxy, settings.egress, env, secret, launchKind);
+    if (!chosen) throw new Error('identity.json egress has no row to use: add one with "turno-browser exits add"');
+    out.proxy = chosen.proxy;
+    out.exit = chosen.row;
+    out.args.push(...CHROME_PROXY_ARGS.filter((a) => !hasArg(userArgs, a.split("=")[0]!)));
+  } else if (settings.proxy) {
     if (config.browser.launchOptions.proxy !== undefined || hasArg(userArgs, "--proxy-server"))
       throw new Error(
         "identity.json proxy and a proxy of the server's own (--proxy-server, or the config's launchOptions.proxy) are both set: keep one",

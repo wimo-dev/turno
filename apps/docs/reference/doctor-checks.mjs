@@ -13,6 +13,15 @@ export const BROWSER = "packages/browser/src/doctor.ts";
 export const DOCTOR_CHECKS = [
   // turno browser doctor
   {
+    id: "browser-engine-cannot-run-a-setting",
+    source: BROWSER,
+    match: "a setting does not go with this identity's engine:",
+    title: "A setting this identity's engine cannot run",
+    why: "identity.json asks for something the identity's engine does not run: a proxy or an exit rotation on WebKit, which takes neither, a shape profile on WebKit or Camoufox, which present their own browser, or `userAgent: coherent` with Camoufox. An older build or a hand edit can leave it; every launch is refused until it goes, so no request goes out through the wrong network.",
+    fix: "Remove the setting: `turno-browser set <id> --no-proxy` (or `--proxy-server off`) drops the proxy, `set <id> --egress off` the rotation and `set <id> --shape off` the profile, or point the identity at `--engine chrome`, which runs all of them.",
+  },
+  // turno browser doctor
+  {
     id: "browser-ssh-session",
     source: BROWSER,
     match: "this is an SSH session",
@@ -186,6 +195,14 @@ export const DOCTOR_CHECKS = [
     title: "Lightpanda is not installed, and an identity uses read mode",
     why: "An identity runs on the Lightpanda engine (identity.json `engine`), and turno found no `lightpanda` on PATH or at TURNO_LIGHTPANDA_PATH. turno never downloads it, so its tool calls fail until you install it or switch the identity back to Chrome.",
     fix: "Install Lightpanda with the command doctor prints (on macOS, brew install lightpanda-io/browser/lightpanda; on Linux, a curl of Lightpanda's nightly binary into ~/.local/bin), or run turno browser set <id> --engine chrome.",
+  },
+  {
+    id: "browser-webkit-not-ready",
+    source: BROWSER,
+    match: "WebKit is not ready:",
+    title: "WebKit is not ready",
+    why: "The WebKit engine needs an external driver, browser binary and system libraries.",
+    fix: "Follow the WebKit installation instructions, then run doctor again.",
   },
   {
     id: "browser-camoufox-not-found",

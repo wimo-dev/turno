@@ -1,0 +1,83 @@
+---
+title: "Several exits and browser shapes for one identity"
+description: "Compare how a site answers one identity over several named exits and shape profiles."
+---
+
+A site that worked yesterday and refuses today usually changed one gate: the network it lets in, the
+client it lets in, or how fast. Telling which one apart means trying the same identity over several
+exits and several browser shapes with nothing else changed. That is what named exits and shape
+profiles are for.
+
+## Named exits
+
+An exit is a proxy with a name. Declare it once, from your own terminal (an agent cannot: an exit
+decides where the identity's traffic goes):
+
+```sh
+turno-browser exits add office --server http://192.0.2.10:8080 --kind isp --country MX
+turno-browser exits add peer --server http://192.0.2.11:8080 --kind hosting --country MX --roles login,run
+echo "$PASSWORD" | turno-browser exits add cloud --server http://192.0.2.12:8080 --username me --password-stdin
+```
+
+The exits live in `~/.local/share/turno/browser/exits.json` (mode 0600, no password in the file: it
+goes to the secret store as `keychain:turno-exit-<name>`). `turno-browser exits ls` lists them.
+
+Give an identity a rotation over them:
+
+```sh
+turno-browser set work --egress rotation=round-robin --egress row=office --egress row=peer
+```
+
+- `round-robin` takes the next exit on every new start.
+- `sticky` keeps one exit for `sticky-ttl` (default 30 minutes), then moves on.
+- `on-demand` keeps the exit it had.
+
+A server serving an agent keeps the exit it launched with for its whole lifetime, so one scenario
+stays on one network, and the `turno-browser do` calls it serves keep that exit too. `turno-browser do`
+and a hand login take the next exit on each new start, so a bench walks the exits by starting a
+server again. No environment variable picks a row: what a launch takes comes from the identity's
+rotation alone.
+
+The exits are Chrome's: on WebKit an `egress` rotation fails at launch, and Camoufox takes its exit
+from the rotation like Chrome.
+
+An exit that is disabled, over its byte budget, or not for the role or kind asked for is skipped and
+named; when none is usable the launch fails with the reason and never goes out directly.
+
+## Shape profiles
+
+A shape profile is a small JSON file in `~/.local/share/turno/browser/shapes/`, read at every launch:
+
+```json
+{
+  "name": "headless-named",
+  "userAgent": "coherent",
+  "engine": "chrome",
+  "window": "headless",
+  "locale": "es-MX",
+  "humanize": "full"
+}
+```
+
+Point an identity at one with `turno-browser set work --shape headless-named.json` (also from your
+own terminal: it decides how a site sees the identity). Edit the file and the next launch uses the new
+shape.
+
+- `userAgent`: `"coherent"`, `"off"`, `"auto"`, or `{ "custom": "Mozilla/5.0 …" }`.
+- `engine`: `"chrome"`; the profile cannot pick Camoufox, which keeps its own profile. A shape on
+  WebKit or Camoufox is refused at launch and names the engine.
+- `extraArgs`: extra Chrome switches. A proxy switch or a user-data-dir switch is refused, since the
+  exit comes from `egress` and the profile folder from the identity.
+
+## Measuring
+
+Two read-only tools come with them. `browser_probe` loads one page in the session's browser, typing
+nothing, and reports the status, the WAF headers (server, CDN, ray or incident id) and a verdict:
+`form`, `captcha`, `block`, `unavailable` or `unknown`, from the same challenge detector turno names a challenge with. It uses the identity's current exit and
+shape, obeys its policy, and writes nothing to
+the vault or the reputation log beyond what a normal navigation writes. A redirect of the page to
+another origin is followed and marked as cross-origin. `browser_shape` reports the user agent, engine, window, locale, humanize, the profile in
+use and the exits the rotation may use, never a secret.
+
+Together they show whether the same identity gets the same answer from a site over each exit and
+each shape.

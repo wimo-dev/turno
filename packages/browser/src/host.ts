@@ -45,6 +45,8 @@ import {
   engineChoice,
   readModeHumanizeNote,
 } from "./engine.js";
+import { WEBKIT_LIVE, WEBKIT_PANEL, webkitRefusal } from "./engine-webkit.js";
+import { launchKindOf } from "./exits.js";
 import { TabGovernor, type TabView } from "./governor.js";
 import {
   type HealthContext,
@@ -391,6 +393,8 @@ export interface Host {
   factory: ServerBackendFactory;
   /** Hides vault values in a text this server is about to send. */
   redact(text: string): string;
+  /** Releases the host's stderr redactor after its writers have finished. */
+  close?(): void;
   /** The live view server, when the live view is on for the identity served. */
   live?: LiveServer;
   allowOwnPort?: PrivateNetwork["allowHostPort"];
@@ -1536,6 +1540,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         tuning,
         // Proxy credentials read at launch leave no tool result or saved trace unredacted.
         secret: (value, label) => this.host.redactor.add(value, label),
+        // The relay (`turno-browser do`) is a new start and takes the next exit; an agent's server keeps its own.
+        launchKind: launchKindOf(clientInfo.clientName),
         ...(identity ? { identity } : {}),
       });
       // A browser turno did not launch (attach mode) holds no slot; its own does until it closes.
@@ -1582,10 +1588,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             watched: () => budgetWatched(identity.id, identity.env, settings?.health),
           }
         : {};
+      // A shape profile may set humanize: the level the launch ran with wins over the host's copy.
+      const humanTuning =
+        launched.humanizeLevel !== undefined && launched.humanizeLevel !== tuning.humanize.level
+          ? { ...tuning.humanize, level: launched.humanizeLevel as typeof tuning.humanize.level }
+          : tuning.humanize;
       const input =
-        tuning.humanize.level === "off" || launched.engine === "lightpanda"
+        humanTuning.level === "off" || launched.engine === "lightpanda"
           ? undefined
-          : new HumanInput(tuning.humanize, humanOptions);
+          : new HumanInput(humanTuning, humanOptions);
       // With humanize off too, a click lands inside its element rather than on its exact center,
       // at no cost (`HumanInput.offCenter`); read mode lays out no page to aim in. It also takes
       // the level a call asks for, so it gets the identity's persona and sites too.
@@ -1597,7 +1608,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       // Read mode and attach mode never use the identity's Chrome profile, so the profile's
       // health check, challenge log and resource rules do not apply to them. Camoufox keeps a
       // profile of its own, so they do.
-      const profile = launched.engine !== "lightpanda" && launched.engine !== "attach";
+      const profile = launched.engine !== "lightpanda" && launched.engine !== "attach" && launched.engine !== "webkit";
       // A refused fetch or XHR of a page's own site: the next result says so, in attach mode too, where only the
       // tabs the agent works in count (`works`, set with the tab governor) and nothing is logged (`watchApiBlocks`).
       let works: ((page: Page) => boolean) | undefined;
@@ -2068,7 +2079,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const { identity, engineFlags, tuning, live } = this.host;
     let choice = "default";
     try {
-      choice = engineChoice(engineFlags, settings).kind;
+      choice = engineChoice(engineFlags, settings, identity?.env).kind;
     } catch {
       /* the engine's launch reports a setting that does not resolve */
     }
@@ -3005,6 +3016,17 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const json = !!(args._meta as { json?: boolean } | undefined)?.json;
     const page = await this.currentPageOf(session ?? DIRECT_SESSION);
     if (NETWORK_TOOLS.has(name) || name === CAPTURE_TOOL) result = redactNetworkResult(result);
+    // Every request of a session leaves through the exit its launch chose: a network result names
+    // that exit, so a table of requests says which network it was on. Never its server or secret.
+    const exitName = this.launched?.exit;
+    if (NETWORK_TOOLS.has(name) && exitName)
+      result = withTrailer(
+        result,
+        "Exit",
+        `this session's requests leave through the exit "${exitName}"`,
+        "exit",
+        json,
+      );
     if (!page) return result;
     if ((this.fieldsRead.get(page) ?? -1) < started) await this.readFields(page);
     const check = this.challenges.get(page);
@@ -3173,7 +3195,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const page = () => context.currentTab()?.page;
     // The adaptive wait after an action (`action-wait.ts`) needs patchright's utility world:
     // Camoufox runs on stock Playwright and Lightpanda has no rendering, so they keep upstream's.
-    const adaptive = engine !== "camoufox" && engine !== "lightpanda";
+    const adaptive = engine !== "camoufox" && engine !== "lightpanda" && engine !== "webkit";
     // How each wait after an action ended, per page, for the call that ran it (`turno.wait`).
     const waits = new WeakMap<object, SettleReport[]>();
     const call = backend.callTool.bind(backend);
@@ -4129,7 +4151,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           // password sign-in would then run on the signed-in page.
           const method = recordedLoginMethod(result);
           await recorder?.record("browser_login", { site: parsed.params.site, ...(method ? { method } : {}) });
-          if (runningNow && engine !== "lightpanda" && engine !== "attach") await this.afterSignIn(runningNow, result);
+          if (runningNow && engine !== "lightpanda" && engine !== "attach" && engine !== "webkit")
+            await this.afterSignIn(runningNow, result);
         }
         await recording?.afterStep({ tool: name, ok: !result.isError, screenshot: false });
       }
@@ -4754,7 +4777,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     locale: UiLocale,
     authenticators: VaultAuthenticators | undefined,
   ): { watch: PasskeyWatch; probe: PasskeyProbe } | undefined {
-    if (launched.engine === "lightpanda" || launched.engine === "camoufox") return undefined;
+    if (launched.engine === "lightpanda" || launched.engine === "camoufox" || launched.engine === "webkit")
+      return undefined;
     const headless = this.host.config.browser?.launchOptions?.headless === true && !launched.userBrowser;
     if (!resolveCursor("auto", { headless, live: this.host.live !== undefined, engine: launched.engine }))
       return undefined;
@@ -6006,10 +6030,10 @@ function defaultCaps(
 /** The engine the flags and identity.json pick as the server starts (`chrome` when they do not resolve). */
 function startEngine(
   settings: IdentitySettings | undefined,
-  options: Pick<HostOptions, "engineFlags" | "engine">,
+  options: Pick<HostOptions, "engineFlags" | "engine" | "identity">,
 ): string {
   try {
-    const kind = engineChoice(options.engineFlags ?? options.engine?.flags ?? {}, settings).kind;
+    const kind = engineChoice(options.engineFlags ?? options.engine?.flags ?? {}, settings, options.identity?.env).kind;
     return kind === "default" ? "chrome" : kind;
   } catch {
     return "chrome"; // the first launch reports a bad engine setting
@@ -6020,6 +6044,9 @@ function startEngine(
 function hostTools(options: HostOptions) {
   const { tools } = upstream();
   const atStart = startSettings(options.identity);
+  const webkit = startEngine(atStart, options) === "webkit";
+  if (webkit && (options.live?.live || options.live?.waitMs || atStart?.live?.enabled)) throw new Error(WEBKIT_LIVE);
+  if (webkit && atStart?.sidePanel === true) throw new Error(WEBKIT_PANEL);
   const given = options.config.capabilities;
   const { config, off } = defaultCaps(options.config, atStart, options);
   const policy = options.identity ? atStart?.policy : undefined;
@@ -6032,7 +6059,7 @@ function hostTools(options: HostOptions) {
   // The tools a policy turns off are not listed, and the session's browser does not know them.
   const disabled = disabledTools(policy);
   // A call to a tool of a capability left out is refused before the browser starts, with why.
-  const offTools = new Map(
+  const offTools = new Map<string, string>(
     [...tools.browserTools, ...(options.turnoTools ?? TURNO_TOOLS)]
       .map((t) => [t.schema.name, t.capability ?? ""] as const)
       .filter(([name, cap]) => off.has(cap) && !disabled.has(name))
@@ -6048,9 +6075,10 @@ function hostTools(options: HostOptions) {
     throw new Error(
       `engine "lightpanda" does not go with the identity's pace: read mode is not paced. Drop --engine lightpanda, or the pace (turno-browser set ${options.identity?.id} --no-pace)`,
     );
+  const supported = (tool: UpstreamTool | TurnoTool) => !webkit || !webkitRefusal(tool.schema.name);
   const stock = guardedWrites(
     clickFollowTools(withoutRefusedRouteFields(pdfOptionTools(tools.filteredTools(config)))),
-  ).filter((t) => !disabled.has(t.schema.name));
+  ).filter((t) => !disabled.has(t.schema.name) && supported(t));
   // The model for natural language actions and the captcha solver, from identity.json and the
   // server's environment; the client's sampling is added per connection in `listTools`.
   const identityEnv = options.identity?.env;
@@ -6066,7 +6094,7 @@ function hostTools(options: HostOptions) {
   const turnoTools = [
     ...(options.turnoTools ?? TURNO_TOOLS),
     ...optInTools({ act: actOn(true), captcha: (!!captcha && captcha.kind !== "none") || captchaClick, pageScripts }),
-  ].filter((t) => !disabled.has(t.schema.name) && !offTools.has(t.schema.name));
+  ].filter((t) => !disabled.has(t.schema.name) && !offTools.has(t.schema.name) && supported(t));
   checkTurnoTools(turnoTools, tools.browserTools);
   const turno = new Map(turnoTools.map((t) => [t.schema.name, t]));
   const schemas = [...stock.map((t) => t.schema), ...turnoTools.map((t) => t.schema)];
@@ -6074,6 +6102,15 @@ function hostTools(options: HostOptions) {
   const withoutSampling = actOn(false) ? schemas : schemas.filter((t) => !ACT_TOOL_NAMES.includes(t.name));
   // What each tool left out answers when called, as the session's policy check words it.
   const refused = new Map<string, string>(offTools);
+  if (webkit) {
+    for (const tool of [...tools.browserTools, ...(options.turnoTools ?? TURNO_TOOLS)]) {
+      const reason = webkitRefusal(tool.schema.name);
+      if (reason) {
+        refused.set(tool.schema.name, reason);
+        offTools.set(tool.schema.name, reason);
+      }
+    }
+  }
   for (const name of policy && options.identity ? disabled.keys() : [])
     refused.set(name, policyRefusal({ id: options.identity!.id, policy: policy! }, name, {})!);
   return {
@@ -6131,7 +6168,7 @@ export function createHost(options: HostOptions): Host {
     : undefined;
   void vaultRedaction?.refresh();
   // What the server says on stderr (server.log for a background server) leaves through it too.
-  if (options.identity) redactStream(process.stderr, redactor);
+  const stopRedacting = options.identity ? redactStream(process.stderr, redactor) : undefined;
   const guard = new VaultGuard();
   const agentCode = new AgentCode();
   // A page the guard holds is one a value went into: a route with a body of its own stays off its site.
@@ -6191,6 +6228,7 @@ export function createHost(options: HostOptions): Host {
     ...(live ? { live } : {}),
     ...(options.privateNetwork ? { allowOwnPort: options.privateNetwork.allowHostPort } : {}),
     redact: (text) => redactor.text(text),
+    ...(stopRedacting ? { close: stopRedacting } : {}),
     ...(pace ? { holding: () => pace.holding() } : {}),
     listTools: (client) => (client?.sampling === false ? withoutSampling : schemas).map(toMcpTool),
     factory: {
@@ -6221,6 +6259,7 @@ function liveServerFor(
     }
   };
   const policy = resolveLive(settings()?.live, options.live);
+  if (startEngine(settings(), options) === "webkit") return undefined;
   if (!policy.enabled) return undefined;
   const log = (line: string) => process.stderr.write(`turno-browser-mcp: ${line}\n`);
   const server = new LiveServer({
@@ -6420,7 +6459,11 @@ function createServer(host: Host, shared?: SharedBackend): Server {
   server.onclose = () => {
     previous?.();
     if (shared) shared.servers.delete(server);
-    else void own?.then((b) => b.dispose()).catch(() => {});
+    else {
+      // The live view and pending diagnostics can still log after the stdio connection ends.
+      // Keep stderr redaction active until the process exits.
+      void own?.then((b) => b.dispose()).catch(() => {});
+    }
   };
   return server;
 }
@@ -6600,7 +6643,10 @@ export async function runHost(
     }
     if ((options.caps as string[] | undefined)?.includes("tracing")) (options.caps as string[]).push("devtools");
     const config = await upstream().tools.resolveCLIConfigForMCP(options);
-    const engine = startEngine(startSettings(identity), engineFlags ? { engineFlags } : {});
+    const engine = startEngine(startSettings(identity), {
+      ...(identity ? { identity } : {}),
+      ...(engineFlags ? { engineFlags } : {}),
+    });
     for (const warning of mcpOptionWarnings(options, {
       background: serveWith !== undefined,
       browserFlag: browserFlag === true,

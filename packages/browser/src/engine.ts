@@ -3,11 +3,13 @@ import { resolve } from "node:path";
 import type { Browser, BrowserContext, Page } from "patchright-core";
 import { droppedChromeDefaults, storagePartitioningArgs } from "./chrome-features.js";
 import { launchConfigured, isChromeForTestingOnLinux } from "./chrome-launch.js";
+import { requireCdp } from "./cdp-gate.js";
 import { headlessDisplayArgs, primaryDisplay } from "./display.js";
 import { type AttachTarget, createAttachEngine, parseAttachTarget } from "./engine-attach.js";
 import { camoufoxProfileDir, createCamoufoxEngine } from "./engine-camoufox.js";
 import { capsEngineClash } from "./defaults.js";
 import { createLightpandaEngine } from "./engine-lightpanda.js";
+import { WEBKIT_ATTACH, createWebKitEngine, webkitOptIn } from "./engine-webkit.js";
 import { type ProfileChrome, findProfileChrome, startedChromePid, waitForEndingChrome } from "./lifecycle.js";
 import { chromeProxy, chromeUserAgent, pinUserAgent, verifyCoherence } from "./network-chrome.js";
 import { type ResolvedProxy, componentUpdatesEngineClash, networkEngineClash } from "./network.js";
@@ -38,6 +40,7 @@ import {
   systemTimezone,
   chromeEnv,
 } from "./settings.js";
+import type { HumanizeLevel } from "./humanize.js";
 import { type Tuning, launchTuning } from "./tuning.js";
 import { IdleTimer, idleMs } from "./idle-timer.js";
 import { type ClientInfo, type IdleTimerLike, type McpConfig, upstream } from "./upstream.js";
@@ -46,6 +49,8 @@ import { SIDE_PANEL_SWITCH } from "./side-panel.js";
 import { extensionReport, extensionsEngineClash, extensionsToLoad, loadExtensions } from "./extensions.js";
 import { geolocationEngineClash, geolocationToolRefusal, launchGeolocation } from "./geolocation.js";
 import type { ExitProxy } from "./exit-geo.js";
+import type { LaunchKind } from "./exits.js";
+import { applyShape, describeShape, readShapeProfile, writeLaunchRecord } from "./shapes.js";
 
 /**
  * Where the browser context behind an MCP session comes from. The host asks an
@@ -71,7 +76,7 @@ import type { ExitProxy } from "./exit-geo.js";
  * `LaunchedBrowser`.
  */
 
-export type EngineId = "chrome" | "upstream" | "lightpanda" | "attach" | "camoufox";
+export type EngineId = "chrome" | "upstream" | "lightpanda" | "attach" | "camoufox" | "webkit";
 
 export interface LaunchedBrowser {
   engine: EngineId;
@@ -100,6 +105,11 @@ export interface LaunchedBrowser {
   proxy?: ResolvedProxy;
   /** The browser the chrome engine launched (`launchedBrowser`), for the reputation log. */
   browser?: BrowserId | "other";
+  cdp?: { pin?: (page: Page) => Promise<void>; restorePermissions(): Promise<void> };
+  /** The humanize level this launch runs with (a shape profile may set it): the host reads it. */
+  humanizeLevel?: string;
+  /** The named exit the rotation chose for this launch (`egress`): the network tools name it. */
+  exit?: string;
 }
 
 export interface LaunchRequest {
@@ -115,6 +125,12 @@ export interface LaunchRequest {
   tuning?: Tuning;
   /** Hides a secret the launch read (proxy credentials) from every tool result. */
   secret?: (value: string, label: string) => void;
+  /**
+   * What the launch is for. A `server` serving an agent keeps the exit its `egress` rotation
+   * chose, so a scenario stays on one network; a `relay` is a new start and takes the next exit.
+   */
+  launchKind?: LaunchKind;
+  cdp?: boolean;
 }
 
 /** A browser identity as the host knows it: its id and the environment that locates its files. */
@@ -305,7 +321,8 @@ function userSetViewport(config: McpConfig, cliOptions: Record<string, unknown>,
  */
 const chromeEngine: Engine = {
   id: "chrome",
-  async launch({ config, clientInfo, cliOptions, title, identity, tuning, secret }) {
+  async launch({ config, clientInfo, cliOptions, title, identity, tuning, secret, cdp, launchKind }) {
+    if (cdp) requireCdp(identity?.env ?? process.env);
     const userDataDir = config.browser.userDataDir;
     if (userDataDir === undefined) throw new Error("the chrome engine needs a profile directory");
     const { tools } = upstream();
@@ -314,14 +331,52 @@ const chromeEngine: Engine = {
     // The user agent the defaults resolved (`defaults.ts`): identity.json's choice, or coherent
     // in a headless Chrome. A default one that cannot be applied (this Chrome's client hints
     // could not be read, or the launch check failed) is dropped with a note on stderr, never fatal.
-    const userAgent = tuning ? tuning.userAgent : settings?.userAgent === "coherent" ? "coherent" : undefined;
+    const tunedUserAgent = tuning ? tuning.userAgent : settings?.userAgent === "coherent" ? "coherent" : undefined;
+    // identity.json `shape`: read every launch, so editing the profile changes the next launch; a
+    // wrong profile stops the launch here, before the lock or Chrome.
+    const shapeProfile = settings?.shape ? readShapeProfile(settings.shape, identity!.env) : undefined;
+    const shape = applyShape(shapeProfile, tunedUserAgent);
+    const userAgent = shape.userAgent;
+    // `window` decides headless or a window; `locale` and `humanize` reach the launch's own settings.
+    if (shape.headless !== undefined) {
+      const lo = config.browser.launchOptions;
+      config = { ...config, browser: { ...config.browser, launchOptions: { ...lo, headless: shape.headless } } };
+    }
+    const shapeLocale = shape.locale;
+    if (shape.humanize !== undefined && tuning)
+      tuning = { ...tuning, humanize: { ...tuning.humanize, level: shape.humanize as HumanizeLevel } };
+    // A tuning built by a caller may carry no humanize (a partial object in a test, a flag-only
+    // launch): the level is then the launch's own, and nothing here reads through it.
+    const humanizeLevel = tuning?.humanize?.level;
+    // The profile's switches join the server's own, so every list below reads them once.
+    if (shape.args.length) {
+      const lo = config.browser.launchOptions;
+      const args = [...((lo.args as string[] | undefined) ?? []), ...shape.args];
+      config = { ...config, browser: { ...config.browser, launchOptions: { ...lo, args } } };
+      // A warning, not a restriction: every allowed switch is named once, on stderr.
+      for (const arg of shape.args)
+        process.stderr.write(`turno-browser-mcp: shape.profile extraArgs added ${arg.split("=", 1)[0]}\n`);
+    }
+    if (shape.customUserAgent !== undefined) {
+      const lo = config.browser.launchOptions;
+      if (lo.userAgent !== undefined || (lo.args as string[] | undefined)?.some((a) => a.startsWith("--user-agent=")))
+        throw new Error(
+          'shape.profile userAgent { "custom" } and a user agent of the server\'s own are both set: keep one',
+        );
+      config = {
+        ...config,
+        browser: { ...config.browser, launchOptions: { ...lo, userAgent: shape.customUserAgent } },
+      };
+    }
     // An identity whose profile has no identity.json gets the defaults too.
     const base = settings ?? (identity ? { created: "", updated: "" } : undefined);
     const byDefault = tuning?.userAgent === "coherent" && settings?.userAgent !== "coherent";
     // Proxy credentials and the coherent user agent are settled before the lock: a missing
     // secret or an unknown Chrome version stops here, with nothing to undo. The proxy is
     // resolved once, and its failure is never the user agent's to drop.
-    const proxied = base ? await chromeProxy(base, config, identity!.env, secret ?? (() => {})) : undefined;
+    const proxied = base
+      ? await chromeProxy(base, config, identity!.env, secret ?? (() => {}), identity!.id, launchKind)
+      : undefined;
     const dropped = (error: unknown) =>
       process.stderr.write(
         `turno-browser-mcp: ${(error as Error).message.split("\n")[0]}; launching without the default coherent user agent\n`,
@@ -336,9 +391,10 @@ const chromeEngine: Engine = {
             },
           )
         : proxied;
-    const held = identity ? acquireRuntimeLock(identity.id, identity.env, { holder: "mcp" }) : undefined;
+    const held = identity ? acquireRuntimeLock(identity.id, identity.env, { holder: cdp ? "cdp" : "mcp" }) : undefined;
     let context: BrowserContext;
     let browser: Browser;
+    let devtools: LaunchedBrowser["cdp"];
     try {
       if (await profileLocked(userDataDir)) throw profileInUse(identity, userDataDir);
       const ignore = config.browser.launchOptions.ignoreDefaultArgs;
@@ -348,7 +404,7 @@ const chromeEngine: Engine = {
         userArgs,
         systemTimezone(),
         config.browser.contextOptions,
-        identity ? tuning?.locale : undefined,
+        identity ? (shapeLocale ?? tuning?.locale) : undefined,
       );
       const look = systemLook(config, cliOptions, userArgs);
       const proxy = network?.proxy ?? (config.browser.launchOptions.proxy as ExitProxy | undefined);
@@ -444,8 +500,42 @@ const chromeEngine: Engine = {
       };
       context = await open(launchOptions);
       browser = context.browser() as Browser;
+      // What this launch used, for browser_shape: the settled shape and the exit the rotation chose.
+      if (identity)
+        writeLaunchRecord(
+          identity.id,
+          {
+            at: new Date().toISOString(),
+            engine: "chrome",
+            exit: network?.exit,
+            ...(settings?.egress
+              ? {
+                  egress: {
+                    rotation: settings.egress.rotation,
+                    rows: settings.egress.rows,
+                    ...(network?.exit ? { used: network.exit } : {}),
+                  },
+                }
+              : {}),
+            ...(shapeProfile || settings?.shape
+              ? {
+                  shape: describeShape({
+                    name: shapeProfile?.name,
+                    userAgent: shape.userAgent,
+                    customUserAgent: shape.customUserAgent,
+                    engine: "chrome",
+                    headless: config.browser.launchOptions.headless === true,
+                    locale: shapeLocale,
+                    humanize: shape.humanize,
+                  }),
+                }
+              : {}),
+          },
+          identity.env,
+        );
+      let pinned: ReturnType<typeof pinUserAgent> | undefined;
       try {
-        const pinned = network?.pin ? pinUserAgent(context, network.pin) : undefined;
+        pinned = network?.pin ? pinUserAgent(context, network.pin) : undefined;
         if (network?.verify) await verifyCoherence(context, browser.version(), network.verify, pinned);
       } catch (err) {
         await browser.close().catch(() => {});
@@ -453,6 +543,7 @@ const chromeEngine: Engine = {
         // The default coherent user agent did not check out on this Chrome: launch as it is.
         dropped(err);
         network = proxied;
+        pinned = undefined;
         const userAgentArgs = new Set(launchOptions.args.filter((a) => a.startsWith("--user-agent=")));
         context = await open({ ...launchOptions, args: launchOptions.args.filter((a) => !userAgentArgs.has(a)) });
         browser = context.browser() as Browser;
@@ -475,6 +566,12 @@ const chromeEngine: Engine = {
       try {
         // Before any page of the agent's asks: a prompt in a window waits for a person.
         await applyPermissions(context, geo.permissions);
+        if (cdp) {
+          devtools = {
+            ...(pinned ? { pin: pinned.ready } : {}),
+            restorePermissions: () => applyPermissions(context, geo.permissions),
+          };
+        }
         // A folder changed since it was set still loads as it is; the log says so.
         if (identity)
           try {
@@ -506,7 +603,7 @@ const chromeEngine: Engine = {
             identitySignInHosts(identity.id, identity.env, readIdentitySettings(identity.id, identity.env)),
           )
         : Promise.resolve();
-    const ms = idleMs(config);
+    const ms = cdp ? undefined : idleMs(config);
     let idleTimer: IdleTimer | undefined;
     if (ms) {
       const timer = new IdleTimer(ms, () => {
@@ -534,6 +631,9 @@ const chromeEngine: Engine = {
       context,
       ...(pid !== undefined ? { pid } : {}),
       ...(network?.proxy ? { proxy: network.proxy } : {}),
+      ...(network?.exit ? { exit: network.exit } : {}),
+      ...(humanizeLevel ? { humanizeLevel } : {}),
+      ...(devtools ? { cdp: devtools } : {}),
       ...(idleTimer ? { idleTimer } : {}),
       isOpen: () => !closing && browser.isConnected(),
       async close() {
@@ -635,7 +735,7 @@ export function selectEngine(config: McpConfig, fallback: Engine): Engine {
 
 /** The `turno-browser-mcp` flags that pick an engine; each wins over identity.json. */
 export interface EngineFlags {
-  engine?: "chrome" | "lightpanda" | "camoufox";
+  engine?: "chrome" | "lightpanda" | "camoufox" | "webkit";
   /** An attach target (`parseAttachTarget`). */
   attach?: string;
   /** `--browser` or `--executable-path` was given: identity.json `browser` is not applied. */
@@ -647,6 +747,7 @@ export type EngineChoice =
   | { kind: "default" }
   | { kind: "lightpanda" }
   | { kind: "camoufox" }
+  | { kind: "webkit" }
   | { kind: "attach"; target: AttachTarget };
 
 /**
@@ -656,11 +757,14 @@ export type EngineChoice =
 export function engineChoice(
   flags: EngineFlags,
   settings: Pick<IdentitySettings, "engine" | "attach"> | undefined,
+  env: NodeJS.ProcessEnv = process.env,
 ): EngineChoice {
   const fromFlags = flags.engine !== undefined || flags.attach !== undefined;
-  const engine = fromFlags ? flags.engine : settings?.engine;
+  const engine =
+    (fromFlags ? flags.engine : settings?.engine) ?? (!fromFlags && webkitOptIn(env) ? "webkit" : undefined);
   const attach = fromFlags ? flags.attach : settings?.attach;
   if (attach !== undefined) {
+    if (engine === "webkit") throw new Error(WEBKIT_ATTACH);
     if (engine === "lightpanda" || engine === "camoufox")
       throw new Error(`attach and the ${engine} engine do not go together: pick one`);
     const target = parseAttachTarget(attach);
@@ -668,6 +772,7 @@ export function engineChoice(
     return { kind: "attach", target };
   }
   if (engine === "lightpanda") return { kind: "lightpanda" };
+  if (engine === "webkit") return { kind: "webkit" };
   return engine === "camoufox" ? { kind: "camoufox" } : { kind: "default" };
 }
 
@@ -742,11 +847,13 @@ export function createEngine(
   const base = selectEngine(config, fallback ?? createUpstreamEngine());
   const lightpanda = createLightpandaEngine();
   const camoufox = createCamoufoxEngine();
+  const webkit = createWebKitEngine();
   const choose = (identity?: IdentityRef): Engine => {
     const settings = identity ? readIdentitySettings(identity.id, identity.env) : undefined;
-    const choice = engineChoice(flags, settings);
+    const choice = engineChoice(flags, settings, identity?.env);
     if (choice.kind === "lightpanda") return lightpanda;
     if (choice.kind === "camoufox") return camoufox;
+    if (choice.kind === "webkit") return webkit;
     if (choice.kind === "attach") return createAttachEngine(choice.target);
     return base;
   };
@@ -762,12 +869,25 @@ export function createEngine(
           identity.env,
           engine.id === "camoufox" ? camoufoxProfileDir(identity.id, identity.env) : undefined,
         );
+      if (request.cdp && engine.id !== "chrome") throw new Error("A CDP endpoint needs a managed Chrome identity.");
       const settings = request.identity ? readIdentitySettings(request.identity.id, request.identity.env) : undefined;
       if (privateNetwork) {
         if (engine.id !== "chrome" && engine.id !== "upstream")
           throw new Error("--block-private needs a Chrome instance launched by this server");
-        if (settings?.proxy) throw new Error("--block-private cannot be combined with an identity proxy");
+        if (settings?.proxy || settings?.egress)
+          throw new Error("--block-private cannot be combined with an identity proxy or an egress rotation");
         request = { ...request, config: withPrivateNetwork(request.config, privateNetwork) };
+      }
+      if (engine.id === "webkit") {
+        if (
+          settings?.policy?.allowedDomains ||
+          request.config.network?.allowedOrigins ||
+          request.config.network?.blockedOrigins
+        )
+          throw new Error("The WebKit engine does not support domain policies.");
+        if (settings?.pace) throw new Error("The WebKit engine does not support identity pacing.");
+        if (settings?.proxy || request.config.browser.launchOptions.proxy)
+          throw new Error("The WebKit engine does not support a configured proxy.");
       }
       const record = settings?.record;
       // A flag can pick an engine that identity.json's other keys do not go with: refused here,
@@ -785,6 +905,8 @@ export function createEngine(
       if (clash) throw new Error(clash);
       if (engine.id === "chrome") {
         const config = withIdentityBrowser(request.config, settings, flags);
+        if (request.cdp && config.browser.launchOptions.chromiumSandbox !== true)
+          throw new Error("A CDP endpoint needs Chrome to run with its sandbox enabled.");
         const launched = await engine.launch({ ...request, config });
         launched.browser = launchedBrowser(config.browser.launchOptions);
         return launched;

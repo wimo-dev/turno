@@ -19,6 +19,7 @@ import {
   withoutAsk,
   wrap,
 } from "turno-core/cli";
+import { splitArgs } from "../arg-separator.js";
 import { enableCompileCache } from "../compile-cache.js";
 import { isValidIdentityId } from "../ids.js";
 import { PACKAGE_VERSION } from "../runtime-stats.js";
@@ -82,9 +83,11 @@ export function renderHelp(io: Io, cli: BrowserCli, compact = false): string[] {
   const left = Math.max(...SECTIONS.flatMap((x) => x.commands.map((n) => n.length)));
   for (const section of SECTIONS) {
     out.push("", s.header(section.title));
+    const commands =
+      section.title === "From the shell" && cli.subs.cdp ? [...section.commands, "cdp"] : section.commands;
     out.push(
       columns(
-        section.commands.map((n) => [n, cli.subs[n]?.summary ?? ""] as const),
+        commands.map((n) => [n, cli.subs[n]?.summary ?? ""] as const),
         2,
         32,
         left,
@@ -140,6 +143,7 @@ export const SUBCOMMANDS: readonly string[] = [
   "scrub",
   "clear-site",
   "bandwidth",
+  "exits",
   "vault",
   "record",
   "flows",
@@ -176,8 +180,7 @@ function colorValue(v: string | undefined): ColorMode {
  * `set work --color ocean` keeps its --color.
  */
 export function takeGlobals(argv: readonly string[]): { argv: string[]; noInput: boolean; color?: ColorMode } {
-  const end = argv.indexOf("--");
-  const own = end < 0 ? argv : argv.slice(0, end);
+  const [own, suffix] = splitArgs(argv);
   const kept: string[] = [];
   let noInput = false;
   let color: ColorMode | undefined;
@@ -190,13 +193,13 @@ export function takeGlobals(argv: readonly string[]): { argv: string[]; noInput:
     else if (inline !== undefined && (always || isColorMode(inline))) color = colorValue(inline);
     else kept.push(a);
   }
-  return { argv: [...kept, ...(end < 0 ? [] : argv.slice(end))], noInput, ...(color ? { color } : {}) };
+  return { argv: [...kept, ...suffix], noInput, ...(color ? { color } : {}) };
 }
 
 /** Whether this run asked for --json: then an error is a JSON line on stderr. */
 function wantsJson(argv: readonly string[]): boolean {
-  const end = argv.indexOf("--");
-  return (end < 0 ? argv : argv.slice(0, end)).some((a) => a === "--json" || a.startsWith("--json="));
+  const [own] = splitArgs(argv);
+  return own.some((a) => a === "--json" || a.startsWith("--json="));
 }
 
 /** Error classes whose message is the whole story: printed without a stack trace. */
@@ -227,19 +230,18 @@ function cliDeps(): Omit<CliDeps, "api"> {
 }
 
 /** Every command, with the `api` they call: loaded when a command other than `do` and `--version` runs. */
-async function loadCli(): Promise<BrowserCli> {
+async function loadCli(env: NodeJS.ProcessEnv): Promise<BrowserCli> {
   const { api } = await import("../api.js");
   const { browserCli } = await import("./commands.js");
   const { standaloneHost } = await import("./context.js");
-  return browserCli(standaloneHost(), { api, ...cliDeps() });
+  return browserCli(standaloneHost(), { api, ...cliDeps() }, env);
 }
 
 export async function main(args: string[], io: Io = defaultIo()): Promise<number> {
   let picked: ReturnType<typeof takeGlobals>;
   let compact = false;
   try {
-    const separator = args.indexOf("--");
-    const ownArgs = separator < 0 ? args : args.slice(0, separator);
+    const [ownArgs] = splitArgs(args);
     const mode = io.env.TURNO_BROWSER_COMPACT;
     if (
       (mode !== undefined && mode !== "off") ||
@@ -281,10 +283,12 @@ export async function main(args: string[], io: Io = defaultIo()): Promise<number
       io.out(script.trimEnd());
       return Exit.ok;
     }
+    const cdpCommand = head === "cdp" && (await import("../cdp-gate.js")).cdpEnabled(io.env);
     // `<id> <action>`, the short form of `do <id> <action>`: the table's own test (`help` is handled below).
     if (
       head !== undefined &&
       head !== "help" &&
+      !cdpCommand &&
       tail[0] !== undefined &&
       !SUBCOMMANDS.includes(head) &&
       isValidIdentityId(head)
@@ -292,7 +296,7 @@ export async function main(args: string[], io: Io = defaultIo()): Promise<number
       const entry = await import("./do-entry.js");
       if (entry.isDoAction(tail[0])) return await entry.runShortDo(picked.argv, io, cliDeps());
     }
-    const cli = await loadCli();
+    const cli = await loadCli(io.env);
     if (head === undefined || head === "-h" || head === "--help" || (head === "help" && !tail.length)) {
       for (const l of renderHelp(io, cli, compact)) io.out(l);
       return Exit.ok;
@@ -320,8 +324,7 @@ function isEntry(): boolean {
 }
 
 export async function startCli(args: string[]): Promise<number> {
-  const separator = args.indexOf("--");
-  const ownArgs = separator < 0 ? args : args.slice(0, separator);
+  const [ownArgs] = splitArgs(args);
   if (
     ownArgs.some((arg) => arg === "--orphan-guard" || arg.startsWith("--orphan-guard=")) ||
     Object.entries(process.env).some(
@@ -330,12 +333,12 @@ export async function startCli(args: string[]): Promise<number> {
   ) {
     const { enabledDriverPatches, installDriverHook, takeDriverArgs } = await import("../driver-patches/hook.js");
     const { limitServerCoreDumps, orphanGuardPatch } = await import("../driver-patches/orphan-guard.js");
-    const taken = takeDriverArgs(ownArgs, process.env, [orphanGuardPatch]);
+    const taken = takeDriverArgs(args, process.env, [orphanGuardPatch]);
     if (taken.problems.length) {
       process.stderr.write(`${PROGRAM}: ${taken.problems.join("\n")}\n`);
       return Exit.usage;
     }
-    args = separator < 0 ? taken.rest : [...taken.rest, ...args.slice(separator)];
+    args = taken.rest;
     limitServerCoreDumps(process.env);
     const { driverPatchesAtStart } = await import("../driver-patches/report.js");
     installDriverHook(driverPatchesAtStart(enabledDriverPatches(process.env), PROGRAM));

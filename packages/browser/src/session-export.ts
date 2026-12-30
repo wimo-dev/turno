@@ -21,11 +21,11 @@ import {
   vaultTransferProblem,
 } from "./vault.js";
 import {
-  IDENTITY_FORMAT_VERSION,
   type IdentitySettings,
   SYSTEM_MEDIA,
   type SettingsPatch,
   chromeEnv,
+  identityFormatVersion,
   keychainArgs,
   launchSettings,
   patchProblems,
@@ -382,6 +382,7 @@ const MACHINE_KEYS: Record<string, string> = {
  * an import never brings them, and the identity keeps its own value.
  */
 const PERSON_KEYS: Record<string, string> = {
+  cdp: "set CDP consent again from your own terminal",
   typeCodes: "off here: only turno-browser set <id> --type-codes, run in your own terminal, turns it on",
   consent: "off here: only turno-browser set <id> --consent full, run in your own terminal, turns it on",
   extensions:
@@ -399,7 +400,7 @@ const exportedSettings = (settings: IdentitySettings) =>
  * more, or shares the browser with more sessions: an import that changes one needs a person's
  * yes, even for a new identity.
  */
-const RISKY_KEYS = ["lastClick", "proxy", "act", "live", "record", "policy", "sharing"];
+const RISKY_KEYS = ["lastClick", "proxy", "egress", "shape", "act", "live", "record", "policy", "sharing"];
 
 /** Values that let the person see less of what the agent does: risky too. */
 const RISKY_VALUES: Record<string, unknown> = { sidePanel: false, notify: false, cursor: "off", presence: "fast" };
@@ -428,10 +429,12 @@ export function planSettings(
   exported: Record<string, unknown>,
   current: IdentitySettings | undefined,
   options: { takePolicy?: boolean } = {},
+  env: NodeJS.ProcessEnv = process.env,
 ): SettingsPlan {
   const version = exported.version;
-  if (typeof version === "number" && version > IDENTITY_FORMAT_VERSION) {
-    const why = `identity.json is format ${version}, from a newer turno-browser (this one reads up to ${IDENTITY_FORMAT_VERSION}); update turno-browser and import again`;
+  const maxVersion = identityFormatVersion(env);
+  if (typeof version === "number" && version > maxVersion) {
+    const why = `identity.json is format ${version}, from a newer turno-browser (this one reads up to ${maxVersion}); update turno-browser and import again`;
     const keys = Object.keys(exported).filter((k) => !OWN_KEYS.has(k));
     return { patch: {}, changes: [], risky: [], leftOut: keys.map((key) => ({ key, why })) };
   }
@@ -463,9 +466,9 @@ export function planSettings(
   // One value this turno-browser refuses leaves out only that key: add them one by one.
   const patch: Record<string, unknown> = {};
   const whole = Object.fromEntries(wanted);
-  if (patchProblems(current, whole as SettingsPatch).length) {
+  if (patchProblems(current, whole as SettingsPatch, env).length) {
     for (const [key, value] of wanted) {
-      const problems = patchProblems(current, { ...patch, [key]: value } as SettingsPatch);
+      const problems = patchProblems(current, { ...patch, [key]: value } as SettingsPatch, env);
       if (problems.length) leftOut.push({ key, why: `this turno-browser refuses it: ${problems.join("; ")}` });
       else patch[key] = value;
     }
@@ -490,7 +493,7 @@ export function importSettingsPlan(
   env: NodeJS.ProcessEnv = process.env,
   options: { takePolicy?: boolean } = {},
 ): SettingsPlan {
-  return planSettings(exported, readIdentitySettings(id, env), options);
+  return planSettings(exported, readIdentitySettings(id, env), options, env);
 }
 
 /**

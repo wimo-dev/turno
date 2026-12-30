@@ -228,7 +228,13 @@ export async function importSession(c: Ctx, args: string[], io: Io): Promise<num
   // A person says yes before an import replaces sign-ins, or changes a setting that sends data
   // elsewhere or lets the agent do more, even on a new identity.
   const risky = plan?.risky ?? [];
-  if (risky.includes("proxy") && inAgentSession(io.env)) return fail(`import changes the proxy: ${AGENT_PROXY}`);
+  // An import can carry the keys that decide where traffic goes and how a site sees it: as a proxy,
+  // only the person changes them, from their own terminal. The message names the first one.
+  const personOnly = risky.filter((k) => k === "proxy" || k === "egress" || k === "shape");
+  if (personOnly.length && inAgentSession(io.env)) {
+    const first = personOnly[0]!;
+    return fail(`import changes ${first === "proxy" ? "the proxy" : first}: ${AGENT_PROXY}`);
+  }
   if ((exists || risky.length) && !bool(p, "yes")) {
     const why = risky.length ? ` (it changes ${risky.join(", ")})` : "";
     if (!deps.interactive(io))

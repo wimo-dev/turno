@@ -10,6 +10,7 @@ import { type PersistentLauncher, launchConfigured } from "./chrome-launch.js";
 import { IdleTimer, idleMs } from "./idle-timer.js";
 import { identityStateDir } from "./ids.js";
 import { FIREFOX_PROXY_PREFS, resolveProxy } from "./network.js";
+import { resolveEgressProxy } from "./exits.js";
 import { acquireRuntimeLock } from "./runtime-lock.js";
 import { acceptLanguages, chromeEnv, readIdentitySettings, systemTimezone } from "./settings.js";
 import { upstream } from "./upstream.js";
@@ -225,13 +226,28 @@ export function createCamoufoxEngine(): Engine {
   return {
     id: "camoufox",
     refuse: camoufoxRefusal,
-    async launch({ config, identity, secret }): Promise<LaunchedBrowser> {
+    async launch({ config, identity, secret, launchKind }): Promise<LaunchedBrowser> {
       const env = identity?.env ?? process.env;
       const found = findCamoufox(env);
       if (!found) throw camoufoxMissing(env);
       const firefox = loadFirefox(env);
       const settings = identity ? readIdentitySettings(identity.id, identity.env) : undefined;
-      const proxy = settings?.proxy ? await resolveProxy(settings.proxy, env, secret ?? (() => {})) : undefined;
+      // An `egress` rotation picks the exit like the chrome engine's: a server keeps it, `do` and a
+      // hand login take the next. The single `proxy` is the fallback.
+      const proxy = settings?.egress
+        ? (
+            await resolveEgressProxy(
+              identity!.id,
+              settings.proxy,
+              settings.egress,
+              env,
+              secret ?? (() => {}),
+              launchKind ?? "server",
+            )
+          )?.proxy
+        : settings?.proxy
+          ? await resolveProxy(settings.proxy, env, secret ?? (() => {}))
+          : undefined;
       const languages = settings ? acceptLanguages(settings) : undefined;
       const tz = settings?.timezone && settings.timezone !== systemTimezone() ? settings.timezone : undefined;
       const held = identity ? acquireRuntimeLock(identity.id, identity.env, { holder: "mcp" }) : undefined;

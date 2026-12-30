@@ -3,7 +3,7 @@ import { request } from "node:http";
 import { dirname } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Engine } from "../src/engine.js";
 import { createHost, serve } from "../src/host.js";
 import { addIdentity } from "../src/identities.js";
@@ -13,7 +13,9 @@ import { type LiveBrowser, LiveServer, type LiveServerOptions } from "../src/liv
 import { Redactor, VaultGuard } from "../src/redact.js";
 import { writeIdentitySettings } from "../src/settings.js";
 import { upstream } from "../src/upstream.js";
+import { vaultAdd } from "../src/vault.js";
 import type { VerificationFinding } from "../src/verify-flow.js";
+import { memorySecretStore } from "./helpers/memory-secret-store.js";
 import { type Sandbox, sandbox, expectMode } from "./helpers/sandbox.js";
 
 /**
@@ -348,6 +350,45 @@ describe("the live view in the host", () => {
     expect(status?.view).toEqual({ available: true, headless: true });
     const page = await http(status!.port, "GET", "/", { cookie: await signIn(status!.port, "on") });
     expect(page.body).toMatch(/<html lang="es">[\s\S]*>Pausar</);
+  });
+
+  it("redacts a live view log after the stdio server closes", async () => {
+    const value = "fixture-password42";
+    const store = memorySecretStore();
+    addIdentity("work", sb.env);
+    await vaultAdd(
+      "work",
+      "example",
+      { urls: ["https://example.test"], username: "test-user", password: value },
+      {
+        env: sb.env,
+        store,
+      },
+    );
+    const config = await upstream().tools.resolveCLIConfigForMCP({}, {});
+    const h = createHost({ config, cliOptions: {}, identity: { id: "work", env: sb.env }, vaultStore: store });
+    const live = h.live!;
+    servers.push(live);
+    const [, transport] = InMemoryTransport.createLinkedPair();
+    const server = await serve(h, transport);
+    await live.start();
+    await expect.poll(() => h.redact(value)).toBe("[vault: example password]");
+
+    const lines: string[] = [];
+    const output = vi.spyOn(process.stderr, "_write").mockImplementation((chunk, _encoding, done) => {
+      lines.push(String(chunk));
+      done();
+    });
+    try {
+      await server!.close();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      await live.pause(value);
+      expect(lines.join("")).toContain('turno-browser-mcp: "work" paused ([vault: example password])');
+      expect(lines.join("")).not.toContain(value);
+    } finally {
+      output.mockRestore();
+      h.close?.();
+    }
   });
 
   it("holds the natural language and captcha tools like any browser call, and not the flow list", async () => {

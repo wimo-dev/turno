@@ -1,12 +1,10 @@
 ---
 title: "Engines"
-description: "The Chrome turno-browser launches by default, and the three other engines an identity can run on: read mode, attach and Camoufox."
+description: "The Chrome turno-browser launches by default, and the optional read mode, attach, Camoufox and WebKit engines."
 ---
 
 An identity runs on the Chrome turno launches on its own profile (or Edge, Brave, Chromium or
-Chrome for Testing: [Choosing the browser](/docs/browser/identities#choosing-the-browser)). Three other engines are there
-when you ask for one, per identity in `identity.json` (format 6, format 11 for Camoufox) or per
-server with a flag, which wins over the file:
+Chrome for Testing: [Choosing the browser](/docs/browser/identities#choosing-the-browser)). Choose another engine in `identity.json` or per server with a flag, which wins over the file:
 
 | Engine | Set it | What it is for |
 |---|---|---|
@@ -14,6 +12,7 @@ server with a flag, which wins over the file:
 | Read mode | `--engine lightpanda` | reading pages fast and with little memory, on Lightpanda |
 | Attach | `--attach auto` | working in the Chrome you already have open and signed in |
 | Camoufox | `--engine camoufox` | a Firefox build, on its own profile |
+| WebKit | `--engine webkit` | an ephemeral context for basic browser actions |
 
 <EngineCards />
 
@@ -330,3 +329,31 @@ turno never closes your browser or a tab it did not open:
   reports that it has focus, even in the background, so a chat or mail site may treat new
   messages in a background tab as seen. This ends when turno disconnects (`browser_close`, the
   end of the session, the idle limit).
+
+## WebKit
+
+WebKit is off by default. Install the driver in your user cache and download the browser explicitly.
+Use the exact version that doctor reports for your installed turno-browser.
+
+```sh
+webkit_cache="${XDG_CACHE_HOME:-$HOME/.cache}/turno/webkit"
+npm install --prefix "$webkit_cache" --ignore-scripts playwright-core@1.66.1
+node "$webkit_cache/node_modules/playwright-core/cli.js" install webkit
+TURNO_BROWSER_WEBKIT=on turno-browser doctor --no-launch
+```
+
+On Linux, the driver's `install-deps --dry-run webkit` lists any system packages it requires.
+The doctor check reports whether the browser binary and its required libraries are present.
+`TURNO_PLAYWRIGHT_CORE` can point to the absolute path of an existing matching package directory.
+
+```sh
+turno-browser-mcp --engine webkit --headless
+turno-browser set work --engine webkit
+turno-browser-mcp --identity work --isolated --headless
+```
+
+`TURNO_BROWSER_WEBKIT=on` selects WebKit when a flag or the identity does not specify an engine.
+Each session gets a fresh context. A WebKit identity requires `--isolated`.
+The server exposes navigation, snapshots, click, type, read, screenshots and close.
+CDP features, attach, live view, teach, vault sign-in, local activity tracking and the side panel
+are unavailable in WebKit.

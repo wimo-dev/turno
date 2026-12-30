@@ -4,6 +4,8 @@
   "root": true,
   "pages": [
     "index",
+    "profile-permissions",
+    "engine-cannot-run-a-setting",
     "ssh-session",
     "no-display",
     "virtual-display-no-xvfb",
@@ -28,6 +30,7 @@
     "identity-browser-missing",
     "profile-newer",
     "lightpanda-not-found",
+    "webkit-not-ready",
     "camoufox-not-found",
     "playwright-core-missing",
     "playwright-core-wrong-version",

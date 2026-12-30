@@ -30,8 +30,27 @@ function windowsEnv(home: string): NodeJS.ProcessEnv {
   };
 }
 
+/** Every sandbox made by this worker, removed when the process exits if a test never called cleanup. */
+const live = new Set<string>();
+let sweeping = false;
+function sweepOnExit(): void {
+  if (sweeping) return;
+  sweeping = true;
+  process.once("exit", () => {
+    for (const home of live) {
+      try {
+        rmSync(home, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+      } catch {
+        /* best effort: the OS reclaims /tmp */
+      }
+    }
+  });
+}
+
 export function sandbox(): Sandbox {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "turno-test-")));
+  sweepOnExit();
+  live.add(home);
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH,
     HOME: home,
@@ -63,6 +82,7 @@ export function sandbox(): Sandbox {
     cleanup() {
       // Windows keeps a file busy for a moment after the Chrome that had it open exits.
       rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      live.delete(home);
     },
   };
 }

@@ -1,8 +1,32 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { parse } from "yaml";
+
+import { INTEL_LIST, readQuarantine } from "./flake-quarantine.mjs";
 
 const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+const { jobs } = parse(yml);
+
+test("ci.yml: the Intel quarantine requires an Intel route in check-macos", () => {
+  if (readQuarantine(INTEL_LIST).length === 0) return;
+  const checkRunner = jobs["check-macos"]["runs-on"];
+  const expr = /^\$\{\{ (.*) \}\}$/.exec(checkRunner)?.[1];
+  const routes = expr
+    ? ["pull_request", "merge_group"].flatMap((event) => [
+        runner(expr, { event }),
+        runner(expr, { event, variable: "air" }),
+        runner(expr, { event, variable: "air", headRepo: "someone/turno" }),
+      ])
+    : [checkRunner];
+  assert.ok(routes.includes("macos-15-intel"), "Remove scripts/flake-quarantine-intel.json with #1018");
+});
+
+test("ci.yml: both macOS jobs pass their runs-on label to Vitest", () => {
+  for (const job of [jobs["check-macos"], jobs.macos]) {
+    assert.equal(job.env.CI_MACOS_RUNNER, job["runs-on"]);
+  }
+});
 
 /**
  * The runner expression of ci.yml's macOS jobs, evaluated as JavaScript. GitHub compares strings
@@ -29,13 +53,13 @@ function runner(
 // This routes trusted events of an unchanged ci.yml. It cannot keep a fork off the Mac: a fork's
 // pull request runs its own copy of the workflows (docs/RELEASING.md, "The self-hosted Mac").
 test("ci.yml: the macOS runner by variable, by the run-by-hand input, never the Mac for a fork's or Dependabot's pull request", () => {
-  // Both macOS jobs (check-macos, macos) share one expression.
-  const macosLines = [...yml.matchAll(/^ {4}runs-on: \$\{\{ (.*) \}\}$/gm)]
-    .map((m) => m[1])
-    .filter((line) => /macos|air/i.test(line));
-  assert.equal(macosLines.length, 2);
-  assert.equal(macosLines[0], macosLines[1]);
-  const expr = macosLines[0];
+  const [expr, full] = ["check-macos", "macos"].map((id) => {
+    const job = yml.split(`\n  ${id}:\n`)[1].split(/\n {2}[A-Za-z0-9_-]+:\s*\n/)[0];
+    const match = /^ {4}runs-on: \$\{\{ (.*) \}\}$/m.exec(job);
+    assert.ok(match, `${id} routes every matrix part with one expression`);
+    return match[1];
+  });
+  assert.equal(expr, full);
   const input = /\n {6}macos_runner:\n(?: {8}.*\n)+/.exec(yml)?.[0] ?? "";
   assert.match(input, /type: choice\n {8}options: \[github, air\]\n {8}default: github\n/);
   assert.doesNotMatch(yml.replaceAll(expr, ""), /inputs\.macos_runner/, "only runs-on reads the input");

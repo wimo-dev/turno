@@ -266,14 +266,21 @@ describe("per value, a string is never shown where the masking before (the refer
     const base = new Redactor();
     for (const v of values("base", 4096)) base.addMasked(v, "[masked]");
     const text = `${"- link [ref=e1]: /url: https://example.com/p/1?q=1 lorem ipsum\n".repeat(250)}${tokens[0]}`;
-    const time = (x: Redactor) => {
-      const t = performance.now();
-      x.text(text);
-      return performance.now() - t;
+    // The process's CPU time, not the clock: on a busy machine the clock also counts the time the
+    // test waits for a core. The tests run one file per process (pool "forks"), so it is this
+    // file's work and the engine's own threads, which weigh on both sides. Each sample is ten
+    // calls, well above Windows' CPU clock tick of about 16 ms, and the least of seven samples
+    // each, taken in turns, is each side's own cost per call.
+    const cpu = (x: Redactor) => {
+      const t = process.cpuUsage();
+      for (let i = 0; i < 10; i++) x.text(text);
+      const d = process.cpuUsage(t);
+      return (d.user + d.system) / 1000 / 10;
     };
-    const runs = Array.from({ length: 7 }, () => [time(base), time(r)]).sort((a, b) => (a[1] ?? 0) - (b[1] ?? 0));
-    const [b, n] = runs[3] ?? [];
-    expect(n ?? 0, `${n} ms against ${b} ms with 4,096 values`).toBeLessThan(2 * (b ?? 0) + 5);
+    const runs = Array.from({ length: 7 }, () => [cpu(base), cpu(r)]);
+    const b = Math.min(...runs.map(([x]) => x ?? Number.POSITIVE_INFINITY));
+    const n = Math.min(...runs.map(([, x]) => x ?? Number.POSITIVE_INFINITY));
+    expect(n, `${n} ms against ${b} ms of CPU per call with 4,096 values`).toBeLessThan(2 * b + 5);
   });
 
   it("S9: the web storage read when the cookie read failed, and the URL values after it", async () => {

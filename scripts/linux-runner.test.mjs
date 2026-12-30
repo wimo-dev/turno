@@ -1,13 +1,25 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { parse } from "yaml";
+import { sweepPlan } from "./ci-retry.mjs";
 
 const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
 const jobs = yml.slice(yml.indexOf("\njobs:\n") + 7);
 const ids = [...jobs.matchAll(/^ {2}([A-Za-z0-9_-]+):\n/gm)].map((m) => m[1]);
 const block = (id) => jobs.slice(jobs.indexOf(`\n  ${id}:\n`) + 1).split(/\n {2}[A-Za-z0-9_-]+:\s*\n/)[0];
-const runsOn = (id) => /\n {4}runs-on: (.*)\n/.exec(block(id))[1];
+const runner = (id) => /\n {4}runs-on: (.*)\n/.exec(block(id))[1];
+const runsOn = (id) => {
+  const value = runner(id);
+  const alias = /^\*(\S+)$/.exec(value);
+  if (!alias) return value.replace(/^&\S+ /, "");
+  const source = ids.find((job) => runner(job).startsWith(`&${alias[1]} `));
+  assert.ok(source, `missing runner anchor: ${alias[1]}`);
+  return runner(source).slice(alias[1].length + 2);
+};
 const LABEL = "turno-linux-self-hosted";
+const GATE_LABEL = "turno-linux-gate";
 const HOSTED = "ubuntu-latest";
 const OWN = "wimo-dev/turno-browser";
 
@@ -18,8 +30,10 @@ const ROUTE =
   "(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && " +
   "github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-linux-self-hosted' || 'ubuntu-latest'";
 const ROUTED = ["browser", "turno-input", "native", "pull-request"];
-const want = (id) =>
-  id === "browser" ? `\${{ matrix.os == 'ubuntu-latest' && (${ROUTE}) || matrix.os }}` : `\${{ ${ROUTE} }}`;
+const GATES = ["macos-scope", "macos-commit", "macos-passed", "ci-passed"];
+const MACOS_MATRICES = ["check-macos", "macos"];
+const LINUX_ROUTE = `\${{ ${ROUTE} }}`;
+const GATE_ROUTE = LINUX_ROUTE.replace("vars.LINUX_RUNNER_ROUTE", "vars.LINUX_GATE_ROUTE").replace(LABEL, GATE_LABEL);
 
 /**
  * GitHub's expression syntax, the part runs-on uses here: 'strings', null, context paths, ==, !=,
@@ -91,12 +105,36 @@ function evaluate(source, context) {
   return value;
 }
 
-test("concurrency: only ordinary main pushes use the shared groups", () => {
+test("concurrency: version pushes keep their own ci passed gate and per-commit group", () => {
   const release = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
+  const gateName = /\n {4}name: (.+)\n/.exec(block("ci-passed"))[1];
+  assert.equal(gateName, "ci passed");
+  const { jobs: releaseJobs } = parse(release);
+  const ciGate = releaseJobs["ci-gate"];
+  assert.equal(ciGate.needs, "build");
+  assert.deepEqual(ciGate.permissions, { actions: "write", checks: "read" });
+  assert.equal(releaseJobs.publish.permissions.actions, "read");
+  assert.equal(releaseJobs.publish.permissions.checks, undefined);
+  for (const [job, name] of [
+    [ciGate, "Wait for ci passed"],
+    [releaseJobs.publish, "ci still passed"],
+  ]) {
+    assert.ok(job.steps.find((step) => step.name === name)?.run.includes(`select(.name == "${gateName}")`), name);
+  }
   const version = /commit-message: "(.*)"/.exec(release)[1];
   assert.equal(version, "chore(release): version packages");
   assert.ok(release.includes(`pr-title: "${version}"`));
   assert.ok(yml.includes(`startsWith(github.event.head_commit.message, '${version}')`));
+  const [, quarantine] = /CI_SKIP_QUARANTINED: >-\n\s+\$\{\{ ([\s\S]*?) \}\}/.exec(block("browser"));
+  for (const [event_name, ref, message, expected] of [
+    ["push", "refs/heads/main", `${version} (#1)`, "1"],
+    ["push", "refs/heads/main", "fix: ordinary change", ""],
+    ["push", "refs/heads/feature", version, ""],
+    ["pull_request", "refs/pull/1/merge", version, ""],
+    ["schedule", "refs/heads/main", version, ""],
+  ]) {
+    assert.equal(evaluate(quarantine, { github: { event_name, ref, event: { head_commit: { message } } } }), expected);
+  }
   const sha = "a".repeat(40);
   const versionPushes = [
     ["9cfb511c37ecb9db57684984ef7976830b353301", "chore(release): version packages (#1012)"],
@@ -133,6 +171,7 @@ test("concurrency: only ordinary main pushes use the shared groups", () => {
 /** A run's contexts: the route (null: unset), the event, and for a pull request its head repository and author. */
 const run = ({
   route = "self-hosted",
+  gateRoute = route,
   event = "push",
   ref = "refs/heads/main",
   repo = OWN,
@@ -140,7 +179,10 @@ const run = ({
   user = "someone",
   os = HOSTED,
 }) => ({
-  vars: route === null ? {} : { LINUX_RUNNER_ROUTE: route },
+  vars: {
+    ...(route === null ? {} : { LINUX_RUNNER_ROUTE: route }),
+    ...(gateRoute === null ? {} : { LINUX_GATE_ROUTE: gateRoute }),
+  },
   matrix: { os },
   github: {
     repository: repo,
@@ -153,8 +195,9 @@ const run = ({
   },
 });
 
-test("route: every Linux job carries the same expression, and no choose job is left", () => {
-  for (const id of ROUTED) assert.equal(runsOn(id), want(id), id);
+test("route: Linux jobs share the guard and use their pool label, with no choose job", () => {
+  for (const id of ROUTED) assert.equal(runsOn(id), LINUX_ROUTE, id);
+  for (const id of GATES) assert.equal(runsOn(id), GATE_ROUTE, id);
   // The gate reads the browser job's result, so it waits for it.
   assert.match(block("ci-passed"), /\n {4}needs: \[.*\bbrowser\b.*\]\n/);
   assert.ok(!ids.includes("choose"));
@@ -164,29 +207,18 @@ test("route: every Linux job carries the same expression, and no choose job is l
     for (const entry of JSON.parse(list[1])) assert.equal(entry.os, HOSTED);
 });
 
-test("route: build, ci passed, the macOS jobs and Windows stay on the hosted runners", () => {
-  // build is required: a stopped self-hosted box must never hold a merge.
-  for (const id of ["build", "ci-passed", "macos-scope", "macos-commit", "macos-passed"])
-    assert.equal(runsOn(id), HOSTED, id);
+test("route: build stays hosted and the macOS and Windows suites keep their platforms", () => {
+  assert.equal(runsOn("build"), HOSTED);
   assert.equal(runsOn("windows"), "windows-latest");
-  for (const id of ["check-macos", "macos"]) {
+  for (const id of MACOS_MATRICES) {
     assert.match(runsOn(id), /'macos-15-intel' \}\}$/, id);
-    assert.doesNotMatch(runsOn(id), new RegExp(LABEL), id);
+    assert.doesNotMatch(runsOn(id), new RegExp(`${LABEL}|${GATE_LABEL}`), id);
   }
   // Every job is one or the other: a new job has to be placed here.
-  const placed = [
-    ...ROUTED,
-    "build",
-    "ci-passed",
-    "macos-scope",
-    "macos-commit",
-    "macos-passed",
-    "windows",
-    "check-macos",
-    "macos",
-  ];
+  const placed = [...ROUTED, ...GATES, "build", "windows", ...MACOS_MATRICES];
   assert.deepEqual([...ids].sort(), placed.sort());
-  assert.equal(yml.split(LABEL).length - 1, ROUTED.length + 1, "the label only in the routed jobs and the comment");
+  for (const label of [LABEL, GATE_LABEL])
+    assert.equal(yml.split(label).length - 1, 2, `${label} only in its shared route and the comment`);
 });
 
 test("route: the expression sends only this repository's push to main and own pull request", () => {
@@ -203,6 +235,7 @@ test("route: the expression sends only this repository's push to main and own pu
     ["merge_group", { event: "merge_group", ref: "refs/heads/gh-readonly-queue/main/pr-1" }, HOSTED],
     ["workflow_dispatch", { event: "workflow_dispatch" }, HOSTED],
     ["schedule", { event: "schedule" }, HOSTED],
+    ["pull_request_target", { event: "pull_request_target" }, HOSTED],
     ["route unset", { route: null }, HOSTED],
     ["route empty", { route: "" }, HOSTED],
     ["route hosted", { route: "hosted" }, HOSTED],
@@ -213,15 +246,97 @@ test("route: the expression sends only this repository's push to main and own pu
     ["route Self-Hosted", { route: "Self-Hosted" }, LABEL],
     ["route self-hosted with a space", { route: "self-hosted " }, HOSTED],
   ];
-  for (const [what, fields, runner] of cases) {
-    for (const id of ["turno-input", "browser"])
-      assert.equal(evaluate(want(id).slice(4, -3), run(fields)), runner, `${id}: ${what}`);
+  for (const [what, fields, expected] of cases) {
+    assert.equal(evaluate(LINUX_ROUTE.slice(4, -3), run(fields)), expected, what);
+    assert.equal(evaluate(GATE_ROUTE.slice(4, -3), run(fields)), expected === LABEL ? GATE_LABEL : HOSTED, what);
   }
-  assert.equal(evaluate(want("browser").slice(4, -3), run({ os: "macos-latest" })), "macos-latest");
+  const mainHosted = run({ route: "hosted", gateRoute: "self-hosted" });
+  assert.equal(evaluate(LINUX_ROUTE.slice(4, -3), mainHosted), HOSTED);
+  assert.equal(evaluate(GATE_ROUTE.slice(4, -3), mainHosted), GATE_LABEL);
+
+  const linuxDispatch = { ...run({ event: "workflow_dispatch" }), inputs: { linux_sha: "a".repeat(40) } };
+  assert.match(yml, /^ {6}linux_sha:$/m);
+  for (const id of GATES) assert.equal(evaluate(runsOn(id).slice(4, -3), linuxDispatch), HOSTED, id);
+});
+
+test("route: the sweep retries queued gates and ci passed reports on the hosted rerun", () => {
+  const now = 1_800_000_000_000;
+  const event = { event: "pull_request", ref: "refs/pull/1/merge" };
+  const workflowRun = {
+    id: 1,
+    event: event.event,
+    run_attempt: 1,
+    head_repository: { full_name: OWN },
+    updated_at: new Date(now).toISOString(),
+  };
+  const sweep = (active, cancelled) =>
+    sweepPlan({
+      repo: OWN,
+      now,
+      active,
+      cancelled,
+      cancelLabels: [GATE_LABEL],
+      recoveryLabels: [GATE_LABEL],
+      newest: () => workflowRun.id,
+      wasRecovered: () => false,
+      notes: () => [{ message: "The run was canceled by @github-actions[bot]." }],
+    });
+
+  for (const id of ["macos-passed", "ci-passed"]) {
+    const route = runsOn(id).slice(4, -3);
+    const label = evaluate(route, run(event));
+    assert.equal(label, GATE_LABEL, id);
+    const name = /^ {4}name: (.+)$/m.exec(block(id))[1];
+    const queued = {
+      name,
+      labels: [label],
+      status: "queued",
+      created_at: new Date(now - 15 * 60_000).toISOString(),
+    };
+    assert.deepEqual(sweep([{ run: workflowRun, jobs: [queued] }], []).cancel, [workflowRun.id], id);
+    const cancelled = { ...queued, status: "completed", conclusion: "cancelled" };
+    assert.deepEqual(sweep([], [{ run: workflowRun, jobs: [cancelled] }]).rerun, [workflowRun.id], id);
+    // The watcher has set the route to hosted by the time GitHub evaluates the rerun.
+    assert.equal(evaluate(route, run({ ...event, gateRoute: "hosted" })), HOSTED, id);
+  }
+
+  const gate = block("ci-passed");
+  assert.match(gate, /if: .*always\(\)/);
+  assert.match(gate, /run: node scripts\/ci-green\.mjs needs/);
+  const needs = { build: { result: "success" }, browser: { result: "success" }, "turno-input": { result: "success" } };
+  const report = execFileSync(process.execPath, ["scripts/ci-green.mjs", "needs"], {
+    cwd: new URL("../", import.meta.url),
+    encoding: "utf8",
+    env: { ...process.env, GITHUB_EVENT_NAME: event.event, NEEDS: JSON.stringify(needs) },
+  });
+  assert.equal(report.trim(), "every job passed");
 });
 
 test("route: the required checks keep their names", () => {
   const names = [...yml.matchAll(/^ {4}name: (.*)$/gm)].map((m) => m[1]);
   for (const name of ["build", "pull request rules", "ci passed"]) assert.ok(names.includes(name), name);
   assert.ok(!ids.includes("check"));
+});
+
+test("route: the CDP pin wait bound runs only where the browser job lands on the devbox", () => {
+  const { jobs: parsed } = parse(yml);
+  // The env is the browser job's own runner, so it names the devbox label exactly when the job runs there.
+  assert.equal(parsed.browser.env.CI_LINUX_RUNNER, LINUX_ROUTE);
+  assert.equal(parsed.browser.env.CI_LINUX_RUNNER, parsed.browser["runs-on"]);
+  for (const [id, job] of Object.entries(parsed))
+    if (id !== "browser") assert.equal(job.env?.CI_LINUX_RUNNER, undefined, id);
+  const source = readFileSync(new URL("../packages/browser/test/cdp-identity-chrome.test.ts", import.meta.url), "utf8");
+  assert.match(
+    source,
+    new RegExp(`if \\(process\\.env\\.CI_LINUX_RUNNER === "${LABEL}"\\)\\s*expect\\(reports\\[1\\]\\.pinMedianMs\\)`),
+  );
+  const stroke = readFileSync(
+    new URL("../packages/browser/test/agent-cursor-stroke-chrome.test.ts", import.meta.url),
+    "utf8",
+  );
+  // The late line drawn in time is asserted only on the devbox runner (#1074).
+  assert.match(
+    stroke,
+    new RegExp(`if \\(process\\.env\\.CI_LINUX_RUNNER === "${LABEL}"\\) expect\\(stroke\\.drawn\\)\\.toBe\\(10\\)`),
+  );
 });

@@ -127,20 +127,35 @@ export function networkProblems(v: Record<string, unknown>, out: string[]): void
  */
 export function networkEngineClash(
   engine: string,
-  settings: { userAgent?: unknown; proxy?: unknown },
+  settings: { userAgent?: unknown; proxy?: unknown; egress?: unknown; shape?: unknown },
 ): string | undefined {
   // `"auto"` and `false` ask for nothing: the default resolves to off on these engines.
   const userAgent = settings.userAgent === "coherent";
-  const asked = [userAgent && "userAgent", settings.proxy !== undefined && settings.proxy !== false && "proxy"].filter(
-    Boolean,
-  ) as string[];
+  const asked = [
+    userAgent && "userAgent",
+    settings.proxy !== undefined && settings.proxy !== false && "proxy",
+    // An `egress` rotation leaves through exits, and a shape profile names the browser: both are
+    // asked-for network and client settings, and neither engine runs them.
+    settings.egress !== undefined && "egress",
+    settings.shape !== undefined && "shape",
+  ].filter(Boolean) as string[];
   if (!asked.length) return undefined;
   if (engine === "attach")
     return `${asked.join(" and ")} ${asked.length > 1 ? "do" : "does"} not go with attach mode: that is your own Chrome, and turno does not change its user agent or network. Drop ${asked.length > 1 ? "them" : "it"}, or drop attach`;
   if (engine === "lightpanda")
     return `${asked.join(" and ")} ${asked.length > 1 ? "do" : "does"} not go with engine "lightpanda": read mode presents Lightpanda's own user agent and was not checked with a proxy. Use engine "chrome"`;
   if (engine === "camoufox" && userAgent)
-    return 'userAgent does not go with engine "camoufox": Camoufox is Firefox, which sends no client hints, and it presents its own values. Drop userAgent (proxy works with Camoufox)';
+    return 'userAgent does not go with engine "camoufox": Camoufox is Firefox, which sends no client hints, and it presents its own values. Drop userAgent (proxy and egress work with Camoufox)';
+  // The shape is how the chrome engine presents the browser; Camoufox and WebKit run their own and
+  // ignore it, so asking for one there is refused rather than silently dropped.
+  if ((engine === "camoufox" || engine === "webkit") && settings.shape !== undefined)
+    return `shape does not go with engine "${engine}": it presents its own browser, and the profile is read by the chrome engine only. Drop shape, or use engine "chrome"`;
+  // WebKit presents its own browser and takes no proxy: an exit or a proxy would be dropped there.
+  if (
+    engine === "webkit" &&
+    (settings.egress !== undefined || (settings.proxy !== undefined && settings.proxy !== false))
+  )
+    return 'an exit (egress) or a proxy does not go with engine "webkit": WebKit takes neither, and would go out directly. Drop it, or use engine "chrome"';
   return undefined;
 }
 

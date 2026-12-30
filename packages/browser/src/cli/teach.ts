@@ -12,8 +12,10 @@ import {
   style,
 } from "turno-core/cli";
 import { tildify } from "turno-core/paths";
-import { verificationLines } from "../verify-flow.js";
+import { engineChoice } from "../engine.js";
+import { WEBKIT_LIVE } from "../engine-webkit.js";
 import type { TeachState } from "../live-server.js";
+import { verificationLines } from "../verify-flow.js";
 import type { Ctx } from "./context.js";
 import { needIdentity } from "./flows.js";
 
@@ -67,6 +69,8 @@ export async function teach(c: Ctx, args: string[], io: Io): Promise<number> {
   const mod = c.api;
   const p = parseFlags(args, TEACH_FLAGS, 1);
   const id = needIdentity(c, p.positionals[0], "teach", io);
+  if (engineChoice({}, mod.checkIdentitySettings(id, io.env).settings, io.env).kind === "webkit")
+    return fail(WEBKIT_LIVE);
   const name = str(p, "name");
   const url = str(p, "url");
   const stop = bool(p, "stop");

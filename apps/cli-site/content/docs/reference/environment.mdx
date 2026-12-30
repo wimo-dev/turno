@@ -49,6 +49,10 @@ This page lists every environment variable turno reads. `turno help environment`
 | `TURNO_BROWSER_BLOCK_PRIVATE` | on: refuse browser proxy connections to restricted addresses (default: off) |
 | `TURNO_BROWSER_FAST_ACTIONS` | on: use one target inspection for action cover checks (default: off) |
 | `TURNO_BROWSER_RELAY` | on: send person-step notices through the configured ntfy relay (default: off; turno-browser-mcp --relay wins) |
+| `TURNO_BROWSER_EXPERIMENTAL_CDP` | 1: enable local CDP endpoints for identities with consent (default: off) |
+| `TURNO_CDP_HTTP` | the local CDP HTTP address passed to the program launched for an identity |
+| `TURNO_CDP_URL` | the local CDP WebSocket address passed to the program launched for an identity |
+| `TURNO_BROWSER_WEBKIT` | on: select the ephemeral WebKit engine when no engine is specified (default: off) |
 | `TURNO_BROWSER_MAX_BROWSERS` | most browsers turno-browser runs at once; more wait in turn (default: `turno browser host set`, or no limit) |
 | `TURNO_BROWSER_CALL_TIMEOUT` | turno-browser answers a tool call still running after this long with what is pending, and keeps serving (default: 90s; 0: no limit; tools that wait for a person or a model are not limited) |
 | `TURNO_BROWSER_SCRIPT_TIMEOUT` | the same limit for browser_evaluate, browser_evaluate_page and browser_run_code_unsafe, whose scripts may take long on purpose; the checks before and after the script have the call limit (default: 10m; 0: no limit) |
@@ -57,6 +61,7 @@ This page lists every environment variable turno reads. `turno help environment`
 | `TURNO_BROWSER_ROLE_PREFILTER` | on: role queries with a name skip the elements whose names cannot match before computing those names; content a browser extension adds before or after an element with a style sheet of its own is not seen (default: off; turno-browser-mcp --role-prefilter wins) |
 | `TURNO_BROWSER_FLOW_EXPORT` | on: turno-browser flows &lt;id&gt; &lt;flow&gt; --playwright &lt;file&gt; writes the flow as a Playwright test with vault references (default: off; --flow-export wins) |
 | `TURNO_BROWSER_FLOW_PARAMS` | a JSON object of parameters for a flow exported as a Playwright test, read when the test runs; a sensitive one takes a store reference such as &#123;"pin":"keychain:work-pin"&#125; |
+| `TURNO_BROWSER_FLOW_REPORT` | on: a bare --report on turno-browser flows selects JSON; --report json and --report junit select a format explicitly |
 | `TURNO_BROWSER_REDACT_ONE_PASS` | on: turno-browser finds the masked cookie, storage and URL values in a result in one pass of its text instead of one per value; the text it writes is the same (default: off) |
 | `TURNO_BROWSER_NATIVE` | off: the captcha solvers draw their pointer plans in TypeScript instead of the native addon, which draws the same plans with the same seed (default: the addon where it is built for this platform); turno browser doctor says which one is in use, and a failure of the addon falls back to TypeScript for the session |
 | `TURNO_BROWSER_CHANGE_WAITS` | on: a person step (browser_request_human, a passkey prompt) waits for a change the page reports instead of reading the page every 150 ms, and still reads it once a second, and for a step with until.selector every 150 ms on a page with open shadow roots (default: off; turno-browser-mcp --change-waits wins) |
@@ -199,6 +204,15 @@ How turno behaves:
   TURNO_BROWSER_RELAY         on: send person-step notices through the
                               configured ntfy relay (default: off;
                               turno-browser-mcp --relay wins)
+  TURNO_BROWSER_EXPERIMENTAL_CDP
+                              1: enable local CDP endpoints for identities with
+                              consent (default: off)
+  TURNO_CDP_HTTP              the local CDP HTTP address passed to the program
+                              launched for an identity
+  TURNO_CDP_URL               the local CDP WebSocket address passed to the
+                              program launched for an identity
+  TURNO_BROWSER_WEBKIT        on: select the ephemeral WebKit engine when no
+                              engine is specified (default: off)
   TURNO_BROWSER_MAX_BROWSERS  most browsers turno-browser runs at once; more
                               wait in turn (default: `turno browser host set`,
                               or no limit)
@@ -238,6 +252,9 @@ How turno behaves:
                               a Playwright test, read when the test runs; a
                               sensitive one takes a store reference such as
                               {"pin":"keychain:work-pin"}
+  TURNO_BROWSER_FLOW_REPORT   on: a bare --report on turno-browser flows selects
+                              JSON; --report json and --report junit select a
+                              format explicitly
   TURNO_BROWSER_REDACT_ONE_PASS
                               on: turno-browser finds the masked cookie, storage
                               and URL values in a result in one pass of its text

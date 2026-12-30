@@ -1,8 +1,18 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { MAX_ATTEMPTS } from "./ci-green.mjs";
-import { CANCEL_AFTER, decide, HEARTBEAT_MAX_AGE, LINUX_LABEL, readHeartbeat, sweep, sweepPlan } from "./ci-retry.mjs";
+import {
+  CANCEL_AFTER,
+  decide,
+  GATE_LABEL,
+  HEARTBEAT_MAX_AGE,
+  LINUX_LABEL,
+  readHeartbeat,
+  sweep,
+  sweepPlan,
+} from "./ci-retry.mjs";
 import { hb as beat, HEARTBEATS, IMPOSSIBLE_DAYS, UNKNOWN_STATES } from "./linux-runner-heartbeats.mjs";
 
 const repo = "owner/repo";
@@ -138,13 +148,40 @@ const SWEPT = { message: "The run was canceled by @github-actions[bot]." };
 const stated = (s, state) => JSON.stringify({ ...JSON.parse(beat(s)), state });
 const queued = (fields) => ({ id: 1, status: "queued", labels: [LINUX_LABEL], created_at: ago(16 * 60), ...fields });
 const done = queued({ status: "completed", conclusion: "cancelled" });
-const pr = { id: 7, event: "pull_request", head_branch: "fix", run_attempt: 1, head_repository: { full_name: repo } };
+const pr = {
+  id: 7,
+  event: "pull_request",
+  head_branch: "fix",
+  head_sha: sha,
+  run_attempt: 1,
+  head_repository: { full_name: repo },
+  updated_at: ago(600),
+};
 const main = { ...pr, event: "push", head_branch: "main" };
 const bot = { run_attempt: 2, triggering_actor: { login: "github-actions[bot]" } };
 
 test("sweep: tick one cancels a run stuck on the label, tick two runs a pull request's or main push's again", () => {
-  const plan = ({ active = [], cancelled = [], note = SWEPT, notes = () => [note], newest = 7, matters = false }) =>
-    sweepPlan({ repo, now: NOW, active, cancelled, notes, newest: () => newest, matters: () => matters });
+  const plan = ({
+    active = [],
+    cancelled = [],
+    note = SWEPT,
+    notes = () => [note],
+    newest = 7,
+    matters = false,
+    recovered = false,
+  }) =>
+    sweepPlan({
+      repo,
+      now: NOW,
+      active,
+      cancelled,
+      cancelLabels: [LINUX_LABEL],
+      recoveryLabels: [LINUX_LABEL],
+      notes,
+      newest: () => newest,
+      matters: () => matters,
+      wasRecovered: () => recovered,
+    });
   for (const run of [pr, main]) {
     assert.deepEqual(plan({ active: [{ run, jobs: [queued()] }] }), { cancel: [7], rerun: [], skipped: [] });
     assert.deepEqual(plan({ cancelled: [{ run, jobs: [done] }] }), { cancel: [], rerun: [7], skipped: [] });
@@ -164,8 +201,8 @@ test("sweep: tick one cancels a run stuck on the label, tick two runs a pull req
   assert.deepEqual(plan({ cancelled: [{ run: main, jobs: [done] }], newest: 8, matters: true }).rerun, [7]);
   const sweptAt = (message) => ({ note: { message } });
   const skipped = [
-    [{ ...pr, ...bot }, {}, /the bot started this attempt/],
-    [{ ...main, ...bot }, {}, /the bot started this attempt/],
+    [{ ...pr, ...bot }, { recovered: true }, /the sweep already ran this run again/],
+    [{ ...main, ...bot }, { recovered: true }, /the sweep already ran this run again/],
     [{ ...pr, event: "merge_group" }, {}, /only cancelled/],
     [{ ...main, head_branch: "feature" }, {}, /only cancelled/],
     [{ ...main, head_repository: { full_name: "someone/repo" } }, {}, /another repository/],
@@ -212,28 +249,52 @@ test("sweep: reads the heartbeat with a strict UTC timestamp", () => {
   }
 });
 
-test("sweep: no API call while the box is up or long off; otherwise the cheap listing first, then the plan", () => {
+test("sweep: lists runs for an unavailable pool and recovers eligible attempts", () => {
   /** A fake gh: the runs the listing returns, then each run's jobs, notes and newest run. */
-  const run = (heartbeat, { active = [], cancelled = [], jobs = [queued()], newest = 7, tip = "" } = {}) => {
+  const run = (
+    heartbeat,
+    {
+      active = [],
+      cancelled = [],
+      jobs = [queued()],
+      newest = 7,
+      tip = "",
+      history = [],
+      gateRoute = "",
+      pulls = [],
+      releases = [],
+    } = {},
+  ) => {
     const paths = [];
     const calls = [];
     const api = (path) => {
       paths.push(path);
+      const release = releases.find(({ id }) => path.includes(`/runs/${id}/attempts/1/jobs?`));
+      if (release) return [{ jobs: release.jobs }];
       if (path.includes("/jobs?")) {
         assert.match(path, /\/runs\/7\/jobs\?filter=latest&per_page=100$/);
         return [{ jobs }];
       }
+      const attempt = /\/actions\/runs\/7\/attempts\/(\d+)$/.exec(path);
+      if (attempt) {
+        assert.ok(history[Number(attempt[1]) - 1], path);
+        return history[Number(attempt[1]) - 1];
+      }
       if (path.includes("/annotations?")) return [SWEPT];
+      if (path.includes("/pulls?")) {
+        assert.match(path, /\/pulls\?state=open&head=owner%3Afix&per_page=100$/);
+        return [pulls];
+      }
       if (path.endsWith("&per_page=1")) return { workflow_runs: [{ id: newest }] };
       if (path.endsWith("/git/ref/heads/main")) return { object: { sha: tip } };
-      if (path.includes("/release.yml/runs?")) return [{ workflow_runs: [] }];
+      if (path.includes("/release.yml/runs?")) return [{ workflow_runs: releases }];
       if (path.includes("status=cancelled"))
         return [{ workflow_runs: cancelled.filter((r) => path.includes(`event=${r.event}&`)) }];
       return [{ workflow_runs: path.includes("status=queued") ? active : [] }];
     };
     try {
       sweep({
-        env: { GITHUB_REPOSITORY: repo, HEARTBEAT: heartbeat },
+        env: { GITHUB_REPOSITORY: repo, HEARTBEAT: heartbeat, LINUX_GATE_ROUTE: gateRoute },
         now: NOW,
         api,
         gh: (...a) => calls.push(a),
@@ -263,7 +324,7 @@ test("sweep: no API call while the box is up or long off; otherwise the cheap li
     assert.deepEqual(run(heartbeat, { active: [pr] }), { paths: [], calls: [] }, heartbeat);
   for (const heartbeat of [beat(HEARTBEAT_MAX_AGE + 1), beat(780)])
     assert.deepEqual(run(heartbeat, { active: [pr] }), { paths: listing.slice(2), calls: [] }, heartbeat);
-  // Tick one cancels, tick two reruns; a run cancelled over an hour ago is not looked at.
+  // Tick one cancels, tick two reruns. Shared pool cancellations expire after an hour.
   const cancel = [["api", "--method", "POST", `repos/${repo}/actions/runs/7/cancel`]];
   assert.deepEqual(run(beat(CANCEL_AFTER + 1), { active: [pr] }).calls, cancel);
   for (const heartbeat of [...stopped, stated(7200, "idle"), stated(7200, undefined)])
@@ -271,6 +332,103 @@ test("sweep: no API call while the box is up or long off; otherwise the cheap li
   const tick2 = run(beat(1200), { cancelled: [{ ...main, updated_at: ago(600) }], jobs: [done] });
   assert.deepEqual(tick2.calls, [["run", "rerun", "7", "--repo", repo]]);
   assert.ok(tick2.paths.includes(`repos/${repo}/actions/workflows/ci.yml/runs?event=push&branch=main&per_page=1`));
+  // The normal retry started this main attempt. Only the final gate is still queued.
+  const gate = queued({ name: "ci passed", labels: [GATE_LABEL] });
+  const retry = { ...main, ...bot, updated_at: ago(600) };
+  const gateHeartbeat = (age, state) =>
+    JSON.stringify({ ...JSON.parse(beat(age)), gate_slots: 2, gate_free: 0, gate_busy: 0, gate_state: state });
+  const gateDown = gateHeartbeat(5, "down");
+  const gateReady = gateHeartbeat(5, "ready");
+  const waiting = { active: [retry], jobs: [gate] };
+  for (const state of ["ready", "busy"]) {
+    assert.deepEqual(run(gateHeartbeat(HEARTBEAT_MAX_AGE, state), { ...waiting, gateRoute: "hosted" }).calls, []);
+  }
+  assert.deepEqual(run(gateReady, { ...waiting, gateRoute: "self-hosted" }).calls, []);
+  assert.deepEqual(run(gateDown, { ...waiting, gateRoute: "self-hosted" }).calls, cancel);
+  assert.deepEqual(run(gateDown, { ...waiting, jobs: [queued()], gateRoute: "hosted" }).calls, []);
+  assert.deepEqual(
+    run(gateHeartbeat(HEARTBEAT_MAX_AGE + 1, "ready"), { ...waiting, gateRoute: "hosted" }).calls,
+    cancel,
+  );
+  assert.deepEqual(run(gateHeartbeat(HEARTBEAT_MAX_AGE, "ready"), { ...waiting, gateRoute: "self-hosted" }).calls, []);
+  for (const heartbeat of [beat(5), beat(1200), "", gateHeartbeat(HEARTBEAT_MAX_AGE + 1, "ready")])
+    assert.deepEqual(run(heartbeat, { ...waiting, gateRoute: "self-hosted" }).calls, cancel, heartbeat);
+  const cancelledGate = { ...gate, status: "completed", conclusion: "cancelled" };
+  const afterCut = { conclusion: "failure" };
+  const afterSweep = { conclusion: "cancelled" };
+  const recoverGate = (history, current = retry, gateRoute = "hosted") =>
+    run(gateDown, { cancelled: [current], jobs: [cancelledGate], history, gateRoute });
+  assert.deepEqual(recoverGate([afterCut], retry, "self-hosted").calls, []);
+  const recover = [["run", "rerun", "7", "--repo", repo]];
+  const second = recoverGate([afterCut]);
+  assert.deepEqual(second.calls, recover);
+
+  // The box is gone, so only the independent watcher can change its route.
+  const heldRetry = { ...retry, updated_at: ago(3600) };
+  const boxGone = { cancelled: [heldRetry], jobs: [cancelledGate], history: [afterCut] };
+  assert.deepEqual(run("", { ...boxGone, gateRoute: "self-hosted" }).calls, []);
+  assert.deepEqual(run("", { ...boxGone, gateRoute: "hosted" }).calls, recover);
+  assert.deepEqual(run("", { ...boxGone, gateRoute: "hosted-hold" }).calls, recover);
+  const bisect = { ...retry, event: "workflow_dispatch", display_title: `ci linux for ${sha}` };
+  assert.deepEqual(run(gateDown, { active: [bisect], jobs: [gate], gateRoute: "hosted" }).calls, []);
+  const versionHold = {
+    ...boxGone,
+    cancelled: [{ ...heldRetry, head_sha: sha, head_commit: { message: "chore(release): version packages" } }],
+    newest: 8,
+    tip: "b".repeat(40),
+    gateRoute: "hosted",
+  };
+  const releaseWaitingOn = (target) => [
+    {
+      id: 17,
+      run_attempt: 1,
+      jobs: [{ name: "check and pack", steps: [{ name: `Wait for CI build at ${target}`, status: "in_progress" }] }],
+    },
+  ];
+  assert.deepEqual(run("", { ...versionHold, releases: releaseWaitingOn(sha) }).calls, recover);
+  assert.deepEqual(run("", { ...versionHold, releases: releaseWaitingOn(versionHold.tip) }).calls, []);
+  assert.deepEqual(run(beat(4000), { ...boxGone, jobs: [done], gateRoute: "hosted" }).calls, []);
+  const exhaustedHold = run("", {
+    ...boxGone,
+    cancelled: [{ ...heldRetry, run_attempt: MAX_ATTEMPTS + 1 }],
+    gateRoute: "hosted",
+  });
+  assert.deepEqual(exhaustedHold.calls, []);
+  assert.ok(!exhaustedHold.paths.some((path) => path.includes("/attempts/")));
+  const heldPr = { ...pr, updated_at: ago(3600) };
+  const prHold = { ...boxGone, cancelled: [heldPr], gateRoute: "hosted" };
+  const open = { head: { sha, repo: { full_name: repo } } };
+  assert.deepEqual(run("", { ...prHold, pulls: [open] }).calls, recover);
+  assert.deepEqual(run("", prHold).calls, []);
+  assert.deepEqual(run("", { ...prHold, pulls: [{ head: { ...open.head, sha: "new" } }] }).calls, []);
+  assert.deepEqual(run("", { ...prHold, pulls: [open], newest: 8 }).calls, []);
+  const report = execFileSync(process.execPath, ["scripts/ci-green.mjs", "needs"], {
+    cwd: new URL("../", import.meta.url),
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      GITHUB_EVENT_NAME: retry.event,
+      NEEDS: JSON.stringify({
+        build: { result: "success" },
+        browser: { result: "success" },
+        "turno-input": { result: "success" },
+      }),
+    },
+  });
+  assert.equal(report.trim(), "every job passed");
+  // The gate pool may recover between sweeps. It can then take a rerun that is already cancelled.
+  assert.deepEqual(
+    run(gateReady, { cancelled: [retry], jobs: [cancelledGate], history: [afterCut], gateRoute: "self-hosted" }).calls,
+    recover,
+  );
+  assert.ok(second.paths.includes(`repos/${repo}/actions/runs/7/attempts/1`));
+  assert.deepEqual(recoverGate([afterSweep]).calls, []);
+  const third = { ...retry, run_attempt: MAX_ATTEMPTS };
+  assert.deepEqual(recoverGate([afterCut, { ...bot, ...afterCut }], third).calls, recover);
+  assert.deepEqual(recoverGate([afterSweep, { ...bot, ...afterCut }], third).calls, []);
+  const exhausted = recoverGate([], { ...retry, run_attempt: MAX_ATTEMPTS + 1 });
+  assert.deepEqual(exhausted.calls, []);
+  assert.ok(!exhausted.paths.some((path) => path.includes("/attempts/")));
   const late = run(beat(4000), { cancelled: [{ ...main, updated_at: ago(3600) }], jobs: [done] });
   assert.deepEqual(late, { paths: listing, calls: [] });
   // A pull request's branch goes into the query encoded; a main push that is no longer the newest
@@ -326,9 +484,8 @@ test("sweep: ci-retry.yml runs it on a schedule and on a dispatch, with the hear
   );
   // The whole sweep job, to the end of the file. It runs on a schedule, or a dispatch on main (a
   // branch's dispatch would run the branch's script), and not at all while the variable is unset;
-  // on GitHub's runners, never the label it clears; red when it fails; with no permission the retry
-  // job lacks; and nothing in it depends on who started it or from where. The two actions are
-  // pinned as the retry job pins them.
+  // on GitHub's runners, never the label it clears; red when it fails. It also reads open pull
+  // requests for held gates. The two actions are pinned as the retry job pins them.
   const retryJob = retry.slice(retry.indexOf("\n  retry:\n"), retry.indexOf("\n  sweep:\n"));
   const pin = (action) => {
     const found = new RegExp(`uses: (${action}@[0-9a-f]{40} # \\S+)\\n`).exec(retryJob);
@@ -342,13 +499,14 @@ test("sweep: ci-retry.yml runs it on a schedule and on a dispatch, with the hear
       "  sweep:",
       "    name: move runs off a stale self-hosted Linux runner",
       "    # Nothing here reads who started the run: its steps use this workflow's own token either way.",
-      "    if: (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && vars.LINUX_RUNNER_HEARTBEAT != ''",
+      "    if: (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && (vars.LINUX_RUNNER_HEARTBEAT != '' || vars.LINUX_GATE_ROUTE != '')",
       "    runs-on: ubuntu-latest",
       "    timeout-minutes: 5",
       "    permissions:",
       "      actions: write # read ci's runs and jobs, cancel a stuck run and run a cancelled one again",
       "      checks: read # read the note that says this sweep cancelled a run",
       "      contents: read # check out the script, from main: a schedule's ref, or a dispatch on main",
+      "      pull-requests: read # check that a held gate still belongs to an open pull request head",
       "    steps:",
       `      - uses: ${pin("step-security/harden-runner")}`,
       "        with:",
@@ -363,11 +521,12 @@ test("sweep: ci-retry.yml runs it on a schedule and on a dispatch, with the hear
       "        env:",
       "          GH_TOKEN: ${{ github.token }}",
       "          HEARTBEAT: ${{ vars.LINUX_RUNNER_HEARTBEAT }}",
+      "          LINUX_GATE_ROUTE: ${{ vars.LINUX_GATE_ROUTE }}",
       "",
     ].join("\n"),
   );
   const grants = (job) => [...job.matchAll(/^ {6}(\w[\w-]*): (read|write)/gm)].map((m) => `${m[1]}: ${m[2]}`);
-  for (const grant of grants(sweep)) assert.ok(grants(retryJob).includes(grant), grant);
+  assert.deepEqual(grants(sweep), [...new Set(grants(retryJob)), "pull-requests: read"]);
   // The retry job runs only on workflow_run: its condition says so first, then reads only that run.
   assert.equal(
     /\n {4}if: (.*)\n/.exec(retryJob)[1],
@@ -375,8 +534,6 @@ test("sweep: ci-retry.yml runs it on a schedule and on a dispatch, with the hear
       "github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch') && " +
       `github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < ${MAX_ATTEMPTS}`,
   );
-  assert.ok(
-    ci.includes(` && '${LINUX_LABEL}' || 'ubuntu-latest' }}`),
-    "ci.yml's route sends jobs to the sweep's label",
-  );
+  for (const label of [LINUX_LABEL, GATE_LABEL])
+    assert.ok(ci.includes(` && '${label}' || 'ubuntu-latest' }}`), `ci.yml routes jobs to ${label}`);
 });

@@ -64,13 +64,16 @@ function trackingIssue() {
   return open[0].number;
 }
 
-/** The steps of ci.yml's macos commit job that refuse a sha input. */
+/** The name of ci.yml's macos-commit job, which checks the sha input of a run by hand. */
+export const COMMIT_JOB = "dispatched commit";
+
+/** The steps of ci.yml's dispatched commit job that refuse a sha input. */
 export const SHA_CHECKS = ["A full commit id", "On main"];
 
 /**
  * The comment's first line. The nightly and a run by hand are the macOS and Windows runs: it says
  * so. A run by hand for a commit (named `ci macos for <sha>`) tested that commit, not main's head:
- * it names it. One whose sha input the macos commit job (only on a run by hand) refused, at one of
+ * it names it. One whose sha input the dispatched commit job (only on a run by hand) refused, at one of
  * its two checks, ran no macOS or Windows: it says that instead.
  */
 export function headline(run, jobs = []) {
@@ -79,7 +82,7 @@ export function headline(run, jobs = []) {
     return `[CI run](${run.html_url}) (workflow_dispatch, Linux) failed for \`${linux.slice(0, 7)}\`.`;
   const refused = jobs.some(
     (job) =>
-      job.name === "macos commit" &&
+      job.name === COMMIT_JOB &&
       job.steps?.some((step) => step.conclusion === "failure" && SHA_CHECKS.includes(step.name)),
   );
   if (refused)
@@ -309,7 +312,7 @@ async function linuxCheck(id) {
     ({ name }) => name === "build" || name === "turno-input (linux)" || name.startsWith("browser (ubuntu-latest,"),
   );
   const verdict =
-    jobs.some(({ name, conclusion }) => name === "linux commit" && conclusion === "success") &&
+    jobs.some(({ name, conclusion }) => name === COMMIT_JOB && conclusion === "success") &&
     linux.length === 8 &&
     linux.every(({ conclusion }) => ["success", "failure"].includes(conclusion)) &&
     ["success", "failure"].includes(run.conclusion)

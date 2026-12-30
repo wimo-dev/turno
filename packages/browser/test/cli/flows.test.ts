@@ -1,10 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { XMLParser, XMLValidator } from "fast-xml-parser";
 import { requireSecretStore } from "turno-core/secrets";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BrowserFunctions as BrowserApi } from "../../src/api.js";
 import type { VaultInput } from "../../src/cli/context.js";
 import * as flowCmd from "../../src/cli/flows.js";
+import { junitFlowReport, summarizeFlowReport } from "../../src/flow-report.js";
 import { identityDir, identityStateDir } from "../../src/ids.js";
 import { readCredential, vaultAdd, vaultSite, vaultTransferIn, vaultTransferOut } from "../../src/vault.js";
 import { type Sandbox, expectMode, sandbox } from "../helpers/sandbox.js";
@@ -199,6 +201,88 @@ describe("turno-browser flows", () => {
       expect(readFileSync(file, "utf8")).toBe(source);
     },
   );
+
+  it("escapes XML metacharacters and replaces invalid XML characters", () => {
+    const name = 'A & B < "C"';
+    const message = "Missing <target> & 'text'\u0000";
+    const source = junitFlowReport(summarizeFlowReport("browser:work", [{ name, ok: false, time: 1.25, message }]));
+    expect(XMLValidator.validate(source)).toBe(true);
+    const parsed = new XMLParser({ ignoreAttributes: false, parseAttributeValue: true }).parse(source);
+    expect(parsed.testsuites.testsuite.testcase).toMatchObject({
+      "@_name": name,
+      "@_time": 1.25,
+      failure: { "@_message": message.replace("\u0000", "\ufffd"), "#text": message.replace("\u0000", "\ufffd") },
+    });
+  });
+
+  it("emits CI reports without replay text and leaves the listing alone", async () => {
+    const base = await real();
+    base.addIdentity("work", sb.env);
+    for (const name of ["alpha", "beta", "auto-saved"]) saveFlow("work", { ...FLOW, name });
+    const calls: string[] = [];
+    const fixtureValue = "ci-fixture-value";
+    const command = cli({
+      ...base,
+      async replayFlow(_id, name) {
+        calls.push(name);
+        return { ok: name === "alpha", text: `### Error\nStep 2 of 3 (browser_wait_for) failed: ${fixtureValue}` };
+      },
+    }).command;
+    sb.env.TURNO_BROWSER_FLOW_REPORT = "on";
+    async function flows(...args: string[]) {
+      const io = fakeIo(sb.env);
+      const code = await run(command.run(["flows", "work", ...args], io));
+      const output = io.lines.join("\n");
+      expect(output.includes(fixtureValue) || io.errors.join("\n").includes(fixtureValue)).toBe(false);
+      return { code, output };
+    }
+    expect((await flows()).code).toBe("0");
+    expect(calls).toEqual([]);
+    for (const flags of [
+      ["--playwright", join(sb.home, "flow.spec.ts")],
+      ["--flow-export", "on"],
+    ]) {
+      expect((await flows("alpha", "--report", "json", ...flags)).code).toContain("--report goes one at a time");
+    }
+    expect(calls).toEqual([]);
+    const json = await flows("--report");
+    expect(json.code).toBe("1");
+    expect(JSON.parse(json.output)).toMatchObject({
+      tests: 2,
+      failures: 1,
+      flows: [
+        { name: "alpha", ok: true, time: expect.any(Number) },
+        { name: "beta", ok: false, time: expect.any(Number), message: "Step 2 of 3 failed." },
+      ],
+    });
+    const junit = await flows("alpha", "beta", "--report", "junit");
+    expect(junit.code).toBe("1");
+    expect(XMLValidator.validate(junit.output)).toBe(true);
+    const parsed = new XMLParser({ ignoreAttributes: false, parseAttributeValue: true }).parse(junit.output);
+    expect(parsed.testsuites).toMatchObject({
+      "@_tests": 2,
+      "@_failures": 1,
+      "@_errors": 0,
+      "@_time": expect.any(Number),
+      testsuite: {
+        "@_name": "browser:work",
+        "@_tests": 2,
+        "@_failures": 1,
+        "@_skipped": 0,
+        testcase: [
+          { "@_name": "alpha", "@_classname": "browser:work", "@_time": expect.any(Number) },
+          {
+            "@_name": "beta",
+            "@_classname": "browser:work",
+            "@_time": expect.any(Number),
+            failure: { "@_message": "Step 2 of 3 failed.", "@_type": "FlowFailure", "#text": "Step 2 of 3 failed." },
+          },
+        ],
+      },
+    });
+    expect(parsed.testsuites.testsuite.testcase[0].failure).toBeUndefined();
+    expect(calls).toEqual(["alpha", "beta", "alpha", "beta"]);
+  });
 
   it("lists, shows and removes saved flows", async () => {
     await browser(["add", "work"]);

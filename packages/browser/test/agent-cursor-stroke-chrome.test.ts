@@ -90,7 +90,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
     await page.setContent(html);
     return { page, box: (await page.locator("#target").boundingBox())! };
   };
-  /** Each look at a block in view costs `ms` more, in the overlay's world. */
+  /** Each visibility check for a block the line crosses costs `ms` more, in the overlay's world. */
   const slow = (page: Page, ms: number) =>
     page.evaluate((ms) => {
       const own = Element.prototype.checkVisibility;
@@ -102,12 +102,15 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
 
   /**
    * Counts, for each slice of the search, the elements it steps over (`checkVisibility()`, called
-   * for every one it walks) and its looks at a block in view (`checkVisibility(options)`). Counts
-   * do not depend on how busy the machine is: a busy one makes a slice longer, never fuller.
+   * for every one it walks) and its looks at a block the line crosses (`checkVisibility(options)`).
+   * Counts do not depend on how busy the machine is: a busy one makes a slice longer, never fuller.
    */
   const countSlices = (page: Page) =>
     page.evaluate(() => {
-      const w = window as unknown as { __slices: { steps: number; looks: number }[] };
+      const w = window as unknown as {
+        __slices: { steps: number; looks: number }[];
+        scheduler?: { postTask: (run: () => void, options: { priority: string }) => Promise<void> };
+      };
       w.__slices = [];
       let c = { steps: 0, looks: 0 };
       const own = Element.prototype.checkVisibility;
@@ -116,13 +119,19 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
         else c.steps++;
         return own.call(this, o);
       };
-      const ask = window.requestIdleCallback.bind(window);
-      window.requestIdleCallback = (run, o) =>
-        ask((d) => {
+      const count =
+        <Args extends unknown[]>(run: (...args: Args) => void) =>
+        (...args: Args) => {
           c = { steps: 0, looks: 0 };
-          run(d);
+          run(...args);
           w.__slices.push(c);
-        }, o);
+        };
+      const ask = window.requestIdleCallback.bind(window);
+      window.requestIdleCallback = (run, o) => ask(count(run), o);
+      if (w.scheduler) {
+        const post = w.scheduler.postTask.bind(w.scheduler);
+        w.scheduler.postTask = (run, options) => post(count(run), options);
+      }
     });
   const slicesOf = (page: Page) =>
     page.evaluate(() => (window as unknown as { __slices: { steps: number; looks: number }[] }).__slices);
@@ -272,7 +281,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
     expect((await overlay(after.page)).stroke.skipped).toBe(2);
     await Promise.all([page.close(), between.page.close(), after.page.close()]);
     // Hidden siblings are skipped one at a time, each against the slice's deadline: 30,000 stop it
-    // at 10,000 skipped, only a block outside the path found, and 5,000 (and the page's <head>,
+    // at 10,000 skipped with only the target crossing the line, and 5,000 (and the page's <head>,
     // which holds its style) still let it reach the rows.
     for (const [n, drawn] of [
       [30000, 0],
@@ -312,10 +321,15 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
   });
 
   it("stops looking once it found 600 blocks", async () => {
-    const grid = `<ul style="display: grid; grid-template-columns: repeat(36, 20px); margin: 0">${"<li style='height: 12px'></li>".repeat(1000)}</ul>`;
-    const { page, box } = await rows(`${grid}<button id="target" style="position: absolute; top: 500px">Go</button>`);
+    const blocks =
+      "<blockquote style='position:absolute;left:4px;top:10px;width:60px;height:12px;margin:0'></blockquote>";
+    const { page, box } = await rows(
+      `${blocks.repeat(1000)}<button id="target" style="position:absolute;left:4px;top:500px">Go</button>`,
+    );
     await send(page, [{ op: "stroke", key: "s1", box, ms: 2000 }]);
-    await expect.poll(async () => (await overlay(page)).stroke?.looked).toBeLessThan(700);
+    await expect.poll(async () => (await overlay(page)).stroke).toMatchObject({ inView: 600, looked: 600 });
+    const { stroke } = await overlay(page);
+    console.log(`stroke cap: ${stroke.inView} crossing blocks, ${stroke.looked} looks`);
     await page.close();
   });
 
@@ -327,7 +341,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
     await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(10);
     // A look of 5 ms ends a slice of 4, so each slice makes one such look, however busy the machine.
     expect(Math.max(...(await slicesOf(page)).map((c) => c.looks))).toBe(1);
-    // While input waits it looks at nothing, and a search that outlasts the stroke draws nothing.
+    // While input waits the search looks at nothing and draws nothing at cutoff.
     const input = await rows();
     await input.page.evaluate(() => {
       const nav = navigator as unknown as { scheduling?: object };
@@ -343,45 +357,72 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
   });
 
   it("on a page that is never idle asks for a slice every 20 ms: at least 7 in a stroke of 320 ms", async () => {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-    await page.setContent(ARTICLE);
-    const box = await page.evaluate(ARTICLE_TARGET);
-    // 1 ms a block: a search of some 90 ms of work, which no cadence ends in 320 ms, so it takes
-    // every slice it is given. Their number depends on the cadence, not on what the CPU is worth.
-    await slow(page, 1);
-    await countSlices(page);
-    // Tasks of 1 ms, each queueing the next: the page is never idle, only the timeout gives a slice.
-    await page.evaluate(() => {
-      const ch = new MessageChannel();
-      ch.port1.onmessage = () => {
-        for (const t = performance.now(); performance.now() - t < 1; );
-        ch.port2.postMessage(0);
-      };
-      ch.port2.postMessage(0);
-    });
-    await send(page, [{ op: "stroke", key: "s1", box, ms: 320 }]);
-    await expect.poll(async () => (await overlay(page)).stroke, { timeout: 3000 }).toBeDefined();
-    const { stroke } = await overlay(page);
-    // Each call of the search is a slice but the last, which comes after the stroke and gives up.
-    const slices = (await slicesOf(page)).length - 1;
-    console.log(`never idle: ${slices} slices in 320 ms, ${stroke.findMs.toFixed(1)} ms of them`);
-    expect(stroke).toMatchObject({ drawn: 0 });
-    // Measured on a 16-core devbox, quiet and with one or two cores shared with busy loops: 9 to 12
-    // at 20 ms, 5 at 50 ms, 2 or 3 at 100 ms.
-    expect(slices).toBeGreaterThanOrEqual(7);
-    await page.close();
+    for (const withScheduler of [true, false]) {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+      await page.setContent(ARTICLE);
+      const box = await page.evaluate(ARTICLE_TARGET);
+      // At 1 ms each, the added blocks keep the search busy until the cutoff: on the devbox runner it
+      // had done 143 to 147 ms of work by then, about all the time its slices get in 320 ms. They
+      // overlap the segment so each one incurs the visibility check.
+      await slow(page, 1);
+      await countSlices(page);
+      const hasScheduler = await page.evaluate(
+        ({ x, withScheduler }) => {
+          if (!withScheduler) Object.defineProperty(window, "scheduler", { value: undefined });
+          const block = `<blockquote style="position:fixed;margin:0;left:${x - 30}px;top:10px;width:60px;height:24px"></blockquote>`;
+          document.querySelector("#t0")!.insertAdjacentHTML("beforebegin", block.repeat(120));
+          const ch = new MessageChannel();
+          ch.port1.onmessage = () => {
+            for (const t = performance.now(); performance.now() - t < 1; );
+            ch.port2.postMessage(0);
+          };
+          ch.port2.postMessage(0);
+          return typeof window.scheduler?.postTask === "function";
+        },
+        { x: box.x + box.width / 2, withScheduler },
+      );
+      expect(hasScheduler).toBe(withScheduler);
+      await send(page, [{ op: "stroke", key: "s1", box, ms: 320 }]);
+      await expect.poll(async () => (await overlay(page)).stroke, { timeout: 3000 }).toBeDefined();
+      const { stroke } = await overlay(page);
+      // The last callback gives up after the extra slice.
+      const slices = (await slicesOf(page)).length - 1;
+      const mode = withScheduler ? "scheduler on" : "scheduler off";
+      console.log(`never idle (${mode}): ${slices} slices in 320 ms, ${stroke.findMs.toFixed(1)} ms of them`);
+      // A cutoff draws nothing; a finished search draws every block it crossed, then the target.
+      if (stroke.inView === 0) {
+        expect(stroke.drawn).toBe(0);
+        expect(stroke.boxes).toHaveLength(0);
+      } else expect(stroke.boxes).toHaveLength(stroke.drawn + 1);
+      // Measured on a 16-core devbox, quiet and with one or two cores shared with busy loops: 9 to 12
+      // at 20 ms, 5 at 50 ms, 2 or 3 at 100 ms.
+      expect(slices).toBeGreaterThanOrEqual(7);
+      await page.close();
+    }
   });
 
   it("stops when the layer is removed meanwhile", async () => {
     const { page, box } = await rows();
-    await send(page, []);
-    await page.evaluate(() => {
-      const w = window as unknown as Record<string, unknown>;
-      w.__held = w.__turnoAgentCursor;
-    });
-    await send(page, [{ op: "stroke", key: "s1", box, ms: 300 }, { op: "remove" }]);
+    await slow(page, 5);
+    await countSlices(page);
+    // Remove the layer in the first slice's task, after it has queued the continuation.
+    await page.evaluate(`new Promise((resolve) => {
+      const apply = (${cursorOverlay});
+      const request = window.requestIdleCallback;
+      window.requestIdleCallback = (run, options) => {
+        window.requestIdleCallback = request;
+        return request((deadline) => {
+          run(deadline);
+          window.__held = ${GLOBAL};
+          apply([{ op: "remove" }]);
+          resolve();
+        }, options);
+      };
+      apply(${JSON.stringify([{ op: "stroke", key: "s1", box, ms: 300 }])});
+    })`);
     await new Promise((r) => setTimeout(r, 600));
-    expect(await page.evaluate(() => (window as unknown as Record<string, any>).__held.stroke)).toBeUndefined();
+    expect(await page.evaluate("window.__held.stroke")).toBeUndefined();
+    expect(await slicesOf(page)).toHaveLength(1);
     await page.close();
   });
 
@@ -404,13 +445,60 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
   });
 
   it("draws a line found late for 70 ms at least, and an older search never replaces a newer stroke", async () => {
-    const { page, box } = await rows();
-    await slow(page, 5);
-    await send(page, [{ op: "stroke", key: "s1", box, ms: 300 }]);
-    await expect.poll(async () => (await overlay(page)).stroke?.drawn).toBe(10);
+    // The search draws the whole line in time or reports an empty result at cutoff.
+    // Drawing it in time holds on the devbox runner. On a slower one (a GitHub runner, macOS) the
+    // search can run past the extra slice, and every other check here still runs (#1074).
     const end = `${TRACE}.getAnimations({ subtree: true }).map((a) => a.effect.getComputedTiming().endTime)`;
-    expect(Math.max(...(await page.evaluate<number[]>(end)))).toBeGreaterThanOrEqual(70);
-    // The target's search looks at sixteen slow blocks; the button's, ahead of 1,500 empty elements, at none.
+    const lateLine = async ({ page, box }: Awaited<ReturnType<typeof rows>>) => {
+      const errors: Error[] = [];
+      page.on("pageerror", (error) => errors.push(error));
+      await slow(page, 5);
+      await send(page, [{ op: "stroke", key: "s1", box, ms: 300 }]);
+      await expect.poll(async () => (await overlay(page)).stroke, { timeout: 3000 }).toBeDefined();
+      const { stroke } = await overlay(page);
+      console.log(
+        `late line: ${stroke.drawn} of 10 drawn, ${stroke.findMs.toFixed(1)} ms of search, ${stroke.elapsedMs.toFixed(1)} ms elapsed`,
+      );
+      expect(stroke.looked).toBeGreaterThan(0);
+      if (process.env.CI_LINUX_RUNNER === "turno-linux-self-hosted") expect(stroke.drawn).toBe(10);
+      expect(stroke.findMs).toBeLessThanOrEqual(stroke.elapsedMs);
+      expect([0, 10]).toContain(stroke.drawn);
+      if (stroke.drawn === 10) {
+        const SLICE_EVERY = await page.evaluate<number>(`${GLOBAL}.sliceEvery`);
+        // At cutoff the last slice can still use 4 ms plus one last look (5 ms here).
+        // longest includes that overrun. Allow 5 ms more for finish() to filter the blocks.
+        expect(stroke.elapsedMs).toBeLessThanOrEqual(stroke.ms + SLICE_EVERY + stroke.longest + 5);
+        expect(Math.max(...(await page.evaluate<number[]>(end)))).toBeGreaterThanOrEqual(70);
+      }
+      if (stroke.drawn === 0) {
+        expect(stroke.inView).toBe(0);
+        expect(stroke.boxes).toHaveLength(0);
+      }
+      // Nothing is left queued once the layer is removed.
+      await page.evaluate(`window.__held = ${GLOBAL}`);
+      await send(page, [{ op: "remove" }]);
+      await new Promise((r) => setTimeout(r, 100));
+      expect(await page.evaluate("window.__held.strokeScans.size")).toBe(0);
+      expect(errors).toEqual([]);
+    };
+    const one = await rows();
+    await lateLine(one);
+    await one.page.close();
+    const busy = await rows();
+    await busy.page.evaluate(
+      () =>
+        new Promise<void>((ready) => {
+          const frame = () => {
+            for (const t = performance.now(); performance.now() - t < 12; );
+            requestAnimationFrame(frame);
+            ready();
+          };
+          requestAnimationFrame(frame);
+        }),
+    );
+    await lateLine(busy);
+    await busy.page.close();
+    // The first search has slow blocks to look at; the second has 1,500 empty elements and no slow blocks before its target.
     const top = `<button id="top" style="position: absolute; left: 500px; top: 10px; width: 100px; height: 30px">Top</button>`;
     const two = await rows(top + "<b></b>".repeat(1500) + ROWS);
     await slow(two.page, 5);
@@ -436,7 +524,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
       },
     ]);
     await expect.poll(() => both.page.evaluate(TRACES)).toBe(2);
-    await Promise.all([page.close(), two.page.close(), both.page.close()]);
+    await Promise.all([two.page.close(), both.page.close()]);
   });
 
   it("paints its line of light over the blocks", async () => {
