@@ -110,22 +110,28 @@ jobs:
           else
             echo "macos=false" >> "$GITHUB_OUTPUT"
           fi
+          # Read every path before writing either output: each one is written once.
+          native=false
+          helper=false
           while IFS= read -r -d '' path; do
             case "$path" in
               native/turno-captcha-core/*|native/turno-native/*|native/Cargo.toml|native/Cargo.lock|native/rust-toolchain.toml|native/deny.toml|packages/browser/src/captcha-core/*|packages/browser/src/native-core.ts|.github/workflows/ci.yml)
-                echo "native check runs: the captcha core or its addon changed."
-                echo "native=true" >> "$GITHUB_OUTPUT"
+                native=true
                 ;;
             esac
             case "$path" in
               native/*|.github/workflows/ci.yml|scripts/crate-licenses.mjs|scripts/allowed-licenses.mjs)
-                echo "turno-input check runs: helper inputs changed."
-                exit 0
+                helper=true
                 ;;
             esac
           done < "$changed"
-          echo "turno_input=false" >> "$GITHUB_OUTPUT"
-          echo "native=false" >> "$GITHUB_OUTPUT"
+          if [ "$helper" = "true" ]; then
+            echo "turno-input check runs: helper inputs changed."
+          else
+            echo "turno_input=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$native" = "true" ]; then echo "native check runs: the captcha core or its addon changed."; fi
+          echo "native=$native" >> "$GITHUB_OUTPUT"
       # After the scope step, so a failing lint keeps the scope outputs and starts no extra checks.
       - name: REUSE lint
         run: pipx run reuse==5.1.1 lint
@@ -562,8 +568,8 @@ jobs:
 
   # turno-captcha-core and the napi addon around it: fmt, clippy and the unit tests of the Rust
   # workspace, then the addon built for the runner and its timings against the TypeScript twin. A
-  # pull request runs it only when native/, the twins or this workflow change; otherwise the steps
-  # are skipped, which counts as passing. Pushes to main, the nightly and a merge group always run
+  # pull request runs it only when native/, the twins or this workflow change; otherwise the job is
+  # skipped, and ci passed accepts that skip from the build's native output. Pushes to main, the nightly and a merge group always run
   # it. The lockstep oracle itself (test/native-plan.test.ts) runs in the browser job.
   native:
     name: native captcha core (linux)
@@ -645,8 +651,9 @@ jobs:
           fail-on-severity: moderate
           deny-licenses: GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, SSPL-1.0
 
-  # Report the browser shards and helper together. The build output is the proof that a skipped
-  # helper was out of scope. The scoped macOS check and pull request rules report separately.
+  # Report the browser shards, the helper and the native core together. On a pull request the build
+  # outputs are the proof that a skipped helper or native core was out of scope. The scoped macOS
+  # check and pull request rules report separately.
   ci-passed:
     name: ci passed
     needs: [build, browser, turno-input, native]
