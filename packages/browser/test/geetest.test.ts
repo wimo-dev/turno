@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_MISSES, type TabRequest, geetestImages, readGeetest, solveGeetest } from "../src/geetest.js";
+import { plannerSource } from "../src/native-core.js";
 import { pngBytes } from "./helpers/captcha-fixture.js";
 
 /**
@@ -105,7 +106,11 @@ function slideImages(): { bg: string; slice: string } {
   };
 }
 
-describe("a GeeTest answered from the tab's own requests", () => {
+// The slide's answer is the native core's outline scan: without the addon the solver refuses up
+// front, on purpose, so these cases run only where `pnpm native:build` ran (as the oracle does).
+const native = plannerSource() === "native";
+
+describe.runIf(native)("a GeeTest answered from the tab's own requests", () => {
   const call = (requests: TabRequest[]) =>
     solveGeetest({
       page: fakePage().page as never,
@@ -204,5 +209,23 @@ describe("the piece's place in the frame", () => {
     expect(await pieceOffset(withBoxes)).toBe(37);
     const without = { evaluate: async () => 0 } as never;
     expect(await pieceOffset(without)).toBe(0);
+  });
+});
+
+describe("a GeeTest the core cannot read", () => {
+  it("refuses the slide before it drags, and says what to build", async () => {
+    const run = await solveGeetest({
+      page: { on: () => undefined, off: () => undefined, evaluate: async () => 0 } as never,
+      requests: async () => [],
+      context: {} as never,
+      input: { remember: () => undefined } as never,
+      identity: { id: "slide", env: {} },
+      settings: { consent: "full", captchaLocal: { geetest: "on" } },
+      timeoutMs: 500,
+      maxTotalMs: 2_000,
+    });
+    // With the addon the slide is answered (or its lot missed) and no refusal comes; without it,
+    // the refusal names the build.
+    if (!native) expect(run.refusal).toContain("pnpm native:build");
   });
 });

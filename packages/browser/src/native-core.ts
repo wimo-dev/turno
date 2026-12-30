@@ -148,11 +148,18 @@ function load(opts: LoadOptions = {}): State {
   if (found.library)
     return { kind: "ts", reason: `${found.file} is a shared library Node cannot load; run pnpm native:build` };
   try {
-    const mod = (opts.require ?? createRequire(import.meta.url))(found.file) as Partial<Addon>;
-    if (typeof mod.planMove !== "function" || typeof mod.planDrag !== "function") {
+    // A native module loads through Node's own `require`, and the exports are read from what it
+    // returns; a module that loads without them is no addon. A runner that rewrites `require`
+    // (Vitest does) gives an object whose exports are not functions: the planners are checked
+    // either way, so a test lane without the addon falls to the twins as production would.
+    const mod = (opts.require ?? createRequire(import.meta.url))(found.file) as
+      | (Partial<Addon> & { default?: Partial<Addon> })
+      | undefined;
+    const planners = mod?.planMove ? mod : mod?.default;
+    if (typeof planners?.planMove !== "function" || typeof planners.planDrag !== "function") {
       return { kind: "ts", reason: `${found.file} is not the turno-native addon` };
     }
-    return { kind: "native", addon: mod as Addon, file: found.file };
+    return { kind: "native", addon: planners as Addon, file: found.file };
   } catch (err) {
     return { kind: "ts", reason: `${found.file}: ${(err as Error).message}` };
   }
