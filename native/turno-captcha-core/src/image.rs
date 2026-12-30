@@ -200,29 +200,45 @@ pub fn tile_grid(gray: &Gray, rows: u32, cols: u32, row: u32, col: u32, size: u3
     if w == 0 || h == 0 {
         return None;
     }
-    let mut out = Gray {
+    // Each destination pixel averages the source pixels it covers. Averages round to nearest over
+    // the tile's covered samples, not per source pixel: a half-dark sample would else round down.
+    let pixels = (0..size)
+        .flat_map(|y| {
+            let (y0, y1) = span(y, size, h);
+            (0..size).map(move |x| {
+                let (x0, x1) = span(x, size, w);
+                let mut sum = 0u32;
+                let mut n = 0u32;
+                for yy in (row * h + y0)..(row * h + y1) {
+                    for xx in (col * w + x0)..(col * w + x1) {
+                        sum += u32::from(gray.pixels[(yy * gray.width + xx) as usize]);
+                        n += 1;
+                    }
+                }
+                if n == 0 {
+                    0
+                } else {
+                    ((2 * sum + n) / (2 * n)) as u8
+                }
+            })
+        })
+        .collect();
+    Some(Gray {
         width: size,
         height: size,
-        pixels: Vec::with_capacity((size * size) as usize),
-    };
-    for y in 0..size {
-        let y0 = col_y(y, size, h);
-        for x in 0..size {
-            let x0 = col_y(x, size, w);
-            let (cx0, cy0) = (col * w + x0, row * h + y0);
-            let (cx1, cy1) = (col * w + col_y(x + 1, size, w), row * h + col_y(y + 1, size, h));
-            let mut sum = 0u32;
-            let mut n = 0u32;
-            for yy in cy0..cy1 {
-                for xx in cx0..cx1 {
-                    sum += u32::from(gray.pixels[(yy * gray.width + xx) as usize]);
-                    n += 1;
-                }
-            }
-            out.pixels.push(if n == 0 { 0 } else { (sum / n) as u8 });
-        }
-    }
-    Some(out)
+        pixels,
+    })
+}
+
+/// Where the `i`-th of `size` samples starts in `len` source pixels, and where it ends (equal when
+/// there is nothing to read).
+fn span(i: u32, size: u32, len: u32) -> (u32, u32) {
+    (
+        col_y(i, size, len),
+        col_y(i + 1, size, len)
+            .max(col_y(i, size, len) + 1)
+            .min(len),
+    )
 }
 
 /// The index in the source a destination index maps to when `size` samples cover `len` pixels.
@@ -462,13 +478,29 @@ mod tests {
         };
         let tile = tile_grid(&gray, 2, 2, 0, 0, 4).expect("a 2 by 2 grid cuts four 2 by 2 tiles");
         assert_eq!((tile.width, tile.height), (4, 4));
-        assert!(tile.pixels.iter().all(|&v| v > 239), "the top-left tile is the white one: {:?}", tile.pixels);
+        assert!(
+            tile.pixels.iter().all(|&v| v > 239),
+            "the top-left tile is the white one: {:?}",
+            tile.pixels
+        );
         let black = tile_grid(&gray, 2, 2, 0, 1, 4).expect("the cell on the right is there");
-        assert!(black.pixels.iter().all(|&v| v < 16), "the black tile stays black");
+        assert!(
+            black.pixels.iter().all(|&v| v < 16),
+            "the black tile stays black"
+        );
         let white = tile_grid(&gray, 2, 2, 1, 0, 4).expect("the bottom tile is there");
-        assert!(white.pixels.iter().all(|&v| v > 239), "the white tile stays white");
-        assert!(tile_grid(&gray, 2, 2, 2, 0, 4).is_none(), "a cell outside the grid is no tile");
-        assert!(tile_grid(&gray, 2, 2, 0, 0, 0).is_none(), "a tile of no size is no tile");
+        assert!(
+            white.pixels.iter().all(|&v| v > 239),
+            "the white tile stays white"
+        );
+        assert!(
+            tile_grid(&gray, 2, 2, 2, 0, 4).is_none(),
+            "a cell outside the grid is no tile"
+        );
+        assert!(
+            tile_grid(&gray, 2, 2, 0, 0, 0).is_none(),
+            "a tile of no size is no tile"
+        );
     }
 
     #[test]
@@ -484,31 +516,28 @@ mod tests {
             BandDecision::Answer(vec![true, false, false])
         );
         // The edges of the band count as in it.
-        assert_eq!(
-            band_policy(&[0.35], 0.35, 0.65, 0.5),
-            BandDecision::Reload
-        );
-        assert_eq!(
-            band_policy(&[0.65], 0.35, 0.65, 0.5),
-            BandDecision::Reload
-        );
+        assert_eq!(band_policy(&[0.35], 0.35, 0.65, 0.5), BandDecision::Reload);
+        assert_eq!(band_policy(&[0.65], 0.35, 0.65, 0.5), BandDecision::Reload);
         // A tile exactly at the threshold is a yes; the band's inside decides first.
         assert_eq!(
             band_policy(&[0.5], 0.0, 0.1, 0.5),
             BandDecision::Answer(vec![true])
         );
-        assert_eq!(band_policy(&[], 0.35, 0.65, 0.5), BandDecision::Answer(vec![]));
+        assert_eq!(
+            band_policy(&[], 0.35, 0.65, 0.5),
+            BandDecision::Answer(vec![])
+        );
     }
 
     #[test]
     fn tta_averages_the_flipped_copy_and_the_two_crops() {
         // The copies of one tile: upright, flipped, and the two centre crops.
-        let upright = vec![Gray {
+        let upright = Gray {
             width: 2,
             height: 2,
             pixels: vec![0, 64, 128, 255],
-        }];
-        let flipped = flip_horizontal(&upright[0]);
+        };
+        let flipped = flip_horizontal(&upright);
         assert_eq!(flipped.pixels, vec![64, 0, 255, 128]);
         // A tile larger than the crop: the centre half, scaled back up, keeps the middle of each side.
         let wide = Gray {
@@ -518,8 +547,14 @@ mod tests {
         };
         let crops = center_crops(&wide, 5).expect("a 4 by 4 tile has a half-size centre crop");
         assert_eq!((crops.width, crops.height), (4, 4));
-        assert_eq!(crops.pixels[0], wide.pixels[5], "the first pixel reads the crop's corner");
-        assert_eq!(crops.pixels[15], wide.pixels[10], "the last pixel reads the crop's far corner");
+        assert_eq!(
+            crops.pixels[0], wide.pixels[5],
+            "the first pixel reads the crop's corner"
+        );
+        assert_eq!(
+            crops.pixels[15], wide.pixels[10],
+            "the last pixel reads the crop's far corner"
+        );
         // A copy of one probability per variation, averaged: (0.9 + 0.7) / 2.
         assert!((tta_average(&[0.9, 0.7]) - 0.8).abs() < 1e-9);
         assert!((tta_average(&[]) - 0.0).abs() < 1e-9);
