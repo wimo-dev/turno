@@ -13,6 +13,7 @@ import { classifyChallenge } from "./detectors.js";
 import { siteKey } from "./health.js";
 import type { HumanInput } from "./human-input.js";
 import { readPerimeterxButton, solvePerimeterx } from "./perimeterx.js";
+import { readRecaptchaV3, recaptchaV3Note } from "./recaptcha-v3.js";
 import { type CaptchaSettings, allowedEndpoint, captchaTimeoutMs } from "./opt-in-settings.js";
 import { recaptchaTokenParts, turnstileTokenParts } from "./native-core.js";
 import { readLoggedSites, readSolves, recordSolve } from "./reputation.js";
@@ -734,10 +735,14 @@ export function solveCaptchaTool(): TurnoTool {
       if (url.protocol !== "https:" && url.protocol !== "http:") return fail("the current page is not a web page");
       const widgets = await findWidgets(page);
       const widget = widgets[0];
-      if (!widget)
+      if (!widget) {
+        // A v3 page has nothing to answer: say so instead of looking for a grid that is not there.
+        const v3 = await readRecaptchaV3(page);
+        if (v3) return { content: [{ type: "text", text: `### Captcha\n${recaptchaV3Note(v3)}` }] };
         return fail(
           "no captcha widget this tool can answer is on the current page (reCAPTCHA v2, hCaptcha, Turnstile, Friendly Captcha, GeeTest v4, the DataDome slider, the PerimeterX hold). A full-page browser check, a verify-it's-you prompt or a block page is for the person to handle in the window.",
         );
+      }
       // Under consent the browser's own click goes first: it sends nothing to anyone.
       const settingsNow = readIdentitySettings(identity.id, identity.env);
       const consent = settingsNow?.consent === "full";
