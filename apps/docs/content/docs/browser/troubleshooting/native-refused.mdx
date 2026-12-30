@@ -18,7 +18,7 @@ It is a failure; a failure makes `turno browser doctor` exit with code 1. Words 
 
 ## Why it happens
 
-On Linux, turno-browser takes turno-input from its optional package turno-browser-native-linux-x64 or -arm64, and accepts it only when that package has turno-browser's version and the binary has the SHA-256 the release recorded in turno-browser itself. A package left from another version, a partial install, a changed file or one this user cannot read fails that check, so turno-browser does not use the binary. The same package carries the optional one-pass redactor. With TURNO_BROWSER_NATIVE=on, turno-browser checks its version and separate SHA-256 before loading it. The one-pass redactor row reports native or TS. An unavailable redactor falls back to TS.
+On Linux, turno-browser takes turno-input from its optional package turno-browser-native-linux-x64 or -arm64, and accepts it only when that package has turno-browser's version and the binary has the SHA-256 the release recorded in turno-browser itself. A package left from another version, a partial install, a changed file or one this user cannot read fails that check, so turno-browser does not use the binary.
 
 ## Fix
 
@@ -32,4 +32,4 @@ npm install --global turno-browser@<package_version>
 
 Then run `turno browser doctor` again to see the row turn into `ok`.
 
-The check lives in [`packages/browser/src/doctor.ts`](https://github.com/wimo-dev/turno/blob/main/packages/browser/src/doctor.ts).
+The check lives in [`packages/browser/src/doctor.ts`](https://github.com/wimo-dev/turno-browser/blob/main/packages/browser/src/doctor.ts).
