@@ -156,9 +156,14 @@ export function identityFormatVersion(env: NodeJS.ProcessEnv): number {
   return cdpEnabled(env) ? IDENTITY_FORMAT_VERSION : 20;
 }
 
-/** The newest format this build reads: 21 when the file uses an exit or a shape, else `identityFormatVersion`. */
+/**
+ * The newest format this build reads: 21 when the file uses an exit, a shape or the captcha switch,
+ * else `identityFormatVersion`.
+ */
 function readFormatVersion(v: Record<string, unknown>, env: NodeJS.ProcessEnv): number {
-  return FORMAT_21_EXITS_KEYS.some((k) => v[k] !== undefined) ? READ_FORMAT_VERSION : identityFormatVersion(env);
+  return FORMAT_21_EXITS_KEYS.some((k) => v[k] !== undefined) || v.captchaLocal !== undefined
+    ? READ_FORMAT_VERSION
+    : identityFormatVersion(env);
 }
 
 /** A 21 file without the CDP flag stays readable: this build writes 21 with the exits and shapes,
