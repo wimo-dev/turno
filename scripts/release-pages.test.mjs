@@ -8,6 +8,7 @@ import {
   releaseDay,
   renderPage,
   sharedKey,
+  isPlatformPackage,
   sitePaths,
   withTagsFor,
 } from "./release-pages.mjs";
@@ -38,11 +39,21 @@ test("reads the entries of a section with their commit, without Updated dependen
   assert.deepEqual(patch, [{ hash: "ccccccc", text: "- A fix that is a list.\n  - A second fix." }]);
 });
 
-test("a page's with leaves out the platform packages turno-browser installs", () => {
+const root = new URL("..", import.meta.url);
+/** The package.json of every package of the repository, by name. */
+const PACKAGES = new Map(
+  readdirSync(new URL("packages/", root))
+    .filter((dir) => existsSync(new URL(`packages/${dir}/package.json`, root)))
+    .map((dir) => JSON.parse(readFileSync(new URL(`packages/${dir}/package.json`, root), "utf8")))
+    .map((pkg) => [pkg.name, pkg]),
+);
+const bump = (name, version) => ({ ...PACKAGES.get(name), version });
+
+test("a page's with leaves out the platform packages, from their real package.json", () => {
   const moved = [
-    { name: "turno-browser", version: "0.31.0", platform: false },
-    { name: "turno-browser-native-linux-arm64", version: "0.31.0", platform: true },
-    { name: "turno-browser-native-linux-x64", version: "0.31.0", platform: true },
+    bump("turno-browser", "0.31.0"),
+    bump("turno-browser-native-linux-arm64", "0.31.0"),
+    bump("turno-browser-native-linux-x64", "0.31.0"),
   ];
   assert.deepEqual(withTagsFor(moved, "turno-browser"), []);
   const page = renderPage({
@@ -56,19 +67,24 @@ test("a page's with leaves out the platform packages turno-browser installs", ()
     withTags: withTagsFor(moved, "turno-browser"),
   });
   assert.doesNotMatch(page, /\nwith:/);
-  const withCli = [...moved, { name: "turno-cli", version: "0.9.0", platform: false }];
-  assert.deepEqual(withTagsFor(withCli, "turno-browser"), ["turno-cli@0.9.0"]);
+  // turno-cli declares the systems it runs on, but it is no platform package.
+  const withCli = [...moved, bump("turno-cli", "0.16.0")];
+  assert.deepEqual(withTagsFor(withCli, "turno-browser"), ["turno-cli@0.16.0"]);
   assert.deepEqual(withTagsFor(withCli, "turno-cli"), ["turno-browser@0.31.0"]);
+  const withLibraries = [...withCli, bump("turno-core", "0.8.2"), bump("turno-fonts", "0.1.5")];
+  assert.deepEqual(withTagsFor(withLibraries, "turno-browser"), [
+    "turno-cli@0.16.0",
+    "turno-core@0.8.2",
+    "turno-fonts@0.1.5",
+  ]);
 });
 
 test("every public package that is not a platform package is one the sites' release pages know", () => {
-  const root = new URL("..", import.meta.url);
-  const names = readdirSync(new URL("packages/", root))
-    .filter((dir) => existsSync(new URL(`packages/${dir}/package.json`, root)))
-    .map((dir) => JSON.parse(readFileSync(new URL(`packages/${dir}/package.json`, root), "utf8")))
-    .filter((pkg) => !pkg.private && !Array.isArray(pkg.os))
+  const names = [...PACKAGES.values()]
+    .filter((pkg) => !pkg.private && !isPlatformPackage(pkg))
     .map((pkg) => pkg.name)
     .sort();
+  assert.ok(names.includes("turno-cli") && names.includes("turno-browser"));
   for (const app of ["docs", "cli-site"]) {
     const source = readFileSync(new URL(`apps/${app}/lib/release-frontmatter.ts`, root), "utf8");
     const block = /export const PACKAGE_DIRS: Record<string, string> = \{\n([^}]*)\}/.exec(source)?.[1] ?? "";

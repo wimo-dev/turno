@@ -223,13 +223,20 @@ const isMain = process.argv[1] && realpathSync(process.argv[1]) === fileURLToPat
 if (isMain) main();
 
 /**
- * The tags for the `with` of a page of `pkg`: every other public package the release moves, as
- * `<name>@<version>`, except the platform packages (an `os` field in their package.json). Those
- * are parts of turno-browser that it installs as optional dependencies: they have no page and no
- * place in the sites' list of packages, which fails the build on a tag it does not know.
+ * Whether a package.json is a platform package: a binary for one CPU, which the published
+ * turno-browser lists among its optionalDependencies (scripts/native-dist.mjs adds them when it
+ * packs). Such a package has no page and no place in the sites' list of packages. turno-cli has
+ * an `os` field too, but no `cpu`.
+ */
+export const isPlatformPackage = (pkg) => Array.isArray(pkg.cpu);
+
+/**
+ * The tags for the `with` of a page of `pkg`, from the package.json of each public package the
+ * release moves: every other one as `<name>@<version>`, but the platform packages, since the
+ * sites' release pages fail the build on a tag they do not know.
  */
 export function withTagsFor(moved, pkg) {
-  return moved.filter((m) => m.name !== pkg && !m.platform).map((m) => `${m.name}@${m.version}`);
+  return moved.filter((m) => m.name !== pkg && !isPlatformPackage(m)).map((m) => `${m.name}@${m.version}`);
 }
 
 function main() {
@@ -254,7 +261,7 @@ function main() {
     .filter((dir) => existsSync(join(root, "packages", dir, "package.json")))
     .map((dir) => ({ dir, pkg: JSON.parse(readFileSync(join(root, "packages", dir, "package.json"), "utf8")) }))
     .filter(({ dir, pkg }) => !pkg.private && pkg.version !== versionAt(dir, "HEAD"))
-    .map(({ pkg }) => ({ name: pkg.name, version: pkg.version, platform: Array.isArray(pkg.os) }));
+    .map(({ pkg }) => pkg);
   const date = releaseDay();
   const released = PRODUCTS.filter((p) => versionAt(p.dir) !== versionAt(p.dir, "HEAD"));
   const sectionOf = (p) =>
