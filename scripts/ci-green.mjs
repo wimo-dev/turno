@@ -2,8 +2,8 @@
  * Is ci green on this commit? Used three ways, so the list of what must pass lives only in ci.yml.
  *
  * `node scripts/ci-green.mjs needs`: the `ci passed` job of ci.yml. It reads its jobs' results
- * (`NEEDS`, the `needs` context as JSON). Only the helper can be skipped, and only when build
- * confirmed that it was out of scope on a pull request.
+ * (`NEEDS`, the `needs` context as JSON). Only the helper and the native core can be skipped, and
+ * only when build confirmed that the skipped one was out of scope on a pull request.
  *
  * `node scripts/ci-green.mjs release --wait <minutes> [--sha <commit>]`: release.yml, before the
  * npm approval. It finds the ci run of the push of the commit to main (`--sha`, the commit the
@@ -65,11 +65,15 @@ const POLL_MS = 120_000;
 export function needsProblems(needs, event) {
   const jobs = Object.entries(needs);
   if (!jobs.length) return ["no job results to check"];
-  const helperOutOfScope =
-    event === "pull_request" && needs.build?.result === "success" && needs.build.outputs?.turno_input === "false";
+  // A pull request skips the helper and the native core when it changes nothing of theirs; the build
+  // job's scope output is the proof. Every other event runs them both.
+  const outOfScope = (output) =>
+    event === "pull_request" && needs.build?.result === "success" && needs.build.outputs?.[output] === "false";
+  const scoped = { "turno-input": "turno_input", native: "native" };
   return jobs
     .filter(
-      ([id, { result }]) => result !== "success" && !(id === "turno-input" && result === "skipped" && helperOutOfScope),
+      ([id, { result }]) =>
+        result !== "success" && !(result === "skipped" && Object.hasOwn(scoped, id) && outOfScope(scoped[id])),
     )
     .map(([id, need]) => `${id}: ${need.result}`);
 }
