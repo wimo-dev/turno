@@ -187,7 +187,12 @@ export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun>
       if (verdict) return verdict;
       if (seen.verdict) return seen.verdict;
       const challenge = seen.challenge ?? early;
-      if (challenge?.type === "slide" && challenge.bg && challenge.slice) {
+      // A kind is read from any answer: a drag is for a slide, and only a slide.
+      if (challenge?.type !== "slide") {
+        await wait(250);
+        continue;
+      }
+      if (challenge.bg && challenge.slice) {
         const button = page.locator(".geetest_btn").first();
         const box = await button.boundingBox({ timeout: 3_000 }).catch(() => null);
         if (!box) {
@@ -263,20 +268,16 @@ async function earlyChallenge(requests: () => Promise<readonly TabRequest[]>): P
 }
 
 /**
- * Plays a plan's rows on a page: the pointer along each row, the button down where the plan first
- * holds it and up on the last row, and the waits the plan chose.
+ * Plays a plan's rows on a page: the pointer along each row and the waits the plan chose. The
+ * caller presses the button before the plan and lifts it here, once, at its last row.
  */
 async function play(page: Page, rows: readonly (readonly [number, number, number, number])[]): Promise<void> {
-  let down = true;
-  for (const [x, y, wait, buttons] of rows) {
-    await page.mouse.move(x, y);
-    if (wait > 0) await new Promise<void>((resolve) => setTimeout(resolve, wait));
-    if (buttons === 0 && down) {
-      await page.mouse.up();
-      down = false;
-    }
+  for (const row of rows) {
+    await page.mouse.move(row[0], row[1]);
+    if (row[2] > 0) await new Promise<void>((resolve) => setTimeout(resolve, row[2]));
   }
-  if (down) await page.mouse.up();
+  // The plan's last row carries no button: the pointer is lifted there, and once.
+  await page.mouse.up();
 }
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));

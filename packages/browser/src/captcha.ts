@@ -7,10 +7,12 @@ import {
   captchaLocalModes,
 } from "./captcha-local.js";
 import { placeable } from "./captcha-core/token.js";
+import { solveDatadome } from "./datadome.js";
 import { solveGeetest } from "./geetest.js";
 import { classifyChallenge } from "./detectors.js";
 import { siteKey } from "./health.js";
 import type { HumanInput } from "./human-input.js";
+import { readPerimeterxButton, solvePerimeterx } from "./perimeterx.js";
 import { type CaptchaSettings, allowedEndpoint, captchaTimeoutMs } from "./opt-in-settings.js";
 import { recaptchaTokenParts, turnstileTokenParts } from "./native-core.js";
 import { readLoggedSites, readSolves, recordSolve } from "./reputation.js";
@@ -70,6 +72,10 @@ export const WIDGETS = {
     fields: ["h-captcha-response", "g-recaptcha-response"],
     label: "Imperva hCaptcha",
   },
+  // No task service answers these through this browser: their slide and hold are played here, or
+  // the person answers them. They are listed so the widget finder can name them.
+  datadome: { task: "", fields: [], label: "DataDome (slider)" },
+  perimeterx: { task: "", fields: [], label: "PerimeterX (press and hold)" },
 } as const;
 
 type WidgetKind = keyof typeof WIDGETS;
@@ -332,6 +338,14 @@ async function findWidgets(page: Page): Promise<CaptchaWidget[]> {
       if (!found.some((f) => f.kind === "geetest") && document.querySelector(".geetest_btn_click, .geetest_holder")) {
         found.push({ kind: "geetest", siteKey: "geetest" });
       }
+      // The DataDome slide and the PerimeterX hold carry no key either: the challenge's own frame
+      // and the widget's element name them.
+      if (document.querySelector("iframe[src*='captcha-delivery.com/captcha/']")) {
+        found.push({ kind: "datadome", siteKey: "datadome" });
+      }
+      if (document.getElementById("px-captcha")) {
+        found.push({ kind: "perimeterx", siteKey: "perimeterx" });
+      }
       return found.filter((f) => f.siteKey);
     })
     .then((list) => list as CaptchaWidget[])
@@ -364,6 +378,45 @@ const CHECKBOXES: Partial<
   friendlycaptcha: { box: ".frc-captcha .frc-button", waitMs: 30_000, local: "friendlycaptcha" },
 };
 const LOCAL_CLICK = "local-click";
+
+/** Writes the line of an action the browser is about to take itself; a refusal when it cannot. */
+function logLocalLine(
+  identity: { id: string; env: NodeJS.ProcessEnv },
+  host: string,
+  widget: string,
+  action: string,
+): true | string {
+  // The log keeps the widget and the provider; the action (drag, hold) is named in the result.
+  void action;
+  try {
+    recordSolve(identity.id, identity.env, { site: host, widget, provider: LOCAL_CLICK, ok: false });
+    return true;
+  } catch (error) {
+    return `no local answer: the reputation log, which records it before it happens, cannot be written (${(error as Error).message})`;
+  }
+}
+
+/** The result of an action the browser took itself, with the line it already wrote. */
+function localOutcome(
+  id: string,
+  label: string,
+  action: string,
+  state: "passed" | "failed" | "unchanged" | "asked-again",
+): ToolResult {
+  const text = [
+    "### Captcha",
+    `Widget: ${label}`,
+    state === "passed"
+      ? `The page's own check went away after the ${action}, played with this browser's pointer (consent). Logged in the reputation log of "${id}".`
+      : state === "failed"
+        ? `The ${action} did not pass: the widget is still there. Try again, or hand it to the person with browser_request_human.`
+        : state === "unchanged"
+          ? `The ${action} did not start: the widget's parts were not on the page when it was read. Hand it to the person with browser_request_human.`
+          : `The ${action} ended without the page's check going away. Hand it to the person with browser_request_human.`,
+    ...(state === "passed" ? ["Next: continue with the step the person asked for."] : []),
+  ].join("\n");
+  return { content: [{ type: "text", text }], ...(state === "passed" ? {} : { isError: true }) };
+}
 const CLICKS_PER_SITE = 2;
 const CLICK_WINDOW_MS = 30 * 60_000;
 const CLICK_WAIT_MS = 15_000;
@@ -636,10 +689,10 @@ function solveSchema(): ToolSchema {
     name: "browser_solve_captcha",
     title: "Solve the captcha on the page",
     description: [
-      "Solve the captcha widget on the current tab (reCAPTCHA v2, hCaptcha, Turnstile or Friendly Captcha) through the solver service the person configured for this browser identity, and put the token into the page.",
+      "Solve the captcha widget on the current tab (reCAPTCHA v2, hCaptcha, Turnstile, Friendly Captcha, GeeTest v4, the DataDome slider or the PerimeterX hold) through the solver service the person configured for this browser identity, and put the token into the page.",
       "Call it only when a captcha stands between you and a step the person asked for on an account they are authorized to use; then submit the form yourself, before the token expires (about two minutes).",
       "It does not answer full-page browser checks, verify-it's-you prompts or block pages: hand those to the person.",
-      "When the person gave this identity their consent, it first clicks a Turnstile or hCaptcha checkbox, or Friendly Captcha's start button, with the browser's own input, once per widget and page load, and asks no solver.",
+      "When the person gave this identity their consent and turned the widget on for it, it first answers the check with the browser's own input: a Turnstile or hCaptcha checkbox, Friendly Captcha's start button, a GeeTest or DataDome slide, or a PerimeterX press and hold, once per widget and page load, and asks no solver.",
       "The solver sees the page URL and the widget. Every use is logged in the identity's reputation log.",
     ].join(" "),
     inputSchema: z.object({}),
@@ -683,13 +736,36 @@ export function solveCaptchaTool(): TurnoTool {
       const widget = widgets[0];
       if (!widget)
         return fail(
-          "no captcha widget this tool can answer is on the current page (reCAPTCHA v2, hCaptcha, Turnstile, Friendly Captcha). A full-page browser check, a verify-it's-you prompt or a block page is for the person to handle in the window.",
+          "no captcha widget this tool can answer is on the current page (reCAPTCHA v2, hCaptcha, Turnstile, Friendly Captcha, GeeTest v4, the DataDome slider, the PerimeterX hold). A full-page browser check, a verify-it's-you prompt or a block page is for the person to handle in the window.",
         );
       // Under consent the browser's own click goes first: it sends nothing to anyone.
       const settingsNow = readIdentitySettings(identity.id, identity.env);
       const consent = settingsNow?.consent === "full";
       // A GeeTest widget has no checkbox: its slide is answered by a drag, when the person turned
-      // that switch on, and the solver takes the other types.
+      // that switch on, and the solver takes the other types. The DataDome slide is dragged across
+      // its frame and the PerimeterX check is a press and a hold on its button, both with the
+      // browser's own pointer, which sends nothing to anyone.
+      const modes = captchaLocalModes(settingsNow?.captchaLocal);
+      if (
+        widget.kind === "datadome" &&
+        click &&
+        captchaLocalAllowed(modes, "datadome", consent, source.kind !== "none")
+      ) {
+        const logged = logLocalLine(identity, url.host, "datadome", "drag");
+        if (typeof logged === "string") return fail(logged);
+        const outcome = await solveDatadome({ page, input: click });
+        return localOutcome(identity.id, "DataDome (slider)", "drag", outcome.state);
+      }
+      if (
+        widget.kind === "perimeterx" &&
+        click &&
+        captchaLocalAllowed(modes, "perimeterx", consent, source.kind !== "none")
+      ) {
+        const logged = logLocalLine(identity, url.host, "perimeterx", "hold");
+        if (typeof logged === "string") return fail(logged);
+        const outcome = await solvePerimeterx({ page, input: click, button: await readPerimeterxButton(page) });
+        return localOutcome(identity.id, "PerimeterX (press and hold)", "hold", outcome.state);
+      }
       if (widget.kind === "geetest" && click) {
         const run = await solveGeetest({
           page,
