@@ -491,7 +491,8 @@ For turno-core, when the "chore(release): version packages" pull request first b
      checked and "Allow npm dist-tag" off.
    - Publishing access: "Require two-factor authentication and disallow tokens".
    - The trusted publisher link starts as "Pending validation" and must be used by a real publish
-     within seven days, or it lapses and has to be created again: a new package needs its first
+     before the date npm shows on that package's Trusted Publisher settings (about two days when
+     this was written), or it lapses and has to be created again: a new package needs its first
      release in that window.
 3. Check that it worked: `npm view turno-core@0.1.0 version`.
 4. Merge the pull request. The build job skips turno-core (already on npm) and the publish job
