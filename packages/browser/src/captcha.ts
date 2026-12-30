@@ -809,8 +809,10 @@ export function solveCaptchaTool(): TurnoTool {
           ...(consent ? [] : ["consent is not full"]),
           ...(click ? [] : ["this session has no pointer to play it with"]),
         ].join(", ");
+        // The call fails here, after the checkbox click has had its turn: a widget with its
+        // switch off is not clicked, so its line is not in the log and the refusal says so.
         return fail(
-          `a ${localOnly} check is on the page and this browser does not answer it now (${why}). A solver cannot play it either, so it is for the person to handle.`,
+          `a ${localOnly} check is on the page and this browser does not answer it now (${why}). A solver cannot play it either, so it is for the person to handle. Nothing was logged for it.`,
         );
       }
       const geetest = pointerFor("geetest");
