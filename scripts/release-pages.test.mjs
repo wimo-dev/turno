@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import {
   mdxText,
@@ -77,6 +80,43 @@ test("a page's with leaves out the platform packages, from their real package.js
     "turno-core@0.8.2",
     "turno-fonts@0.1.5",
   ]);
+});
+
+test("the script drafts a release of turno-browser with its platform packages, with no with", () => {
+  // A repository with the packages as they are, one commit, then a version change as changeset
+  // version makes it: the script runs as pnpm version-packages runs it.
+  const dir = mkdtempSync(join(tmpdir(), "release-pages-"));
+  try {
+    const git = (...args) =>
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", ...args], {
+        cwd: dir,
+        stdio: "pipe",
+      });
+    for (const file of ["release-pages.mjs", "release-plan.mjs", "native-dist.mjs"])
+      cpSync(new URL(file, import.meta.url), join(dir, "scripts", file));
+    const write = (pkg, version, changelog) => {
+      const at = join(dir, "packages", pkg.dir);
+      mkdirSync(at, { recursive: true });
+      writeFileSync(join(at, "package.json"), `${JSON.stringify({ ...pkg.json, version }, null, 2)}\n`);
+      writeFileSync(join(at, "CHANGELOG.md"), changelog);
+    };
+    const packages = readdirSync(new URL("packages/", root))
+      .filter((d) => existsSync(new URL(`packages/${d}/package.json`, root)))
+      .map((d) => ({ dir: d, json: JSON.parse(readFileSync(new URL(`packages/${d}/package.json`, root), "utf8")) }));
+    for (const pkg of packages) write(pkg, "0.1.0", `# ${pkg.json.name}\n`);
+    git("init", "-q");
+    git("add", "-A");
+    git("commit", "-q", "-m", "packages");
+    const section = `# turno-browser\n\n## 0.2.0\n\n### Minor Changes\n\n- aaaaaaa: A change.\n`;
+    for (const pkg of packages)
+      if (pkg.json.name === "turno-browser" || isPlatformPackage(pkg.json)) write(pkg, "0.2.0", section);
+    execFileSync("node", ["scripts/release-pages.mjs"], { cwd: dir, stdio: "pipe" });
+    const page = readFileSync(join(dir, "apps/docs/content/releases/browser/0-2-0.mdx"), "utf8");
+    assert.match(page, /^---\ntitle: turno-browser 0\.2\.0\n/);
+    assert.doesNotMatch(page, /\nwith:/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("every public package that is not a platform package is one the sites' release pages know", () => {

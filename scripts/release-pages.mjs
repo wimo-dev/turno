@@ -219,9 +219,6 @@ export function renderPage({
   return `${front}\n\n${body.join("\n\n")}\n`;
 }
 
-const isMain = process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) main();
-
 /**
  * Whether a package.json is a platform package: a binary for one CPU, which the published
  * turno-browser lists among its optionalDependencies (scripts/native-dist.mjs adds them when it
@@ -298,3 +295,7 @@ function main() {
     console.log(`draft ${p.app}/content/releases/${p.product}/${releaseSlug(version)}.mdx`);
   }
 }
+
+// Last, so every declaration above has its value when main() runs.
+const isMain = process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) main();
