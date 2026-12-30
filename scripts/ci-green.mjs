@@ -65,11 +65,14 @@ const POLL_MS = 120_000;
 export function needsProblems(needs, event) {
   const jobs = Object.entries(needs);
   if (!jobs.length) return ["no job results to check"];
-  const helperOutOfScope =
-    event === "pull_request" && needs.build?.result === "success" && needs.build.outputs?.turno_input === "false";
+  // A pull request skips the helper and the native core when it changes nothing of theirs; the build
+  // job's scope output is the proof. Every other event runs them both.
+  const outOfScope = (output) =>
+    event === "pull_request" && needs.build?.result === "success" && needs.build.outputs?.[output] === "false";
+  const scoped = { "turno-input": "turno_input", native: "native" };
   return jobs
     .filter(
-      ([id, { result }]) => result !== "success" && !(id === "turno-input" && result === "skipped" && helperOutOfScope),
+      ([id, { result }]) => result !== "success" && !(result === "skipped" && scoped[id] && outOfScope(scoped[id])),
     )
     .map(([id, need]) => `${id}: ${need.result}`);
 }

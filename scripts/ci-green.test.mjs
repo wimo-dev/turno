@@ -83,6 +83,30 @@ test("the ci passed job accepts only a helper skipped by the pull request scope"
   assert.deepEqual(needsProblems({}, "push"), ["no job results to check"]);
 });
 
+test("the ci passed job accepts the native core skipped by the pull request scope, and only then", () => {
+  const needs = {
+    build: { result: "success", outputs: { turno_input: "true", native: "false" } },
+    browser: { result: "success" },
+    "turno-input": { result: "success" },
+    native: { result: "skipped" },
+  };
+  assert.deepEqual(needsProblems(needs, "pull_request"), []);
+  const inScope = { ...needs, build: { ...needs.build, outputs: { turno_input: "true", native: "true" } } };
+  assert.deepEqual(needsProblems(inScope, "pull_request"), ["native: skipped"]);
+  for (const event of ["push", "merge_group"]) assert.deepEqual(needsProblems(needs, event), ["native: skipped"]);
+  // Each job needs its own scope output: the helper's does not excuse the native core.
+  const helperOnly = { ...needs, build: { ...needs.build, outputs: { turno_input: "false", native: "true" } } };
+  assert.deepEqual(needsProblems(helperOnly, "pull_request"), ["native: skipped"]);
+  // A pull request that touches neither skips both.
+  const neither = {
+    ...needs,
+    build: { ...needs.build, outputs: { turno_input: "false", native: "false" } },
+    "turno-input": { result: "skipped" },
+  };
+  assert.deepEqual(needsProblems(neither, "pull_request"), []);
+  assert.deepEqual(needsProblems({ ...needs, native: { result: "failure" } }, "pull_request"), ["native: failure"]);
+});
+
 test("release: passes once the build job succeeded, across pages, whatever the rest of the run does", () => {
   const api = fakeApi(
     () => [run({ run_attempt: 3, status: "in_progress", conclusion: null })],
