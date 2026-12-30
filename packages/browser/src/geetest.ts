@@ -324,7 +324,6 @@ export async function pieceOffset(page: Page): Promise<number> {
   );
 }
 
-
 /** Reads the newest lot the tab holds, when the page asked for one the reading does not have. */
 async function refreshChallenge(
   requests: GeetestOptions["requests"],
