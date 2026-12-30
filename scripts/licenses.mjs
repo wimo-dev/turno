@@ -4,6 +4,7 @@
 //                                       or if THIRD_PARTY_NOTICES.md is out of date
 //   node scripts/licenses.mjs --write   regenerate THIRD_PARTY_NOTICES.md
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { allowed } from "./allowed-licenses.mjs";
@@ -57,6 +58,55 @@ if (!deps.length)
 
 const denied = deps.filter((d) => !allowed(d.license));
 
+/**
+ * The crates of the captcha core and their licenses, read from `cargo metadata` (what the optional
+ * addon links, with the license each crate declares). Without cargo, or when the moved lockfile
+ * changed, the table already written is kept.
+ */
+function coreCrates() {
+  const manifest = join(root, "native", "Cargo.toml");
+  if (!existsSync(manifest)) return [];
+  try {
+    const meta = JSON.parse(
+      execFileSync("cargo", ["metadata", "--manifest-path", manifest, "--format-version", "1", "--locked"], {
+        encoding: "utf8",
+        maxBuffer: 64 << 20,
+        stdio: ["ignore", "pipe", "ignore"],
+      }),
+    );
+    return meta.packages
+      .map((p) => ({
+        name: p.name,
+        version: p.version,
+        // Cargo writes a choice as `A OR B`; an `/` means the same in some crates.
+        license: p.license ? p.license.replaceAll("/", " OR ") : "NOASSERTION",
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
+  } catch {
+    return [];
+  }
+}
+
+// The crate texts are written by `crate-licenses.mjs --addon`, which runs where cargo does, so the
+// pnpm check sees the table here only when someone recorded it with `--native`.
+/** The crate rows a file already holds: the block that follows the crate table's header. */
+const crateRows = (text) => {
+  const at = text.indexOf("| Crate | Version | License |");
+  if (at < 0) return [];
+  const rows = [];
+  for (const line of text.slice(at).split("\n").slice(2)) {
+    // The table ends at the first line that is not one of its rows.
+    if (!line.startsWith("| ")) break;
+    rows.push(line);
+  }
+  return rows;
+};
+const recorded = () => (existsSync(FILE) ? crateRows(readFileSync(FILE, "utf8")) : []);
+const read = process.argv.includes("--native") ? coreCrates() : [];
+const nativeCrates = (read.length > 0 ? read : []).length
+  ? read.map((c) => `| ${c.name} | ${c.version} | ${c.license ?? "NOASSERTION"} |`)
+  : recorded();
+
 const lines = [
   "# Third-party notices",
   "",
@@ -76,11 +126,22 @@ const lines = [
   "(https://github.com/Element-Type/HostGrotesk), under the SIL Open Font License 1.1 (`OFL.txt`",
   "beside the fonts).",
   "",
-  "The static turno-input helper shares the npm packages `turno-browser-native-linux-x64` and",
-  "`turno-browser-native-linux-arm64`, each with its own `THIRD_PARTY_LICENSES.txt`: the license",
-  "texts of the Rust standard library and of every crate linked into the binary, written by",
-  "`node scripts/crate-licenses.mjs` when the release is built.",
+  "The static turno-input helper and the optional turno-native.node redactor share the npm packages",
+  "`turno-browser-native-linux-x64` and `turno-browser-native-linux-arm64`, each with its own",
+  "`THIRD_PARTY_LICENSES.txt`: the license texts of the Rust standard library and of every crate",
+  "linked into the binaries, written by `node scripts/crate-licenses.mjs` at release time.",
   "",
+  ...(nativeCrates.length
+    ? [
+        "The crates linked into the native helpers, and the texts that had to be kept. Refresh this",
+        "list with `node scripts/licenses.mjs --native --write`.",
+        "",
+        "| Crate | Version | License |",
+        "|---|---|---|",
+        ...nativeCrates,
+        "",
+      ]
+    : []),
   "## Logos and marks of other products",
   "",
   "The turno browser site and the diagrams of its browser docs show the logos and marks of the",

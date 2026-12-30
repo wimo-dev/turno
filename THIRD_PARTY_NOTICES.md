@@ -19,44 +19,104 @@ beside the fonts).
 The static turno-input helper and the optional turno-native.node redactor share the npm packages
 `turno-browser-native-linux-x64` and `turno-browser-native-linux-arm64`, each with its own
 `THIRD_PARTY_LICENSES.txt`: the license texts of the Rust standard library and of every crate
-linked into the binaries, written by `node scripts/crate-licenses.mjs --addon` at release time.
+linked into the binaries, written by `node scripts/crate-licenses.mjs` at release time.
 
-## Crates linked into the Linux packages
-
-Refresh this list with `node scripts/licenses.mjs --native --write`.
+The crates linked into the native helpers, and the texts that had to be kept. Refresh this
+list with `node scripts/licenses.mjs --native --write`.
 
 | Crate | Version | License |
 |---|---|---|
-| bitflags | 2.13.2 | MIT OR Apache-2.0 |
+| adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 |
+| adler32furious | 0.1.2 | MIT OR Apache-2.0 |
+| aho-corasick | 1.1.4 | Unlicense OR MIT |
+| anes | 0.1.6 | MIT OR Apache-2.0 |
+| anstyle | 1.0.15 | MIT OR Apache-2.0 |
+| autocfg | 1.5.2 | Apache-2.0 OR MIT |
 | bitflags | 2.13.3 | MIT OR Apache-2.0 |
+| bytemuck | 1.25.2 | Zlib OR Apache-2.0 OR MIT |
+| byteorder-lite | 0.1.0 | Unlicense OR MIT |
+| cast | 0.3.0 | MIT OR Apache-2.0 |
+| cfg-if | 1.0.5 | MIT OR Apache-2.0 |
+| ciborium | 0.2.2 | Apache-2.0 |
+| ciborium-io | 0.2.2 | Apache-2.0 |
+| ciborium-ll | 0.2.2 | Apache-2.0 |
+| clap | 4.6.10 | MIT OR Apache-2.0 |
+| clap_builder | 4.6.10 | MIT OR Apache-2.0 |
+| clap_lex | 1.1.2 | MIT OR Apache-2.0 |
+| convert_case | 0.9.0 | MIT |
+| crc32fast | 1.5.6 | MIT OR Apache-2.0 |
+| criterion | 0.7.0 | Apache-2.0 OR MIT |
+| criterion-plot | 0.6.0 | MIT OR Apache-2.0 |
+| crunchy | 0.2.4 | MIT |
 | ctor | 0.6.3 | Apache-2.0 OR MIT |
+| ctor-proc-macro | 0.0.7 | Apache-2.0 OR MIT |
 | dtor | 0.1.1 | Apache-2.0 OR MIT |
+| dtor-proc-macro | 0.0.6 | Apache-2.0 OR MIT |
+| either | 1.19.0 | MIT OR Apache-2.0 |
+| fdeflate | 0.3.7 | MIT OR Apache-2.0 |
+| flate2 | 1.2.0 | MIT OR Apache-2.0 |
 | futures | 0.3.34 | MIT OR Apache-2.0 |
 | futures-channel | 0.3.34 | MIT OR Apache-2.0 |
 | futures-core | 0.3.34 | MIT OR Apache-2.0 |
 | futures-executor | 0.3.34 | MIT OR Apache-2.0 |
 | futures-io | 0.3.34 | MIT OR Apache-2.0 |
+| futures-macro | 0.3.34 | MIT OR Apache-2.0 |
 | futures-sink | 0.3.34 | MIT OR Apache-2.0 |
 | futures-task | 0.3.34 | MIT OR Apache-2.0 |
 | futures-util | 0.3.34 | MIT OR Apache-2.0 |
-| gethostname | 1.1.0 | Apache-2.0 |
+| half | 2.7.1 | MIT OR Apache-2.0 |
+| image | 0.25.9 | MIT OR Apache-2.0 |
+| image-webp | 0.2.5 | MIT OR Apache-2.0 |
+| itertools | 0.13.0 | MIT OR Apache-2.0 |
 | itoa | 1.0.19 | MIT OR Apache-2.0 |
-| libc | 0.2.191 | MIT OR Apache-2.0 |
-| linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
+| libm | 0.2.15 | MIT |
 | memchr | 2.8.4 | Unlicense OR MIT |
+| miniz_oxide | 0.8.9 | MIT OR Zlib OR Apache-2.0 |
+| miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 |
+| moxcms | 0.7.11 | BSD-3-Clause OR Apache-2.0 |
 | napi | 3.6.0 | MIT |
+| napi-build | 2.8.0 | MIT |
+| napi-derive | 3.3.3 | MIT |
+| napi-derive-backend | 3.0.2 | MIT |
 | napi-sys | 3.2.0 | MIT |
 | nohash-hasher | 0.2.0 | Apache-2.0 OR MIT |
+| num-traits | 0.2.19 | MIT OR Apache-2.0 |
+| oorandom | 11.1.5 | MIT |
 | pin-project-lite | 0.2.19 | Apache-2.0 OR MIT |
+| png | 0.18.1 | MIT OR Apache-2.0 |
+| proc-macro2 | 1.0.113 | MIT OR Apache-2.0 |
+| pxfm | 0.1.30 | BSD-3-Clause OR Apache-2.0 |
+| quick-error | 2.0.1 | MIT OR Apache-2.0 |
+| quote | 1.0.47 | MIT OR Apache-2.0 |
+| regex | 1.13.2 | MIT OR Apache-2.0 |
+| regex-automata | 0.4.19 | MIT OR Apache-2.0 |
+| regex-syntax | 0.8.12 | MIT OR Apache-2.0 |
 | rustc-hash | 2.1.5 | Apache-2.0 OR MIT |
-| rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
+| same-file | 1.0.6 | Unlicense OR MIT |
 | serde | 1.0.230 | MIT OR Apache-2.0 |
 | serde_core | 1.0.230 | MIT OR Apache-2.0 |
+| serde_derive | 1.0.230 | MIT OR Apache-2.0 |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 |
+| simd-adler32 | 0.3.10 | MIT |
+| sirocco | 0.4.3 | MIT OR Apache-2.0 |
 | slab | 0.4.12 | MIT |
-| x11rb | 0.14.0 | MIT OR Apache-2.0 |
-| x11rb-protocol | 0.14.0 | MIT OR Apache-2.0 |
+| syn | 2.0.119 | MIT OR Apache-2.0 |
+| syn | 3.0.12 | MIT OR Apache-2.0 |
+| tinytemplate | 1.2.1 | Apache-2.0 OR MIT |
+| turno-captcha-core | 0.1.0 | Apache-2.0 |
+| turno-native | 0.1.0 | Apache-2.0 |
+| unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
+| unicode-segmentation | 1.14.0 | MIT OR Apache-2.0 |
+| walkdir | 2.5.1 | Unlicense OR MIT |
+| winapi-util | 0.1.11 | Unlicense OR MIT |
+| windows-link | 0.2.1 | MIT OR Apache-2.0 |
+| windows-sys | 0.61.2 | MIT OR Apache-2.0 |
+| zerocopy | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |
+| zerocopy-derive | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |
+| zlib-rs | 0.6.10 | Zlib |
 | zmij | 1.0.23 | MIT |
+| zune-core | 0.5.6 | MIT OR Apache-2.0 OR Zlib |
+| zune-jpeg | 0.5.19 | MIT OR Apache-2.0 OR Zlib |
 
 ## Logos and marks of other products
 
