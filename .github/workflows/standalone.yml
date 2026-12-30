@@ -63,8 +63,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Named apart from the CI's `build`: a required status check takes its name from the job, and a
+  # cancelled copy of this job under the same name read as the required one failing.
   build:
-    name: build
+    name: standalone build
     runs-on: macos-15
     timeout-minutes: 30
     permissions:
