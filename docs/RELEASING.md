@@ -488,12 +488,15 @@ For turno-core, when the "chore(release): version packages" pull request first b
 2. On npmjs.com, package `turno-core`, Settings:
    - Trusted publisher: GitHub Actions, organization `wimo-dev`, repository `turno-browser`, workflow
      `release.yml`, environment `npm` (the same as the other packages), with "Allow npm publish"
-     checked and "Allow npm dist-tag" off.
+     and "Allow npm dist-tag" both checked: the publish job passes an explicit `--tag` on every
+     package (`latest`, or `next` for a prerelease), and a trusted publisher without the dist-tag
+     permission refuses that publish.
    - Publishing access: "Require two-factor authentication and disallow tokens".
-   - The trusted publisher link starts as "Pending validation" and must be used by a real publish
-     before the date npm shows on that package's Trusted Publisher settings (about two days when
-     this was written), or it lapses and has to be created again: a new package needs its first
-     release in that window.
+   - While npm validates the new link it shows "Pending validation" next to it. Read the date that
+     package's Trusted Publisher settings show (about two days from its creation when this was
+     written): the link is only usable for a publish before that date, and the pull request's
+     first release has to go out inside it. This is the path for a package npm does not have yet;
+     the native packages below create their link on a placeholder already published.
 3. Check that it worked: `npm view turno-core@0.1.0 version`.
 4. Merge the pull request. The build job skips turno-core (already on npm) and the publish job
    publishes turno-browser and turno-cli, whose shrinkwraps lock turno-core at 0.1.0.
