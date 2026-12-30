@@ -96,16 +96,22 @@ function geetestPage(base: string): string {
   <script>
   fetch("${base}/gc4/load").then((r) => r.text());
   addEventListener("mousedown", () => {
+    // A drag begins where the pointer presses, as the real button moves with it: the answer is
+    // how far the pointer travelled, not where it ended on the screen.
+    const start = 20 + 40 / 2 - 20;
+    let from = null;
     const move = (e) => {
       if (e.buttons !== 1) return;
+      from ??= e.clientX;
       const btn = document.querySelector(".geetest_btn");
-      btn.style.left = e.clientX + "px";
+      btn.style.left = 20 + (e.clientX - from) + "px";
       btn.dataset.x = String(e.clientX);
     };
     const up = (e) => {
       removeEventListener("mousemove", move);
       removeEventListener("mouseup", up);
-      fetch("${base}/gc4/drag?x=" + (e.clientX - 40));
+      const travelled = (from === null ? 0 : e.clientX - from) + start;
+      fetch("${base}/gc4/drag?x=" + travelled);
       fetch("${base}/gc4/verify").then((r) => r.text());
     };
     addEventListener("mousemove", move);

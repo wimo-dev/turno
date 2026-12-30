@@ -19,7 +19,7 @@ import { taskApiSolver } from "./captcha.js";
 import { bestX, slideDistance } from "./captcha-core/image.js";
 import type { HumanInput } from "./human-input.js";
 import { personaFor } from "./humanize.js";
-import { decodeGray, drag, outlineAnswer } from "./native-core.js";
+import { decodeGray, drag, outlineAnswer, plannerSource, plannerReason } from "./native-core.js";
 import { type CaptchaSettings, allowedEndpoint } from "./opt-in-settings.js";
 
 /** One request of the tab, as upstream's tab keeps it (`upstream.ts`, `browser_network_requests`). */
@@ -146,6 +146,12 @@ export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun>
   if (!allowed && !(await solverFor(identity, settings.captcha)))
     return { refusal: "captchaLocal.geetest is off and no solver is configured" };
   if (options.budgetExhausted) return { refusal: options.budgetExhausted };
+  // The slide's answer is the core's outline scan: without the addon there is no answer to play,
+  // and a drag with no distance is refused before it starts rather than tried and dropped.
+  if (allowed && plannerSource() !== "native")
+    return {
+      refusal: `the slide needs the native addon for its outline scan (${plannerReason() ?? "not loaded"}); build it with pnpm native:build, or hand the slide to the person`,
+    };
 
   // What the page asked for while it loaded, from the tab's own requests, before new listeners.
   const early = options.requests ? await earlyChallenge(options.requests) : undefined;
