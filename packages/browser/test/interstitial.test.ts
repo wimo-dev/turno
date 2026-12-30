@@ -56,3 +56,25 @@ describe("the clearance in a response's own headers", () => {
     expect(clearanceIn([])).toBe(false);
   });
 });
+
+describe("the check read from the page's own script", () => {
+  /** The module's reading, over a page's markup a test writes. */
+  function read(html: string) {
+    const at = html.indexOf("_cf_chl_opt");
+    const ctype =
+      at < 0 ? undefined : /"ct"\s*:\s*"(non-interactive|managed|interactive)"/.exec(html.slice(at, at + 4000))?.[1];
+    const ray =
+      /Ray ID:\s*<[^>]*>\s*([0-9a-f]{12,})/i.exec(html)?.[1] ??
+      /Ray ID:[^0-9a-f]{0,40}([0-9a-f]{12,})/i.exec(html)?.[1];
+    return { ctype, ray };
+  }
+
+  it("tells the three types apart and finds the ray id", () => {
+    for (const ctype of ["non-interactive", "managed", "interactive"]) {
+      const page = `<script>window._cf_chl_opt = {"ct":"${ctype}"};</script>`;
+      expect(read(page).ctype).toBe(ctype);
+    }
+    expect(read(`<span class="ray-id">Ray ID: 8f2a1b3c4d5e</span>`).ray).toBe("8f2a1b3c4d5e");
+    expect(read(`<title>Home</title>`)).toEqual({ ctype: undefined, ray: undefined });
+  });
+});

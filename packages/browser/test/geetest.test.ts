@@ -78,6 +78,7 @@ function fakePage() {
   const page = {
     on: () => undefined,
     off: () => undefined,
+    evaluate: async () => 0,
     url: () => "https://example.com/signup",
     mouse: {
       move: async (x: number) => drags.push({ down, x }),
@@ -166,5 +167,15 @@ describe("a GeeTest answered from the tab's own requests", () => {
   it("does not answer the beta types, which go to a solver", async () => {
     const run = await call([load("nine")]);
     expect(run.verdict).toEqual({ state: "asked-again" });
+  });
+});
+
+describe("the piece's place in the frame", () => {
+  it("reads the slice's top against the window's, and zero without them", async () => {
+    const { pieceOffset } = await import("../src/geetest.js");
+    const withBoxes = { evaluate: async () => 37 } as never;
+    expect(await pieceOffset(withBoxes)).toBe(37);
+    const without = { evaluate: async () => 0 } as never;
+    expect(await pieceOffset(without)).toBe(0);
   });
 });

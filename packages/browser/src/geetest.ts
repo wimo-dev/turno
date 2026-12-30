@@ -192,6 +192,8 @@ export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun>
         await wait(250);
         continue;
       }
+      // The piece's place in the frame, from the widget's own boxes, when the page shows them.
+      const pieceTop = await pieceOffset(page);
       if (challenge.bg && challenge.slice) {
         const button = page.locator(".geetest_btn").first();
         const box = await button.boundingBox({ timeout: 3_000 }).catch(() => null);
@@ -202,7 +204,7 @@ export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun>
           await wait(500);
           continue;
         }
-        const top = challenge.pieceTop ?? 0;
+        const top = challenge.pieceTop ?? pieceTop;
         const reached = outlineAnswer(challenge.bg, challenge.slice, top, Math.round(box.x));
         const distance = reached === undefined ? undefined : slideDistance(reached, Math.round(box.x), 1);
         const byX = distance ?? slideDistance(bestByScore(challenge, top, Math.round(box.x)), Math.round(box.x), 1);
@@ -239,6 +241,23 @@ export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun>
     if (!bg || !piece) return left;
     return bestX(bg, piece, Math.round(top), Math.max(0, left), bg.width - piece.width)?.x ?? left;
   }
+}
+
+/**
+ * Where the piece sits in the frame, in the frame's own CSS pixels: the `.geetest_slice` top minus
+ * the `.geetest_window` top, as the plan reads it. Zero when the page shows no such pair.
+ */
+export async function pieceOffset(page: Page): Promise<number> {
+  return (
+    ((await page
+      .evaluate(() => {
+        const slice = document.querySelector(".geetest_slice, .geetest_slice_bg");
+        const window_ = document.querySelector(".geetest_window");
+        if (!slice || !window_) return 0;
+        return Math.max(0, Math.round(slice.getBoundingClientRect().top - window_.getBoundingClientRect().top));
+      })
+      .catch(() => 0)) as number) ?? 0
+  );
 }
 
 /** The verdict of the last `/verify` the tab holds, from its own request list. */
