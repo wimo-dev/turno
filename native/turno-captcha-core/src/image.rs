@@ -247,7 +247,7 @@ fn col_y(i: u32, size: u32, len: u32) -> u32 {
 }
 
 /// What the band policy does with a round: answer every tile, or ask for a fresh challenge.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BandDecision {
     Answer(Vec<bool>),
     Reload,

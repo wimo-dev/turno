@@ -9,6 +9,9 @@ publish.workspace = true
 [features]
 # Exposes `Persona` to the addon; the library itself never needs napi.
 napi = ["dep:napi", "dep:napi-derive"]
+# Local tile inference on tract (pure Rust, no dylib): the reCAPTCHA grid and GeeTest's image types.
+# Off by default; the weights are never in the package and are installed by the person.
+vision = ["dep:tract-onnx"]
 
 [dependencies]
 aho-corasick = { version = "=1.1.4", default-features = false, features = ["std"] }
@@ -16,6 +19,7 @@ image = { version = "=0.25.9", default-features = false, features = ["png", "jpe
 libm = "=0.2.15"
 napi = { version = "=3.6.0", default-features = false, features = ["napi8"], optional = true }
 napi-derive = { version = "=3.3.3", default-features = false, features = ["strict"], optional = true }
+tract-onnx = { version = "=0.23.12", default-features = true, optional = true }
 
 [dev-dependencies]
 criterion = { version = "=0.7.0", default-features = false }
