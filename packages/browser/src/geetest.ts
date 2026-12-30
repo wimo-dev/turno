@@ -36,7 +36,7 @@ export const MAX_MISSES = 3;
 /** How long the loop waits before reading the fresh lot a refused drag brings. */
 const RETRY_WAIT_MS = 500;
 /** How long a whole answer may take when the caller sets no box: the time its misses would take. */
-export const MISSES_END_MS = MAX_MISSES * (RETRY_WAIT_MS + 8_000);
+const MISSES_END_MS = MAX_MISSES * (RETRY_WAIT_MS + 8_000);
 
 /** What a `/load` body told the page: the challenge it is, and the images it draws. */
 export interface GeetestChallenge {
