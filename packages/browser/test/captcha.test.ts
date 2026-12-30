@@ -310,3 +310,62 @@ describe("a widget whose own answer is off", () => {
     );
   });
 });
+
+describe("a page with two widgets", () => {
+  it("answers the local widget, not the generic checkbox before it", async () => {
+    // A Turnstile declared first, then the slideless widget this browser answers itself.
+    const calls: string[] = [];
+    const tool = solveCaptchaTool();
+    const page = {
+      url: () => "https://shop.example.com/cart",
+      evaluate: async (script: unknown) => {
+        const source = String(script);
+        if (source.includes("data-sitekey"))
+          return [
+            { kind: "turnstile", siteKey: "0x4AAAAAAAtest" },
+            { kind: "perimeterx", siteKey: "perimeterx" },
+          ];
+        if (source.includes("getBoundingClientRect")) return { x: 10, y: 10, width: 20, height: 20 };
+        if (source.includes("value")) return "none";
+        return undefined;
+      },
+      content: async () =>
+        `<title>Cart</title><div class="cf-turnstile" data-sitekey="0x4AAAAAAAtest"></div><div id="px-captcha"></div>`,
+      on: () => undefined,
+      off: () => undefined,
+      frames: () => [],
+      locator: () => ({ first: () => ({ boundingBox: async () => null, click: async () => undefined }) }),
+    };
+    addIdentity("shop", sb.env);
+    writeIdentitySettings(
+      "shop",
+      {
+        consent: "full",
+        captchaLocal: { perimeterx: "off" },
+        captcha: { provider: "task-api", endpoint: "https://s.example.com", key: "keychain:s" },
+      },
+      sb.env,
+    );
+    const res = await tool.handle(
+      {
+        config: {} as McpConfig,
+        clientInfo: { cwd: "/", clientName: "t" },
+        stock: { currentPage: () => page, tabRequests: async () => [] } as unknown as StockAccess,
+        vault: { identity: { id: "shop", env: sb.env }, redactor: new Redactor(), guard: new VaultGuard() },
+        providers: {
+          solver: {
+            label: "f",
+            provider: "f",
+            solve: async (r: { widget: { kind: string } }) => {
+              calls.push(r.widget.kind);
+              return { token: "t" };
+            },
+          },
+        },
+      } as never,
+      {},
+    );
+    expect(calls).toEqual([]);
+    expect((res.content[0] as { text: string }).text).toMatch(/a perimeterx check is on the page/);
+  });
+});
