@@ -8,6 +8,7 @@ import { CreateMessageRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { flowsDir, readFlow } from "../src/flows.js";
 import { addIdentity } from "../src/identities.js";
+import { plannerSource } from "../src/native-core.js";
 import { readSolves, reputationPath } from "../src/reputation.js";
 import { writeIdentitySettings } from "../src/settings.js";
 import { pngBytes } from "./helpers/captcha-fixture.js";
@@ -574,21 +575,28 @@ describe.skipIf(reason !== undefined)(
       expect(posted.text).toContain("[\n  true\n]");
     }, 90_000);
 
-    it("under consent drags a GeeTest slide to the piece's place, and the page's own check accepts it", async () => {
-      const site = await web(() => "");
-      onTestFinished(() => site.close());
-      addIdentity("slide", sb.env);
-      writeIdentitySettings("slide", { consent: "full", captchaLocal: { geetest: "on" } }, sb.env);
-      const client = await start("slide");
-      await call(client, "browser_navigate", { url: `${site.url}/geetest` });
-      const solved = await call(client, "browser_solve_captcha");
-      expect(solved.error, solved.text).toBe(false);
-      expect(solved.text).toContain("Widget: GeeTest v4 (slide)");
-      expect(solved.text).toContain("The slide passed");
-      // The emulator's answer is x 120: the drag stopped within its tolerance.
-      expect(site.geetest.guess).toBeDefined();
-      expect(Math.abs((site.geetest.guess ?? 0) - site.geetest.answer)).toBeLessThanOrEqual(8);
-    }, 90_000);
+    // The slide's answer is the native core's outline scan. The browser job does not build the
+    // addon, so the case runs where `pnpm native:build` ran; elsewhere the solver refuses, on
+    // purpose, and the unit suite pins that refusal.
+    it.runIf(plannerSource() === "native")(
+      "under consent drags a GeeTest slide to the piece's place, and the page's own check accepts it",
+      async () => {
+        const site = await web(() => "");
+        onTestFinished(() => site.close());
+        addIdentity("slide", sb.env);
+        writeIdentitySettings("slide", { consent: "full", captchaLocal: { geetest: "on" } }, sb.env);
+        const client = await start("slide");
+        await call(client, "browser_navigate", { url: `${site.url}/geetest` });
+        const solved = await call(client, "browser_solve_captcha");
+        expect(solved.error, solved.text).toBe(false);
+        expect(solved.text).toContain("Widget: GeeTest v4 (slide)");
+        expect(solved.text).toContain("The slide passed");
+        // The emulator's answer is x 120: the drag stopped within its tolerance.
+        expect(site.geetest.guess).toBeDefined();
+        expect(Math.abs((site.geetest.guess ?? 0) - site.geetest.answer)).toBeLessThanOrEqual(8);
+      },
+      90_000,
+    );
 
     it("under consent clicks a checkbox itself, once per load and twice per site in 30 minutes, never on a block page", async () => {
       const site = await web(() => "");
