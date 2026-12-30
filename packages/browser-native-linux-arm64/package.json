@@ -7,11 +7,11 @@
   "homepage": "https://turno.wimo.dev",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/wimo-dev/turno.git",
+    "url": "git+https://github.com/wimo-dev/turno-browser.git",
     "directory": "packages/browser-native-linux-arm64"
   },
   "bugs": {
-    "url": "https://github.com/wimo-dev/turno/issues"
+    "url": "https://github.com/wimo-dev/turno-browser/issues"
   },
   "os": [
     "linux"
