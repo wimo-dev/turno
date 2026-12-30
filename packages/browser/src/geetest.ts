@@ -121,6 +121,8 @@ export interface GeetestOptions {
   settings: GeetestSettings;
   /** A budget already spent for this site, if the caller counted one. */
   budgetExhausted?: string;
+  /** How long the whole answer may take across lots (two minutes); each round gets `timeoutMs`. */
+  maxTotalMs?: number;
   /** How long a verdict may take. */
   timeoutMs?: number;
 }
@@ -142,7 +144,10 @@ export function isGeetestTraffic(url: string): boolean {
 export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun> {
   const { page, identity, settings, input } = options;
   const allowed = settings.consent === "full" && settings.captchaLocal?.geetest === "on";
+  // The size of the round's box, in the plan's terms: it grows with each new lot, up to two minutes.
   const timeoutMs = options.timeoutMs ?? 30_000;
+  const overallMs = options.maxTotalMs ?? 120_000;
+  const overallStart = Date.now();
   if (!allowed && !(await solverFor(identity, settings.captcha)))
     return { refusal: "captchaLocal.geetest is off and no solver is configured" };
   if (options.budgetExhausted) return { refusal: options.budgetExhausted };
@@ -185,22 +190,26 @@ export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun>
 
   /** The slide, when its switch is on, its images arrived and the page shows a button. */
   async function answerSlide(): Promise<GeetestVerdict> {
+    // The newest lot the page asked for, which a refused drag replaces: read again before a retry.
+    const challengeReading: { value?: GeetestChallenge } = {};
     if (!allowed) return { state: "asked-again" };
-    const started = Date.now();
-    while (Date.now() - started < timeoutMs) {
+    let misses = 0;
+    let puzzles = 0;
+    let verdictWaited = false;
+    while (Date.now() - overallStart < overallMs && puzzles < MAX_PUZZLES && misses < MAX_MISSES) {
       // The verdict is read from the tab's own list: this page emits no network event here.
       const verdict = await lateVerdict(options.requests);
-      if (verdict) return verdict;
-      if (seen.verdict) return seen.verdict;
-      const challenge = seen.challenge ?? early;
-      // A kind is read from any answer: a drag is for a slide, and only a slide.
-      if (challenge?.type !== "slide") {
-        await wait(250);
+      // A refusal is answered with a fresh lot the page asks for next: the newest one, not a retry.
+      if (verdict?.state === "failed") {
+        await wait(RETRY_WAIT_MS);
+        await refreshChallenge(options.requests, challengeReading);
         continue;
       }
-      // The piece's place in the frame, from the widget's own boxes, when the page shows them.
-      const pieceTop = await pieceOffset(page);
-      if (challenge.bg && challenge.slice) {
+      if (verdict) return verdict;
+      if (seen.verdict) return seen.verdict;
+      // A kind is read from any answer: a drag is for a slide, and only a slide.
+      const challenge = challengeReading.value ?? seen.challenge ?? early;
+      if (challenge?.type === "slide" && challenge.bg && challenge.slice) {
         const button = page.locator(".geetest_btn").first();
         const box = await button.boundingBox({ timeout: 3_000 }).catch(() => null);
         if (!box) {
@@ -210,11 +219,18 @@ export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun>
           await wait(500);
           continue;
         }
-        const top = challenge.pieceTop ?? pieceTop;
+        // The piece's place in the frame, from the widget's own boxes, when the page shows them.
+        const top = challenge.pieceTop ?? (await pieceOffset(page));
         const reached = outlineAnswer(challenge.bg, challenge.slice, top, Math.round(box.x));
         const distance = reached === undefined ? undefined : slideDistance(reached, Math.round(box.x), 1);
         const byX = distance ?? slideDistance(bestByScore(challenge, top, Math.round(box.x)), Math.round(box.x), 1);
-        if (byX === undefined) return { state: "failed" };
+        if (byX === undefined) {
+          misses += 1;
+          await refreshChallenge(options.requests, challengeReading);
+          if (misses >= MAX_MISSES) return { state: "failed" };
+          await wait(250);
+          continue;
+        }
         // The button is where the pointer starts (a real drag begins on it) and the plan goes from
         // there: placing the pointer at the centre first keeps the two in one place.
         const hold = box.width / 2;
@@ -233,8 +249,38 @@ export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun>
         input.remember(page, from);
         await page.mouse.down();
         await play(page, plan.rows);
-        return { state: "asked-again" };
+        puzzles += 1;
+        misses += 1;
+        // The verdict takes its wait; a lot that never answers costs that wait, not the whole box.
+        if (!verdictWaited) {
+          verdictWaited = true;
+          await wait(timeoutMs);
+          continue;
+        }
+        const late = await lateVerdict(options.requests);
+        if (late) continue;
+        await refreshChallenge(options.requests, challengeReading);
+        continue;
       }
+      await refreshChallenge(options.requests, challengeReading);
+      await wait(250);
+    }
+    // The verdict the last drag earned, when the page answered after the loop's last read.
+    return (await lateVerdict(options.requests)) ?? { state: "asked-again" };
+  }
+
+  /** The score's answer when the outline has none One verdict wait per round: a lot that never answers costs its wait, not the whole box.
+        if (!verdictWaited) {
+          verdictWaited = true;
+          await wait(timeoutMs);
+          const again = await lateVerdict(options.requests);
+          if (again) return again.state === "failed" && misses >= MAX_MISSES ? again : again;
+        }
+        await refreshChallenge(options.requests, challengeReading);
+        draggedAt = undefined;
+        continue;
+      }
+      await refreshChallenge(options.requests, challengeReading);
       await wait(250);
     }
     return { state: "asked-again" };
@@ -264,6 +310,27 @@ export async function pieceOffset(page: Page): Promise<number> {
       })
       .catch(() => 0)) as number) ?? 0
   );
+}
+
+/** How many puzzles one load answers before the browser gives up (Captain's limit). */
+export const MAX_PUZZLES = 12;
+/** How many drags may be refused before the browser gives up. */
+export const MAX_MISSES = 3;
+/** How long the loop waits before reading the fresh lot a refused drag brings. */
+export const RETRY_WAIT_MS = 500;
+
+/** Reads the newest lot the tab holds, when the page asked for one the reading does not have. */
+async function refreshChallenge(
+  requests: GeetestOptions["requests"],
+  reading: { value?: GeetestChallenge },
+): Promise<void> {
+  const newest = await latestChallenge(requests);
+  if (newest) reading.value = newest;
+}
+
+/** The newest `/load` the tab holds, whether or not the reading has one already. */
+async function latestChallenge(requests: GeetestOptions["requests"]): Promise<GeetestChallenge | undefined> {
+  return requests ? earlyChallenge(requests) : undefined;
 }
 
 /** The verdict of the last `/verify` the tab holds, from its own request list. */

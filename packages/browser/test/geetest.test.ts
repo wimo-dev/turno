@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type TabRequest, geetestImages, readGeetest, solveGeetest } from "../src/geetest.js";
+import { MAX_MISSES, type TabRequest, geetestImages, readGeetest, solveGeetest } from "../src/geetest.js";
 import { pngBytes } from "./helpers/captcha-fixture.js";
 
 /**
@@ -115,6 +115,7 @@ describe("a GeeTest answered from the tab's own requests", () => {
       identity: { id: "slide", env: {} },
       settings: { consent: "full", captchaLocal: { geetest: "on" } },
       timeoutMs: 300,
+      maxTotalMs: 1_500,
     });
   const load = (type: string) => ({
     url: "https://gcaptcha4.geetest.com/load?callback=cb",
@@ -153,15 +154,41 @@ describe("a GeeTest answered from the tab's own requests", () => {
     expect(run.verdict).toEqual({ state: "passed" });
   });
 
-  it("reports a rejected drag from the tab's verify", async () => {
-    const run = await call([
-      load("slide"),
+  it("tries the fresh lot a refused drag brings, and gives up after three misses", async () => {
+    // The page keeps asking for a new lot and keeps refusing: three drags, then the refusal stands.
+    const loads: { url: string; body: () => Promise<string> }[] = [load("slide")];
+    let verifies = 0;
+    const requests = [
+      ...loads,
       {
         url: "https://gcaptcha4.geetest.com/verify",
         body: async () => 'cb({"status":"success","data":{"result":"fail"}})',
       },
-    ]);
+    ];
+    const next = async () => {
+      verifies += 1;
+      // Each new lot is a lot number of its own, as the widget asks for a new one.
+      const fresh = load("slide");
+      const body = fresh.body;
+      fresh.body = async () => (await body()).replace('"lot_number":"l"', `"lot_number":"l${verifies}"`);
+      requests.splice(1, 0, fresh);
+      return requests;
+    };
+    const { page } = fakePage();
+    const run = await solveGeetest({
+      page: page as never,
+      requests: next,
+      context: {} as never,
+      input: { remember: () => undefined } as never,
+      identity: { id: "slide", env: {} },
+      settings: { consent: "full", captchaLocal: { geetest: "on" } },
+      timeoutMs: 50,
+      maxTotalMs: 3_000,
+    });
     expect(run.verdict).toEqual({ state: "failed" });
+    // The page asked for fresh lots and the loop read them before giving up.
+    expect(verifies).toBeGreaterThan(1);
+    expect(MAX_MISSES).toBe(3);
   });
 
   it("does not answer the beta types, which go to a solver", async () => {
