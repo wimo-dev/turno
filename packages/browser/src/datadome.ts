@@ -19,7 +19,7 @@ import { personaFor } from "./humanize.js";
 import { drag as planDrag } from "./native-core.js";
 
 /** Where the slide starts, and where its target sits, in the frame's own CSS pixels. */
-export interface DatadomeSlide {
+interface DatadomeSlide {
   from: { x: number; y: number };
   to: { x: number; y: number };
 }

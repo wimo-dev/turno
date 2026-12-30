@@ -132,7 +132,7 @@ const GEETEST_TRAFFIC = "/gcaptcha4.geetest.com/";
 const VERIFY_TRAFFIC = `${GEETEST_TRAFFIC}verify`;
 
 /** Whether a request URL is a GeeTest `/load` answer or a `/verify` one. */
-export function isGeetestTraffic(url: string): boolean {
+function isGeetestTraffic(url: string): boolean {
   return url.includes(GEETEST_TRAFFIC);
 }
 
@@ -313,11 +313,11 @@ export async function pieceOffset(page: Page): Promise<number> {
 }
 
 /** How many puzzles one load answers before the browser gives up (Captain's limit). */
-export const MAX_PUZZLES = 12;
+const MAX_PUZZLES = 12;
 /** How many drags may be refused before the browser gives up. */
 export const MAX_MISSES = 3;
 /** How long the loop waits before reading the fresh lot a refused drag brings. */
-export const RETRY_WAIT_MS = 500;
+const RETRY_WAIT_MS = 500;
 
 /** Reads the newest lot the tab holds, when the page asked for one the reading does not have. */
 async function refreshChallenge(

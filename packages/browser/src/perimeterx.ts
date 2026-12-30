@@ -18,7 +18,7 @@ import { hold as planHold } from "./native-core.js";
  * How the button shows the hold's progress, as the page renders it: the ARIA value it keeps, or a
  * style it rewrites. `done` says the state means the check passed.
  */
-export interface PerimeterxState {
+interface PerimeterxState {
   value: number;
   done: boolean;
 }

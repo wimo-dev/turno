@@ -15,7 +15,7 @@ import type { BrowserContext, Page } from "patchright-core";
 import { hasClearance } from "./captcha-core/signals.js";
 
 /** Cloudflare's check types, as `_cf_chl_opt` names them. */
-export type CloudflareCtype = "non-interactive" | "managed" | "interactive";
+type CloudflareCtype = "non-interactive" | "managed" | "interactive";
 
 /** What the page's own script says the check is, when the page carries `_cf_chl_opt`. */
 export interface CloudflareCheck {

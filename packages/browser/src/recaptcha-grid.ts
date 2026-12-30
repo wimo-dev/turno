@@ -7,18 +7,6 @@
  * clicks and the round loop come with the decision model, in stage D's next piece.
  */
 
-/** What one round of the grid asks: the prompt, its kind, and the grid's shape. */
-export interface GridRound {
-  rows: number;
-  cols: number;
-  /** The category asked, as the widget words it ("cars", "crosswalks"). */
-  prompt: string;
-  /** `image` for a tile grid, `dynamic` for the 3 by 3 whose cells change, `multi` for 4 by 4 sequences. */
-  type: string;
-  /** The images of the round, as the bodies the widget downloaded, in tile order. */
-  tiles: readonly Uint8Array[];
-}
-
 /** What one verify answered. */
 export type GridVerdict = "passed" | "retry" | "next" | "unknown";
 
