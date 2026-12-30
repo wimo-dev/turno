@@ -14,6 +14,7 @@ import { siteKey } from "./health.js";
 import type { HumanInput } from "./human-input.js";
 import { readCloudflareCheck, waitInterstitial } from "./interstitial.js";
 import { readPerimeterxButton, solvePerimeterx } from "./perimeterx.js";
+import { type GridScreen, solveGrid } from "./recaptcha-grid.js";
 import { readRecaptchaV3, recaptchaV3Note } from "./recaptcha-v3.js";
 import { type CaptchaSettings, allowedEndpoint, captchaTimeoutMs } from "./opt-in-settings.js";
 import { recaptchaTokenParts, turnstileTokenParts } from "./native-core.js";
@@ -189,6 +190,30 @@ type Fetch = typeof fetch;
  * key and a task, then `POST <endpoint>/getTaskResult` until the task is ready. Errors come back
  * as `errorId` with `errorCode` and `errorDescription`.
  */
+/**
+ * One tile grid's probabilities from the configured solver: each tile goes in as a question (its
+ * image and the prompt's label) and its distance from `yes` comes back as a probability. A solver
+ * that does not answer one value per tile leaves the grid undecided, which the loop reloads.
+ */
+async function classifyTiles(
+  solver: CaptchaSolver,
+  tiles: readonly Uint8Array[],
+  prompt: string,
+): Promise<readonly number[]> {
+  const images = tiles.map((t) => Buffer.from(t).toString("base64"));
+  const answer = await solver
+    .solve({
+      widget: { kind: "recaptcha", siteKey: "" },
+      pageUrl: "recaptcha-grid",
+      ...{ tiles: images, prompt },
+    } as unknown as Parameters<CaptchaSolver["solve"]>[0])
+    .catch(() => undefined);
+  if (!answer) return [];
+  const scores = (answer as unknown as { scores?: unknown }).scores;
+  if (!Array.isArray(scores) || scores.length !== tiles.length) return [];
+  return scores.map((v) => (typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.5));
+}
+
 export function taskApiSolver(options: {
   endpoint: string;
   key: string;
@@ -376,6 +401,13 @@ const CHECKBOXES: Partial<
     images: 'iframe[src*="frame=challenge"]',
     local: "hcaptcha",
   },
+  // The anchor's checkbox; once it is answered, a visible challenge frame is the image grid.
+  recaptcha: {
+    frame: 'iframe[title="reCAPTCHA"]',
+    box: "#recaptcha-anchor",
+    images: 'iframe[src*="/recaptcha/api2/bframe"], iframe[src*="/recaptcha/enterprise/bframe"]',
+    local: "recaptcha",
+  },
   // The first release's start button; its work (a proof of work) can take a slow machine a while.
   friendlycaptcha: { box: ".frc-captcha .frc-button", waitMs: 30_000, local: "friendlycaptcha" },
 };
@@ -489,7 +521,7 @@ async function localClick(
   solver: boolean,
   local: CaptchaLocalSettings | undefined,
   consent: boolean,
-): Promise<ToolResult | string> {
+): Promise<LocalOutcome> {
   const where = CHECKBOXES[widget.kind];
   if (!where) return `${WIDGETS[widget.kind].label} has no checkbox this browser clicks`;
   const modes = captchaLocalModes(local);
@@ -563,6 +595,8 @@ async function localClick(
   const ok = outcome === "token";
   // A token line that cannot be written fails the call: the click's own line is in already.
   if (ok) recordSolve(identity.id, identity.env, { ...line, ok });
+  // A grid that follows the checkbox is the grid solver's turn, not this click's failure.
+  if (outcome === "images" && widget.kind === "recaptcha") return { images: true as const, widget };
   const why = outcome === "images" ? "the widget asked for image puzzles" : `no token came within ${waitMs / 1000} s`;
   const next = solver ? "Call browser_solve_captcha again for the configured solver, or hand it" : "Hand it";
   const text = [
@@ -575,6 +609,9 @@ async function localClick(
   ].join("\n");
   return { content: [{ type: "text", text }], ...(ok ? {} : { isError: true }) };
 }
+
+/** What a checkbox click saw when it did not pass: the widget it was, and whether images came. */
+type LocalOutcome = ToolResult | string | { images: true; widget: CaptchaWidget };
 
 /**
  * Puts a token where the widget's form reads it, and calls the widget's callback. The fields
@@ -856,7 +893,39 @@ export function solveCaptchaTool(): TurnoTool {
       const local = click
         ? await localClick(page, widget, click, identity, source.kind !== "none", settingsNow?.captchaLocal, consent)
         : undefined;
-      if (local && typeof local !== "string") return local;
+      // The checkbox passed: the call is answered there. It asked for a grid: the grid takes over
+      // when the person turned it on and a model can decide; otherwise the click's reason stands.
+      if (local && typeof local === "object" && "images" in local) {
+        // No solver, no model: the click's reason stands and the grid is the person's.
+        if (source.kind === "none" || !captchaLocalAllowed(modes, "recaptcha-grid", consent, true)) {
+          return fail(
+            "the widget asked for its image grid, and this browser answers it only when the person turned recaptcha-grid on and configured a solver whose model decides. Hand it to the person with browser_request_human.",
+          );
+        }
+        // The model is the configured solver's, a tile at a time: no solver, no grid.
+        const solver = ctx.providers?.solver ?? (await resolveSolver(ctx, source).catch(() => undefined));
+        if (!solver) return fail("the solver configured for this identity cannot decide a tile grid");
+        const screen: GridScreen = (tiles, prompt) => classifyTiles(solver, tiles, prompt);
+        const logged = logLocalLine(identity, url.host, "recaptcha-grid", "grid");
+        if (typeof logged === "string") return fail(logged);
+        const outcome = await solveGrid({
+          page,
+          input: click!,
+          widget,
+          screen,
+          onReload: (reason) =>
+            recordSolve(identity.id, identity.env, {
+              site: url.host,
+              widget: "recaptcha-grid",
+              provider: LOCAL_CLICK,
+              ok: false,
+              ...{ why: reason },
+            }),
+        });
+        return localOutcome(identity.id, "reCAPTCHA v2 (image grid)", "grid", outcome.state);
+      } else if (local && typeof local !== "string") {
+        return local;
+      }
       if (source.kind === "none")
         return fail(
           `no checkbox click (${local}), and no captcha solver is configured. Hand it to the person with browser_request_human.`,
