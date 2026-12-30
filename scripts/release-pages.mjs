@@ -222,6 +222,16 @@ export function renderPage({
 const isMain = process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) main();
 
+/**
+ * The tags for the `with` of a page of `pkg`: every other public package the release moves, as
+ * `<name>@<version>`, except the platform packages (an `os` field in their package.json). Those
+ * are parts of turno-browser that it installs as optional dependencies: they have no page and no
+ * place in the sites' list of packages, which fails the build on a tag it does not know.
+ */
+export function withTagsFor(moved, pkg) {
+  return moved.filter((m) => m.name !== pkg && !m.platform).map((m) => `${m.name}@${m.version}`);
+}
+
 function main() {
   const root = new URL("..", import.meta.url).pathname;
   const versionAt = (dir, ref) => {
@@ -244,7 +254,7 @@ function main() {
     .filter((dir) => existsSync(join(root, "packages", dir, "package.json")))
     .map((dir) => ({ dir, pkg: JSON.parse(readFileSync(join(root, "packages", dir, "package.json"), "utf8")) }))
     .filter(({ dir, pkg }) => !pkg.private && pkg.version !== versionAt(dir, "HEAD"))
-    .map(({ pkg }) => `${pkg.name}@${pkg.version}`);
+    .map(({ pkg }) => ({ name: pkg.name, version: pkg.version, platform: Array.isArray(pkg.os) }));
   const date = releaseDay();
   const released = PRODUCTS.filter((p) => versionAt(p.dir) !== versionAt(p.dir, "HEAD"));
   const sectionOf = (p) =>
@@ -262,7 +272,7 @@ function main() {
       console.log(`keep ${p.app}/content/releases/${p.product}/${releaseSlug(version)}.mdx: it exists`);
       continue;
     }
-    const withTags = moved.filter((tag) => !tag.startsWith(`${p.package}@`));
+    const withTags = withTagsFor(moved, p.package);
     // The CLI page leaves a changeset it shares with turno-browser to the browser page. An entry
     // is shared when the browser section has one with the same hash and text: a commit can also
     // add one changeset per package, and each of those stays on its own package's page.

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   mdxText,
@@ -8,6 +9,7 @@ import {
   renderPage,
   sharedKey,
   sitePaths,
+  withTagsFor,
 } from "./release-pages.mjs";
 
 const BROWSER = `### Minor Changes
@@ -34,6 +36,49 @@ test("reads the entries of a section with their commit, without Updated dependen
     ["aaaaaaa", "bbbbbbb"],
   );
   assert.deepEqual(patch, [{ hash: "ccccccc", text: "- A fix that is a list.\n  - A second fix." }]);
+});
+
+test("a page's with leaves out the platform packages turno-browser installs", () => {
+  const moved = [
+    { name: "turno-browser", version: "0.31.0", platform: false },
+    { name: "turno-browser-native-linux-arm64", version: "0.31.0", platform: true },
+    { name: "turno-browser-native-linux-x64", version: "0.31.0", platform: true },
+  ];
+  assert.deepEqual(withTagsFor(moved, "turno-browser"), []);
+  const page = renderPage({
+    product: "browser",
+    title: "turno-browser",
+    package: "turno-browser",
+    dir: "browser",
+    version: "0.31.0",
+    date: "2026-12-01",
+    section: BROWSER,
+    withTags: withTagsFor(moved, "turno-browser"),
+  });
+  assert.doesNotMatch(page, /\nwith:/);
+  const withCli = [...moved, { name: "turno-cli", version: "0.9.0", platform: false }];
+  assert.deepEqual(withTagsFor(withCli, "turno-browser"), ["turno-cli@0.9.0"]);
+  assert.deepEqual(withTagsFor(withCli, "turno-cli"), ["turno-browser@0.31.0"]);
+});
+
+test("every public package that is not a platform package is one the sites' release pages know", () => {
+  const root = new URL("..", import.meta.url);
+  const names = readdirSync(new URL("packages/", root))
+    .filter((dir) => existsSync(new URL(`packages/${dir}/package.json`, root)))
+    .map((dir) => JSON.parse(readFileSync(new URL(`packages/${dir}/package.json`, root), "utf8")))
+    .filter((pkg) => !pkg.private && !Array.isArray(pkg.os))
+    .map((pkg) => pkg.name)
+    .sort();
+  for (const app of ["docs", "cli-site"]) {
+    const source = readFileSync(new URL(`apps/${app}/lib/release-frontmatter.ts`, root), "utf8");
+    const block = /export const PACKAGE_DIRS: Record<string, string> = \{\n([^}]*)\}/.exec(source)?.[1] ?? "";
+    const known = [...block.matchAll(/^\s*"([^"]+)":/gm)].map((m) => m[1]).sort();
+    assert.deepEqual(
+      names.filter((name) => !known.includes(name)),
+      [],
+      `${app} PACKAGE_DIRS`,
+    );
+  }
 });
 
 test("drafts a page: frontmatter, upgrade, changes and fixes", () => {
