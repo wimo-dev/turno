@@ -195,6 +195,18 @@ jobs:
         env:
           TRIPLE: ${{ matrix.triple }}
         run: cargo build --locked --release --target "$TRIPLE"
+      # The captcha addon, loaded by the machine's own Node: built here on the target (each runner
+      # is that architecture) and loaded once, so a package never ships an addon that does not link.
+      - name: Build the captcha addon
+        if: steps.scope.outputs.build == 'true'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          pnpm native:build
+          node -e '
+            const mod = require(process.argv[1]);
+            if (typeof mod.planMove !== "function") throw new Error("the addon loaded without its planners");
+          ' "node_modules/.cache/turno-native/turno-native.node"
       # Static (no NEEDED entry, no interpreter), of this architecture, and within npm's limit.
       - name: The binary is static and small
         if: steps.scope.outputs.build == 'true'
@@ -229,13 +241,17 @@ jobs:
           cp "native/turno-input/target/$TRIPLE/release/turno-input" "$out/turno-input"
           cp "$RUNNER_TEMP/THIRD_PARTY_LICENSES.txt" "$out/"
           (cd "$out" && sha256sum turno-input > turno-input.sha256)
+          mkdir -p "$RUNNER_TEMP/turno-native-$TARGET"
+          cp node_modules/.cache/turno-native/turno-native.node "$RUNNER_TEMP/turno-native-$TARGET/"
           echo "$SHA" > "$out/commit"
           cat "$out/turno-input.sha256"
       - if: steps.scope.outputs.build == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: turno-input-${{ matrix.target }}
-          path: ${{ runner.temp }}/turno-input-${{ matrix.target }}/
+          path: |
+            ${{ runner.temp }}/turno-input-${{ matrix.target }}/
+            ${{ runner.temp }}/turno-native-${{ matrix.target }}/
           if-no-files-found: error
           retention-days: 7
 
@@ -336,6 +352,13 @@ jobs:
       # turno-core resolves through its dist/ exports, so the packages are built before the
       # type check, as in ci.yml.
       - run: pnpm build
+      # The captcha addon goes with each target's build, for the staging step below.
+      - name: Captcha addons for the staging
+        if: steps.native.outputs.stage == 'true' && steps.native.outputs.built == 'true'
+        run: |
+          for target in linux-x64 linux-arm64; do
+            cp "$RUNNER_TEMP/native/turno-input-$target/turno-native.node" "$RUNNER_TEMP/native/turno-native-$target/turno-native.node"
+          done
       # The checks that read the code, not the test suites: those run in ci and every night, and
       # the smoke jobs below test the tarballs this job packs.
       - run: pnpm check:static

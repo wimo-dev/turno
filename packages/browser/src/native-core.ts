@@ -19,6 +19,7 @@
 
 import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
+import { nativeAddon } from "./native.js";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -103,6 +104,8 @@ interface Candidate {
   packaged: boolean;
   /** A shared library this checkout built, which only `doctor` can report. */
   library?: boolean;
+  /** The native package's copy: used only with the digest this release recorded. */
+  nativePackage?: boolean;
 }
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -118,6 +121,18 @@ function candidates(root: string): Candidate[] {
   return [
     { file: join(root, "node_modules", ".cache", "turno-native", "turno-native.node"), packaged: false },
     ...["node_modules", "native"].map((from) => ({ file: join(root, from, "turno-native.node"), packaged: true })),
+    // The native package of this machine installs inside turno-browser, and the release records
+    // its addon's digest there (`nativeAddon`), so the same check the helper gets applies here.
+    {
+      file: join(
+        root,
+        "node_modules",
+        `turno-browser-native-${process.platform === "linux" ? "linux" : process.platform}-${process.arch}`,
+        "turno-native.node",
+      ),
+      packaged: true,
+      nativePackage: true,
+    },
     { file: join(root, "native", "target", "release", `${LIB}.${EXT}`), packaged: false, library: true },
   ];
 }
@@ -147,6 +162,11 @@ function load(opts: LoadOptions = {}): State {
   if (!found) return { kind: "ts", reason: "no native build for this platform" };
   if (found.library)
     return { kind: "ts", reason: `${found.file} is a shared library Node cannot load; run pnpm native:build` };
+  if (found.nativePackage) {
+    // The native package's copy is used only with the digest this release recorded, as turno-input is.
+    const checked = nativeAddon({ packageDir: () => dirname(found.file) });
+    if (checked.state !== "ok") return { kind: "ts", reason: `the captcha addon: ${checked.reason}` };
+  }
   try {
     // A native module loads through Node's own `require`, and the exports are read from what it
     // returns; a module that loads without them is no addon. A runner that rewrites `require`
