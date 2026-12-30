@@ -438,6 +438,108 @@ pub fn plan_along(points: &[Point], level: Level, rng: &mut Rng, persona: Person
     out
 }
 
+/// A pairing of two sides, greedy and by score: each item takes the other side's best unclaimed
+/// partner, and a best score under `min_pair` leaves it unpaired (`icon` and `word` clips, in the
+/// order the prompt asks for).
+pub fn assign_pairs(scores: &[Vec<f64>], min_pair: f64) -> Vec<Option<usize>> {
+    let mut taken = vec![false; scores.iter().map(Vec::len).max().unwrap_or(0)];
+    let mut out = Vec::with_capacity(scores.len());
+    for row in scores {
+        let mut best: Option<(usize, f64)> = None;
+        for (j, &score) in row.iter().enumerate() {
+            if taken[j] || score < min_pair {
+                continue;
+            }
+            // The first of equals wins, so the order is the same across runs and platforms.
+            if best.is_none_or(|(_, b)| score > b) {
+                best = Some((j, score));
+            }
+        }
+        match best {
+            Some((j, _)) => {
+                taken[j] = true;
+                out.push(Some(j));
+            }
+            None => out.push(None),
+        }
+    }
+    out
+}
+
+/// A cell of the swap puzzle's board, in row-major order, and the cell it trades places with.
+pub type Swap = (usize, usize);
+
+/// The board's lines of `length` cells, across, down and on the two diagonals, each with its cell
+/// indices in order. A board smaller than the line has no line.
+pub fn lines(size: usize, length: usize) -> Vec<Vec<usize>> {
+    let mut out = Vec::new();
+    if size < length {
+        return out;
+    }
+    for r in 0..size {
+        for c in 0..=size - length {
+            out.push((0..length).map(|k| r * size + c + k).collect());
+        }
+    }
+    for c in 0..size {
+        for r in 0..=size - length {
+            out.push((0..length).map(|k| (r + k) * size + c).collect());
+        }
+    }
+    for r in 0..=size - length {
+        for c in 0..=size - length {
+            out.push((0..length).map(|k| (r + k) * size + c + k).collect());
+            out.push(
+                (0..length)
+                    .map(|k| (r + k) * size + (c + length - 1 - k))
+                    .collect(),
+            );
+        }
+    }
+    out
+}
+
+/// The one swap that completes a line of three on the `size` by `size` board: the line that has two
+/// of one kind and a third kind, and the two cells that trade places to complete it. A board that
+/// already holds a line has nothing to swap.
+pub fn find_swap(board: &[u8], size: usize) -> Option<Swap> {
+    if size == 0 || board.len() != size * size {
+        return None;
+    }
+    let all = lines(size, 3);
+    if all
+        .iter()
+        .any(|line| line.iter().all(|&i| board[i] == board[line[0]]))
+    {
+        return None;
+    }
+    for line in all {
+        let cells: Vec<u8> = line.iter().map(|&i| board[i]).collect();
+        if cells[0] == cells[1] && cells[1] == cells[2] {
+            continue;
+        }
+        // Two of the line's kinds agree: the odd cell must take a kind from somewhere else.
+        let (pair, odd) = if cells[0] == cells[1] {
+            (cells[0], 2)
+        } else if cells[0] == cells[2] {
+            (cells[0], 1)
+        } else if cells[1] == cells[2] {
+            (cells[1], 0)
+        } else {
+            continue;
+        };
+        let want = pair;
+        let odd_at = line[odd];
+        // The nearest cell outside the line that already holds the kind it needs.
+        for (i, &kind) in board.iter().enumerate() {
+            if kind == want && !line.contains(&i) {
+                return Some((odd_at, i));
+            }
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
