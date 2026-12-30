@@ -488,9 +488,9 @@ For turno-core, when the "chore(release): version packages" pull request first b
 2. On npmjs.com, package `turno-core`, Settings:
    - Trusted publisher: GitHub Actions, organization `wimo-dev`, repository `turno-browser`, workflow
      `release.yml`, environment `npm` (the same as the other packages), with "Allow npm publish"
-     and "Allow npm dist-tag" both checked: the publish job passes an explicit `--tag` on every
-     package (`latest`, or `next` for a prerelease), and a trusted publisher without the dist-tag
-     permission refuses that publish.
+     checked and "Allow npm dist-tag" off, as `turno-browser`'s working link is: the publish job's
+     `--tag` does not need that permission, which is for `npm dist-tag add`, a command no workflow
+     runs.
    - Publishing access: "Require two-factor authentication and disallow tokens".
    - While npm validates the new link it shows "Pending validation" next to it. Read the date that
      package's Trusted Publisher settings show (about two days from its creation when this was
