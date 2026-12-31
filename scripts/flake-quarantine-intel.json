@@ -51,5 +51,14 @@
     "file": "packages/browser/test/flow-export-chrome.test.ts",
     "name": "runs the exported Playwright test with vault references",
     "sighting": { "jobIds": [163402376438], "gotMs": 90000, "boundMs": 90000 }
+  },
+  {
+    "file": "packages/browser/test/capture-mask-chrome.test.ts",
+    "name": "capture covering on real Chrome > leaves a browser that was never registered as it is",
+    "sighting": {
+      "jobIds": [162782933667, 164116284096],
+      "got": "Page.captureScreenshot: Unable to capture screenshot",
+      "expected": "Screenshot captured"
+    }
   }
 ]
