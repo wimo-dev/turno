@@ -400,11 +400,12 @@ describe("a page with two widgets", () => {
     // The widget asks for its image grid once its checkbox is clicked.
     grid = false,
     // The solver from the environment, as a person without a captcha group in identity.json
-    // would set it: GeeTest resolves only the environment when a group exists.
+    // would set it: GeeTest's own solver reads only the environment, and only with no group.
     envSolver = false,
   ) {
     const calls: { kind: string; siteKey: string }[] = [];
     const cloudflare: string[] = [];
+    let checkFound: undefined | { ctype: string; turnstile: boolean } = undefined;
     // Set by `tiles` below: a solver that reads tiles answers from this instead of a token task.
     let tilesWith: undefined | ((request: { tiles?: { images: string[] } }) => number[]) = undefined;
     const page = {
@@ -416,7 +417,7 @@ describe("a page with two widgets", () => {
         // these calls is what the test below looks at.
         if (source.includes("_cf_chl_opt")) {
           cloudflare.push(source);
-          return undefined;
+          return checkFound;
         }
         if (source.includes("data-sitekey")) return widgets;
         if (source.includes("getBoundingClientRect")) {
@@ -460,6 +461,9 @@ describe("a page with two widgets", () => {
     return {
       calls,
       cloudflare,
+      check: (found: { ctype: string; turnstile: boolean }) => {
+        checkFound = found;
+      },
       tiles: (decide: (request: { tiles?: { images: string[] } }) => number[]) => {
         tilesWith = decide;
       },
@@ -640,6 +644,15 @@ describe("a page with two widgets", () => {
     const res = await tool.handle();
     expect(tool.cloudflare).toEqual([]);
     expect((res.content[0] as { text: string }).text).toMatch(/no captcha widget this tool can answer/);
+
+    // The positive control: the same page without the policy still reads the check before it
+    // hands the page on. The wait itself needs a real page this double is not, and the refusal it
+    // ends in is what shows the read happened: with fallback treated as off, the call would answer
+    // another way and never read.
+    const plain = pageWith([], "", { interstitial: "fallback" }, undefined, "keychain:missing", "");
+    plain.check({ ctype: "managed", turnstile: false });
+    await expect(plain.handle()).rejects.toThrow(/isClosed/);
+    expect(plain.cloudflare.length).toBeGreaterThanOrEqual(1);
   });
 
   it("names the native addon, and how to build it, when GeeTest is held back for it", async () => {
@@ -764,6 +777,7 @@ describe("a page with two widgets", () => {
     expect(tool.calls).toEqual([]);
     expect((res.content[0] as { text: string }).text).toMatch(/cannot read a grid's tiles/);
   });
+
   it("names the policy, not the switch, when a policy turns a check off", async () => {
     const tool = pageWith(
       [{ kind: "datadome", siteKey: "datadome" }],
