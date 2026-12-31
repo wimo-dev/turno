@@ -84,12 +84,16 @@ jobs:
       # turno-cli compiles against turno-browser's types, so both are built before packing.
       - run: pnpm build
       # turno-core too: both depend on it, and the smoke test installs it from this folder through
-      # a local registry (scripts/local-registry.mjs) while it is not on npm.
+      # a local registry (scripts/local-registry.mjs). The browser's optional native packages are
+      # packed the same way: npm only has their placeholder, and the smoke installs a turno-browser
+      # of this version, which asks for a native package of exactly that version.
       - name: Pack the packages as a release would (prepack builds and writes the shrinkwrap)
         id: pack
         run: |
           mkdir -p "$RUNNER_TEMP/tarballs"
-          for dir in core browser turno; do (cd "packages/$dir" && pnpm pack --pack-destination "$RUNNER_TEMP/tarballs"); done
+          for dir in core browser browser-native-linux-x64 browser-native-linux-arm64 turno; do
+            (cd "packages/$dir" && pnpm pack --pack-destination "$RUNNER_TEMP/tarballs")
+          done
           ls -l "$RUNNER_TEMP/tarballs"
       - name: npm install --global
         if: ${{ !cancelled() && steps.pack.outcome == 'success' }}

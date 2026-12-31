@@ -4,7 +4,7 @@
   "access": "public",
   "format": false,
   "ignore": [],
-  "fixed": [["turno-browser"]],
+  "fixed": [["turno-browser", "turno-browser-native-linux-x64", "turno-browser-native-linux-arm64"]],
   "linked": [],
   "privatePackages": { "version": true, "tag": false },
   "updateInternalDependencies": "patch",

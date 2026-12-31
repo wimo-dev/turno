@@ -6,6 +6,7 @@ import { MAX_ATTEMPTS } from "./ci-green.mjs";
 import {
   CANCEL_AFTER,
   decide,
+  VERSION_BRANCH,
   GATE_LABEL,
   HEARTBEAT_MAX_AGE,
   LINUX_LABEL,
@@ -24,8 +25,14 @@ const sha = "a".repeat(40);
 /**
  * A run of a push to main that failed, with the given jobs and annotations; main's tip is its
  * commit unless `tip` says otherwise. `releases` lists main's release runs and their jobs.
+ * `newest` is the id of the newest ci run of the run's branch, and `pulls` its open pull requests.
  */
-function setup(fields = {}, jobs = [cut], notes = { 5: [NO_RUNNER] }, { tip = sha, releases = [] } = {}) {
+function setup(
+  fields = {},
+  jobs = [cut],
+  notes = { 5: [NO_RUNNER] },
+  { tip = sha, releases = [], newest = 1, pulls = [] } = {},
+) {
   const run = {
     id: 1,
     run_attempt: 1,
@@ -42,6 +49,14 @@ function setup(fields = {}, jobs = [cut], notes = { 5: [NO_RUNNER] }, { tip = sh
     if (path.includes("/workflows/release.yml/runs?")) {
       assert.match(path, /event=push&branch=main&status=in_progress/);
       return [{ workflow_runs: releases.filter(({ status }) => status === "in_progress") }];
+    }
+    if (path.includes("/workflows/ci.yml/runs?")) {
+      assert.match(path, new RegExp(`event=${run.event}&branch=${encodeURIComponent(run.head_branch)}&per_page=1$`));
+      return { workflow_runs: [{ id: newest }] };
+    }
+    if (path.includes("/pulls?")) {
+      assert.match(path, new RegExp(`state=open&head=owner%3A${encodeURIComponent(run.head_branch)}&`));
+      return [pulls];
     }
     const release = releases.find(({ id }) => path.includes(`/runs/${id}/attempts/1/jobs?`));
     if (release) return [{ jobs: release.jobs }];
@@ -118,11 +133,58 @@ test("retry: ci-retry.yml stops at the same attempt as the scripts", () => {
   assert.match(yml, new RegExp(`run_attempt < ${MAX_ATTEMPTS}\\n`));
 });
 
-test("retry: ci-retry.yml acts on a push's run, the nightly and a run by hand", () => {
+test("retry: ci-retry.yml acts on a push's run, the nightly, a run by hand and the version pull request's run", () => {
   const yml = readFileSync(new URL("../.github/workflows/ci-retry.yml", import.meta.url), "utf8");
   const when = /^ {4}if: (.*)$/m.exec(yml)?.[1] ?? "";
   for (const event of ["push", "schedule", "workflow_dispatch"])
     assert.match(when, new RegExp(`github\\.event\\.workflow_run\\.event == '${event}'`), event);
+  assert.ok(
+    when.includes(
+      `(github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_branch == '${VERSION_BRANCH}' && github.event.workflow_run.head_repository.full_name == github.repository)`,
+    ),
+  );
+});
+
+const version = { id: 7, event: "pull_request", head_branch: VERSION_BRANCH };
+const versionPull = { head: { repo: { full_name: repo }, sha } };
+
+test("retry: the version pull request's newest run, at its head, is run again when a job got no runner", () => {
+  // main has moved on: a version pull request's run does not need to be main's tip.
+  const state = { tip: "b".repeat(40), newest: 7, pulls: [versionPull] };
+  assert.deepEqual(decide(setup(version, [cut], { 5: [NO_RUNNER] }, state)), {
+    rerun: ["browser (macos-latest, node 22, 1/3)"],
+  });
+});
+
+test("retry: the version pull request's run is left alone on a test failure", () => {
+  const failed = {
+    id: 6,
+    name: "check (macos-latest, node 24, scoped, 2/3)",
+    conclusion: "failure",
+    steps: [{ name: "test" }],
+  };
+  const state = { newest: 7, pulls: [versionPull] };
+  const notes = { 6: [{ message: "Process completed with exit code 1." }] };
+  assert.deepEqual(decide(setup(version, [failed], notes, state)), {
+    skip: "a job failed for another reason than a missing runner",
+  });
+});
+
+test("retry: a superseded run of the version pull request is left alone", () => {
+  assert.deepEqual(decide(setup(version, [cut], { 5: [NO_RUNNER] }, { newest: 8, pulls: [versionPull] })), {
+    skip: "a newer ci run of the version pull request has replaced it",
+  });
+  const moved = { head: { repo: { full_name: repo }, sha: "c".repeat(40) } };
+  assert.deepEqual(decide(setup(version, [cut], { 5: [NO_RUNNER] }, { newest: 7, pulls: [moved] })), {
+    skip: "no open version pull request has this commit at its head",
+  });
+});
+
+test("retry: a fork's branch named like the version branch is left alone", () => {
+  const fork = { ...version, head_repository: { full_name: "fork/repo" } };
+  assert.deepEqual(decide(setup(fork, [cut], { 5: [NO_RUNNER] }, { newest: 7, pulls: [versionPull] })), {
+    skip: "not a push to main, a nightly run on main, nor the version pull request's run",
+  });
 });
 
 test("retry: leaves the run alone at its last attempt, on any other failure and off main", () => {
@@ -526,12 +588,14 @@ test("sweep: ci-retry.yml runs it on a schedule and on a dispatch, with the hear
     ].join("\n"),
   );
   const grants = (job) => [...job.matchAll(/^ {6}(\w[\w-]*): (read|write)/gm)].map((m) => `${m[1]}: ${m[2]}`);
-  assert.deepEqual(grants(sweep), [...new Set(grants(retryJob)), "pull-requests: read"]);
+  assert.deepEqual(grants(sweep), [...new Set(grants(retryJob))]);
   // The retry job runs only on workflow_run: its condition says so first, then reads only that run.
   assert.equal(
     /\n {4}if: (.*)\n/.exec(retryJob)[1],
     "github.event_name == 'workflow_run' && github.event.workflow_run.name == 'ci' && (github.event.workflow_run.event == 'push' || " +
-      "github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch') && " +
+      "github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch' || " +
+      `(github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_branch == '${VERSION_BRANCH}' && ` +
+      "github.event.workflow_run.head_repository.full_name == github.repository)) && " +
       `github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < ${MAX_ATTEMPTS}`,
   );
   for (const label of [LINUX_LABEL, GATE_LABEL])
