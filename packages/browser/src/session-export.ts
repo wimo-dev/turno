@@ -432,7 +432,15 @@ export function planSettings(
   env: NodeJS.ProcessEnv = process.env,
 ): SettingsPlan {
   const version = exported.version;
-  const maxVersion = identityFormatVersion(env);
+  // A policy with a captcha kind is written as format 22 (settings.ts); an export carrying it is
+  // read here the same way, whether or not the environment writes that format yet.
+  const policy = exported.policy;
+  const captchaEntry =
+    typeof policy === "object" &&
+    policy !== null &&
+    Array.isArray((policy as { disabled?: unknown }).disabled) &&
+    ((policy as { disabled: unknown[] }).disabled ?? []).some((f) => typeof f === "string" && f.startsWith("captcha:"));
+  const maxVersion = Math.max(identityFormatVersion(env), captchaEntry ? 22 : 0);
   if (typeof version === "number" && version > maxVersion) {
     const why = `identity.json is format ${version}, from a newer turno-browser (this one reads up to ${maxVersion}); update turno-browser and import again`;
     const keys = Object.keys(exported).filter((k) => !OWN_KEYS.has(k));

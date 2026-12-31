@@ -811,18 +811,8 @@ export function solveCaptchaTool(): TurnoTool {
 
       const settingsRead = readIdentitySettings(identity.id, identity.env);
       const interstitialMode = captchaLocalModes(settingsRead?.captchaLocal, policyNames).interstitial;
-      // The policy names the interstitial, so this browser does not wait the check out: the call
-      // says so once the page's check is there, and hands the page to the person.
-      // The policy names the interstitial: the page's check is still detected, and refused with
-      // the entry named, before anything of it is waited out, clicked or sent to a solver.
-      const interstitialByPolicy = (policyNames as readonly string[]).includes("captcha:interstitial");
-      if (settingsRead?.consent === "full" && interstitialByPolicy) {
-        const hazard = await readCloudflareCheck(page).catch(() => undefined);
-        if (hazard)
-          return fail(
-            `this page shows Cloudflare's check and this identity's policy disables it (captcha:interstitial), so this browser neither waits it out nor answers its Turnstile. Hand it to the person with browser_request_human.`,
-          );
-      }
+      // The policy turns a kind off through `captchaLocalModes`; the interstitial is not one it
+      // names on its own (captcha:interstitial is left for #1172).
       if (settingsRead?.consent === "full" && interstitialMode !== "off") {
         const hazard = await readCloudflareCheck(page);
         if (hazard) {
@@ -870,7 +860,9 @@ export function solveCaptchaTool(): TurnoTool {
           `captchaLocal.${kind} is ${offByPolicy(kind) ? "off by policy" : modes[kind]}`,
           ...(consent ? [] : ["consent is not full"]),
           ...(click ? [] : ["this session has no pointer to play it with"]),
-          ...(kind === "geetest" && plannerSource() !== "native" ? ["its outline needs the native addon"] : []),
+          ...(kind === "geetest" && plannerSource() !== "native"
+            ? ["its outline needs the native addon (pnpm native:build)"]
+            : []),
         ].join(", ");
       // Kinds this browser answers itself, in the order the page declares them.
       const localWidgets = widgets.filter((w) => (LOCAL_KINDS as readonly string[]).includes(w.kind));
@@ -917,13 +909,10 @@ export function solveCaptchaTool(): TurnoTool {
             ],
           };
         }
-        // A block or a check page the policy names says so, instead of the generic list.
-        const namedPage = (["captcha:full-page", "captcha:interstitial"] as const).find((entry) =>
-          (policyNames as readonly string[]).includes(entry),
-        );
-        if (namedPage)
+        // A page the policy names says so, instead of the generic list.
+        if ((policyNames as readonly string[]).includes("captcha:full-page"))
           return fail(
-            `this page asks for a full-page check and this identity's policy disables it (${namedPage}). Hand it to the person with browser_request_human.`,
+            "this page asks for a full-page check and this identity's policy disables it (captcha:full-page). Hand it to the person with browser_request_human.",
           );
         return fail(
           "no captcha widget this tool can answer is on the current page (reCAPTCHA v2, hCaptcha, Turnstile, Friendly Captcha, GeeTest v4, the DataDome slider, the PerimeterX hold). A full-page browser check, a verify-it's-you prompt or a block page is for the person to handle in the window.",

@@ -17,7 +17,7 @@ import {
   reducedUserAgent,
   resolveProxy,
 } from "./network.js";
-import { type LaunchKind, resolveEgressProxy } from "./exits.js";
+import { type ExitPlan, type LaunchKind, resolveEgressProxy } from "./exits.js";
 import { type IdentitySettings, acceptLanguages, chromeEnv } from "./settings.js";
 import type { McpConfig } from "./upstream.js";
 
@@ -235,18 +235,21 @@ export async function chromeProxy(
   secret: (value: string, label: string) => void,
   id?: string,
   launchKind: LaunchKind = "server",
+  exitPlan: ExitPlan = {},
 ): Promise<ChromeNetwork> {
   const out: ChromeNetwork = { args: [] };
   const userArgs = (config.browser.launchOptions.args as string[] | undefined) ?? [];
   // An egress rotation chooses one named exit per launch and outranks the single `proxy`. A new
-  // start takes the next exit and a server's later browser keeps the one it had (`LaunchKind`).
-  if (settings.egress) {
+  // start takes the next exit and a server's later browser keeps its own (`LaunchKind`, `ExitPlan`).
+  // A server that already went out through an exit keeps asking the rotation for it, so a pinned row
+  // whose identity lost `egress` fails loud instead of going out through `proxy` or directly.
+  if (settings.egress || exitPlan.pinned !== undefined) {
     if (!id) throw new Error("identity.json egress needs the identity to choose an exit for this launch");
-    if (config.browser.launchOptions.proxy !== undefined || hasArg(userArgs, "--proxy-server"))
+    if (settings.egress && (config.browser.launchOptions.proxy !== undefined || hasArg(userArgs, "--proxy-server")))
       throw new Error(
         "identity.json egress and a proxy of the server's own (--proxy-server, or the config's launchOptions.proxy) are both set: keep one",
       );
-    const chosen = await resolveEgressProxy(id, settings.proxy, settings.egress, env, secret, launchKind);
+    const chosen = await resolveEgressProxy(id, settings.proxy, settings.egress, env, secret, launchKind, exitPlan);
     if (!chosen) throw new Error('identity.json egress has no row to use: add one with "turno-browser exits add"');
     out.proxy = chosen.proxy;
     out.exit = chosen.row;

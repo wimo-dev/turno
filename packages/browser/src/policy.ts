@@ -93,10 +93,17 @@ export type PolicyFeature = keyof typeof POLICY_FEATURES;
 
 /**
  * A captcha kind the policy may disable with `captcha:<kind>`, for every kind the solve tool
- * knows: the checkbox kinds, reCAPTCHA v3, the local checks and the pages. The person decides,
- * so a kind that exists can be turned off; an unknown one is refused with the list.
+ * knows except the interstitial (see #1172): the checkbox kinds, reCAPTCHA v3, the local checks
+ * and the full page. The person decides, so a kind that exists can be turned off; an unknown one
+ * is refused with the list.
  */
-export const CAPTCHA_POLICY_KINDS = [...CAPTCHA_LOCAL_KINDS, "recaptcha-v3"] as const;
+// Every kind the solve tool knows but one: the interstitial is not gated by policy until
+// #1172 gives it a refusal that neither answers an allowed Turnstile nor misses the one inside the
+// check. `CAPTCHA_POLICY_KINDS_NO_INTERSTITIAL` makes the exclusion explicit, and a test holds it.
+export const CAPTCHA_POLICY_KINDS = [
+  ...CAPTCHA_LOCAL_KINDS.filter((kind) => kind !== "interstitial"),
+  "recaptcha-v3",
+] as const;
 
 type CaptchaPolicyEntry = `captcha:${(typeof CAPTCHA_POLICY_KINDS)[number]}`;
 

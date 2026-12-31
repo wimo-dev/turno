@@ -628,6 +628,21 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm native:build
+      # The same floor the release gate holds to (release.yml, "Build the captcha addon"), measured
+      # on every pull request and push, so a change that lifts it is seen before a release.
+      - name: The captcha addon's glibc floor
+        shell: bash
+        run: |
+          set -euo pipefail
+          ceiling="GLIBC_2.35"
+          addon="node_modules/.cache/turno-native/turno-native.node"
+          floor=$(objdump -T "$addon" | { grep -o 'GLIBC_[0-9.]*' || true; } | sort -Vu | tail -1)
+          if [ -z "$floor" ]; then echo "the captcha addon needs no GLIBC_ symbol" >&2; exit 1; fi
+          echo "captcha addon glibc floor: $floor (ceiling $ceiling)" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$(printf '%s\n%s\n' "$ceiling" "$floor" | sort -V | tail -1)" != "$ceiling" ]; then
+            echo "the captcha addon needs $floor, above the declared ceiling $ceiling" >&2
+            exit 1
+          fi
       - run: pnpm bench:native-planners
 
   # Title, changeset and dependency review are about the pull request, and a merge group has

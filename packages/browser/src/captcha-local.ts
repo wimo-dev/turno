@@ -10,9 +10,9 @@
  *   with its own input before this key existed (Turnstile's frame, hCaptcha's frame and Friendly
  *   Captcha's button; Imperva's hCaptcha is a different search, so it starts off), and the default
  *   keeps that behavior. `fallback`
- *   lets Cancel's checkbox answer Turnstile only after the task protocol finished the challenge:
- *   that gesture ends the challenge but does not send its token, so the solver's token is the only
- *   one that gets submitted.
+ *   lets the browser's own click answer Turnstile only when a solver is configured, so a task can
+ *   answer what the click cannot: that gesture ends the challenge but does not send its token, so
+ *   the solver's token is the only one that gets submitted.
  * - `friendly` in `fallback`: Friendly Captcha finished its proof of work itself on every page
  *   with a solution; nothing left to click.
  * - `recaptcha`, `imperva`, `geetest`, `perimeterx`, `recaptcha-grid`, `geetest-beta`, `datadome`,
@@ -43,7 +43,10 @@ export const CAPTCHA_LOCAL_KINDS = [
 
 export type CaptchaLocalKind = (typeof CAPTCHA_LOCAL_KINDS)[number];
 
-/** What a switch says: `fallback` is on only when nothing answered first, which needs a solver. */
+/**
+ * What a switch says: `fallback` acts only when a solver is configured; the three local checks
+ * treat it as off and the interstitial treats it as on.
+ */
 const CAPTCHA_MODES = ["on", "fallback", "off"] as const;
 export type CaptchaMode = (typeof CAPTCHA_MODES)[number];
 
@@ -111,8 +114,8 @@ export function featureKind(feature: string): CaptchaLocalKind | undefined {
 
 /**
  * Whether a kind may be answered by this browser's own input now: it is on (or on as a fallback)
- * and the identity's consent is full. `solverFirst` is whether a solver finished first, which is
- * what makes a `fallback` switch act.
+ * and the identity's consent is full. `solverFirst` is whether a solver is configured, so a
+ * `fallback` switch acts, after the browser's own click has had its turn.
  */
 export function captchaLocalAllowed(
   modes: Readonly<Record<CaptchaLocalKind, CaptchaMode>>,

@@ -34,6 +34,19 @@ const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 /** The ELF e_machine of each target: EM_X86_64 and EM_AARCH64. */
 const MACHINE = { "linux-x64": 62, "linux-arm64": 183 };
+/** The captcha addon's file inside a native package, as its package.json lists it. */
+export const ADDON = "turno-native.node";
+
+/** Why `addon` cannot be the captcha addon of `target`, or undefined: a shared object of that machine. */
+export function addonProblem(addon, target) {
+  if (addon.length > MAX_BYTES) return `${addon.length} bytes, over ${MAX_BYTES}`;
+  if (addon.length < 20 || addon.subarray(0, 4).toString("latin1") !== "\x7fELF") return "not an ELF file";
+  if (addon[4] !== 2 || addon[5] !== 1) return "not a 64-bit little-endian ELF file";
+  const machine = addon.readUInt16LE(18);
+  if (machine !== MACHINE[target]) return `built for ELF machine ${machine}, not ${MACHINE[target]} (${target})`;
+  if ((addon.readUInt16LE(16) & 0xff) !== 3) return "not a shared object (ET_DYN)";
+  return undefined;
+}
 
 /** Why `bin` cannot be the turno-input of `target`, or undefined. */
 export function binaryProblem(bin, target) {
@@ -101,18 +114,42 @@ export function stage(from, base = root, { published = npmTarball } = {}) {
     }
     const problem = binaryProblem(bin, target);
     if (problem) throw new Error(`${target}: turno-input is ${problem}`);
-    if (bin.length + licenses.length > MAX_BYTES) throw new Error(`${target}: native files exceed 20 MiB`);
+    // The captcha addon, from the same build: a package that lists it ships it or does not publish.
+    let addon;
+    if (source === "npm") {
+      addon = fromTarball(tarball, ADDON)?.bytes;
+    } else {
+      // Inside the build folder the native job uploaded, with the digest that job took after it
+      // loaded the addon: a download that lost or reshaped the folder fails here, not at npm.
+      const src = join(from, `turno-input-${target}`);
+      const file = join(src, ADDON);
+      if (!existsSync(file)) throw new Error(`${target}: no ${ADDON} in ${src}`);
+      addon = readFileSync(file);
+      const recorded = join(src, `${ADDON}.sha256`);
+      if (!existsSync(recorded)) throw new Error(`${target}: no ${ADDON}.sha256 in ${src}`);
+      const want = readFileSync(recorded, "utf8").trim().split(/\s+/)[0];
+      if (sha256(addon) !== want) throw new Error(`${target}: ${ADDON} does not have the digest its build recorded`);
+    }
+    if (addon) {
+      const why = addonProblem(addon, target);
+      if (why) throw new Error(`${target}: ${ADDON} is ${why}`);
+    }
+    if (bin.length + licenses.length + (addon?.length ?? 0) > MAX_BYTES)
+      throw new Error(`${target}: native files exceed 20 MiB`);
     mkdirSync(join(dir, "bin"), { recursive: true });
     writeFileSync(join(dir, "bin", "turno-input"), bin);
     chmodSync(join(dir, "bin", "turno-input"), 0o755);
     writeFileSync(join(dir, "THIRD_PARTY_LICENSES.txt"), licenses);
-    console.log(`staged ${packageName(target)}@${version} from ${source}: ${bin.length} bytes, sha256 ${sha256(bin)}`);
+    if (addon) writeFileSync(join(dir, ADDON), addon);
+    console.log(
+      `staged ${packageName(target)}@${version} from ${source}: ${bin.length} bytes, sha256 ${sha256(bin)}${addon ? `, addon ${addon.length} bytes, sha256 ${sha256(addon)}` : ", no addon"}`,
+    );
   }
 }
 
 /** The prepack records each staged binary independently. Local builds can have just one. */
 export function manifestFor(base = root, { require = false } = {}) {
-  const manifest = { "turno-input": {} };
+  const manifest = { "turno-input": {}, "turno-native": {} };
   for (const target of TARGETS) {
     const dir = packageDir(target, base);
     const bin = join(dir, "bin", "turno-input");
@@ -124,6 +161,13 @@ export function manifestFor(base = root, { require = false } = {}) {
     const problem = binaryProblem(bytes, target);
     if (problem) throw new Error(`${target}: bin/turno-input is ${problem}`);
     manifest["turno-input"][target] = { version: readJson(join(dir, "package.json")).version, sha256: sha256(bytes) };
+    const addon = join(dir, ADDON);
+    if (existsSync(addon)) {
+      const got = readFileSync(addon);
+      const why = addonProblem(got, target);
+      if (why) throw new Error(`${target}: ${ADDON} is ${why}`);
+      manifest["turno-native"][target] = { version: readJson(join(dir, "package.json")).version, sha256: sha256(got) };
+    } else if (require) throw new Error(`${packageName(target)} has no staged ${ADDON}`);
   }
   return manifest;
 }
@@ -166,7 +210,19 @@ export function checkPacked(out, plan, { published = npmTarball } = {}) {
     if (problem) problems.push(`${p.tarball}: bin/turno-input is ${problem}`);
     if (!fromTarball(tarball, "THIRD_PARTY_LICENSES.txt"))
       problems.push(`${p.tarball} has no THIRD_PARTY_LICENSES.txt`);
-    natives.set(target, { version: p.version, sha256: sha256(bin.bytes), where: "the plan packs" });
+    // The captcha addon the package lists: a release that lists it without shipping it is refused.
+    const addon = fromTarball(tarball, ADDON);
+    if (!addon) problems.push(`${p.tarball} has no ${ADDON}`);
+    else {
+      const why = addonProblem(addon.bytes, target);
+      if (why) problems.push(`${p.tarball}: ${ADDON} is ${why}`);
+    }
+    natives.set(target, {
+      version: p.version,
+      sha256: sha256(bin.bytes),
+      ...(addon ? { addon: sha256(addon.bytes) } : {}),
+      where: "the plan packs",
+    });
   }
   const browser = plan.find((p) => p.name === BROWSER);
   if (!browser) {
@@ -183,6 +239,10 @@ export function checkPacked(out, plan, { published = npmTarball } = {}) {
   const native = file && JSON.parse(file.bytes.toString("utf8"));
   const recorded = native?.["turno-input"];
   if (!recorded) return [...problems, `${browser.tarball} has no dist/native.json`];
+  // The addon's record, compared the same way: a drift here would hand every user the twins.
+  const recordedAddon = native?.["turno-native"];
+  if (natives.size && !recordedAddon)
+    return [...problems, `${browser.tarball} records no ${ADDON} for the native packages the plan packs`];
   for (const target of TARGETS) {
     const got = recorded[target];
     if (!needed.includes(target)) {
@@ -202,6 +262,16 @@ export function checkPacked(out, plan, { published = npmTarball } = {}) {
       problems.push(
         `${browser.tarball} records ${target} as ${got.version} ${got.sha256}, ${want.where} ${want.version} ${want.sha256}`,
       );
+    // Every package the plan packs carries the addon, so its record must match the packed bytes.
+    const packedAddon = natives.get(target)?.addon;
+    if (packedAddon) {
+      const gotAddon = recordedAddon?.[target];
+      if (!gotAddon) problems.push(`${browser.tarball} does not record ${ADDON} for ${target}`);
+      else if (gotAddon.sha256 !== packedAddon || gotAddon.version !== version)
+        problems.push(
+          `${browser.tarball} records ${ADDON} for ${target} as ${gotAddon.version} ${gotAddon.sha256}, the plan packs ${version} ${packedAddon}`,
+        );
+    }
   }
   return problems;
 }

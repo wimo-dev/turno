@@ -10,12 +10,16 @@ import { TARGETS, binaryProblem, checkPacked, manifestFor, packageDir, packageNa
 const sha256 = (s) => createHash("sha256").update(s).digest("hex");
 const MACHINE = { "linux-x64": 62, "linux-arm64": 183 };
 
-/** A 64-bit little-endian ELF header for `target`'s machine, then a tag that makes each one distinct. */
-function elf(target, tag = "") {
+/**
+ * A 64-bit little-endian ELF header for `target`'s machine, then a tag that makes each one distinct.
+ * `kind` is e_type: 2 for the static turno-input, 3 for the shared captcha addon.
+ */
+function elf(target, tag = "", kind = 2) {
   const head = Buffer.alloc(64);
   head.write("\x7fELF", 0, "latin1");
   head[4] = 2;
   head[5] = 1;
+  head.writeUInt16LE(kind, 16);
   head.writeUInt16LE(MACHINE[target], 18);
   return Buffer.concat([head, Buffer.from(`turno-input for ${target}${tag}`)]);
 }
@@ -37,12 +41,20 @@ function fixture(version = "1.2.3") {
   return { base, builds };
 }
 
-function build(builds, target, bytes) {
+/**
+ * One build folder per target, laid out as the native job uploads it and the build job downloads
+ * it: the binary, the licenses, the commit, and the addon with the digest the job took of it.
+ */
+function build(builds, target, bytes, addon = elf(target, " addon", 3)) {
   const dir = join(builds, `turno-input-${target}`);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "turno-input"), bytes);
   writeFileSync(join(dir, "turno-input.sha256"), `${sha256(bytes)}  turno-input\n`);
   writeFileSync(join(dir, "THIRD_PARTY_LICENSES.txt"), "licenses\n");
+  if (addon) {
+    writeFileSync(join(dir, "turno-native.node"), addon);
+    writeFileSync(join(dir, "turno-native.node.sha256"), `${sha256(addon)}  turno-native.node\n`);
+  }
 }
 
 /** A tarball named like pnpm pack's, holding `files` under package/: path -> [content, mode]. */
@@ -63,17 +75,23 @@ function tarball(out, name, version, files) {
   }
 }
 
-const nativeTarball = (out, target, version = "1.2.3", bytes = elf(target)) =>
+const nativeTarball = (out, target, version = "1.2.3", bytes = elf(target), addon = elf(target, " addon", 3)) =>
   tarball(out, packageName(target), version, {
     "bin/turno-input": [bytes, 0o755],
     "THIRD_PARTY_LICENSES.txt": ["licenses\n"],
+    ...(addon ? { "turno-native.node": [addon] } : {}),
   });
 
 /** turno-browser's tarball: its package.json with the two optional dependencies, and its native.json. */
 function browserTarball(out, version, recorded, optional = true) {
   const optionalDependencies = optional ? Object.fromEntries(TARGETS.map((t) => [packageName(t), version])) : {};
   const files = { "package.json": [JSON.stringify({ name: "turno-browser", version, optionalDependencies })] };
-  if (recorded) files["dist/native.json"] = [JSON.stringify({ "turno-input": recorded })];
+  if (recorded) {
+    const addons = Object.fromEntries(
+      Object.entries(recorded).map(([target, r]) => [target, record(target, r.version, elf(target, " addon", 3))]),
+    );
+    files["dist/native.json"] = [JSON.stringify({ "turno-input": recorded, "turno-native": addons })];
+  }
   return tarball(out, "turno-browser", version, files);
 }
 
@@ -105,7 +123,7 @@ test("binaryProblem accepts a 64-bit ELF of the target's machine only", () => {
 test("stage copies each build into its package as an executable, and the manifest records it", () => {
   const { base, builds } = fixture();
   try {
-    assert.deepEqual(manifestFor(base), { "turno-input": {} });
+    assert.deepEqual(manifestFor(base), { "turno-input": {}, "turno-native": {} });
     assert.throws(() => manifestFor(base, { require: true }), /has no staged bin\/turno-input/);
     quiet(() => stage(builds, base, { published: nothingOnNpm }));
     for (const target of TARGETS) {
@@ -116,7 +134,13 @@ test("stage copies each build into its package as an executable, and the manifes
     }
     assert.deepEqual(manifestFor(base, { require: true }), {
       "turno-input": { "linux-x64": record("linux-x64"), "linux-arm64": record("linux-arm64") },
+      "turno-native": {
+        "linux-x64": record("linux-x64", "1.2.3", elf("linux-x64", " addon", 3)),
+        "linux-arm64": record("linux-arm64", "1.2.3", elf("linux-arm64", " addon", 3)),
+      },
     });
+    for (const target of TARGETS)
+      assert.deepEqual(readFileSync(join(packageDir(target, base), "turno-native.node")), elf(target, " addon", 3));
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
@@ -135,6 +159,27 @@ test("stage refuses a build whose digest is wrong, one for the other machine, an
     assert.throws(
       () => quiet(() => stage(builds, base, { published: nothingOnNpm })),
       /linux-arm64: turno-input is built for ELF machine 62, not 183/,
+    );
+    // The binary back to its own bytes, so what fails next is only the addon.
+    build(builds, "linux-arm64", elf("linux-arm64"));
+    // The addon's own digest from the building job: bytes that came back changed fail here.
+    const addon = join(builds, "turno-input-linux-arm64", "turno-native.node");
+    writeFileSync(addon, elf("linux-arm64", " addon changed"));
+    assert.throws(
+      () => quiet(() => stage(builds, base, { published: nothingOnNpm })),
+      /linux-arm64: turno-native.node does not have the digest its build recorded/,
+    );
+    // The addon gone, then its digest gone, are refusals of their own.
+    rmSync(addon);
+    assert.throws(
+      () => quiet(() => stage(builds, base, { published: nothingOnNpm })),
+      /linux-arm64: no turno-native.node in/,
+    );
+    build(builds, "linux-arm64", elf("linux-arm64"));
+    rmSync(join(builds, "turno-input-linux-arm64", "turno-native.node.sha256"));
+    assert.throws(
+      () => quiet(() => stage(builds, base, { published: nothingOnNpm })),
+      /linux-arm64: no turno-native.node.sha256 in/,
     );
     rmSync(join(builds, "turno-input-linux-arm64"), { recursive: true });
     assert.throws(() => quiet(() => stage(builds, base, { published: nothingOnNpm })), /linux-arm64: no build in/);
@@ -243,9 +288,72 @@ test("checkPacked reports a missing binary, a wrong mode or machine, a missing l
       `${arm.tarball}: bin/turno-input has mode 644, not 755`,
       `${arm.tarball}: bin/turno-input is built for ELF machine 62, not 183 (linux-arm64)`,
       `${arm.tarball} has no THIRD_PARTY_LICENSES.txt`,
+      `${arm.tarball} has no turno-native.node`,
       `${packageName("linux-x64")}@1.2.3 is neither in the plan nor on npm with its binary`,
       `${browser.tarball} records linux-arm64 as 1.2.3 ${sha256("other bytes")}, the plan packs 1.2.3 ${sha256(elf("linux-x64"))}`,
     ]);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test("checkPacked catches an addon record that drifted from the packed addon", () => {
+  const out = mkdtempSync(join(tmpdir(), "native-out-"));
+  try {
+    const x64 = nativeTarball(out, "linux-x64");
+    const arm = nativeTarball(out, "linux-arm64");
+    const plan = [x64, arm];
+    const good = browserTarball(out, "1.2.3", {
+      "linux-x64": { version: "1.2.3", sha256: sha256(elf("linux-x64")) },
+      "linux-arm64": { version: "1.2.3", sha256: sha256(elf("linux-arm64")) },
+    });
+    assert.deepEqual(checkPacked(out, [...plan, good], { published: nothingOnNpm }), []);
+    // The record naming other addon bytes, and one that leaves the addon out entirely.
+    const changed = elf("linux-arm64", " addon", 4);
+    const wrong = tarball(out, "turno-browser", "1.2.3", {
+      "package.json": [
+        JSON.stringify({
+          name: "turno-browser",
+          version: "1.2.3",
+          optionalDependencies: Object.fromEntries(TARGETS.map((t) => [packageName(t), "1.2.3"])),
+        }),
+      ],
+      "dist/native.json": [
+        JSON.stringify({
+          "turno-input": {
+            "linux-x64": { version: "1.2.3", sha256: sha256(elf("linux-x64")) },
+            "linux-arm64": { version: "1.2.3", sha256: sha256(elf("linux-arm64")) },
+          },
+          "turno-native": {
+            "linux-x64": { version: "1.2.3", sha256: sha256(elf("linux-x64", " addon", 3)) },
+            "linux-arm64": { version: "1.2.3", sha256: sha256(changed) },
+          },
+        }),
+      ],
+    });
+    assert.deepEqual(checkPacked(out, [...plan, wrong], { published: nothingOnNpm }), [
+      `turno-browser-1.2.3.tgz records turno-native.node for linux-arm64 as 1.2.3 ${sha256(changed)}, the plan packs 1.2.3 ${sha256(elf("linux-arm64", " addon", 3))}`,
+    ]);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test("checkPacked refuses a native package that lists the addon without shipping it", () => {
+  const out = mkdtempSync(join(tmpdir(), "native-out-"));
+  try {
+    // The addon left out by hand: the helper's default would put one in.
+    const noAddon = tarball(out, packageName("linux-x64"), "1.2.3", {
+      "bin/turno-input": [elf("linux-x64"), 0o755],
+      "THIRD_PARTY_LICENSES.txt": ["licenses\n"],
+    });
+    const other = nativeTarball(out, "linux-arm64", "1.2.3");
+    const browser = browserTarball(out, "1.2.3", {
+      "linux-x64": record("linux-x64"),
+      "linux-arm64": record("linux-arm64"),
+    });
+    const problems = checkPacked(out, [noAddon, other, browser], { published: nothingOnNpm });
+    assert.deepEqual(problems, [`${noAddon.tarball} has no turno-native.node`]);
   } finally {
     rmSync(out, { recursive: true, force: true });
   }

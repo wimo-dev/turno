@@ -19,8 +19,9 @@
 
 import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
+import { nativeAddon } from "./native.js";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { KINDS, type WidgetKind, scanHtml as twinScanHtml } from "./captcha-core/detect.js";
 import { type PlanRow, nextSeed, planHold, snappedDrag } from "./captcha-core/plan.js";
@@ -34,6 +35,8 @@ export interface LoadOptions {
   root?: string;
   file?: string;
   require?: (file: string) => unknown;
+  /** Load only the addon npm installed with turno-browser, never a working tree's build. */
+  packageOnly?: boolean;
 }
 
 export interface PlanOptions {
@@ -103,6 +106,8 @@ interface Candidate {
   packaged: boolean;
   /** A shared library this checkout built, which only `doctor` can report. */
   library?: boolean;
+  /** The native package's copy: used only with the digest this release recorded. */
+  nativePackage?: boolean;
 }
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -117,6 +122,19 @@ const LIB = process.platform === "win32" ? "turno_native" : "libturno_native";
 function candidates(root: string): Candidate[] {
   return [
     { file: join(root, "node_modules", ".cache", "turno-native", "turno-native.node"), packaged: false },
+    // The native package of this machine installs inside turno-browser, not beside it, and the
+    // release records the addon's digest there (`nativeAddon`): the helper's own resolver finds
+    // it under an npm install and under the standalones, and checks the bytes it returns.
+    {
+      file: join(
+        root,
+        "node_modules",
+        `turno-browser-native-${process.platform === "linux" ? "linux" : process.platform}-${process.arch}`,
+        "turno-native.node",
+      ),
+      packaged: true,
+      nativePackage: true,
+    },
     ...["node_modules", "native"].map((from) => ({ file: join(root, from, "turno-native.node"), packaged: true })),
     { file: join(root, "native", "target", "release", `${LIB}.${EXT}`), packaged: false, library: true },
   ];
@@ -143,25 +161,49 @@ function load(opts: LoadOptions = {}): State {
   const env = flag();
   if (env === "off") return { kind: "ts", reason: "TURNO_BROWSER_NATIVE=off" };
   const root = opts.root ?? join(HERE, "..", "..", "..");
+  // The installed package goes first: `nativeAddon` resolves it the way every npm install lays it
+  // out, and answers with the path of the bytes it checked (a copy, under the standalone).
+  const checked = nativeAddon();
+  if (checked.state === "ok") {
+    if (opts.packageOnly === true && !checked.path.includes(`${sep}turno-browser-native-`))
+      return { kind: "ts", reason: `the addon at ${checked.path} is not the package's` };
+    return open(checked.path, opts.require);
+  }
   const found = opts.file ? { file: opts.file, packaged: true } : findAddon(root);
-  if (!found) return { kind: "ts", reason: "no native build for this platform" };
+  if (!found) {
+    // The package is installed and this build records its digest, but the check failed: its reason
+    // says why, and it is more use than "no native build".
+    if (checked.state === "mismatch") return { kind: "ts", reason: `the captcha addon: ${checked.reason}` };
+    return { kind: "ts", reason: "no native build for this platform" };
+  }
   if (found.library)
     return { kind: "ts", reason: `${found.file} is a shared library Node cannot load; run pnpm native:build` };
+  if (found.nativePackage) {
+    // The native package's copy is used only with the digest this release recorded, as turno-input is.
+    const inPackage = nativeAddon({ packageDir: () => dirname(found.file) });
+    if (inPackage.state !== "ok") return { kind: "ts", reason: `the captcha addon: ${inPackage.reason}` };
+    return open(inPackage.path, opts.require);
+  }
+  return open(found.file, opts.require);
+}
+
+/** Loads the addon at `file`, or the twins and why not. */
+function open(file: string, require: LoadOptions["require"]): State {
   try {
     // A native module loads through Node's own `require`, and the exports are read from what it
     // returns; a module that loads without them is no addon. A runner that rewrites `require`
     // (Vitest does) gives an object whose exports are not functions: the planners are checked
     // either way, so a test lane without the addon falls to the twins as production would.
-    const mod = (opts.require ?? createRequire(import.meta.url))(found.file) as
+    const mod = (require ?? createRequire(import.meta.url))(file) as
       | (Partial<Addon> & { default?: Partial<Addon> })
       | undefined;
     const planners = mod?.planMove ? mod : mod?.default;
     if (typeof planners?.planMove !== "function" || typeof planners.planDrag !== "function") {
-      return { kind: "ts", reason: `${found.file} is not the turno-native addon` };
+      return { kind: "ts", reason: `${file} is not the turno-native addon` };
     }
-    return { kind: "native", addon: planners as Addon, file: found.file };
+    return { kind: "native", addon: planners as Addon, file };
   } catch (err) {
-    return { kind: "ts", reason: `${found.file}: ${(err as Error).message}` };
+    return { kind: "ts", reason: `${file}: ${(err as Error).message}` };
   }
 }
 

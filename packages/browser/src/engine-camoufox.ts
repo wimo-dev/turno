@@ -226,28 +226,31 @@ export function createCamoufoxEngine(): Engine {
   return {
     id: "camoufox",
     refuse: camoufoxRefusal,
-    async launch({ config, identity, secret, launchKind }): Promise<LaunchedBrowser> {
+    async launch({ config, identity, secret, launchKind, exitPlan }): Promise<LaunchedBrowser> {
       const env = identity?.env ?? process.env;
       const found = findCamoufox(env);
       if (!found) throw camoufoxMissing(env);
       const firefox = loadFirefox(env);
       const settings = identity ? readIdentitySettings(identity.id, identity.env) : undefined;
       // An `egress` rotation picks the exit like the chrome engine's: a new start takes the next and
-      // a server's later browser keeps it (`LaunchKind`). The single `proxy` is the fallback.
-      const proxy = settings?.egress
-        ? (
-            await resolveEgressProxy(
-              identity!.id,
-              settings.proxy,
-              settings.egress,
-              env,
-              secret ?? (() => {}),
-              launchKind ?? "server",
-            )
-          )?.proxy
-        : settings?.proxy
-          ? await resolveProxy(settings.proxy, env, secret ?? (() => {}))
-          : undefined;
+      // a server's later browser keeps its own (`LaunchKind`, `ExitPlan`). The single `proxy` is the fallback.
+      // A pinned row asks the rotation too, so a server whose identity lost `egress` fails loud.
+      const proxy =
+        settings?.egress || exitPlan?.pinned !== undefined
+          ? (
+              await resolveEgressProxy(
+                identity!.id,
+                settings?.proxy,
+                settings?.egress,
+                env,
+                secret ?? (() => {}),
+                launchKind ?? "server",
+                exitPlan,
+              )
+            )?.proxy
+          : settings?.proxy
+            ? await resolveProxy(settings.proxy, env, secret ?? (() => {}))
+            : undefined;
       const languages = settings ? acceptLanguages(settings) : undefined;
       const tz = settings?.timezone && settings.timezone !== systemTimezone() ? settings.timezone : undefined;
       const held = identity ? acquireRuntimeLock(identity.id, identity.env, { holder: "mcp" }) : undefined;

@@ -94,6 +94,86 @@ describe("egress rotation", () => {
     expect([first?.row, next?.row]).toEqual(["office", expected]);
   });
 
+  it("a server launch with a pinned row goes out through it, and neither reads nor moves the rotation", async () => {
+    const { env } = withCatalog({ office, peer });
+    const heard: string[] = [];
+    const chosen = (row: string) => heard.push(row);
+    expect((await resolveEgressProxy("work", undefined, roundRobin, env, () => {}, "start", { chosen }))?.row).toBe(
+      "office",
+    );
+    expect((await resolveEgressProxy("work", undefined, roundRobin, env, () => {}, "login"))?.row).toBe("peer");
+    // The rotation's last row is peer now; the pinned server keeps office.
+    const kept = await resolveEgressProxy("work", undefined, roundRobin, env, () => {}, "server", {
+      pinned: "office",
+      chosen,
+    });
+    expect(kept?.row).toBe("office");
+    expect(heard).toEqual(["office", "office"]);
+    // The kept launch left the cursor where the login put it.
+    expect((await resolveEgressProxy("work", undefined, roundRobin, env, () => {}, "start"))?.row).toBe("office");
+  });
+
+  it.each([
+    ["disabled", { office: { ...office, enabled: false }, peer }, roundRobin, /cannot be used now \(disabled\)/],
+    [
+      "over its byte budget",
+      { office: { ...office, maxBytes: 1, bytesUsed: 1 }, peer },
+      roundRobin,
+      /cannot be used now \(over its byte budget\)/,
+    ],
+    ["removed from the catalog", { peer }, roundRobin, /cannot be used now \(not declared/],
+    [
+      "no longer for the role",
+      { office: { ...office, roles: ["login"] }, peer },
+      { ...roundRobin, roles: ["run"] },
+      /cannot be used now \(not for role run\)/,
+    ],
+    ["dropped from the rows", { office, peer }, { ...roundRobin, rows: ["peer"] }, /no longer in its egress rows/],
+    ["outside egress.kind", { office, peer }, { ...roundRobin, kind: ["hosting"] }, /kind isp is not in egress.kind/],
+  ] as const)(
+    "a pinned row that is %s fails loud, naming it, and never moves to another",
+    async (_, exits, egress, why) => {
+      const { env } = withCatalog(exits as Record<string, ExitRecord>);
+      const heard: string[] = [];
+      const kept = resolveEgressProxy("work", undefined, egress as EgressSettings, env, () => {}, "server", {
+        pinned: "office",
+        chosen: (row) => heard.push(row),
+      });
+      await expect(kept).rejects.toThrow(/exit "office", which this server of "work" went out through/);
+      await expect(kept).rejects.toThrow(why);
+      await expect(kept).rejects.toThrow(/: stop the server and start it again to take the rotation's next exit$/);
+      expect(heard).toEqual([]);
+    },
+  );
+
+  it("a pinned row fails loud when the identity has no egress rotation any more", async () => {
+    const box = fresh();
+    const kept = resolveEgressProxy("work", undefined, undefined, box.env, () => {}, "server", { pinned: "office" });
+    await expect(kept).rejects.toThrow(/exit "office".*no egress rotation now\. Stop the server and start it again$/);
+  });
+
+  it.each(["start", "login", "cdp"] as const)(
+    "refuses a pinned row on a %s launch, a new start that takes the next exit",
+    async (kind) => {
+      const { env } = withCatalog({ office, peer });
+      await expect(
+        resolveEgressProxy("work", undefined, roundRobin, env, () => {}, kind, { pinned: "office" }),
+      ).rejects.toThrow(`a ${kind} launch takes the rotation's next exit and cannot keep exit "office"`);
+    },
+  );
+
+  it("tells the server the chosen row before the proxy is read, so a launch that fails there spent it", async () => {
+    // A keychain reference the secret store does not hold: the proxy read fails after the choice.
+    const { env } = withCatalog({ office: { ...office, username: "me", password: "keychain:turno-exit-missing" } });
+    const heard: string[] = [];
+    await expect(
+      resolveEgressProxy("work", undefined, { rotation: "single", rows: ["office"] }, env, () => {}, "start", {
+        chosen: (row) => heard.push(row),
+      }),
+    ).rejects.toThrow(/exit "office"/);
+    expect(heard).toEqual(["office"]);
+  });
+
   it("sticky keeps the exit until its TTL passes", () => {
     const { env } = withCatalog({ office, peer });
     const sticky: EgressSettings = { rotation: "sticky", rows: ["office", "peer"], stickyTtl: "10m" };

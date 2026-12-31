@@ -13,7 +13,9 @@ import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 /**
  * A background server whose browser closed opens the next one on the exit it had: the rotation
  * moves on a new start only. Both ways a browser goes are covered: closed before Playwright reported
- * it (the host finds it not open on the next call) and closed with the report.
+ * it (the host finds it not open on the next call) and closed with the report. The browser has no
+ * identity and so no rotation: the engine reports the row a rotation would have chosen, and the
+ * server gives it back on each later launch.
  */
 
 const reason = chromeUnavailable();
@@ -39,6 +41,7 @@ describe.skipIf(reason)("a background server's browser opened again", () => {
     );
     const real = createEngine(config);
     const kinds: (LaunchKind | undefined)[] = [];
+    const pinned: (string | undefined)[] = [];
     const launched: LaunchedBrowser[] = [];
     // Reported open until the test says otherwise, as a browser the idle limit or a crash closed
     // a moment before Playwright reports it. Each launch gets its own profile, so a browser the
@@ -48,6 +51,8 @@ describe.skipIf(reason)("a background server's browser opened again", () => {
       id: real.id,
       async launch(request) {
         kinds.push(request.launchKind);
+        pinned.push(request.exitPlan?.pinned);
+        request.exitPlan?.chosen?.("office");
         const browser = request.config.browser;
         const browserConfig = { ...browser, userDataDir: join(sb.home, `profile-${kinds.length}`) };
         const result = await real.launch({ ...request, config: { ...request.config, browser: browserConfig } });
@@ -78,6 +83,7 @@ describe.skipIf(reason)("a background server's browser opened again", () => {
       await second.close();
       await navigate();
       expect(kinds).toEqual(["start", "server", "server"]);
+      expect(pinned).toEqual([undefined, "office", "office"]);
     } finally {
       await client.close().catch(() => {});
       await shared.dispose();

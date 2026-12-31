@@ -12,7 +12,7 @@ import { type Sandbox, sandbox } from "./helpers/sandbox.js";
  * The rotation's rule in a server: the exit changes on each new start and nothing inside one moves
  * it. A background server (what `do`, `--connect` and teach start) is a new start whatever its
  * client's name; an agent's own server is not. No browser runs: the engine records the launch kind
- * it is given and fails the launch.
+ * it is given, reports the exit a rotation would have chosen, and fails the launch.
  */
 
 let sb: Sandbox;
@@ -32,6 +32,8 @@ function recordingEngine(): Engine & { kinds: (LaunchKind | undefined)[] } {
     kinds,
     async launch(request) {
       kinds.push(request.launchKind);
+      // The rotation chose a row (the start is spent from here), then the launch fails.
+      request.exitPlan?.chosen?.("office");
       throw new Error("no browser in this test");
     },
   };

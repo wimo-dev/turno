@@ -47,6 +47,23 @@ running browser keeps it too. A bench walks the exits by starting a
 server again. No environment variable picks a row: what a launch takes
 comes from the identity's rotation alone.
 
+A server remembers its own exit: once its rotation chose a row, every later browser of that server
+goes out through that row, even when a hand login, a CDP endpoint or a sticky TTL has moved the
+rotation since. A start is spent when the rotation chooses a row. A first launch that fails before
+the choice (an engine that does not go with the identity, a bad shape profile, a proxy flag beside
+`egress`) leaves the start for the next launch. A launch that fails after the choice has spent it,
+and a retry goes out through the same row: the exit's password cannot be read, the profile is in use
+by another browser, the identity's location cannot be set, or Chrome does not start. When the
+server's row can no longer be used (disabled, removed, out of the identity's rows, over its byte
+budget, outside `egress.kind` or the role asked for, or the identity has no `egress` any more), or
+the identity moved to an engine that carries no exit (WebKit, read mode, attach), the server's next
+browser fails and names the exit; it never moves to another row, and never goes out
+through the identity's own `proxy` or directly. Stop the server and start it again to take the next
+exit.
+
+`turno-browser-mcp --connect` starts the background server again when that server exited at its idle
+limit, so one agent session can span two starts and two exits.
+
 An exit rotation runs on Chrome and Camoufox; on WebKit it fails at launch.
 
 An exit that is disabled, over its byte budget, or not for the role or kind asked for is skipped and
