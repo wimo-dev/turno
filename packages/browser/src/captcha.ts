@@ -527,10 +527,12 @@ async function localClick(
   solver: boolean,
   local: CaptchaLocalSettings | undefined,
   consent: boolean,
+  // What the identity's policy disables: a kind it disables is neither clicked nor solved.
+  disabled: readonly string[] = [],
 ): Promise<LocalOutcome> {
   const where = CHECKBOXES[widget.kind];
   if (!where) return `${WIDGETS[widget.kind].label} has no checkbox this browser clicks`;
-  const modes = captchaLocalModes(local);
+  const modes = captchaLocalModes(local, disabled);
   if (!captchaLocalAllowed(modes, where.local, consent, solver))
     return `this browser does not answer ${WIDGETS[widget.kind].label} now (captchaLocal.${where.local} is ${modes[where.local] === "fallback" && !solver ? "held for after the solver" : modes[where.local]}${consent ? "" : ", and consent is not full"})`;
   // A block or a locked account refuses the browser whatever the widget says. A site that says it
@@ -938,8 +940,13 @@ export function solveCaptchaTool(): TurnoTool {
           `a ${kind} check is on the page and this browser does not answer it now (${whyNot(kind)}). A solver cannot play it either, so it is for the person to handle. Nothing was logged for it.`,
         );
       }
+      // A checkbox the policy disables is not clicked and not solved: the call says which policy.
+      if (offByPolicy(widget.kind as CaptchaLocalKind))
+        return fail(
+          `a ${widget.kind} check is on the page and this identity's policy disables it (captcha:${widget.kind}), so this browser neither clicks it nor sends it to a solver. Hand it to the person with browser_request_human.`,
+        );
       const local = click
-        ? await localClick(page, widget, click, identity, source.kind !== "none", settingsNow?.captchaLocal, consent)
+        ? await localClick(page, widget, click, identity, source.kind !== "none", settingsNow?.captchaLocal, consent, vault.policy?.disabled ?? [])
         : undefined;
       // The checkbox passed: the call is answered there. It asked for a grid: the grid takes over
       // when the person turned it on and a model can decide; otherwise the click's reason stands.

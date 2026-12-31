@@ -537,6 +537,22 @@ describe("a page with two widgets", () => {
     expect((res.content[0] as { text: string }).text).toMatch(/no captcha widget this tool can answer/);
   });
 
+  // A checkbox a policy disables is neither clicked nor sent to a solver, whatever its switch.
+  for (const kind of ["turnstile", "hcaptcha", "recaptcha"] as const) {
+    it(`neither clicks nor solves a ${kind} checkbox a policy disables`, async () => {
+      const key = "0x4AAAAAAAtest";
+      const tool = pageWith([{ kind, siteKey: key }], `<div class="cf-turnstile" data-sitekey="${key}"></div>`, {}, {
+        disabled: [`captcha:${kind}`],
+      });
+      const res = await tool.handle();
+      expect(tool.calls).toEqual([]);
+      expect(tool.lines()).not.toContain(kind);
+      const text = (res.content[0] as { text: string }).text;
+      expect(text).toMatch(new RegExp(`a ${kind} check is on the page and this identity's policy disables it`));
+      expect(text).toMatch(new RegExp(`captcha:${kind}`));
+    });
+  }
+
   it("names the policy, not the switch, when a policy turns a check off", async () => {
     const tool = pageWith(
       [{ kind: "datadome", siteKey: "datadome" }],

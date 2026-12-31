@@ -68,7 +68,7 @@ export const CAPTCHA_LOCAL_DEFAULTS: Readonly<Record<CaptchaLocalKind, CaptchaMo
 /** The warnings a person reads before a switch goes on, one per kind; the defaults carry none. */
 export const CAPTCHA_LOCAL_WARNINGS: Readonly<Partial<Record<CaptchaLocalKind, string>>> = {
   recaptcha:
-    "a click on Google's widget is logged and counted against this site's budget, and it may ask for an image grid this browser does not answer",
+    "a click on Google's widget is logged and counted against this site's budget; if it asks for the image grid, the grid goes to your solver when recaptcha-grid is on and a model is configured, and otherwise the solver takes the task, or the person the check when there is no solver",
   imperva: "the widget sits inside Imperva's frame, a search of its own; each click is logged",
   "recaptcha-grid":
     "the tiles go to the model tier you configure (local weights, or a hosted model that receives the tile images and the prompt's label, never the page's URL or cookies)",
