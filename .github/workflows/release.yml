@@ -204,30 +204,18 @@ jobs:
         if: steps.scope.outputs.build == 'true'
         shell: bash
         run: |
-          # The gate fails closed: a broken objdump, or a read it cannot make, stops the release.
+          # A broken objdump, or a read it cannot make, stops the release: this step runs its
+          # commands directly, and the glibc gate below stops on any read it cannot make.
           set -euo pipefail
           node scripts/native-build.mjs
           node -e '
             const mod = require(process.argv[1]);
             if (typeof mod.planMove !== "function") throw new Error("the addon loaded without its planners");
           ' "node_modules/.cache/turno-native/turno-native.node"
-          # The glibc floor these bytes carry: the newest GLIBC_ symbol they reference, which is
-          # what a machine must have. Above the ceiling declared here, a release would ship an
-          # addon most distributions cannot load, and the twins would answer in its place.
-          # Any read below that fails, objdump's included, stops the release; only grep's
-          # "no match" is let through, so the floor check can name what was not found.
-          set -o pipefail
-          ceiling="GLIBC_2.35"
-          floor=$(objdump -T node_modules/.cache/turno-native/turno-native.node | { grep -o 'GLIBC_[0-9.]*' || true; } | sort -Vu | tail -1)
-          if [ -z "$floor" ]; then
-            echo "the captcha addon needs no GLIBC_ symbol, which this gate cannot vouch for" >&2
-            exit 1
-          fi
-          echo "captcha addon glibc floor: $floor (ceiling $ceiling)" >> "$GITHUB_STEP_SUMMARY"
-          if [ "$(printf '%s\n%s\n' "$ceiling" "$floor" | sort -V | tail -1)" != "$ceiling" ]; then
-            echo "the captcha addon needs $floor, above the declared ceiling $ceiling" >&2
-            exit 1
-          fi
+          # The glibc floor these bytes carry, from the script CI reads it with too: the newest
+          # GLIBC_ symbol, held to the one ceiling. A read that fails, or one with no symbol,
+          # stops the release rather than ship an addon most machines could not load.
+          node scripts/glibc-floor.mjs node_modules/.cache/turno-native/turno-native.node
       # Static (no NEEDED entry, no interpreter), of this architecture, and within npm's limit.
       - name: The binary is static and small
         if: steps.scope.outputs.build == 'true'
