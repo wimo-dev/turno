@@ -144,7 +144,7 @@ describe("the service files", () => {
     expect(unit({ program: ["/usr/bin/turno"], env })).toMatchInlineSnapshot(`
       "[Unit]
       Description=turno MCP gateway (mcpd)
-      Documentation=https://github.com/wimo-dev/turno
+      Documentation=https://github.com/wimo-dev/turno-browser
 
       [Service]
       Type=simple

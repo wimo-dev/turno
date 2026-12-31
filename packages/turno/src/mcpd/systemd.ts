@@ -44,7 +44,7 @@ export function unit(spec: ServiceSpec, def: ServiceDef = MCPD_SERVICE): string 
     (def.killMode ? `KillMode=${def.killMode}\n` : "");
   return `[Unit]
 Description=${def.description}
-Documentation=https://github.com/wimo-dev/turno
+Documentation=https://github.com/wimo-dev/turno-browser
 
 [Service]
 Type=simple
