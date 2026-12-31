@@ -488,7 +488,8 @@ jobs:
       # Every package of plan.json, and turno-browser at the version commit's version (from the
       # package registry when this release does not carry it), with an empty cache.
       - name: Install the tarballs with npm into a clean prefix
-        run: |
+        # The versions this release packed, served by the local registry started below.
+        run: | # zizmor: ignore[adhoc-packages]
           node scripts/local-registry.mjs release > "$RUNNER_TEMP/registry.url" &
           registry_pid=$!
           for _ in $(seq 1 50); do [ -s "$RUNNER_TEMP/registry.url" ] && break; sleep 0.1; done

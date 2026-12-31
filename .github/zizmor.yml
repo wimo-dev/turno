@@ -3,6 +3,4 @@ rules:
     ignore:
       # Mirrors a user's global install on purpose; both jobs have contents: read and no secrets;
       # Linux egress is allowlisted; publish verifies tarball sha256.
-      # Taken by line, so the smoke steps above the install move it: release.yml:502 on this branch.
-      - release.yml:475
-      - release.yml:502
+      # The smoke's own step carries the inline ignore on its run header, so no line is pinned here.
