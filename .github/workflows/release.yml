@@ -499,8 +499,6 @@ jobs:
           # fits: asked for by name, npm would refuse the one for the other cpu.
           while IFS= read -r package; do packages+=("$package"); done < <(jq -r '.[] | select(.name | startswith("turno-browser-native-") | not) | "\(.name)@\(.version)"' release/plan.json)
           packages+=("turno-browser@$(jq -r .version packages/browser/package.json)")
-          # These versions are the ones this release just packed, served by the local registry below.
-          # zizmor: ignore[adhoc-packages]
           npm install --global --prefix "$RUNNER_TEMP/prefix" --registry "$registry" \
             --cache "$RUNNER_TEMP/npm-cache" --no-audit --no-fund "${packages[@]}"
           kill "$registry_pid"
