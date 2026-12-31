@@ -187,3 +187,185 @@ describe("browser_solve_captcha", () => {
     expect((res.content[0] as { text: string }).text).toContain("there is no page open");
   });
 });
+
+describe("a widget whose own answer is off", () => {
+  it("does not act on a kind the person's policy disables, even with its switch on", async () => {
+    const { calls, run } = pageWith(
+      "datadome",
+      `<title>Access</title><iframe src="https://geo.captcha-delivery.com/captcha/?x" title="DataDome CAPTCHA"></iframe>`,
+      { disabled: ["captcha:datadome"] },
+    );
+    const res = await run();
+    expect(calls).toEqual([]);
+    expect(res.isError).toBe(true);
+    expect((res.content[0] as { text: string }).text).toMatch(
+      /a datadome check is on the page and this browser does not answer it now/,
+    );
+  });
+
+  /** A page that shows `markup`, with a solver configured and consent given; `policy` off, too. */
+  function pageWith(kind: string, markup: string, policy?: { disabled: string[] }) {
+    const calls: Record<string, unknown>[] = [];
+    addIdentity("shop", sb.env);
+    writeIdentitySettings(
+      "shop",
+      {
+        consent: "full",
+        captchaLocal: { datadome: policy ? "on" : "off", perimeterx: "off", geetest: "off" },
+        captcha: { provider: "task-api", endpoint: "https://s.example.com", key: "keychain:s" },
+      },
+      sb.env,
+    );
+    const page = {
+      url: () => "https://shop.example.com/cart",
+      // What the page's scripts answer: the widget finder gets its list, the readers get their
+      // values, and the v3 probe gets no key.
+      evaluate: async (script: unknown) => {
+        const source = String(script);
+        // The finder's script: its answer is the widget the page shows, as the markup names it.
+        if (source.includes("data-sitekey")) {
+          const scripted: Record<string, string> = {
+            datadome: "datadome",
+            perimeterx: "perimeterx",
+            geetest: "geetest",
+          };
+          return scripted[kind] ? [{ kind: scripted[kind], siteKey: scripted[kind] }] : [];
+        }
+        if (source.includes("getBoundingClientRect")) return { x: 10, y: 10, width: 20, height: 20 };
+        if (source.includes("value")) return "none";
+        return undefined;
+      },
+      context: () => ({ cookies: async () => [] }),
+      locator: () => ({ first: () => ({ boundingBox: async () => null, click: async () => undefined }) }),
+      frameLocator: () => ({ locator: () => ({ click: async () => undefined, loadState: async () => undefined }) }),
+      frames: () => [],
+      mainFrame: () => ({ evaluate: async () => "" }),
+      content: async () => markup,
+      on: () => undefined,
+      off: () => undefined,
+    };
+    const solver = {
+      label: "fake",
+      provider: "fake",
+      solve: async (request: { widget: { kind: string; siteKey: string } }) => {
+        calls.push(request.widget);
+        return { token: "t" };
+      },
+    };
+    const tool = solveCaptchaTool();
+    return {
+      calls,
+      run: () =>
+        tool.handle(
+          {
+            config: {} as McpConfig,
+            clientInfo: { cwd: "/", clientName: "t" },
+            stock: {
+              currentPage: () => page,
+              tabRequests: async () => [],
+            } as unknown as StockAccess,
+            vault: {
+              identity: { id: "shop", env: sb.env },
+              redactor: new Redactor(),
+              guard: new VaultGuard(),
+              ...(policy ? { policy: policy as never } : {}),
+            },
+            providers: { solver },
+          } as never,
+          {},
+        ),
+    };
+  }
+
+  it("does not send the solver a task for a DataDome slider when its switch is off", async () => {
+    const { calls, run } = pageWith(
+      "datadome",
+      `<title>Access</title><iframe src="https://geo.captcha-delivery.com/captcha/?x" title="DataDome CAPTCHA"></iframe>`,
+    );
+    const res = await run();
+    expect(calls).toEqual([]);
+    expect(res.isError).toBe(true);
+    expect((res.content[0] as { text: string }).text).toMatch(
+      /a datadome check is on the page and this browser does not answer it now/,
+    );
+  });
+
+  it("does not send the solver a task for a PerimeterX hold when its switch is off", async () => {
+    const { calls, run } = pageWith("perimeterx", `<title>Access denied</title><div id="px-captcha"></div>`);
+    const res = await run();
+    expect(calls).toEqual([]);
+    expect(res.isError).toBe(true);
+    expect((res.content[0] as { text: string }).text).toMatch(
+      /a perimeterx check is on the page and this browser does not answer it now/,
+    );
+  });
+
+  it("does not send the solver a Turnstile task with no site key for a GeeTest slide with its switch off", async () => {
+    const { calls, run } = pageWith("geetest", `<title>Sign up</title><div class="geetest_btn_click"></div>`);
+    const res = await run();
+    expect(calls).toEqual([]);
+    expect(res.isError).toBe(true);
+    expect((res.content[0] as { text: string }).text).toMatch(
+      /a geetest check is on the page and this browser does not answer it now/,
+    );
+  });
+});
+
+describe("a page with two widgets", () => {
+  it("answers the local widget, not the generic checkbox before it", async () => {
+    // A Turnstile declared first, then the slideless widget this browser answers itself.
+    const calls: string[] = [];
+    const tool = solveCaptchaTool();
+    const page = {
+      url: () => "https://shop.example.com/cart",
+      evaluate: async (script: unknown) => {
+        const source = String(script);
+        if (source.includes("data-sitekey"))
+          return [
+            { kind: "turnstile", siteKey: "0x4AAAAAAAtest" },
+            { kind: "perimeterx", siteKey: "perimeterx" },
+          ];
+        if (source.includes("getBoundingClientRect")) return { x: 10, y: 10, width: 20, height: 20 };
+        if (source.includes("value")) return "none";
+        return undefined;
+      },
+      content: async () =>
+        `<title>Cart</title><div class="cf-turnstile" data-sitekey="0x4AAAAAAAtest"></div><div id="px-captcha"></div>`,
+      on: () => undefined,
+      off: () => undefined,
+      frames: () => [],
+      locator: () => ({ first: () => ({ boundingBox: async () => null, click: async () => undefined }) }),
+    };
+    addIdentity("shop", sb.env);
+    writeIdentitySettings(
+      "shop",
+      {
+        consent: "full",
+        captchaLocal: { perimeterx: "off" },
+        captcha: { provider: "task-api", endpoint: "https://s.example.com", key: "keychain:s" },
+      },
+      sb.env,
+    );
+    const res = await tool.handle(
+      {
+        config: {} as McpConfig,
+        clientInfo: { cwd: "/", clientName: "t" },
+        stock: { currentPage: () => page, tabRequests: async () => [] } as unknown as StockAccess,
+        vault: { identity: { id: "shop", env: sb.env }, redactor: new Redactor(), guard: new VaultGuard() },
+        providers: {
+          solver: {
+            label: "f",
+            provider: "f",
+            solve: async (r: { widget: { kind: string } }) => {
+              calls.push(r.widget.kind);
+              return { token: "t" };
+            },
+          },
+        },
+      } as never,
+      {},
+    );
+    expect(calls).toEqual([]);
+    expect((res.content[0] as { text: string }).text).toMatch(/a perimeterx check is on the page/);
+  });
+});
