@@ -1,7 +1,10 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Engine } from "../src/engine.js";
+import { chmodSync } from "node:fs";
+import { join } from "node:path";
+import { type Engine, createEngine } from "../src/engine.js";
+import { playwrightMinor } from "../src/engine-camoufox.js";
 import { type EgressSettings, type ExitRecord, type LaunchKind, resolveEgressProxy, writeExit } from "../src/exits.js";
 import { createHost, type SharedHost, shareHost } from "../src/host.js";
 import { addIdentity } from "../src/identities.js";
@@ -220,4 +223,122 @@ describe("a server's later browser takes the server's own exit", () => {
     );
     expect(refused).toMatch(/exit \\"office\\"/);
   });
+});
+
+/**
+ * The same rule through the real engines, still with no browser: every exit's password is a
+ * keychain item that does not exist, so each launch fails right after the rotation chose its row,
+ * at the secret read, before the profile lock and before the browser. Camoufox is a script that
+ * prints a version, with a stock Playwright that is never asked to launch.
+ */
+describe.skipIf(process.platform === "win32")("the real engines keep the server's own exit", () => {
+  const locked = (record: ExitRecord, row: string): ExitRecord => ({
+    ...record,
+    username: "me",
+    password: `keychain:turno-exit-absent-${row}`,
+  });
+
+  /** The identity over three exits whose secrets are missing, and the engine flags of `engine`. */
+  function lockedIdentity(engine: "chrome" | "camoufox"): { id: string; env: NodeJS.ProcessEnv } {
+    let env = sb.env;
+    if (engine === "camoufox") {
+      const exe = sb.write("camoufox/camoufox-bin", "#!/bin/sh\necho 'Camoufox 135.0'\n");
+      chmodSync(exe, 0o755);
+      const core = join(sb.home, "playwright-core");
+      sb.write(
+        "playwright-core/package.json",
+        JSON.stringify({ name: "playwright-core", version: `${playwrightMinor()}.0`, main: "index.js" }),
+      );
+      sb.write("playwright-core/index.js", "module.exports = { firefox: {} };\n");
+      env = { ...env, TURNO_CAMOUFOX_PATH: exe, TURNO_PLAYWRIGHT_CORE: core };
+    }
+    addIdentity("work", env);
+    writeIdentitySettings("work", { egress: { rotation: "round-robin", rows: ["office", "peer", "home"] } }, env);
+    writeExit("office", locked(office, "office"), env);
+    writeExit("peer", locked(peer, "peer"), env);
+    writeExit("home", locked({ server: "http://192.0.2.12:8080", kind: "isp" }, "home"), env);
+    return { id: "work", env };
+  }
+
+  /** The real engine, with each launch's kind, pin, the row `chosen` reported, and its error. */
+  async function observed(engine: "chrome" | "camoufox"): Promise<Engine & { launches: Launch[] }> {
+    const real = createEngine(await config(), engine === "camoufox" ? { engine: "camoufox" } : {});
+    const launches: Launch[] = [];
+    return {
+      ...real,
+      launches,
+      async launch(request) {
+        const launch: Launch = { kind: request.launchKind, pinned: request.exitPlan?.pinned };
+        launches.push(launch);
+        const plan = request.exitPlan;
+        const chosen = (row: string) => {
+          launch.row = row;
+          plan?.chosen?.(row);
+        };
+        try {
+          return await real.launch({ ...request, ...(plan ? { exitPlan: { ...plan, chosen } } : {}) });
+        } catch (error) {
+          launch.error = (error as Error).message;
+          throw error;
+        }
+      },
+    };
+  }
+
+  it.each(["chrome", "camoufox"] as const)(
+    "%s: the relaunch goes out through the server's row after a hand login moved the rotation",
+    async (name) => {
+      const who = lockedIdentity(name);
+      const engine = await observed(name);
+      const server = await background(engine, who);
+      try {
+        await server.navigate();
+        // The hand login takes the next row, then fails at its own secret read.
+        await expect(handLogin(who)).rejects.toThrow(/exit "peer"/);
+        await server.navigate();
+      } finally {
+        await server.dispose();
+      }
+      expect(engine.launches.map((l) => [l.kind, l.pinned, l.row])).toEqual([
+        ["start", undefined, "office"],
+        ["server", "office", "office"],
+      ]);
+      expect(engine.launches.map((l) => l.error)).toEqual([
+        expect.stringMatching(/exit "office"/),
+        expect.stringMatching(/exit "office"/),
+      ]);
+    },
+  );
+
+  it.each(["chrome", "camoufox"] as const)(
+    "%s: a server whose identity lost egress fails loud, naming its exit, instead of going out another way",
+    async (name) => {
+      const who = lockedIdentity(name);
+      const engine = await observed(name);
+      const server = await background(engine, who);
+      try {
+        await server.navigate();
+        // The identity now has its own proxy and no rotation. Its secret is missing too, so nothing
+        // would start a browser here even if the launch took that proxy.
+        writeIdentitySettings(
+          "work",
+          {
+            egress: null,
+            proxy: { server: "http://192.0.2.20:8080", username: "me", password: "keychain:turno-proxy-absent" },
+          },
+          who.env,
+        );
+        await server.navigate();
+      } finally {
+        await server.dispose();
+      }
+      expect(engine.launches.map((l) => [l.kind, l.pinned])).toEqual([
+        ["start", undefined],
+        ["server", "office"],
+      ]);
+      expect(engine.launches[1]?.error).toMatch(
+        /exit "office", which this server of "work" went out through, is gone: identity.json has no egress rotation now/,
+      );
+    },
+  );
 });

@@ -51,11 +51,14 @@ A server remembers its own exit: once its rotation chose a row, every later brow
 goes out through that row, even when a hand login, a CDP endpoint or a sticky TTL has moved the
 rotation since. A start is spent when the rotation chooses a row. A first launch that fails before
 the choice (an engine that does not go with the identity, a bad shape profile, a proxy flag beside
-`egress`) leaves the start for the next launch. A launch that fails after the choice (Chrome does
-not start) has spent it, and a retry goes out through the same row. When the server's row can no
-longer be used (disabled, removed, out of the identity's rows, over its byte budget), the server's
-next browser fails and names the exit; it never moves to another row. Stop the server and start it
-again to take the next exit.
+`egress`) leaves the start for the next launch. A launch that fails after the choice has spent it,
+and a retry goes out through the same row: the exit's password cannot be read, the profile is in use
+by another browser, the identity's location cannot be set, or Chrome does not start. When the
+server's row can no longer be used (disabled, removed, out of the identity's rows, over its byte
+budget, outside `egress.kind` or the role asked for, or the identity has no `egress` any more), the
+server's next browser fails and names the exit; it never moves to another row, and never goes out
+through the identity's own `proxy` or directly. Stop the server and start it again to take the next
+exit.
 
 `turno-browser-mcp --connect` starts the background server again when that server exited at its idle
 limit, so one agent session can span two starts and two exits.
