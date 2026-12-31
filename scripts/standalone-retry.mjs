@@ -40,9 +40,14 @@ function releasedTag({ repo, run, api }) {
     .flatMap((page) => page.jobs)
     .filter((job) => job.name === TAG_JOB && job.conclusion === "success");
   const during = (at) =>
-    tagJobs.some((job) => Date.parse(job.started_at) <= Date.parse(at) && Date.parse(at) <= Date.parse(job.completed_at));
+    tagJobs.some(
+      (job) => Date.parse(job.started_at) <= Date.parse(at) && Date.parse(at) <= Date.parse(job.completed_at),
+    );
   const tags = api(`repos/${repo}/releases?per_page=100`)
-    .filter((release) => release.tag_name.startsWith("turno-browser@") && release.published_at && during(release.published_at))
+    .filter(
+      (release) =>
+        release.tag_name.startsWith("turno-browser@") && release.published_at && during(release.published_at),
+    )
     .map((release) => release.tag_name);
   if (tags.length !== 1)
     return { skip: `cannot tell which turno-browser release this run created (found ${tags.join(", ") || "none"})` };
@@ -94,8 +99,7 @@ export function decideStandalone({ repo, run, attempt, api }) {
     const released = releasedTag({ repo, run, api });
     if (released.skip) return released;
     const dispatched = dispatches({ repo, tag: released.tag, api });
-    if (dispatched.length)
-      return { skip: `${newest(dispatched)}, dispatched for ${released.tag}, uploads instead` };
+    if (dispatched.length) return { skip: `${newest(dispatched)}, dispatched for ${released.tag}, uploads instead` };
     return { rerun: cuts, why: `no standalone dispatch of ${released.tag}: this run uploads` };
   }
   return { rerun: cuts, why: "nothing it runs again uploads to a release" };

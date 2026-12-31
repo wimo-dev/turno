@@ -910,7 +910,8 @@ test("smoke on macOS: a failure blocks; a runner that never came, or never arriv
  * Runs publish's "The macOS smoke did not fail since its gate" step, and with `plan` its "Publish
  * the tarballs" step after it, as the job does, with a fake `gh` that answers each read of this
  * run's jobs with the next of `seen` (the last one again once they run out), a fake `npm` that
- * records each publish between those reads, and a `sleep` that returns at once. Returns the status
+ * finds no version on npm (E404) and records each publish between those reads, and a `sleep` that
+ * returns at once. Returns the status
  * of the last step run, the output, how many times it read the jobs, and the log of reads and
  * publishes in order.
  */
@@ -931,7 +932,8 @@ const jq = process.argv[process.argv.indexOf("--jq") + 1];
 process.stdout.write(require("node:child_process").execFileSync("jq", ["-r", jq], { input: JSON.stringify(jobs) }));
 `;
     writeFileSync(join(dir, "gh"), gh, { mode: 0o755 });
-    writeFileSync(join(dir, "npm"), `#!/bin/sh\necho "publish $2" >> "${dir}/log"\n`, { mode: 0o755 });
+    const npm = `#!/bin/sh\nif [ "$1" = view ]; then echo "npm error code E404" >&2; exit 1; fi\necho "publish $2" >> "${dir}/log"\n`;
+    writeFileSync(join(dir, "npm"), npm, { mode: 0o755 });
     writeFileSync(join(dir, "sleep"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
     writeFileSync(join(dir, "check.sh"), stepScript("release.yml", "The macOS smoke did not fail since its gate"));
     writeFileSync(join(dir, "publish.sh"), stepScript("release.yml", "Publish the tarballs (dependencies first)"));
@@ -944,6 +946,7 @@ process.stdout.write(require("node:child_process").execFileSync("jq", ["-r", jq]
       GITHUB_REPOSITORY: repo,
       GITHUB_RUN_ID: "7",
       GITHUB_RUN_ATTEMPT: "2",
+      GITHUB_STEP_SUMMARY: join(dir, "summary.md"),
     };
     const step = (file) =>
       spawnSync("bash", ["--noprofile", "--norc", "-e", "-o", "pipefail", join(dir, file)], {
@@ -1035,8 +1038,8 @@ test("smoke on macOS: queued at the first read, failed at the read right before 
   const queued = macosJob(31, { status: "queued", conclusion: null, steps: [] });
   const failed = macosJob(33, { conclusion: "failure" });
   const plan = [
-    { name: "turno-core", tarball: "turno-core-1.0.0.tgz", tag: "latest" },
-    { name: "turno-browser", tarball: "turno-browser-1.0.0.tgz", tag: "latest" },
+    { name: "turno-core", version: "1.0.0", tarball: "turno-core-1.0.0.tgz", tag: "latest" },
+    { name: "turno-browser", version: "1.0.0", tarball: "turno-browser-1.0.0.tgz", tag: "latest" },
   ];
   const stopped = macosRecheck([[queued], [failed]], plan);
   assert.equal(stopped.code, 1, stopped.out);
