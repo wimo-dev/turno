@@ -149,7 +149,7 @@ describe("reading the browser's name and version", () => {
     ["chrome.plist", "Google Chrome", 159],
     ["chrome-for-testing.plist", "Google Chrome for Testing", 159],
     ["chromium.plist", "Chromium", 162],
-  ])("reads a real Info.plist: %s", async (file, name, major) => {
+  ])("reads an excerpt of a real Info.plist: %s", async (file, name, major) => {
     expect(await macApp(sample(file))).toEqual({ name, major });
   });
 

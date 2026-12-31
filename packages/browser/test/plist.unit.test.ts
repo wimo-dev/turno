@@ -2,13 +2,14 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { plistRoot } from "../src/plist.js";
 
+// Excerpts of real Info.plist files, with the real values of the keys the check reads (see the README there).
 const fixture = (name: string) => readFileSync(new URL(`fixtures/info-plist/${name}`, import.meta.url));
 const xml = (body: string) => plistRoot(Buffer.from(body));
 const dict = (entries: string) => xml(`<plist version="1.0"><dict>${entries}</dict></plist>`);
 const entries = (root: ReadonlyMap<string, string | null> | undefined) => (root ? Object.fromEntries(root) : root);
 
 describe("an XML plist's root dictionary", () => {
-  it("reads a real app's Info.plist, past its declaration, document type and nested values", () => {
+  it("reads an excerpt of a real app's Info.plist, past its declaration, document type and nested values", () => {
     for (const [file, id, name, version] of [
       ["chrome.plist", "com.google.Chrome", "Chrome", "159.0.8154.113"],
       ["chrome-for-testing.plist", "com.google.chrome.for.testing", "Google Chrome for Testing", "159.0.8154.112"],
