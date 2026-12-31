@@ -6,7 +6,7 @@ tags: [benchmarks, performance]
 product: cli
 releases: ["turno-cli@0.2.0", "turno-cli@0.3.0"]
 measured: 2026-11-16
-method: https://github.com/wimo-dev/turno-browser/blob/eb57508/BENCHMARKS.md
+method: https://github.com/wimo-dev/turno/blob/eb57508/BENCHMARKS.md
 environment: Apple M3, 16 GB, macOS, Node 26.13
 stat:
   value: "-73%"
@@ -51,7 +51,7 @@ It then measures three setups with simulated sessions:
 
 The gateway runs in a throwaway `HOME`; the script never reads or changes your turno or agent configuration.
 
-The 2026-11-16 files do not record the turno version. The 2026-11-30 files, committed with the [fixed script](https://github.com/wimo-dev/turno-browser/blob/eb57508/bench/mcp-ram.mjs), record turno 0.6.3, the load average, and the memory of `mcpd` and of each server with its child processes.
+The 2026-11-16 files do not record the turno version. The 2026-11-30 files, committed with the [fixed script](https://github.com/wimo-dev/turno/blob/eb57508/bench/mcp-ram.mjs), record turno 0.6.3, the load average, and the memory of `mcpd` and of each server with its child processes.
 
 ## Four sessions against eight
 
@@ -70,10 +70,10 @@ The 2026-11-30 reruns split it. The eight processes are `mcpd`, five servers wit
 
 | Run | Sessions | Load, 1 min | `mcpd` | Six servers | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [4-sessions](https://github.com/wimo-dev/turno-browser/blob/eb57508/bench/results/2026-11-30-m3-16gb-4-sessions.json) | 4 | 91.37 | 61 MiB | 348 MiB | 409 MiB |
-| [4-sessions-npx](https://github.com/wimo-dev/turno-browser/blob/eb57508/bench/results/2026-11-30-m3-16gb-4-sessions-npx.json) | 4 | 51.5 | 71 MiB | 594 MiB | 665 MiB |
-| [8-sessions](https://github.com/wimo-dev/turno-browser/blob/eb57508/bench/results/2026-11-30-m3-16gb-8-sessions.json) | 8 | 84.66 | 96 MiB | 563 MiB | 659 MiB |
-| [8-sessions-run-2](https://github.com/wimo-dev/turno-browser/blob/eb57508/bench/results/2026-11-30-m3-16gb-8-sessions-run-2.json) | 8 | 59.28 | 59 MiB | 346 MiB | 405 MiB |
+| [4-sessions](https://github.com/wimo-dev/turno/blob/eb57508/bench/results/2026-11-30-m3-16gb-4-sessions.json) | 4 | 91.37 | 61 MiB | 348 MiB | 409 MiB |
+| [4-sessions-npx](https://github.com/wimo-dev/turno/blob/eb57508/bench/results/2026-11-30-m3-16gb-4-sessions-npx.json) | 4 | 51.5 | 71 MiB | 594 MiB | 665 MiB |
+| [8-sessions](https://github.com/wimo-dev/turno/blob/eb57508/bench/results/2026-11-30-m3-16gb-8-sessions.json) | 8 | 84.66 | 96 MiB | 563 MiB | 659 MiB |
+| [8-sessions-run-2](https://github.com/wimo-dev/turno/blob/eb57508/bench/results/2026-11-30-m3-16gb-8-sessions-run-2.json) | 8 | 59.28 | 59 MiB | 346 MiB | 405 MiB |
 
 "Six servers" is the total minus `mcpd`. Each pair, near 400 and near 660 MiB, holds one four-session and one eight-session run, and every server was larger in the pair near 660 MiB. `mcpd` stayed between 59 and 96 MiB. At this noise level the reruns do not show growth from four to eight sessions, and most of the spread is in the servers.
 
@@ -111,10 +111,10 @@ The limit only gets shorter, and `false` turns the feature off.
 
 ## Run it yourself
 
-These numbers come from one machine, and the script is written for macOS: it reads the machine's model and memory with macOS `sysctl` keys. The script on main opens its sessions the way the gateway expects since turno-cli 0.2.0 ([pull request 215](https://github.com/wimo-dev/turno-browser/pull/215)). Its `SERVERS` list is easy to edit, and `turno mcp list` shows what you run:
+These numbers come from one machine, and the script is written for macOS: it reads the machine's model and memory with macOS `sysctl` keys. The script on main opens its sessions the way the gateway expects since turno-cli 0.2.0 ([pull request 215](https://github.com/wimo-dev/turno/pull/215)). Its `SERVERS` list is easy to edit, and `turno mcp list` shows what you run:
 
 ```sh
-git clone https://github.com/wimo-dev/turno-browser
+git clone https://github.com/wimo-dev/turno
 cd turno
 pnpm install && pnpm build
 pnpm bench:mcp-ram --sessions 8 --out bench/results/mine.json
@@ -123,8 +123,8 @@ pnpm bench:mcp-ram --sessions 4 --npx
 
 ## Sources
 
-- [`BENCHMARKS.md`](https://github.com/wimo-dev/turno-browser/blob/eb57508/BENCHMARKS.md) and [Benchmarks](/docs/benchmarks).
-- [`bench/mcp-ram.mjs` at eb57508](https://github.com/wimo-dev/turno-browser/blob/eb57508/bench/mcp-ram.mjs). The first version of the script and the 2026-11-16 results came with [commit 08ee890](https://github.com/wimo-dev/turno-browser/commit/08ee890).
-- 2026-11-16 results, Apple M3, 16 GB, Node 26.13: [4 sessions](https://github.com/wimo-dev/turno-browser/blob/eb57508/bench/results/2026-11-16-m3-16gb-4-sessions.json), [8 sessions](https://github.com/wimo-dev/turno-browser/blob/eb57508/bench/results/2026-11-16-m3-16gb-8-sessions.json), [4 sessions through npx](https://github.com/wimo-dev/turno-browser/blob/eb57508/bench/results/2026-11-16-m3-16gb-4-sessions-npx.json).
+- [`BENCHMARKS.md`](https://github.com/wimo-dev/turno/blob/eb57508/BENCHMARKS.md) and [Benchmarks](/docs/benchmarks).
+- [`bench/mcp-ram.mjs` at eb57508](https://github.com/wimo-dev/turno/blob/eb57508/bench/mcp-ram.mjs). The first version of the script and the 2026-11-16 results came with [commit 08ee890](https://github.com/wimo-dev/turno/commit/08ee890).
+- 2026-11-16 results, Apple M3, 16 GB, Node 26.13: [4 sessions](https://github.com/wimo-dev/turno/blob/eb57508/bench/results/2026-11-16-m3-16gb-4-sessions.json), [8 sessions](https://github.com/wimo-dev/turno/blob/eb57508/bench/results/2026-11-16-m3-16gb-8-sessions.json), [4 sessions through npx](https://github.com/wimo-dev/turno/blob/eb57508/bench/results/2026-11-16-m3-16gb-4-sessions-npx.json).
 - 2026-11-30 results, Apple M3, 16 GB, macOS 27.2.1, Node 26.13, turno 0.6.3: the four files linked in the table above.
-- [`pressure.ts`](https://github.com/wimo-dev/turno-browser/blob/turno-cli%400.6.4/packages/turno/src/mcpd/pressure.ts) and [`CHANGELOG.md`](https://github.com/wimo-dev/turno-browser/blob/turno-cli%400.6.4/packages/turno/CHANGELOG.md) at turno-cli@0.6.4; release pages [0.2.0](/releases/cli/0-2-0) and [0.3.0](/releases/cli/0-3-0).
+- [`pressure.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.4/packages/turno/src/mcpd/pressure.ts) and [`CHANGELOG.md`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.4/packages/turno/CHANGELOG.md) at turno-cli@0.6.4; release pages [0.2.0](/releases/cli/0-2-0) and [0.3.0](/releases/cli/0-3-0).

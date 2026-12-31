@@ -6,7 +6,7 @@ tags: [benchmarks]
 product: browser
 releases: ["turno-browser@0.11.0", "turno-browser@0.13.0"]
 measured: 2026-11-29
-method: https://github.com/wimo-dev/turno-browser/blob/acc16d6/bench/browser/cache.mjs
+method: https://github.com/wimo-dev/turno/blob/acc16d6/bench/browser/cache.mjs
 environment: Apple M3, 16 GB, macOS 27.2.1, Chrome 158 headless, turno-browser 0.13.0
 stat:
   value: "0 of 84"
@@ -15,7 +15,7 @@ stat:
 
 turno-browser is an MCP server that lets a coding agent drive Chrome, with one persistent profile per identity. The agent acts on an element by its ref from a page snapshot, or by a selector, and can save what it did as a flow (`browser_record`) to run again later (`browser_replay`).
 
-On replay, a flow finds each element again through up to four locators kept with the step: Playwright's own, role and accessible name, visible text, and a CSS path, in that order. Until [turno-browser 0.11.0](/releases/browser/0-11-0), in the words of [pull request 174](https://github.com/wimo-dev/turno-browser/pull/174), "Replay before this change tried its locators in order and clicked the first one that matched one visible element." An action that names its element by a CSS selector, such as a `browser_batch` step or `turno-browser do <id> click '#save'`, has the same problem. After a page changes, a selector can still find exactly one element, just another one. Nothing fails; the click goes to whatever answers to `#save` now.
+On replay, a flow finds each element again through up to four locators kept with the step: Playwright's own, role and accessible name, visible text, and a CSS path, in that order. Until [turno-browser 0.11.0](/releases/browser/0-11-0), in the words of [pull request 174](https://github.com/wimo-dev/turno/pull/174), "Replay before this change tried its locators in order and clicked the first one that matched one visible element." An action that names its element by a CSS selector, such as a `browser_batch` step or `turno-browser do <id> click '#save'`, has the same problem. After a page changes, a selector can still find exactly one element, just another one. Nothing fails; the click goes to whatever answers to `#save` now.
 
 ## What the fingerprint holds
 
@@ -80,7 +80,7 @@ Under the same conditions as the cache, an action that names its element by a se
 
 ## Five versions of one form
 
-`pnpm bench:cache` ([`bench/browser/cache.mjs`](https://github.com/wimo-dev/turno-browser/blob/acc16d6/bench/browser/cache.mjs)) records a flow on a local form by refs, as an agent does: type an email, type a name, click Save. It replays the flow 3 times on each of five versions of the page and repeats the three actions by CSS selector (`#email`, `#name`, `#save`). One function writes the page:
+`pnpm bench:cache` ([`bench/browser/cache.mjs`](https://github.com/wimo-dev/turno/blob/acc16d6/bench/browser/cache.mjs)) records a flow on a local form by refs, as an agent does: type an email, type a name, click Save. It replays the flow 3 times on each of five versions of the page and repeats the three actions by CSS selector (`#email`, `#name`, `#save`). One function writes the page:
 
 ```js title="bench/browser/cache.mjs (turno-browser 0.13.1)"
 function form(v) {
@@ -97,7 +97,7 @@ function form(v) {
 
 In `moved`, Save sits in a toolbar after a new Cancel, without its id. In `shuffled`, the fields trade ids. In `relabeled`, the Email label reads "Work email". In `swapped`, Save is "Submit" without an id, and Cancel has `id="save"`. `data-k` tells the bench which element got each event; turno-browser never reads it.
 
-Pull request 174 also ran the bench on the same base without the change (2026-11-26): "the button that took Save's id got Save's click, and a field that took another field's id got its text." Commit 894c6e6 reran both in one run on 2026-11-30, cbed7d4 (the commit before the check) against a build of package version 0.13.0 with five later browser commits that turno-browser 0.13.1 released, none in `fingerprint.ts`, `replay.ts` or `recorder.ts`, with the same counts; its [result file](https://github.com/wimo-dev/turno-browser/blob/894c6e6/bench/results/2026-11-30-m3-16gb-browser-cache-before-after.json) keeps every round.
+Pull request 174 also ran the bench on the same base without the change (2026-11-26): "the button that took Save's id got Save's click, and a field that took another field's id got its text." Commit 894c6e6 reran both in one run on 2026-11-30, cbed7d4 (the commit before the check) against a build of package version 0.13.0 with five later browser commits that turno-browser 0.13.1 released, none in `fingerprint.ts`, `replay.ts` or `recorder.ts`, with the same counts; its [result file](https://github.com/wimo-dev/turno/blob/894c6e6/bench/results/2026-11-30-m3-16gb-browser-cache-before-after.json) keeps every round.
 
 ## Measured on 0.13.0
 
@@ -119,7 +119,7 @@ The load average at the start was 77 on 8 cores. Load could turn a step into "no
   env="Apple M3, 16 GB, macOS 27.2.1, Chrome 158 headless, turno-browser 0.13.0"
   runs="3 rounds, 39 steps"
   measured="2026-11-29"
-  reproduce="https://github.com/wimo-dev/turno-browser/blob/acc16d6/bench/browser/cache.mjs"
+  reproduce="https://github.com/wimo-dev/turno/blob/acc16d6/bench/browser/cache.mjs"
 />
 
 <Bench
@@ -136,7 +136,7 @@ The load average at the start was 77 on 8 cores. Load could turn a step into "no
   env="Apple M3, 16 GB, macOS 27.2.1, Chrome 158 headless, turno-browser 0.13.0"
   runs="3 rounds, 45 steps"
   measured="2026-11-29"
-  reproduce="https://github.com/wimo-dev/turno-browser/blob/acc16d6/bench/browser/cache.mjs"
+  reproduce="https://github.com/wimo-dev/turno/blob/acc16d6/bench/browser/cache.mjs"
 />
 
 Replay has 39 steps, not 45: on `relabeled` it stops at the email step, so its two later steps never run. Per version, from the file:
@@ -157,7 +157,7 @@ The `relabeled` refusals are false: the right field, refused because its name ch
 
 The pull request's table has the same 3 "not found" steps without the check.
 
-The 0.11.0 entry of the [changelog](https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.11.0/packages/browser/CHANGELOG.md) gives the same "before" counts and "15% of steps refused" for replay, which is 6 of 39 steps, not of 45, as the [release page](/releases/browser/0-11-0) now says.
+The 0.11.0 entry of the [changelog](https://github.com/wimo-dev/turno/blob/turno-browser%400.11.0/packages/browser/CHANGELOG.md) gives the same "before" counts and "15% of steps refused" for replay, which is 6 of 39 steps, not of 45, as the [release page](/releases/browser/0-11-0) now says.
 
 On time, pull request 174 compared medians of 15 calls per build twice and wrote "Every difference is within the run-to-run noise." No file keeps those timings.
 
@@ -171,10 +171,10 @@ On time, pull request 174 compared medians of 15 calls per build twice and wrote
 
 ## Sources
 
-- Commit [465c6d0](https://github.com/wimo-dev/turno-browser/commit/465c6d09acabccc9792f81307be8a70758c0628a), [pull request 174](https://github.com/wimo-dev/turno-browser/pull/174): the fingerprint, the action cache, the bench and its first table, released in [turno-browser 0.11.0](/releases/browser/0-11-0).
-- The rerun on 0.13.0: its result file, [`bench/results/2026-11-29-m3-16gb-browser-cache.json`](https://github.com/wimo-dev/turno-browser/blob/acc16d6/bench/results/2026-11-29-m3-16gb-browser-cache.json), and the version of the script that wrote it, [`bench/browser/cache.mjs`](https://github.com/wimo-dev/turno-browser/blob/acc16d6/bench/browser/cache.mjs), both first in a release tag at [turno-browser 0.13.1](/releases/browser/0-13-1).
-- Commit [894c6e6](https://github.com/wimo-dev/turno-browser/commit/894c6e6): the 2026-11-30 before-and-after rerun and [its result file](https://github.com/wimo-dev/turno-browser/blob/894c6e6/bench/results/2026-11-30-m3-16gb-browser-cache-before-after.json), which the docs table cites.
-- At the [turno-browser 0.13.0](/releases/browser/0-13-0) tag: [`fingerprint.ts`](https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.13.0/packages/browser/src/fingerprint.ts), [`replay.ts`](https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.13.0/packages/browser/src/replay.ts), [`recorder.ts`](https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.13.0/packages/browser/src/recorder.ts), [`fingerprint.test.ts`](https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.13.0/packages/browser/test/fingerprint.test.ts) and [`record-replay.test.ts`](https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.13.0/packages/browser/test/record-replay.test.ts).
+- Commit [465c6d0](https://github.com/wimo-dev/turno/commit/465c6d09acabccc9792f81307be8a70758c0628a), [pull request 174](https://github.com/wimo-dev/turno/pull/174): the fingerprint, the action cache, the bench and its first table, released in [turno-browser 0.11.0](/releases/browser/0-11-0).
+- The rerun on 0.13.0: its result file, [`bench/results/2026-11-29-m3-16gb-browser-cache.json`](https://github.com/wimo-dev/turno/blob/acc16d6/bench/results/2026-11-29-m3-16gb-browser-cache.json), and the version of the script that wrote it, [`bench/browser/cache.mjs`](https://github.com/wimo-dev/turno/blob/acc16d6/bench/browser/cache.mjs), both first in a release tag at [turno-browser 0.13.1](/releases/browser/0-13-1).
+- Commit [894c6e6](https://github.com/wimo-dev/turno/commit/894c6e6): the 2026-11-30 before-and-after rerun and [its result file](https://github.com/wimo-dev/turno/blob/894c6e6/bench/results/2026-11-30-m3-16gb-browser-cache-before-after.json), which the docs table cites.
+- At the [turno-browser 0.13.0](/releases/browser/0-13-0) tag: [`fingerprint.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.0/packages/browser/src/fingerprint.ts), [`replay.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.0/packages/browser/src/replay.ts), [`recorder.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.0/packages/browser/src/recorder.ts), [`fingerprint.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.0/packages/browser/test/fingerprint.test.ts) and [`record-replay.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.0/packages/browser/test/record-replay.test.ts).
 - The docs: [The element must be the same one](/docs/browser/flows#the-element-must-be-the-same-one).
 
 To run the bench on a clone, with Chrome installed:

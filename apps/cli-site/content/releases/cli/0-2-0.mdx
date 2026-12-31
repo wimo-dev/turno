@@ -140,7 +140,7 @@ turno mcp savings
 - **Secrets**: `turno secret set` no longer passes the value as a command argument. On Linux, `turno secret` and `keychain:` references use the Secret Service through `secret-tool`.
 - **Private files**: turno's folders are created 0700 and the files it writes 0600. Backups are private and pruned after 30 days, always keeping the newest 10.
 - **`turno open`**: accepts only http(s) and mailto links, and works on Linux.
-- **A lighter, locked install**: `turno-cli` no longer pulls in `turno-browser` and `turno-fonts` (a clean global install holds 18.5 MB of files in 97 packages, down from 43.1 MB in 100 for 0.1.1; [measured](https://github.com/wimo-dev/turno-browser/blob/main/bench/results/2026-11-30-m3-16gb-install-size.json)), and both packages ship an `npm-shrinkwrap.json`. No package in either tree runs an install script.
+- **A lighter, locked install**: `turno-cli` no longer pulls in `turno-browser` and `turno-fonts` (a clean global install holds 18.5 MB of files in 97 packages, down from 43.1 MB in 100 for 0.1.1; [measured](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-30-m3-16gb-install-size.json)), and both packages ship an `npm-shrinkwrap.json`. No package in either tree runs an install script.
 
 ## Fixes
 
@@ -169,7 +169,7 @@ What can break a script or a habit when you upgrade from 0.1:
 
 ## Links
 
-- Full changelog: [turno-cli 0.2.0](https://github.com/wimo-dev/turno-browser/blob/turno-cli%400.2.0/packages/turno/CHANGELOG.md#020).
+- Full changelog: [turno-cli 0.2.0](https://github.com/wimo-dev/turno/blob/turno-cli%400.2.0/packages/turno/CHANGELOG.md#020).
 - Get started: [Try it](/docs/get-started/try-it) and [First five minutes](/docs/get-started/first-five-minutes).
 - Concepts: [Folder rules](/docs/concepts/folder-rules), [The gateway](/docs/concepts/gateway) and [Profiles](/docs/concepts/profiles).
 - [Security and privacy](/docs/security), for what `turno doctor --security` checks.

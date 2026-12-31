@@ -39,7 +39,7 @@ With the environment in the place of the config, `config.system` was undefined. 
 
 ## The fix in 0.2.0
 
-[Commit 7e58586](https://github.com/wimo-dev/turno-browser/commit/7e58586) replaced the whole helper. `mcp.ts` now imports `liveSessions` with a typed, static import, and `busyState` passes it the environment `mcp sync` was given and reports apart whether plain `claude` has a session:
+[Commit 7e58586](https://github.com/wimo-dev/turno/commit/7e58586) replaced the whole helper. `mcp.ts` now imports `liveSessions` with a typed, static import, and `busyState` passes it the environment `mcp sync` was given and reports apart whether plain `claude` has a session:
 
 ```ts title="packages/turno/src/cli/commands/mcp.ts"
 async function busySet(io: Io): Promise<Set<string>> { // [!code --]
@@ -69,11 +69,11 @@ The [turno-cli 0.2.0](/releases/cli/0-2-0) changelog says `mcp sync` "no longer 
 
 The test for it points `process.env.HOME` at a decoy folder that holds a dead run record. It then checks that `~/.claude.json` in the sandbox is skipped, that the sandbox's dead record is pruned, and that the decoy's record is still there.
 
-A later change, [commit 55a2de1](https://github.com/wimo-dev/turno-browser/commit/55a2de1), also released in 0.2.0, removed the `= process.env` default from the core functions. In its words, "a missing argument is a type error instead of a silent read of the real HOME". `busyProfiles` now reads `export function busyProfiles(env: NodeJS.ProcessEnv, config?: Config): Set<string>`.
+A later change, [commit 55a2de1](https://github.com/wimo-dev/turno/commit/55a2de1), also released in 0.2.0, removed the `= process.env` default from the core functions. In its words, "a missing argument is a type error instead of a silent read of the real HOME". `busyProfiles` now reads `export function busyProfiles(env: NodeJS.ProcessEnv, config?: Config): Set<string>`.
 
 ## A HOME that fails the run
 
-Each test already had its own throwaway HOME from `sandbox()`. That does not help when the code under test ignores the env it is given. [Commit fb2fa3d](https://github.com/wimo-dev/turno-browser/commit/fb2fa3d), released in 0.2.0, added a Vitest global setup for the whole run, wired in `packages/turno/vitest.config.ts`. This is the setup as it reads in turno-cli 0.6.3. The `TURNO_BROWSER_NOTIFY` switch came later (commit `3a1482a`, first released in turno-cli 0.6.2); the rest of what is shown came with fb2fa3d, apart from formatting.
+Each test already had its own throwaway HOME from `sandbox()`. That does not help when the code under test ignores the env it is given. [Commit fb2fa3d](https://github.com/wimo-dev/turno/commit/fb2fa3d), released in 0.2.0, added a Vitest global setup for the whole run, wired in `packages/turno/vitest.config.ts`. This is the setup as it reads in turno-cli 0.6.3. The `TURNO_BROWSER_NOTIFY` switch came later (commit `3a1482a`, first released in turno-cli 0.6.2); the rest of what is shown came with fb2fa3d, apart from formatting.
 
 ```ts title="packages/turno/test/helpers/global-setup.ts"
 export default function setup(): () => void {

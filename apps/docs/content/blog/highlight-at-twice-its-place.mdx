@@ -6,7 +6,7 @@ tags: [debugging]
 product: browser
 releases: ["turno-browser@0.12.1"]
 measured: 2026-11-28
-method: https://github.com/wimo-dev/turno-browser/pull/194
+method: https://github.com/wimo-dev/turno/pull/194
 environment: Apple M3 MacBook, macOS 27.2.1, Chrome 158
 stat:
   value: 2x
@@ -123,4 +123,4 @@ The protocol takes whole numbers. At 2x, rounding can leave the box up to 1 CSS 
 
 The bug lived in the one place the tests did not look: a screen where one CSS pixel is two pixels wide. The tests that came with the fix convert a box on a Retina screen, on a zoomed page, and on a plain screen or with no metrics at all, where the box must stay as it is.
 
-Measured on an Apple M3 MacBook with macOS 27.2.1 and Chrome 158, on 2026-11-28. The change is [pull request 194](https://github.com/wimo-dev/turno-browser/pull/194), with the tests that came with it.
+Measured on an Apple M3 MacBook with macOS 27.2.1 and Chrome 158, on 2026-11-28. The change is [pull request 194](https://github.com/wimo-dev/turno/pull/194), with the tests that came with it.

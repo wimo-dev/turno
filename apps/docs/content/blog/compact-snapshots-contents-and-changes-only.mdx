@@ -34,7 +34,7 @@ The rules, in `snapshot-compact.ts`, work on the text alone and never renumber a
 
 No compaction rule removes a line that holds the ref of an interactive or pointer element: unwrapping and dropping skip interactive elements, and echoes and repeats skip any line with a ref.
 
-The excerpts below come from the published 0.13.0 with headless Chrome 158 on 2026-11-30 (UTC), on local pages built from the `/changes` and `/mixed` entries of [the browser tests](https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.13.0/packages/browser/test/browser-tools.test.ts#L166-L180). On `/mixed`, `browser_read` with `full: true` came first:
+The excerpts below come from the published 0.13.0 with headless Chrome 158 on 2026-11-30 (UTC), on local pages built from the `/changes` and `/mixed` entries of [the browser tests](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.0/packages/browser/test/browser-tools.test.ts#L166-L180). On `/mixed`, `browser_read` with `full: true` came first:
 
 ```yaml
 - generic [active] [ref=e1]:
@@ -109,7 +109,7 @@ A compact snapshot longer than 60,000 characters (about 15,000 tokens) goes out 
   ]}
   method="pnpm bench:snapshot --public on the branch of pull request 175; tokens are bytes of the snapshot's YAML divided by 4."
   measured="2026-11-25"
-  reproduce="https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.13.0/bench/browser/snapshot.mjs"
+  reproduce="https://github.com/wimo-dev/turno/blob/turno-browser%400.13.0/bench/browser/snapshot.mjs"
   caption="The agent reads the table of contents, then the parts it needs, about 2,200 tokens each in the same run."
 />
 
@@ -120,7 +120,7 @@ A compact snapshot longer than 60,000 characters (about 15,000 tokens) goes out 
 1. every interactive ref of the full snapshot is among the interactive refs of the compact one;
 2. fixed questions about each page get the same answer from the full snapshot and from what the agent gets, the article's parts read by the heading refs its table of contents shows.
 
-The questions compare names and text, not link destinations. The docs give a run of 2026-11-25 on the branch of [pull request 175](https://github.com/wimo-dev/turno-browser/pull/175), with no machine or Chrome version recorded. Every page kept every interactive ref and gave the same answers:
+The questions compare names and text, not link destinations. The docs give a run of 2026-11-25 on the branch of [pull request 175](https://github.com/wimo-dev/turno/pull/175), with no machine or Chrome version recorded. Every page kept every interactive ref and gave the same answers:
 
 | Page | Full | Compact | Less |
 |---|---:|---:|---:|
@@ -128,7 +128,7 @@ The questions compare names and text, not link destinations. The docs give a run
 | GitHub repository page | 18,879 | 7,721 | 59% |
 | Wikipedia search results | 5,842 | 3,040 | 48% |
 
-A run of the published 0.13.0 with `pnpm bench:steps --public` records its start, 2026-11-29 at 22:30 UTC, on an Apple M3 with 16 GB and Chrome 158 headless ([result file](https://github.com/wimo-dev/turno-browser/blob/894c6e6/bench/results/2026-11-29-m3-16gb-browser-steps.json); [step costs](/docs/benchmarks#step-costs)). It counts tokens on the first of three `browser_snapshot` calls and on one `browser_read` with `full: true` per page, as bytes of the whole result divided by 4, and checks no refs or answers; six of its eight pages:
+A run of the published 0.13.0 with `pnpm bench:steps --public` records its start, 2026-11-29 at 22:30 UTC, on an Apple M3 with 16 GB and Chrome 158 headless ([result file](https://github.com/wimo-dev/turno/blob/894c6e6/bench/results/2026-11-29-m3-16gb-browser-steps.json); [step costs](/docs/benchmarks#step-costs)). It counts tokens on the first of three `browser_snapshot` calls and on one `browser_read` with `full: true` per page, as bytes of the whole result divided by 4, and checks no refs or answers; six of its eight pages:
 
 | Page | As Playwright writes it | `browser_snapshot` | Less |
 |---|---:|---:|---:|
@@ -186,7 +186,7 @@ The `f1` before these refs is Playwright's: it renumbers the main frame when it 
 
 A real-Chrome test checks the bench's contract on `/mixed`, clicking a `Cancel` ref from the compact snapshot, and runs this sequence on `/changes`: the change set, applied to the snapshot the agent had, must equal the compact page read right after, character for character, and the removal and a navigation must answer as Playwright does.
 
-On the browser eval's small fixture pages change sets are rare: in a paired run started 2026-11-29 at 23:21 UTC ([result file](https://github.com/wimo-dev/turno-browser/blob/894c6e6/bench/results/2026-11-29-m3-16gb-browser-eval-adaptive-wait.json), Chrome 158), a build whose package code, as the file's note says, is the 0.13.0 tag's answered 5 of its 165 clicks with changes, each the first click of the `tabs` task and 498 bytes, and none of its 20 typings and form fills. Over the nine scripted tasks, the snapshots the agent read inline came to 1,521 tokens per round on commit 612479e (after 0.10.1 and before 0.11.0, so before compaction; its package version reads 0.10.1) and 1,066 on 0.13.0, change sets included, the same in each of five rounds. Both builds made the same calls, finished every run and acted on no wrong element. Tokens there are bytes of the inline YAML divided by 4, and 612479e differs from 0.13.0 in more than snapshots, the wait after a click among them.
+On the browser eval's small fixture pages change sets are rare: in a paired run started 2026-11-29 at 23:21 UTC ([result file](https://github.com/wimo-dev/turno/blob/894c6e6/bench/results/2026-11-29-m3-16gb-browser-eval-adaptive-wait.json), Chrome 158), a build whose package code, as the file's note says, is the 0.13.0 tag's answered 5 of its 165 clicks with changes, each the first click of the `tabs` task and 498 bytes, and none of its 20 typings and form fills. Over the nine scripted tasks, the snapshots the agent read inline came to 1,521 tokens per round on commit 612479e (after 0.10.1 and before 0.11.0, so before compaction; its package version reads 0.10.1) and 1,066 on 0.13.0, change sets included, the same in each of five rounds. Both builds made the same calls, finished every run and acted on no wrong element. Tokens there are bytes of the inline YAML divided by 4, and 612479e differs from 0.13.0 in more than snapshots, the wait after a click among them.
 
 ## What Playwright removed
 
@@ -194,9 +194,9 @@ Playwright had an incremental snapshot mode and removed it in [microsoft/playwri
 
 ## Sources
 
-- Commits [6a2c0d1](https://github.com/wimo-dev/turno-browser/commit/6a2c0d1) (compaction, table of contents) and [cbed7d4](https://github.com/wimo-dev/turno-browser/commit/cbed7d4) (changes), both in 0.11.0.
-- Code at [turno-browser@0.13.0](https://github.com/wimo-dev/turno-browser/tree/turno-browser%400.13.0/packages/browser/src): `snapshot-compact.ts`, `snapshot-delta.ts`, `read-tool.ts`, `host.ts`, `batch.ts`.
-- Tests and bench: `packages/browser/test/browser-tools.test.ts`, [`bench/browser/snapshot.mjs`](https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.13.0/bench/browser/snapshot.mjs); [Actions and the shell](/docs/browser/actions#snapshots), [step costs](/docs/benchmarks#step-costs).
-- Results at commit 894c6e6: [2026-11-29-m3-16gb-browser-steps.json](https://github.com/wimo-dev/turno-browser/blob/894c6e6/bench/results/2026-11-29-m3-16gb-browser-steps.json), from [`steps.mjs`](https://github.com/wimo-dev/turno-browser/blob/894c6e6/bench/browser/steps.mjs); [2026-11-29-m3-16gb-browser-eval-adaptive-wait.json](https://github.com/wimo-dev/turno-browser/blob/894c6e6/bench/results/2026-11-29-m3-16gb-browser-eval-adaptive-wait.json), from [`eval.mjs`](https://github.com/wimo-dev/turno-browser/blob/894c6e6/bench/browser/eval.mjs).
-- Release: [0.11.0](/releases/browser/0-11-0) and the [changelog](https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.13.0/packages/browser/CHANGELOG.md).
+- Commits [6a2c0d1](https://github.com/wimo-dev/turno/commit/6a2c0d1) (compaction, table of contents) and [cbed7d4](https://github.com/wimo-dev/turno/commit/cbed7d4) (changes), both in 0.11.0.
+- Code at [turno-browser@0.13.0](https://github.com/wimo-dev/turno/tree/turno-browser%400.13.0/packages/browser/src): `snapshot-compact.ts`, `snapshot-delta.ts`, `read-tool.ts`, `host.ts`, `batch.ts`.
+- Tests and bench: `packages/browser/test/browser-tools.test.ts`, [`bench/browser/snapshot.mjs`](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.0/bench/browser/snapshot.mjs); [Actions and the shell](/docs/browser/actions#snapshots), [step costs](/docs/benchmarks#step-costs).
+- Results at commit 894c6e6: [2026-11-29-m3-16gb-browser-steps.json](https://github.com/wimo-dev/turno/blob/894c6e6/bench/results/2026-11-29-m3-16gb-browser-steps.json), from [`steps.mjs`](https://github.com/wimo-dev/turno/blob/894c6e6/bench/browser/steps.mjs); [2026-11-29-m3-16gb-browser-eval-adaptive-wait.json](https://github.com/wimo-dev/turno/blob/894c6e6/bench/results/2026-11-29-m3-16gb-browser-eval-adaptive-wait.json), from [`eval.mjs`](https://github.com/wimo-dev/turno/blob/894c6e6/bench/browser/eval.mjs).
+- Release: [0.11.0](/releases/browser/0-11-0) and the [changelog](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.0/packages/browser/CHANGELOG.md).
 - Playwright sources above, checked on 2026-11-30.

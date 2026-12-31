@@ -32,7 +32,7 @@ An agent's `turno-browser-mcp` keeps its version until the agent session that st
   - **What it covers**: in headless Chrome, as measured, a message the page posted before the check's, with `postMessage` or as the next message of a MessageChannel, has run by then.
   - **What it does not cover**: work a page defers with a timer, and the later messages queued at once on one MessageChannel. Wait for that content with `browser_wait_for`.
   - **Stock Playwright**: a page whose MessageChannel throws gets the frames of before.
-  - **Measured 2026-12-19** on a macOS runner with the test of the first case, on a build that already had the first fix: 4 of 30 runs ended early before this fix and 0 of 30 with it. No case got slower beyond the noise: on the wait bench, run on a devbox, no median is more than 1 ms higher in 5 cases. The runs are in [the pull request](https://github.com/wimo-dev/turno-browser/pull/668).
+  - **Measured 2026-12-19** on a macOS runner with the test of the first case, on a build that already had the first fix: 4 of 30 runs ended early before this fix and 0 of 30 with it. No case got slower beyond the noise: on the wait bench, run on a devbox, no median is more than 1 ms higher in 5 cases. The runs are in [the pull request](https://github.com/wimo-dev/turno/pull/668).
 - **`turno-browser do open --wait-server`**: it tries once more when a try after a refusal runs into Chrome's own reload of its connection-error page for the same address ("interrupted by another navigation").
   - Chrome reloads that page by itself about 1 s after a refusal, which is about when the retry that waited 1 s starts.
   - An interruption by another address, or one with no refusal before it, still fails.
@@ -41,7 +41,7 @@ An agent's `turno-browser-mcp` keeps its version until the agent session that st
 
 ## Links
 
-- Full changelog: [turno-browser](https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.20.1/packages/browser/CHANGELOG.md).
+- Full changelog: [turno-browser](https://github.com/wimo-dev/turno/blob/turno-browser%400.20.1/packages/browser/CHANGELOG.md).
 - [The wait after an action](/docs/browser/library#the-wait-after-an-action)
 - [From the shell](/docs/browser/actions#from-the-shell)
 - [turno 0.13.2](/releases/cli/0-13-2)
