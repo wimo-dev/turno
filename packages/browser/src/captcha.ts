@@ -157,6 +157,12 @@ interface SolveRequest {
   widget: CaptchaWidget;
   pageUrl: string;
   signal?: AbortSignal;
+  /**
+   * reCAPTCHA's image grid, one round at a time: the tiles as base64 and the round's prompt. A
+   * solver that reads tiles answers one score per tile; one that cannot says so, and the grid
+   * goes to the person rather than the service getting a task it cannot answer.
+   */
+  tiles?: { images: readonly string[]; prompt: string };
 }
 
 /** A solver service, behind one method. */
@@ -165,6 +171,8 @@ export interface CaptchaSolver {
   readonly label: string;
   /** The provider id for the reputation log. */
   readonly provider: string;
+  /** Whether this solver reads a grid's tiles, as `classifyTiles` asks it to. */
+  readonly tiles?: boolean;
   solve(request: SolveRequest): Promise<SolvedCaptcha>;
 }
 
@@ -186,28 +194,29 @@ class SolverError extends Error {
 
 type Fetch = typeof fetch;
 
-/**
- * The task protocol many solver services share: `POST <endpoint>/createTask` with the account
- * key and a task, then `POST <endpoint>/getTaskResult` until the task is ready. Errors come back
- * as `errorId` with `errorCode` and `errorDescription`.
- */
+/** For the tests that pin what a solver is asked for a grid; not part of the package's surface. */
+export const classifyTilesForTest = classifyTiles;
+
 /**
  * One tile grid's probabilities from the configured solver: each tile goes in as a question (its
  * image and the prompt's label) and its distance from `yes` comes back as a probability. A solver
- * that does not answer one value per tile leaves the grid undecided, which the loop reloads.
+ * that does not answer one value per tile leaves the grid undecided.
  */
 async function classifyTiles(
   solver: CaptchaSolver,
   tiles: readonly Uint8Array[],
   prompt: string,
 ): Promise<readonly number[]> {
+  // A solver that does not read tiles is not asked, and the caller does not reach the loop: a
+  // solver service reads a widget's token, not a question per tile.
+  if (solver.tiles !== true) return [];
   const images = tiles.map((t) => Buffer.from(t).toString("base64"));
   const answer = await solver
     .solve({
       widget: { kind: "recaptcha", siteKey: "" },
       pageUrl: "recaptcha-grid",
-      ...{ tiles: images, prompt },
-    } as unknown as Parameters<CaptchaSolver["solve"]>[0])
+      tiles: { images, prompt },
+    })
     .catch(() => undefined);
   if (!answer) return [];
   const scores = (answer as unknown as { scores?: unknown }).scores;
@@ -215,6 +224,11 @@ async function classifyTiles(
   return scores.map((v) => (typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.5));
 }
 
+/**
+ * The task protocol many solver services share: `POST <endpoint>/createTask` with the account
+ * key and a task, then `POST <endpoint>/getTaskResult` until the task is ready. Errors come back
+ * as `errorId` with `errorCode` and `errorDescription`.
+ */
 export function taskApiSolver(options: {
   endpoint: string;
   key: string;
@@ -257,6 +271,7 @@ export function taskApiSolver(options: {
   return {
     label: `task-api at ${host}`,
     provider: "task-api",
+    tiles: false,
     async solve({ widget, pageUrl, signal }) {
       const created = await post(
         "createTask",
@@ -943,18 +958,18 @@ export function solveCaptchaTool(): TurnoTool {
       const local = click
         ? await localClick(page, widget, click, identity, source.kind !== "none", settingsNow?.captchaLocal, consent)
         : undefined;
-      // The checkbox passed: the call is answered there. It asked for a grid: the grid takes over
-      // when the person turned it on and a model can decide; otherwise the click's reason stands.
-      if (local && typeof local === "object" && "images" in local) {
-        // No solver, no model: the click's reason stands and the grid is the person's.
-        if (source.kind === "none" || !captchaLocalAllowed(modes, "recaptcha-grid", consent, true)) {
-          return fail(
-            "the widget asked for its image grid, and this browser answers it only when the person turned recaptcha-grid on and configured a solver whose model decides. Hand it to the person with browser_request_human.",
-          );
-        }
+      // The click did not pass. It asked for a grid, and the grid plays only when the person
+      // turned it on and a model can decide: with it off, the task is the solver's, as it was
+      // before the grid existed, and the click's reason does not stand in its way.
+      const askedGrid = local !== undefined && typeof local === "object" && "images" in local;
+      if (askedGrid && source.kind !== "none" && captchaLocalAllowed(modes, "recaptcha-grid", consent, true)) {
         // The model is the configured solver's, a tile at a time: no solver, no grid.
         const solver = ctx.providers?.solver ?? (await resolveSolver(ctx, source).catch(() => undefined));
         if (!solver) return fail("the solver configured for this identity cannot decide a tile grid");
+        if (solver.tiles !== true)
+          return fail(
+            `the widget asked for its image grid, and the solver configured for this identity (${solver.label}) cannot read a grid's tiles, so this browser leaves the grid to the person. Hand it to them with browser_request_human.`,
+          );
         const screen: GridScreen = (tiles, prompt) => classifyTiles(solver, tiles, prompt);
         const logged = logLocalLine(identity, url.host, "recaptcha-grid", "grid");
         if (typeof logged === "string") return fail(logged);
@@ -973,10 +988,14 @@ export function solveCaptchaTool(): TurnoTool {
             }),
         });
         return localOutcome(identity.id, "reCAPTCHA v2 (image grid)", "grid", outcome.state);
-      } else if (local && typeof local !== "string") {
-        return local;
       }
+      if (local && typeof local !== "string" && !askedGrid) return local;
       if (source.kind === "none") {
+        // A grid with no solver: the refusal that names the grid is the answer, not the click.
+        if (askedGrid)
+          return fail(
+            "the widget asked for its image grid, and this browser answers it only when the person turned recaptcha-grid on and configured a solver whose model decides. Hand it to the person with browser_request_human.",
+          );
         // The browser handed the call to a check of its own and did not answer it: say which,
         // and keep the checkbox's own reason so the person sees why it was not clicked either.
         // The checkboxes the solver and the click answer: the local checks are named below.

@@ -238,8 +238,8 @@ export async function chromeProxy(
 ): Promise<ChromeNetwork> {
   const out: ChromeNetwork = { args: [] };
   const userArgs = (config.browser.launchOptions.args as string[] | undefined) ?? [];
-  // An egress rotation chooses one named exit per launch and outranks the single `proxy`. A server
-  // serving an agent keeps the exit it had; `turno-browser do` and a hand login take the next.
+  // An egress rotation chooses one named exit per launch and outranks the single `proxy`. A new
+  // start takes the next exit and a server's later browser keeps the one it had (`LaunchKind`).
   if (settings.egress) {
     if (!id) throw new Error("identity.json egress needs the identity to choose an exit for this launch");
     if (config.browser.launchOptions.proxy !== undefined || hasArg(userArgs, "--proxy-server"))

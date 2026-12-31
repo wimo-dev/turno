@@ -945,7 +945,7 @@ function identityChecks(
     if (settings?.egress)
       add({
         level: "info",
-        text: `egress ${settings.egress.rotation} over ${settings.egress.rows.join(", ")}: the exit changes on each new start, including the do calls an agent makes`,
+        text: `egress ${settings.egress.rotation} over ${settings.egress.rows.join(", ")}: the exit changes on each new start, and a server keeps it for its later browsers`,
       });
     if (settings?.shape) add({ level: "info", text: `shape ${settings.shape.profile}: read at every start` });
     const decided = defaultLines(effective, "auto", SAID_APART);

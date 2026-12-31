@@ -318,7 +318,7 @@ test("route: the required checks keep their names", () => {
   assert.ok(!ids.includes("check"));
 });
 
-test("route: the CDP pin wait bound runs only where the browser job lands on the devbox", () => {
+test("route: the measured Chrome timing budgets follow the job's own runner", () => {
   const { jobs: parsed } = parse(yml);
   // The env is the browser job's own runner, so it names the devbox label exactly when the job runs there.
   assert.equal(parsed.browser.env.CI_LINUX_RUNNER, LINUX_ROUTE);
@@ -326,17 +326,50 @@ test("route: the CDP pin wait bound runs only where the browser job lands on the
   for (const [id, job] of Object.entries(parsed))
     if (id !== "browser") assert.equal(job.env?.CI_LINUX_RUNNER, undefined, id);
   const source = readFileSync(new URL("../packages/browser/test/cdp-identity-chrome.test.ts", import.meta.url), "utf8");
-  assert.match(
-    source,
-    new RegExp(`if \\(process\\.env\\.CI_LINUX_RUNNER === "${LABEL}"\\)\\s*expect\\(reports\\[1\\]\\.pinMedianMs\\)`),
-  );
+  // The median pin wait has a budget per runner label (#1071): the measured table, the runner read
+  // from the browser job's CI_LINUX_RUNNER, else the macOS jobs' CI_MACOS_RUNNER, and the median logged
+  // before it is checked.
+  budgetGuard(source, {
+    table: "PIN_MEDIAN_BUDGET_MS",
+    budgets: { [LABEL]: 50, "ubuntu-latest": 160, "macos-15-intel": 370 },
+    pick: "const pinBudget = runner === undefined ? undefined : PIN_MEDIAN_BUDGET_MS[runner];\n",
+    log: "`CDP pin waits: ",
+    check: "if (pinBudget !== undefined) expect(reports[1].pinMedianMs).toBeLessThanOrEqual(pinBudget);\n",
+  });
   const stroke = readFileSync(
     new URL("../packages/browser/test/agent-cursor-stroke-chrome.test.ts", import.meta.url),
     "utf8",
   );
+  // The glide test's paired click median has a budget per hosted runner label in the same way, and
+  // every other runner keeps main's 35 ms (#1071).
+  budgetGuard(stroke, {
+    table: "GLIDE_PAIRED_BUDGET_MS",
+    budgets: { "ubuntu-latest": 110, "macos-15-intel": 100 },
+    pick: "const glideBudget = (runner === undefined ? undefined : GLIDE_PAIRED_BUDGET_MS[runner]) ?? 35;\n",
+    log: "`stroke on ${stroked.elements} elements: ",
+    check: "    expect(pairedMedian).toBeLessThanOrEqual(glideBudget);\n",
+  });
   // The late line drawn in time is asserted only on the devbox runner (#1074).
   assert.match(
     stroke,
     new RegExp(`if \\(process\\.env\\.CI_LINUX_RUNNER === "${LABEL}"\\) expect\\(stroke\\.drawn\\)\\.toBe\\(10\\)`),
   );
 });
+
+/**
+ * A per-runner budget of a Chrome test: its table holds exactly `budgets`, every label in it is one
+ * ci.yml runs on, the runner is the browser job's CI_LINUX_RUNNER, else the macOS jobs'
+ * CI_MACOS_RUNNER, and the measured value is logged before its check.
+ */
+function budgetGuard(source, { table, budgets, pick, log, check }) {
+  const body = new RegExp(`const ${table}: Record<string, number> = \\{([^}]*)\\}`).exec(source)?.[1];
+  assert.ok(body, table);
+  const found = Object.fromEntries([...body.matchAll(/"([^"]+)": (\d+)/g)].map((m) => [m[1], Number(m[2])]));
+  assert.deepEqual(found, budgets, table);
+  for (const label of Object.keys(found)) assert.ok(yml.includes(`'${label}'`), label);
+  assert.ok(source.includes("const runner = process.env.CI_LINUX_RUNNER ?? process.env.CI_MACOS_RUNNER;\n"), table);
+  assert.ok(source.includes(pick), pick);
+  assert.ok(source.includes(check), check);
+  const logged = source.indexOf(log);
+  assert.ok(logged >= 0 && logged < source.indexOf(check), `${table}: the value is logged before its check`);
+}

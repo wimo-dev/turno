@@ -1,6 +1,7 @@
 name: standalone
 
-# ci-retry.yml retries smoke jobs that GitHub could not assign a runner.
+# ci-retry.yml runs the build and smoke jobs again when GitHub could not assign them a runner
+# (scripts/standalone-retry.mjs).
 
 # The standalone turno-browser executables: one file per platform for machines without Node or
 # npm (scripts/standalone-build.mjs). Three jobs, so the one that can write never runs project code:
@@ -83,6 +84,22 @@ jobs:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
+      # A dispatch builds a released version from its own tag only: the code checked out and the
+      # version built from npm are the same release.
+      - if: github.event_name == 'workflow_dispatch'
+        name: Dispatched on the tag turno-browser@<version>
+        env:
+          REF: ${{ github.ref }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::version must be x.y.z, got '$VERSION'"
+            exit 1
+          fi
+          if [ "$REF" != "refs/tags/turno-browser@$VERSION" ]; then
+            echo "::error::dispatch this workflow on the tag turno-browser@$VERSION, not $REF"
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

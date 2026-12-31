@@ -525,6 +525,27 @@ npm compares `repository.url` with the repository its provenance names and refus
 when they differ (E422). `scripts/package-repository.test.mjs` fails when a public package names
 another repository or issues page than turno-browser's, or a folder other than its own.
 
+### The native packages share turno-browser's version
+
+The `fixed` group in `.changeset/config.json` holds turno-browser and the two native packages, so
+every release moves the three to the same version, and turno-browser asks for the native packages
+of exactly its own version. The group took them in for the 0.31.0 version pull request, which
+moved them from 0.28.1, the version their `package.json` had carried since they were added,
+straight to 0.31.0. 0.31.0 was not published for any of the three, so the native packages'
+first real version is 0.31.1. `npm view <name> versions` lists, for each of the two:
+
+```text
+0.0.0-stage   # npm's own placeholder for staged publishing
+0.0.0         # the placeholder above
+0.31.1
+```
+
+turno-browser was published as 0.28.2, 0.29.0 and 0.30.0 between 0.28.1 and 0.31.1, and none of
+those asked for a native package. The native packages have no such versions and no CHANGELOG
+entries for them: their CHANGELOG starts at 0.31.0, an entry for a version npm never had. This is
+expected, not a lost release. A user who pins a native package pins turno-browser to the same
+version: turno-browser installs the native package of its own version and refuses one of another.
+
 ## Supply chain
 
 - Workflows: `permissions: {}` at the top and the minimum per job, every action pinned to a
