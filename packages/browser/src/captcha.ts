@@ -459,7 +459,7 @@ function localOutcome(
 const CLICKS_PER_SITE = 2;
 const CLICK_WINDOW_MS = 30 * 60_000;
 /** How long a clicked checkbox has to put its token in the page, unless its kind says otherwise. */
-export const CLICK_WAIT_MS = 15_000;
+const CLICK_WAIT_MS = 15_000;
 /**
  * The names of the widget's response fields: its kind's, and a Friendly Captcha widget's own
  * (data-solution-field-name in the first release, data-form-field-name in the second).
@@ -798,7 +798,7 @@ export function solveCaptchaTool(): TurnoTool {
               content: [
                 {
                   type: "text",
-                  text: "### Captcha\nThe page's own check cleared with this browser's pointer and nothing else was clicked.",
+                  text: "### Captcha\nThe page's own check went away while this browser waited, and nothing was clicked.",
                 },
               ],
             };
@@ -870,7 +870,10 @@ export function solveCaptchaTool(): TurnoTool {
         const outcome = await solvePerimeterx({ page, input: perimeterx, button: await readPerimeterxButton(page) });
         return localOutcome(identity.id, "PerimeterX (press and hold)", "hold", outcome.state);
       }
-      const geetest = pointerFor("geetest");
+      // GeeTest's fallback has no step after the slide: it is played only when its switch says
+      // on and the addon reads the outline. Anything else is for the person, never a task with an
+      // empty site key.
+      const geetest = playableKind("geetest") ? pointerFor("geetest") : undefined;
       if (widget.kind === "geetest" && geetest) {
         const run = await solveGeetest({
           page,
@@ -972,7 +975,11 @@ export function solveCaptchaTool(): TurnoTool {
       if (source.kind === "none") {
         // The browser handed the call to a check of its own and did not answer it: say which,
         // and keep the checkbox's own reason so the person sees why it was not clicked either.
-        const options = widgets.map((w) => WIDGETS[w.kind].label).join(", ");
+        // The checkboxes the solver and the click answer: the local checks are named below.
+        const options = widgets
+          .filter((w) => !(LOCAL_KINDS as readonly string[]).includes(w.kind))
+          .map((w) => WIDGETS[w.kind].label)
+          .join(", ");
         if (unplayable.length) {
           const kind = unplayable[0]!;
           return fail(
@@ -1025,7 +1032,7 @@ export function solveCaptchaTool(): TurnoTool {
               type: "text",
               text: [
                 "### Captcha",
-                `Widget: ${WIDGETS[widget.kind].label}${checkboxCount > 1 ? ` (one of ${checkboxCount} on the page)` : ""}`,
+                `Widget: ${WIDGETS[widget.kind].label}${checkboxCount > 1 ? ` (the first of ${checkboxCount} on the page)` : ""}`,
                 `Solver: ${solver.label}, ${seconds} s (${source.kind === "env" ? `key from ${CAPTCHA_ENV.key} in the environment` : "key from identity.json"})`,
                 placed,
                 `Logged in the reputation log of "${identity.id}".`,

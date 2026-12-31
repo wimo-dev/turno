@@ -457,8 +457,8 @@ describe("a page with two widgets", () => {
   }
 
   it("gives the call to the local check it will play, not the Turnstile before it", async () => {
-    // The drag needs a pointer the page double has no reason to carry, and it is the check the
-    // call chose: it is read and reaches for the slide before the Turnstile is ever considered.
+    // The drag needs a pointer the page double has no reason to carry: what the call shows is that
+    // the slide was the check it chose, logged as such, and the Turnstile was never reached.
     const tool = pageWith(
       [turnstile, { kind: "datadome", siteKey: "datadome" }],
       turnstileMarkup,
@@ -467,10 +467,51 @@ describe("a page with two widgets", () => {
       "keychain:s",
       "",
     );
+    // A page double has no pointer to drag with: the branch is the one that reaches for the slide.
     await expect(tool.handle()).rejects.toThrow(/move/);
-    // The slide is logged before it is played, whatever the page then does.
     expect(tool.lines()).toContain("datadome");
     expect(tool.calls).toEqual([]);
+  });
+
+  it("treats a local check on fallback as not played, and the Turnstile takes the call", async () => {
+    // fallback promises a solver step after the gesture; these checks have none, so it is off.
+    const tool = pageWith([turnstile, { kind: "datadome", siteKey: "datadome" }], turnstileMarkup, {
+      datadome: "fallback",
+    });
+    const res = await tool.handle();
+    expect(tool.lines()).not.toContain("datadome");
+    expect(tool.calls).toEqual([]);
+    expect((res.content[0] as { text: string }).text).toMatch(/Widget: Turnstile/);
+  });
+
+  it("hands a GeeTest slide left on fallback to the person, and sends no task", async () => {
+    // The slide alone, with a solver the environment names: fallback has no step after the slide,
+    // so nothing is played and no task with an empty site key goes out.
+    const tool = pageWith(
+      [{ kind: "geetest", siteKey: "geetest" }],
+      "",
+      { geetest: "fallback" },
+      undefined,
+      "keychain:s",
+      "",
+    );
+    const res = await tool.handle();
+    expect(tool.calls).toEqual([]);
+    expect(tool.lines()).not.toContain("geetest");
+    expect((res.content[0] as { text: string }).text).toMatch(/a geetest check is on the page/);
+  });
+
+  it("names the policy, not the switch, when a policy turns a check off", async () => {
+    const tool = pageWith(
+      [{ kind: "datadome", siteKey: "datadome" }],
+      "",
+      { datadome: "on" },
+      { disabled: ["captcha:datadome"] },
+      "keychain:s",
+      "",
+    );
+    const res = await tool.handle();
+    expect((res.content[0] as { text: string }).text).toMatch(/captchaLocal.datadome is off by policy/);
   });
 
   it("never sends GeeTest's empty Turnstile task when its switch says fallback", async () => {
