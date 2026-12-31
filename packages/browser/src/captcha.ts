@@ -393,7 +393,22 @@ const LOCAL_KINDS = ["datadome", "perimeterx", "geetest"] as const;
  * image puzzles, and how long its token may take.
  */
 const CHECKBOXES: Partial<
-  Record<WidgetKind, { frame?: string; box: string; images?: string; waitMs?: number; local: CaptchaLocalKind }>
+  Record<
+    WidgetKind,
+    {
+      frame?: string;
+      /**
+       * How the frame is read: "draw" waits for it, since the widget draws it once it starts and
+       * the click reads it again when the first read finds no element; the default clicks inside
+       * a frame whose element is already there.
+       */
+      frameKind?: "draw";
+      box: string;
+      images?: string;
+      waitMs?: number;
+      local: CaptchaLocalKind;
+    }
+  >
 > = {
   turnstile: {
     frame: '.cf-turnstile iframe, iframe[src*="challenges.cloudflare.com"]',
@@ -413,8 +428,16 @@ const CHECKBOXES: Partial<
     images: 'iframe[src*="/recaptcha/api2/bframe"], iframe[src*="/recaptcha/enterprise/bframe"]',
     local: "recaptcha",
   },
-  // The first release's start button; its work (a proof of work) can take a slow machine a while.
-  friendlycaptcha: { box: ".frc-captcha .frc-button", waitMs: 30_000, local: "friendlycaptcha" },
+  // The start button: the first release draws it in the page, and the second inside a frame its
+  // API serves, where the click aims at the button's place. Its work (a proof of work) can take a
+  // slow machine a while.
+  friendlycaptcha: {
+    frame: ".frc-captcha iframe",
+    frameKind: "draw",
+    box: "button, .frc-button",
+    waitMs: 30_000,
+    local: "friendlycaptcha",
+  },
 };
 const LOCAL_CLICK = "local-click";
 
@@ -542,17 +565,32 @@ async function localClick(
   const friendly = widget.kind === "friendlycaptcha";
   const own = onItsOwn(widget, friendly ? await fieldState(page, names) : "none");
   if (own) return own;
-  // The second release's button is in a frame its API serves, not read yet.
-  if (friendly && (await page.locator(".frc-captcha iframe").count()) > 0)
-    return "Friendly Captcha's second release keeps its button in a frame this browser does not click yet";
   const host = new URL(page.url()).hostname;
   const site = siteKey(host);
   const load = await page.evaluate(() => performance.timeOrigin).catch(() => 0);
   const key = `${load} ${widget.kind} ${widget.siteKey}`;
+  // Whichever the widget draws: the frame of the second release, or the button in the page when
+  // the first release draws that or nothing else.
   const frame = where.frame ? page.locator(where.frame).first() : undefined;
-  const frameBox = frame ? await frame.boundingBox({ timeout: 5_000 }).catch(() => null) : undefined;
-  const inside = (frame ? frame.contentFrame() : page).locator(where.box).first();
+  // A frame the widget draws is waited for; a frame that is already there is used when its
+  // element exists. A page stand-in without `count` is read as having none.
+  const drawnInFrame = frame
+    ? where.frameKind === "draw" ||
+      (typeof frame.count === "function" ? (await frame.count().catch(() => 0)) > 0 : false)
+    : false;
+  let frameBox =
+    frame && drawnInFrame
+      ? await frame.boundingBox({ timeout: where.frameKind === "draw" ? 10_000 : 5_000 }).catch(() => null)
+      : undefined;
+  let inside = (frame && drawnInFrame ? frame.contentFrame() : page).locator(where.box).first();
   let box = frameBox !== null ? await inside.boundingBox({ timeout: 5_000 }).catch(() => null) : null;
+  // The second release draws the frame's contents around the click's turn: read it once more.
+  if (!box && frame && drawnInFrame && where.frameKind === "draw") {
+    await page.waitForTimeout(1_500);
+    frameBox = await frame.boundingBox({ timeout: 5_000 }).catch(() => null);
+    inside = frame.contentFrame().locator(where.box).first();
+    box = frameBox !== null ? await inside.boundingBox({ timeout: 5_000 }).catch(() => null) : null;
+  }
   // Turnstile draws its checkbox at the left of its frame, 30 px in.
   if (!box && frameBox && widget.kind === "turnstile")
     box = { x: frameBox.x + 18, y: frameBox.y + frameBox.height / 2 - 12, width: 24, height: 24 };
