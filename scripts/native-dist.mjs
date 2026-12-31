@@ -119,9 +119,16 @@ export function stage(from, base = root, { published = npmTarball } = {}) {
     if (source === "npm") {
       addon = fromTarball(tarball, ADDON)?.bytes;
     } else {
-      const file = join(from, `turno-native-${target}`, ADDON);
-      if (!existsSync(file)) throw new Error(`${target}: no ${ADDON} in ${join(from, `turno-native-${target}`)}`);
+      // Inside the build folder the native job uploaded, with the digest that job took after it
+      // loaded the addon: a download that lost or reshaped the folder fails here, not at npm.
+      const src = join(from, `turno-input-${target}`);
+      const file = join(src, ADDON);
+      if (!existsSync(file)) throw new Error(`${target}: no ${ADDON} in ${src}`);
       addon = readFileSync(file);
+      const recorded = join(src, `${ADDON}.sha256`);
+      if (!existsSync(recorded)) throw new Error(`${target}: no ${ADDON}.sha256 in ${src}`);
+      const want = readFileSync(recorded, "utf8").trim().split(/\s+/)[0];
+      if (sha256(addon) !== want) throw new Error(`${target}: ${ADDON} does not have the digest its build recorded`);
     }
     if (addon) {
       const why = addonProblem(addon, target);
@@ -210,7 +217,12 @@ export function checkPacked(out, plan, { published = npmTarball } = {}) {
       const why = addonProblem(addon.bytes, target);
       if (why) problems.push(`${p.tarball}: ${ADDON} is ${why}`);
     }
-    natives.set(target, { version: p.version, sha256: sha256(bin.bytes), where: "the plan packs" });
+    natives.set(target, {
+      version: p.version,
+      sha256: sha256(bin.bytes),
+      ...(addon ? { addon: sha256(addon.bytes) } : {}),
+      where: "the plan packs",
+    });
   }
   const browser = plan.find((p) => p.name === BROWSER);
   if (!browser) {
@@ -227,6 +239,10 @@ export function checkPacked(out, plan, { published = npmTarball } = {}) {
   const native = file && JSON.parse(file.bytes.toString("utf8"));
   const recorded = native?.["turno-input"];
   if (!recorded) return [...problems, `${browser.tarball} has no dist/native.json`];
+  // The addon's record, compared the same way: a drift here would hand every user the twins.
+  const recordedAddon = native?.["turno-native"];
+  if (natives.size && !recordedAddon)
+    return [...problems, `${browser.tarball} records no ${ADDON} for the native packages the plan packs`];
   for (const target of TARGETS) {
     const got = recorded[target];
     if (!needed.includes(target)) {
@@ -246,6 +262,16 @@ export function checkPacked(out, plan, { published = npmTarball } = {}) {
       problems.push(
         `${browser.tarball} records ${target} as ${got.version} ${got.sha256}, ${want.where} ${want.version} ${want.sha256}`,
       );
+    // Every package the plan packs carries the addon, so its record must match the packed bytes.
+    const packedAddon = natives.get(target)?.addon;
+    if (packedAddon) {
+      const gotAddon = recordedAddon?.[target];
+      if (!gotAddon) problems.push(`${browser.tarball} does not record ${ADDON} for ${target}`);
+      else if (gotAddon.sha256 !== packedAddon || gotAddon.version !== version)
+        problems.push(
+          `${browser.tarball} records ${ADDON} for ${target} as ${gotAddon.version} ${gotAddon.sha256}, the plan packs ${version} ${packedAddon}`,
+        );
+    }
   }
   return problems;
 }

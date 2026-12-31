@@ -143,11 +143,27 @@ async function native() {
     console.log("ok neither turno-browser nor a native package in this release");
     return;
   }
-  const { nativeHelper } = await import(pathToFileURL(join(pkgDir, "dist", "native.js")).href);
+  const { nativeAddon, nativeHelper } = await import(pathToFileURL(join(pkgDir, "dist", "native.js")).href);
   const helper = nativeHelper();
   if (helper.state !== "ok") throw new Error(`turno-input is ${helper.state}: ${helper.reason}`);
   if (helper.version !== version) throw new Error(`turno-input ${helper.version} is not ${version}`);
   console.log(`ok turno-input ${helper.version} (${helper.target}) at ${helper.path}, sha256 ${helper.sha256}`);
+  // The captcha addon this install carries: found where npm put the package, and loaded by the
+  // same loader the tools use. A release that shipped an addon which does not load, or that the
+  // loader cannot find, fails here instead of reaching npm and falling back to the twins.
+  const addon = nativeAddon();
+  if (addon.state === "absent" && /records no turno-native digest/.test(addon.reason)) {
+    console.log(`ok this turno-browser build records no captcha addon (${addon.reason})`);
+    return;
+  }
+  if (addon.state !== "ok") throw new Error(`the captcha addon is ${addon.state}: ${addon.reason}`);
+  // The tools' own loader, told to take nothing but the package's copy, so this is the path an
+  // install runs and not a working tree's build.
+  const core = await import(pathToFileURL(join(pkgDir, "dist", "native-core.js")).href);
+  core.loadPlanners({ packageOnly: true });
+  if (core.plannerSource() !== "native")
+    throw new Error(`the captcha addon did not load: ${core.plannerReason() ?? "the twins were used"}`);
+  console.log(`ok captcha addon ${addon.version} (${addon.target}) at ${addon.path}, sha256 ${addon.sha256}, loaded`);
 }
 
 try {

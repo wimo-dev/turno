@@ -37,7 +37,10 @@ test("zizmor ignores the global install from its step's run header", () => {
   // A comment inside a run block is shell, which zizmor does not read; the step's `run:` header
   // is a YAML comment it honours, and it moves with the step instead of with a line number.
   const config = readFileSync(new URL("../.github/zizmor.yml", import.meta.url), "utf8");
-  assert.deepEqual([...config.matchAll(/^\s*-\s*(\S+)/gm)].map((match) => match[1]), []);
+  assert.deepEqual(
+    [...config.matchAll(/^\s*-\s*(\S+)/gm)].map((match) => match[1]),
+    [],
+  );
   const lines = workflow.split("\n");
   const install = lines.findIndex((line) => line.includes("npm install --global --prefix"));
   assert.notEqual(install, -1);

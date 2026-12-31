@@ -4,4 +4,6 @@
 "turno-browser-native-linux-arm64": patch
 ---
 
-The native packages now carry the captcha addon they always listed: `turno-native.node`, built for their own machine, is staged next to `turno-input`, its digest is recorded in `turno-browser`'s `dist/native.json`, and the release refuses to publish a package whose addon does not load. Until this release the packages listed the file and shipped nothing, so an npm install had no addon and a GeeTest slide refused for want of the outline scan.
+The native packages now carry the captcha addon they always listed: `turno-native.node`, built on a runner of each architecture and loaded there before it is uploaded, is staged next to `turno-input`, the build job checks the digest its build recorded, that digest goes into `turno-browser`'s `dist/native.json`, and the release refuses to publish a native tarball or a `turno-browser` record that disagrees with it. The Linux smoke loads the installed addon through the tools' own loader before anything reaches npm. Until this release the packages listed the file and shipped nothing, so an npm install had no addon and a GeeTest slide refused for want of the outline scan.
+
+The addon is a shared library built against the runner's glibc (2.39 on `ubuntu-24.04`, printed in the release job's summary). On a Linux distribution with an older glibc, or a musl one such as Alpine, it does not load and the TypeScript planners answer in its place; nothing else changes.

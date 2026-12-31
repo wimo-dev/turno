@@ -145,8 +145,8 @@ jobs:
       contents: read # check out the code
     steps:
       # Block mode: checkout (github.com), release-commit's `npm view` (registry.npmjs.org),
-      # setup-node's downloads as in build, pnpm's own (github.com), the Rust toolchain
-      # (static.rust-lang.org) and the crates (index.crates.io, static.crates.io).
+      # setup-node's downloads as in build, the Rust toolchain (static.rust-lang.org) and the
+      # crates (index.crates.io, static.crates.io).
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
@@ -195,22 +195,23 @@ jobs:
         env:
           TRIPLE: ${{ matrix.triple }}
         run: cargo build --locked --release --target "$TRIPLE"
-      # Loaded by this checkout's own Node, which needs a cache directory before anything else builds.
-      # No pnpm-version here on purpose: action-setup reads the version from package.json's
-      # packageManager, so the runner builds with the same pnpm the other jobs use.
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       # The checkout builds on a clean runner of this commit, after the gate above checked it out
       # read-only and ran no build step: there is no target/ or addon from another commit to reuse.
       # The captcha addon, loaded by the machine's own Node: built here on the target (each runner
       # is that architecture) and loaded once, so a package never ships an addon that does not link.
+      # Node runs the build script itself: no package manager has to exist for it.
       - name: Build the captcha addon
         if: steps.scope.outputs.build == 'true'
         run: |
-          pnpm native:build
+          node scripts/native-build.mjs
           node -e '
             const mod = require(process.argv[1]);
             if (typeof mod.planMove !== "function") throw new Error("the addon loaded without its planners");
           ' "node_modules/.cache/turno-native/turno-native.node"
+          # The glibc floor these bytes carry. Below it, or on musl, the addon does not load and
+          # the twins answer in its place.
+          floor=$(objdump -T node_modules/.cache/turno-native/turno-native.node | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+          echo "captcha addon glibc floor: ${floor:-none recorded}" >> "$GITHUB_STEP_SUMMARY"
       # Static (no NEEDED entry, no interpreter), of this architecture, and within npm's limit.
       - name: The binary is static and small
         if: steps.scope.outputs.build == 'true'
@@ -245,17 +246,23 @@ jobs:
           cp "native/turno-input/target/$TRIPLE/release/turno-input" "$out/turno-input"
           cp "$RUNNER_TEMP/THIRD_PARTY_LICENSES.txt" "$out/"
           (cd "$out" && sha256sum turno-input > turno-input.sha256)
-          mkdir -p "$RUNNER_TEMP/turno-native-$TARGET"
-          cp node_modules/.cache/turno-native/turno-native.node "$RUNNER_TEMP/turno-native-$TARGET/"
+          # The captcha addon goes inside the same folder, with its own digest: the build job
+          # stages it from there and checks that the bytes are the ones this job loaded.
+          cp node_modules/.cache/turno-native/turno-native.node "$out/turno-native.node"
+          (cd "$out" && sha256sum turno-native.node > turno-native.node.sha256)
           echo "$SHA" > "$out/commit"
-          cat "$out/turno-input.sha256"
+          cat "$out/turno-input.sha256" "$out/turno-native.node.sha256"
+          {
+            echo "### turno-input $TARGET"
+            echo '```'
+            cat "$out/turno-input.sha256" "$out/turno-native.node.sha256"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - if: steps.scope.outputs.build == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: turno-input-${{ matrix.target }}
-          path: |
-            ${{ runner.temp }}/turno-input-${{ matrix.target }}/
-            ${{ runner.temp }}/turno-native-${{ matrix.target }}/
+          path: ${{ runner.temp }}/turno-input-${{ matrix.target }}/
           if-no-files-found: error
           retention-days: 7
 
@@ -356,13 +363,6 @@ jobs:
       # turno-core resolves through its dist/ exports, so the packages are built before the
       # type check, as in ci.yml.
       - run: pnpm build
-      # The captcha addon goes with each target's build, for the staging step below.
-      - name: Captcha addons for the staging
-        if: steps.native.outputs.stage == 'true' && steps.native.outputs.built == 'true'
-        run: |
-          for target in linux-x64 linux-arm64; do
-            cp "$RUNNER_TEMP/native/turno-input-$target/turno-native.node" "$RUNNER_TEMP/native/turno-native-$target/turno-native.node"
-          done
       # The checks that read the code, not the test suites: those run in ci and every night, and
       # the smoke jobs below test the tarballs this job packs.
       - run: pnpm check:static
