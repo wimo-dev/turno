@@ -89,13 +89,52 @@ const POLICY_FEATURES = {
 
 export type PolicyFeature = keyof typeof POLICY_FEATURES;
 
+/**
+ * A captcha kind the policy may disable with `captcha:<kind>`, for every kind the solve tool
+ * knows: the checkbox kinds, reCAPTCHA v3, the local checks and the pages. The person decides,
+ * so a kind that exists can be turned off; an unknown one is refused with the list.
+ */
+export const CAPTCHA_POLICY_KINDS = [
+  "turnstile",
+  "hcaptcha",
+  "friendlycaptcha",
+  "recaptcha",
+  "imperva",
+  "geetest",
+  "recaptcha-grid",
+  "geetest-beta",
+  "datadome",
+  "perimeterx",
+  "interstitial",
+  "full-page",
+  "recaptcha-v3",
+] as const;
+
+export type CaptchaPolicyEntry = `captcha:${(typeof CAPTCHA_POLICY_KINDS)[number]}`;
+
+/** What `policy.disabled` may name: the features, and a captcha kind after `captcha:`. */
+export type PolicyDisabledEntry = PolicyFeature | CaptchaPolicyEntry;
+
 /** The features in `POLICY_FEATURES` order: the one order for errors, `set --help` and the docs. */
 export const FEATURE_NAMES = (Object.keys(POLICY_FEATURES) as PolicyFeature[]).filter((feature) => feature !== "cdp");
+
+/** Every name `policy.disabled` accepts, in the order the errors and the help print them. */
+export const DISABLED_NAMES: readonly string[] = [
+  ...FEATURE_NAMES,
+  ...CAPTCHA_POLICY_KINDS.map((kind) => `captcha:${kind}`),
+];
+
+/** Whether a name is a captcha kind the policy knows (`captcha:<kind>`). */
+export function isCaptchaPolicyEntry(name: string): name is CaptchaPolicyEntry {
+  return (
+    name.startsWith("captcha:") && (CAPTCHA_POLICY_KINDS as readonly string[]).includes(name.slice("captcha:".length))
+  );
+}
 
 export interface IdentityPolicy {
   /** Host patterns: `example.com`, `*.example.com` (subdomains only), `localhost:*`, `host:8443`. */
   allowedDomains?: string[];
-  disabled?: PolicyFeature[];
+  disabled?: PolicyDisabledEntry[];
   /** false: browser_login never submits the form. true is the same as leaving it out. */
   autoSubmit?: boolean;
   /** How a stored passkey is used. */
@@ -231,7 +270,10 @@ export function blockedMessage(id: string, target: string, policy: IdentityPolic
 export function disabledTools(policy: IdentityPolicy | undefined): Map<string, PolicyFeature> {
   const out = new Map<string, PolicyFeature>();
   if (!policy) return out;
-  const features = new Set<PolicyFeature>([...(policy.disabled ?? []), "run_code"]);
+  // A captcha kind (`captcha:<kind>`) is not a tool feature: the solve tool reads it and refuses
+  // the kind, not the tool.
+  const plain = (policy.disabled ?? []).filter((f): f is PolicyFeature => !isCaptchaPolicyEntry(f));
+  const features = new Set<PolicyFeature>([...plain, "run_code"]);
   if (policy.allowedDomains) features.add("network");
   for (const f of features) for (const tool of POLICY_FEATURES[f].tools) out.set(tool, f);
   return out;
@@ -287,11 +329,13 @@ export function policyProblems(
       );
   }
   if (p.disabled !== undefined) {
-    if (!Array.isArray(p.disabled)) out.push(`policy.disabled must be a list of ${FEATURE_NAMES.join(", ")}`);
+    if (!Array.isArray(p.disabled)) out.push(`policy.disabled must be a list of ${DISABLED_NAMES.join(", ")}`);
     else
       for (const f of p.disabled) {
+        // A captcha kind disables that kind alone (`captcha:<kind>`), so it is a name of its own.
+        if (isCaptchaPolicyEntry(f)) continue;
         if (!(cdp && f === "cdp") && !(FEATURE_NAMES as unknown[]).includes(f)) {
-          out.push(`policy.disabled: unknown feature "${String(f)}" (one of ${FEATURE_NAMES.join(", ")})`);
+          out.push(`policy.disabled: unknown feature "${String(f)}" (one of ${DISABLED_NAMES.join(", ")})`);
           continue;
         }
         const setting = (POLICY_FEATURES[f as PolicyFeature] as { setting?: string }).setting;

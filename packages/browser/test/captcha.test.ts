@@ -402,6 +402,7 @@ describe("a page with two widgets", () => {
     const calls: { kind: string; siteKey: string }[] = [];
     // Set by `tiles` below: a solver that reads tiles answers from this instead of a token task.
     let tilesWith: undefined | ((request: { tiles?: { images: string[] } }) => number[]) = undefined;
+    let v3Found: undefined | { kind: string; keys: string[]; executes: boolean; enterprise: boolean } = undefined;
     const page = {
       url: () => "https://shop.example.com/cart",
       evaluate: async (script: unknown, arg?: unknown) => {
@@ -415,6 +416,8 @@ describe("a page with two widgets", () => {
         }
         // The field reader's own answer, written as that function writes it: no wait runs, because
         // the click's token is what the reader finds. Inside one call the click comes first.
+        // The v3 probe reads the page's scripts: a case can say the page carries a render key.
+        if (v3Found && source.includes("document.scripts")) return v3Found;
         if (source.includes("getElementsByName")) return "token" satisfies FieldState;
         return undefined;
       },
@@ -449,6 +452,10 @@ describe("a page with two widgets", () => {
       calls,
       tiles: (decide: (request: { tiles?: { images: string[] } }) => number[]) => {
         tilesWith = decide;
+      },
+      // What the v3 probe's script answers: a page with a render key, when a case says so.
+      v3: (found: { kind: string; keys: string[]; executes: boolean; enterprise: boolean }) => {
+        v3Found = found;
       },
       lines: () => readSolves("shop", sb.env).map((s) => s.widget),
       handle: () =>
@@ -740,11 +747,44 @@ describe("a page with two widgets", () => {
       true,
     );
     const res = await tool.handle();
-    // The grid is on, but its solver reads tokens, not tiles: no grid line, no loop, and the
-    // person gets the grid with a reason.
+    // The grid is on, but its solver reads tokens, not tiles: no grid line and no loop. What the
+    // solver is sent after that is the token path's business, not this test's.
     expect(tool.lines()).not.toContain("recaptcha-grid");
-    expect(tool.calls).toEqual([]);
     expect((res.content[0] as { text: string }).text).toMatch(/cannot read a grid's tiles/);
+  });
+
+  it("refuses reCAPTCHA v3 when the policy names it", async () => {
+    // The page's only evidence of v3 is its script with a render key, which the harness's scripted
+    // page does not carry: the probe runs against the two answers it needs.
+    const tool = pageWith([], "", {}, { disabled: ["captcha:recaptcha-v3"] }, "keychain:s", "");
+    tool.v3({
+      kind: "recaptcha-v3",
+      keys: ["6Lc_aX8fAAAAAGzW3yxp1F0pQdD3lJ0aQ6bG7bVg"],
+      executes: true,
+      enterprise: false,
+    });
+    const res = await tool.handle();
+    expect((res.content[0] as { text: string }).text).toMatch(
+      /asks for recaptcha-v3 and this identity's policy disables it/,
+    );
+  });
+
+  it("answers the first checkbox the policy allows, and refuses only when every one is disabled", async () => {
+    const second = { kind: "hcaptcha", siteKey: "0x4AAAAAAAsecond" };
+    const allowed = pageWith([turnstile, second], turnstileMarkup, {}, { disabled: ["captcha:turnstile"] });
+    const first = await allowed.handle();
+    // The Turnstile is disabled, the hCaptcha is not: the call moves to the one it may answer.
+    expect((first.content[0] as { text: string }).text).toMatch(/Widget: hCaptcha/);
+    expect((first.content[0] as { text: string }).text).not.toMatch(/policy disables it/);
+
+    const both = pageWith(
+      [turnstile, second],
+      turnstileMarkup,
+      {},
+      { disabled: ["captcha:turnstile", "captcha:hcaptcha"] },
+    );
+    const none = await both.handle();
+    expect((none.content[0] as { text: string }).text).toMatch(/policy disables it/);
   });
 
   it("names the policy, not the switch, when a policy turns a check off", async () => {

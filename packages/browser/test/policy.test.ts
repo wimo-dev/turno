@@ -103,6 +103,13 @@ describe("the policy key of identity.json", () => {
     expect(() => writeIdentitySettings("shop", { policy: { disabled: ["request_human" as never] } }, sb.env)).toThrow(
       /unknown feature "request_human"/,
     );
+    // A captcha kind is a name of its own, and an unknown one is refused with the whole list.
+    expect(() =>
+      writeIdentitySettings("shop", { policy: { disabled: ["captcha:turnstile" as never] } }, sb.env),
+    ).not.toThrow();
+    expect(() => writeIdentitySettings("shop", { policy: { disabled: ["captcha:slider" as never] } }, sb.env)).toThrow(
+      /unknown feature "captcha:slider" \(one of .*captcha:datadome/,
+    );
     expect(() => writeIdentitySettings("shop", { policy: { extra: 1 } as never }, sb.env)).toThrow(
       /unknown key "policy.extra"/,
     );

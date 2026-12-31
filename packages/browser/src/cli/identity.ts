@@ -34,7 +34,7 @@ import { effectiveSettings, exitProblems, proxyInUse } from "../effective.js";
 import { sessionCookieSummary } from "../session-cookies-summary.js";
 import { findCamoufox } from "../engine-camoufox.js";
 import { findLightpanda } from "../engine-lightpanda.js";
-import { FEATURE_NAMES } from "../policy.js";
+import { DISABLED_NAMES } from "../policy.js";
 import { hasCdpSetting, requireCdp } from "../cdp-gate.js";
 import {
   CURSOR_DEPRECATED,
@@ -1212,8 +1212,11 @@ export const SET_SYNOPSIS =
   "[--user-agent coherent|auto|off] [--proxy [<scheme>://]<user>@<host>:<port>|-] [--proxy-server <url>|off] [--proxy-username <name|keychain:item>] [--proxy-password keychain:<item>] [--no-proxy] [--component-updates proxy|off] " +
   "[--policy-file <file>] [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit true|false] [--no-policy] [--consent full|off] [--geolocation <lat>,<lon>[,<m>]|exit|none] [--window-color on|off] [--egress rotation=<r>|row=<name>|no-row=<name>|sticky-ttl=<duration>|roles=<a,b>]... [--shape <profile|off>] [--type-codes] [--no-type-codes] [--extension <folder>]... [--no-extension <folder>]... [--no-extensions] [--browser chrome|edge|brave|chromium|chrome-for-testing|<path>] [--pace <host/path>=<n>/<window>]... [--pace-default <interval>~<jitter>%] [--no-pace] [--force] [--dry-run] [--json]";
 
-/** `--disable`'s help, from the policy's own list so it cannot drift: 61 columns after the flag column. */
-const DISABLE_HELP = wrap(`features that do not exist for it: ${FEATURE_NAMES.join(", ")}`, 61).join(
+/**
+ * `--disable`'s help, from the policy's own list so it cannot drift: the features, and each
+ * captcha kind as `captcha:<kind>`, which turns that kind off alone.
+ */
+const DISABLE_HELP = wrap(`features that do not exist for it: ${DISABLED_NAMES.join(", ")}`, 61).join(
   `\n${" ".repeat(34)}`,
 );
 
