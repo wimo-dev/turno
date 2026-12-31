@@ -30,8 +30,9 @@ const SHAPES = {
   "ci-gate": GATE_JOB("ubuntu-latest"),
   publish: { needs: ["build", "smoke", "smoke-macos-gate", "ci-gate"], if: BUILT, "runs-on": "ubuntu-latest" },
 };
-// The rest must be absent: a defaults shell, a container, services or env could make a step do
-// nothing and pass.
+// The rest must be absent. A defaults shell, a container or an env could make a step do nothing and
+// pass; a matrix, a reusable workflow (`uses`) or a continue-on-error could run the job elsewhere or
+// let it fail. Services are held as part of the exact shape: none of these jobs has one.
 const SHAPED = [
   "needs",
   "if",
@@ -55,7 +56,14 @@ const VERIFY_ENV = { FILES: "${{ needs.build.outputs.files }}" };
  * The steps that decide whether publish goes ahead: the wait for ci passed, the macOS smoke gate and
  * publish's two checks. Each runs once in its job, on every run, as a run step with the env it has
  * today, so its failure fails the job: an `if:` could skip it, a `continue-on-error:` could let it
- * fail, and a shell, a `uses:` or another env could make it pass without checking.
+ * fail, and a shell, a `uses:` or another env could make it pass without checking. Each carries only
+ * the keys it has today: a `working-directory` could run another copy of a script, and a
+ * `timeout-minutes` is held so the shape stays exact. The wait keeps `id: ci`, which ci-gate's
+ * `attempt` output reads, and publish checks that attempt.
+ *
+ * Out of this guard's reach, for a reviewer to read: a step that writes to `$GITHUB_ENV` (BASH_ENV,
+ * NODE_OPTIONS) or `$GITHUB_PATH` changes every later step of its job, and an edit to a step's run
+ * text changes what the step checks. The guard holds which steps run and how, not what they run.
  */
 const TOKEN = "${{ github.token }}";
 const SHA = "${{ needs.build.outputs.sha }}";
@@ -65,6 +73,7 @@ const DECIDING = [
     job: "ci-gate",
     label: '"Wait for ci passed"',
     is: (step) => step?.name === "Wait for ci passed",
+    id: "ci",
     env: { GH_TOKEN: TOKEN, SHA, RUN },
   },
   {
@@ -87,8 +96,11 @@ const DECIDING = [
   },
 ];
 
+const DECIDING_KEYS = new Set(["name", "id", "env", "run"]);
+const CI_GATE_OUTPUTS = { attempt: "${{ steps.ci.outputs.attempt }}" };
+
 function checkDeciding(workflow) {
-  for (const { job, label, is, env } of DECIDING) {
+  for (const { job, label, is, id, env } of DECIDING) {
     const steps = (workflow.jobs[job].steps ?? []).filter(is);
     if (steps.length !== 1) throw new Error(`${job} must have exactly one step ${label}, got ${steps.length}`);
     const [step] = steps;
@@ -100,7 +112,13 @@ function checkDeciding(workflow) {
     if (step.shell !== undefined) throw new Error(`${name} may not set shell, got: ${step.shell}`);
     if (!isDeepStrictEqual(step.env, env))
       throw new Error(`${name} must have env: ${JSON.stringify(env)}, got ${JSON.stringify(step.env)}`);
+    if (step.id !== id) throw new Error(`${name} must have id: ${id ?? "none"}, got ${JSON.stringify(step.id)}`);
+    const extra = Object.keys(step).filter((key) => !DECIDING_KEYS.has(key));
+    if (extra.length) throw new Error(`${name} may only have name, id, env and run, got ${extra.join(", ")}`);
   }
+  const outputs = workflow.jobs["ci-gate"].outputs;
+  if (!isDeepStrictEqual(outputs, CI_GATE_OUTPUTS))
+    throw new Error(`ci-gate must have outputs: ${JSON.stringify(CI_GATE_OUTPUTS)}, got ${JSON.stringify(outputs)}`);
   // ci-green.mjs and publish's macOS check find the macOS smoke by its job name. A rename alone fails
   // closed, but a rename plus another job given that name would let publish read the other job.
   const macos = workflow.jobs["smoke-macos"];
@@ -111,13 +129,29 @@ function checkDeciding(workflow) {
     throw new Error(`publish's macOS check must look for the job "${SMOKE_MACOS_JOB}"`);
 }
 
+/**
+ * Workflow, job and step keys in lower case only: GitHub may read `If:` or `Env:` as `if:` or `env:`,
+ * which every check here reads by its lower-case name. Values (env names, `with:` inputs) are free.
+ */
+function checkKeyCase(workflow) {
+  const lower = (keys, where) => {
+    for (const key of keys)
+      if (key !== key.toLowerCase()) throw new Error(`${where} has the key "${key}": write keys in lower case`);
+  };
+  lower(Object.keys(workflow), "release.yml");
+  for (const [id, job] of Object.entries(workflow.jobs)) {
+    if (!job || typeof job !== "object" || Array.isArray(job)) continue;
+    lower(Object.keys(job), `job ${id}`);
+    for (const [i, step] of (Array.isArray(job.steps) ? job.steps : []).entries())
+      if (step && typeof step === "object") lower(Object.keys(step), `${id} step ${i + 1}`);
+  }
+}
+
 export function checkSmoke(source) {
   const workflow = parse(source, { merge: true, uniqueKeys: true });
   if (!workflow || typeof workflow.jobs !== "object" || !workflow.jobs || Array.isArray(workflow.jobs))
     throw new Error("Release workflow must have jobs");
-  for (const key of ["env", "defaults"]) {
-    if (/secrets/i.test(JSON.stringify(workflow[key]) ?? "")) throw new Error(`Workflow ${key} must not use secrets`);
-  }
+  checkKeyCase(workflow);
   const installers = [];
   for (const [id, job] of Object.entries(workflow.jobs)) {
     if (!job || typeof job !== "object" || Array.isArray(job)) throw new Error(`Invalid job: ${id}`);
