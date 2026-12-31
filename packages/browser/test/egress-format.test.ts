@@ -167,7 +167,7 @@ describe("the exit's secret item", () => {
 });
 
 describe("r270: the rotation warns when it is set", () => {
-  it("prints one line saying the exit changes on each new start, agent calls included", async () => {
+  it("prints one line saying the exit changes on each new start and a server keeps it for its later browsers", async () => {
     const box = sandbox();
     try {
       box.write(

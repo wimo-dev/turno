@@ -3,14 +3,19 @@
 // The separator (`=======`) and the diff3 base line (`||||||| label`) are reported only after a
 // start line and before its end line: alone, `=======` is a markdown setext underline and
 // `|||||||` an empty table row, and neither is a conflict.
+// A tab after a start, end or base marker counts like a space, as in `git diff --check`. A UTF-8
+// BOM is dropped before the first line is read, so a start marker right after it is still seen.
 // Binary files are skipped: a NUL byte in the first 8000 bytes (the test git uses), or the
 // `binary` or `-text` attribute.
+// Two cases are reported on purpose, as `git diff --check` reports them: a bare line of exactly
+// seven `<` or `>` (a start or end with no label), and a conflict written as an example inside a
+// fenced block of the docs. Write such an example with a marker of another length.
 import { execFileSync } from "node:child_process";
 import { lstatSync, readFileSync } from "node:fs";
 
-const START = /^<{7}(?: |$)/;
-const END = /^>{7}(?: |$)/;
-const BASE = /^\|{7}(?: |$)/;
+const START = /^<{7}(?:[ \t]|$)/;
+const END = /^>{7}(?:[ \t]|$)/;
+const BASE = /^\|{7}(?:[ \t]|$)/;
 const SEPARATOR = /^={7}$/;
 const SNIFF_BYTES = 8000;
 
@@ -38,7 +43,8 @@ for (const file of files) {
     continue; // deleted in the working tree
   }
   if (buf.subarray(0, SNIFF_BYTES).includes(0)) continue;
-  const lines = buf.toString("utf8").split("\n");
+  const text = buf.toString("utf8");
+  const lines = (text.startsWith("\uFEFF") ? text.slice(1) : text).split("\n");
   let open = false;
   for (const [index, raw] of lines.entries()) {
     const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { watchCall } from "../src/call-watchdog.js";
 import type { LaunchedBrowser } from "../src/engine.js";
 import { TabGovernor } from "../src/governor.js";
-import { createHost, serve } from "../src/host.js";
+import { type Host, createHost, serve } from "../src/host.js";
 import { addIdentity } from "../src/identities.js";
 import { SESSION_META_KEY } from "../src/session.js";
 import { TabSharing } from "../src/sharing.js";
@@ -29,6 +29,7 @@ let sb: Sandbox;
 let server: Server | undefined;
 let asked: string[] = [];
 const clients: Client[] = [];
+const hosts: Host[] = [];
 beforeEach(() => {
   asked = [];
   sb = sandbox();
@@ -39,6 +40,7 @@ beforeEach(() => {
 afterEach(async () => {
   vi.restoreAllMocks();
   for (const c of clients.splice(0)) await c.close().catch(() => {});
+  for (const h of hosts.splice(0)) h.close?.();
   server?.closeAllConnections();
   await new Promise((r) => (server ? server.close(r) : r(undefined)));
   server = undefined;
@@ -110,6 +112,7 @@ async function start(sharing: "tabs" | "session"): Promise<Call> {
     tuning: { sharing },
     identity: { id: "site", env: sb.env },
   });
+  hosts.push(host);
   const instance = await host.factory.create({ cwd: sb.home, clientName: "opening" });
   backend = instance as unknown as Backend;
   host.factory.create = async () => instance;

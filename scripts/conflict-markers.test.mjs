@@ -19,17 +19,21 @@ after(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
+// The fixture's own git calls ignore a global autocrlf and safecrlf, which together refuse to
+// stage a file with LF line ends.
+const FIXTURE_GIT = ["-c", "core.autocrlf=false", "-c", "core.safecrlf=false"];
+
 // Writes the files, stages the tracked ones and runs the check in that repo.
 function check(tracked, untracked = {}) {
   const root = mkdtempSync(join(tmpdir(), "conflict-markers-"));
   roots.push(root);
-  execFileSync("git", ["init", "-q"], { cwd: root });
+  execFileSync("git", [...FIXTURE_GIT, "init", "-q"], { cwd: root });
   for (const [name, body] of Object.entries({ ...tracked, ...untracked })) {
     mkdirSync(dirname(join(root, name)), { recursive: true });
     writeFileSync(join(root, name), body);
   }
   const names = Object.keys(tracked);
-  if (names.length) execFileSync("git", ["add", "--", ...names], { cwd: root });
+  if (names.length) execFileSync("git", [...FIXTURE_GIT, "add", "--", ...names], { cwd: root });
   const run = spawnSync(process.execPath, [SCRIPT], { cwd: root, encoding: "utf8" });
   return { status: run.status, stderr: run.stderr };
 }
@@ -57,6 +61,32 @@ test("fails on an end marker left behind after the rest was removed", () => {
   const { status, stderr } = check({ "a.txt": `kept\n${END}\n` });
   assert.equal(status, 1);
   assert.match(stderr, /a\.txt:2: conflict end marker/);
+});
+
+test("does not report a separator after a closed block", () => {
+  const body = [START, "ours", SEPARATOR, "theirs", END, "", "Title", SEPARATOR, ""];
+  const { status, stderr } = check({ "a.md": body.join("\n") });
+  assert.equal(status, 1);
+  assert.match(stderr, /a\.md:3: conflict separator marker/);
+  assert.doesNotMatch(stderr, /a\.md:8:/);
+});
+
+test("reads a start marker right after a UTF-8 BOM", () => {
+  const { status, stderr } = check({ "a.txt": `\uFEFF${START}\nours\n${SEPARATOR}\ntheirs\n` });
+  assert.equal(status, 1);
+  assert.match(stderr, /a\.txt:1: conflict start marker/);
+  assert.match(stderr, /a\.txt:3: conflict separator marker/);
+});
+
+test("takes a tab after a marker like a space", () => {
+  const tab = (marker) => `${marker.repeat(7)}\t`;
+  const body = [`${tab("<")}HEAD`, "ours", `${tab("|")}base`, SEPARATOR, `${tab(">")}feature`, ""];
+  const { status, stderr } = check({ "a.txt": body.join("\n") });
+  assert.equal(status, 1);
+  assert.match(stderr, /a\.txt:1: conflict start marker/);
+  assert.match(stderr, /a\.txt:3: conflict base marker/);
+  assert.match(stderr, /a\.txt:4: conflict separator marker/);
+  assert.match(stderr, /a\.txt:5: conflict end marker/);
 });
 
 test("passes a markdown setext heading and an empty table row", () => {

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { chmodSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { type Engine, type EngineId, type LaunchedBrowser, createEngine, refusePinnedOn } from "../src/engine.js";
-import { playwrightMinor } from "../src/engine-camoufox.js";
+import { createCamoufoxEngine, playwrightMinor } from "../src/engine-camoufox.js";
 import { type EgressSettings, type ExitRecord, type LaunchKind, resolveEgressProxy, writeExit } from "../src/exits.js";
 import { createHost, type SharedHost, serve, shareHost } from "../src/host.js";
 import { addIdentity } from "../src/identities.js";
@@ -366,6 +366,9 @@ describe("a server's later browser takes the server's own exit", () => {
       await navigate();
     } finally {
       await client.close().catch(() => {});
+      // Closed as the background server closes its host: the live view, then the stderr redactor.
+      await host.live?.close().catch(() => {});
+      host.close?.();
     }
     expect(engine.launches.map((l) => [l.kind, l.pinned, l.row])).toEqual([
       ["server", undefined, "office"],
@@ -610,6 +613,36 @@ describe.skipIf(process.platform === "win32")("the real engines keep the server'
       );
     },
   );
+});
+
+describe.skipIf(process.platform === "win32")("Camoufox reads the pin, not the call that reports a choice", () => {
+  it("a pinned launch with no egress fails loud, naming its exit, though nothing reports the choice", async () => {
+    // The host always gives both; a plan with only the pin tells `pinned` and `chosen` apart.
+    const exe = sb.write("camoufox/camoufox-bin", "#!/bin/sh\necho 'Camoufox 135.0'\n");
+    chmodSync(exe, 0o755);
+    sb.write(
+      "playwright-core/package.json",
+      JSON.stringify({ name: "playwright-core", version: `${playwrightMinor()}.0`, main: "index.js" }),
+    );
+    sb.write("playwright-core/index.js", "module.exports = { firefox: {} };\n");
+    const env = { ...sb.env, TURNO_CAMOUFOX_PATH: exe, TURNO_PLAYWRIGHT_CORE: join(sb.home, "playwright-core") };
+    addIdentity("work", env);
+    // Its own proxy names a secret that does not exist, so a launch that took it would stop at that read.
+    const proxy = { server: "http://192.0.2.20:8080", username: "me", password: "keychain:turno-proxy-absent" };
+    writeIdentitySettings("work", { proxy }, env);
+    const launch = createCamoufoxEngine().launch({
+      config: await config(),
+      clientInfo: { cwd: sb.home, clientName: "an-agent" },
+      cliOptions: {},
+      title: "an-agent",
+      identity: { id: "work", env },
+      launchKind: "server",
+      exitPlan: { pinned: "office" },
+    });
+    await expect(launch).rejects.toThrow(
+      /exit "office", which this server of "work" went out through, is gone: identity\.json has no egress rotation now/,
+    );
+  });
 });
 
 describe("which engines carry a server's exit", () => {
