@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { type Engine, type EngineId, type LaunchedBrowser, createEngine, refusePinnedOn } from "../src/engine.js";
 import { playwrightMinor } from "../src/engine-camoufox.js";
 import { type EgressSettings, type ExitRecord, type LaunchKind, resolveEgressProxy, writeExit } from "../src/exits.js";
-import { createHost, type SharedHost, shareHost } from "../src/host.js";
+import { createHost, type SharedHost, serve, shareHost } from "../src/host.js";
 import { addIdentity } from "../src/identities.js";
 import { chromeProxy } from "../src/network-chrome.js";
 import { readIdentitySettings, writeIdentitySettings } from "../src/settings.js";
@@ -326,7 +326,7 @@ describe("a server's later browser takes the server's own exit", () => {
       ["server", "office", undefined],
     ]);
     expect(engine.launches[1]?.error).toMatch(
-      /exit "office", which this server of "work" went out through, is gone: identity\.json has no egress rotation now/,
+      /exit "office", which this server of "work" went out through, is gone: identity\.json has no egress rotation now\. Stop the server and start it again/,
     );
   });
 
@@ -342,6 +342,35 @@ describe("a server's later browser takes the server's own exit", () => {
       await server.dispose();
     }
     expect(engine.launches.map((l) => l.row)).toEqual(["office", "office"]);
+  });
+
+  it("an agent's own server keeps its own exit after a hand login moved the rotation", async () => {
+    // An own server (`serve(host)`, no background server): its first browser takes the row the
+    // rotation is on without moving it, so the first hand login also takes office and only the
+    // second one moves the rotation to peer.
+    const who = identity(roundRobin);
+    const engine = exitEngine();
+    const host = createHost({ config: await config(), cliOptions: {}, turnoTools: TURNO_TOOLS, engine, identity: who });
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await serve(host, serverSide);
+    const client = new Client({ name: "an-agent", version: "0.0.0" });
+    await client.connect(clientSide);
+    const navigate = async () => {
+      const result = await client.callTool({ name: "browser_navigate", arguments: { url: "about:blank" } });
+      expect(result.isError, JSON.stringify(result.content)).toBe(true);
+    };
+    try {
+      await navigate();
+      expect(await handLogin(who)).toBe("office");
+      expect(await handLogin(who)).toBe("peer");
+      await navigate();
+    } finally {
+      await client.close().catch(() => {});
+    }
+    expect(engine.launches.map((l) => [l.kind, l.pinned, l.row])).toEqual([
+      ["server", undefined, "office"],
+      ["server", "office", "office"],
+    ]);
   });
 
   it("after a sticky rotation's TTL passed", async () => {
@@ -385,7 +414,7 @@ describe("a server's later browser takes the server's own exit", () => {
     ]);
     // Never peer, the other usable row: the call fails and says why.
     expect(engine.launches[1]?.error).toMatch(
-      /exit "office", which this server of "work" went out through, cannot be used now \(disabled\)/,
+      /exit "office", which this server of "work" went out through, cannot be used now \(disabled\): stop the server and start it again to take the rotation's next exit/,
     );
     expect(refused).toMatch(/exit \\"office\\"/);
   });
@@ -577,7 +606,7 @@ describe.skipIf(process.platform === "win32")("the real engines keep the server'
         ["server", "office"],
       ]);
       expect(engine.launches[1]?.error).toMatch(
-        /exit "office", which this server of "work" went out through, is gone: identity\.json has no egress rotation now/,
+        /exit "office", which this server of "work" went out through, is gone: identity\.json has no egress rotation now\. Stop the server and start it again/,
       );
     },
   );

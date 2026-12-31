@@ -141,6 +141,7 @@ describe("egress rotation", () => {
       });
       await expect(kept).rejects.toThrow(/exit "office", which this server of "work" went out through/);
       await expect(kept).rejects.toThrow(why);
+      await expect(kept).rejects.toThrow(/: stop the server and start it again to take the rotation's next exit$/);
       expect(heard).toEqual([]);
     },
   );
@@ -148,7 +149,7 @@ describe("egress rotation", () => {
   it("a pinned row fails loud when the identity has no egress rotation any more", async () => {
     const box = fresh();
     const kept = resolveEgressProxy("work", undefined, undefined, box.env, () => {}, "server", { pinned: "office" });
-    await expect(kept).rejects.toThrow(/exit "office".*no egress rotation now/);
+    await expect(kept).rejects.toThrow(/exit "office".*no egress rotation now\. Stop the server and start it again$/);
   });
 
   it.each(["start", "login", "cdp"] as const)(

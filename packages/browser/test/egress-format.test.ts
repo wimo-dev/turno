@@ -179,7 +179,9 @@ describe("r270: the rotation warns when it is set", () => {
       const io = fakeIo(box.env);
       await set(ctx(real), "work", ["--egress", "rotation=round-robin", "--egress", "row=office"], io);
       const printed = io.lines.join("\n") + io.errors.join("\n");
-      expect(printed).toMatch(/egress round-robin: this identity's exit changes on each new start/);
+      expect(printed).toMatch(
+        /egress round-robin: this identity's exit changes on each new start \(the first browser of a background server, a hand login, a CDP endpoint\), and a server keeps it for its later browsers/,
+      );
       expect(printed).toMatch(/a server keeps it for its later browsers/);
       expect(printed).not.toMatch(/do calls an agent makes/);
     } finally {
