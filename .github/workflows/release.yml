@@ -204,7 +204,8 @@ jobs:
         if: steps.scope.outputs.build == 'true'
         shell: bash
         run: |
-          # The gate fails closed: a broken objdump, or a read it cannot make, stops the release.
+          # A broken objdump, or a read it cannot make, stops the release: this step runs its
+          # commands directly, and the glibc gate below stops on any read it cannot make.
           set -euo pipefail
           node scripts/native-build.mjs
           node -e '

@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { CEILING, floorOf, newerFloor, withinCeiling } from "./glibc-floor.mjs";
+import { CEILING, floorOf, main, newerFloor, withinCeiling } from "./glibc-floor.mjs";
 
 const read = (lines) => () => lines.join("\n");
 
@@ -14,12 +18,49 @@ test("a read with no symbol names it instead of passing", () => {
   assert.deepEqual(floorOf("x", read([])), { problem: "no GLIBC_ symbol, which this gate cannot vouch for" });
 });
 
-test("the ceiling compares by version, not by text", () => {
+test("the ceiling compares by version on every component", () => {
+  assert.equal(newerFloor("GLIBC_2.2.5", "GLIBC_2.2.6"), -1);
+  assert.equal(newerFloor("GLIBC_2.2", "GLIBC_2.2.0"), 0);
+  assert.equal(newerFloor("GLIBC_2.2.5", "GLIBC_2.2"), 5);
+  assert.equal(newerFloor("GLIBC_3.0", "GLIBC_2.34"), 1);
   assert.equal(withinCeiling("GLIBC_2.34"), true);
   assert.equal(withinCeiling("GLIBC_2.35"), true);
   assert.equal(withinCeiling("GLIBC_2.36"), false);
   assert.equal(withinCeiling("GLIBC_2.9", "GLIBC_2.10"), true);
   assert.ok(newerFloor("GLIBC_2.10", "GLIBC_2.9") > 0);
+});
+
+test("the script, run as a process, fails closed on every path", () => {
+  // Run as the step runs it, so a guard that misses the entry cannot turn the gate into a pass.
+  const here = fileURLToPath(new URL(".", import.meta.url));
+  const run = (args, cwd = here) => {
+    try {
+      execFileSync(process.execPath, [join(here, "glibc-floor.mjs"), ...args], { cwd, stdio: "pipe" });
+      return 0;
+    } catch (error) {
+      return error.status;
+    }
+  };
+  assert.notEqual(run(["/nonexistent/addon"]), 0);
+  assert.equal(run([]), 2);
+  // A path with a space: the script still runs, so the failure is the read's and not a silent pass.
+  const spaced = mkdtempSync(join(tmpdir(), "glibc with space-"));
+  try {
+    copyFileSync(join(here, "glibc-floor.mjs"), join(spaced, "glibc-floor.mjs"));
+    assert.notEqual(run(["/nonexistent/addon"], spaced), 0);
+  } finally {
+    rmSync(spaced, { recursive: true, force: true });
+  }
+});
+
+test("a read that fails, with no symbol, or over the ceiling stops the gate", () => {
+  const failing = () => {
+    throw new Error("objdump: cannot read");
+  };
+  assert.equal(main(["x"], { run: failing, summary: undefined }), 1);
+  assert.equal(main(["x"], { run: () => "", summary: undefined }), 1);
+  assert.equal(main(["x", "GLIBC_2.10"], { run: () => "GLIBC_2.30", summary: undefined }), 2);
+  assert.equal(main(["x"], { run: () => "GLIBC_2.34", summary: undefined }), 0);
 });
 
 test("both workflows call the one script, with the same ceiling", () => {
@@ -28,7 +69,18 @@ test("both workflows call the one script, with the same ceiling", () => {
   for (const file of [".github/workflows/ci.yml", ".github/workflows/release.yml"]) {
     const text = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
     assert.match(text, /node scripts\/glibc-floor\.mjs /, file);
-    assert.doesNotMatch(text, /ceiling="GLIBC_/, file);
+    // One place types the ceiling, and the gate takes no argument that could type another; a
+    // shell copy of the read, in whatever spelling, is the drift this exists to stop.
+    assert.doesNotMatch(text, /ceiling\s*=\s*["']?GLIBC_/i, file);
+    assert.doesNotMatch(text, /node scripts\/glibc-floor\.mjs [^\n]*GLIBC_/, file);
+    // Any other mention of a GLIBC version outside the script call is either a second ceiling or
+    // a shell copy of the read.
+    const outside = text
+      .split("\n")
+      .filter((line) => !line.trimStart().startsWith("#"))
+      .filter((line) => !line.includes("node scripts/glibc-floor.mjs"))
+      .join("\n");
+    assert.doesNotMatch(outside, /GLIBC_\d/, file);
   }
   assert.equal(CEILING, "GLIBC_2.35");
 });
