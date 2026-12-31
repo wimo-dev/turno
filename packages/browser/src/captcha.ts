@@ -946,7 +946,16 @@ export function solveCaptchaTool(): TurnoTool {
           `a ${widget.kind} check is on the page and this identity's policy disables it (captcha:${widget.kind}), so this browser neither clicks it nor sends it to a solver. Hand it to the person with browser_request_human.`,
         );
       const local = click
-        ? await localClick(page, widget, click, identity, source.kind !== "none", settingsNow?.captchaLocal, consent, vault.policy?.disabled ?? [])
+        ? await localClick(
+            page,
+            widget,
+            click,
+            identity,
+            source.kind !== "none",
+            settingsNow?.captchaLocal,
+            consent,
+            vault.policy?.disabled ?? [],
+          )
         : undefined;
       // The checkbox passed: the call is answered there. It asked for a grid: the grid takes over
       // when the person turned it on and a model can decide; otherwise the click's reason stands.

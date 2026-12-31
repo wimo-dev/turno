@@ -541,9 +541,14 @@ describe("a page with two widgets", () => {
   for (const kind of ["turnstile", "hcaptcha", "recaptcha"] as const) {
     it(`neither clicks nor solves a ${kind} checkbox a policy disables`, async () => {
       const key = "0x4AAAAAAAtest";
-      const tool = pageWith([{ kind, siteKey: key }], `<div class="cf-turnstile" data-sitekey="${key}"></div>`, {}, {
-        disabled: [`captcha:${kind}`],
-      });
+      const tool = pageWith(
+        [{ kind, siteKey: key }],
+        `<div class="cf-turnstile" data-sitekey="${key}"></div>`,
+        {},
+        {
+          disabled: [`captcha:${kind}`],
+        },
+      );
       const res = await tool.handle();
       expect(tool.calls).toEqual([]);
       expect(tool.lines()).not.toContain(kind);
