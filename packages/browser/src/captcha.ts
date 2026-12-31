@@ -157,6 +157,12 @@ interface SolveRequest {
   widget: CaptchaWidget;
   pageUrl: string;
   signal?: AbortSignal;
+  /**
+   * reCAPTCHA's image grid, one round at a time: the tiles as base64 and the round's prompt. A
+   * solver that reads tiles answers one score per tile; one that cannot says so, and the grid
+   * goes to the person rather than the service getting a task it cannot answer.
+   */
+  tiles?: { images: readonly string[]; prompt: string };
 }
 
 /** A solver service, behind one method. */
@@ -165,6 +171,8 @@ export interface CaptchaSolver {
   readonly label: string;
   /** The provider id for the reputation log. */
   readonly provider: string;
+  /** Whether this solver reads a grid's tiles, as `classifyTiles` asks it to. */
+  readonly tiles?: boolean;
   solve(request: SolveRequest): Promise<SolvedCaptcha>;
 }
 
@@ -196,18 +204,24 @@ type Fetch = typeof fetch;
  * image and the prompt's label) and its distance from `yes` comes back as a probability. A solver
  * that does not answer one value per tile leaves the grid undecided, which the loop reloads.
  */
+/** The tile classifier, for the tests that pin what a solver is asked for a grid. */
+export const classifyTilesForTest = classifyTiles;
+
 async function classifyTiles(
   solver: CaptchaSolver,
   tiles: readonly Uint8Array[],
   prompt: string,
 ): Promise<readonly number[]> {
+  // A solver that does not read tiles is not asked: no task leaves for the grid, and the loop
+  // reads the empty answer as undecided.
+  if (solver.tiles !== true) return [];
   const images = tiles.map((t) => Buffer.from(t).toString("base64"));
   const answer = await solver
     .solve({
       widget: { kind: "recaptcha", siteKey: "" },
       pageUrl: "recaptcha-grid",
-      ...{ tiles: images, prompt },
-    } as unknown as Parameters<CaptchaSolver["solve"]>[0])
+      tiles: { images, prompt },
+    })
     .catch(() => undefined);
   if (!answer) return [];
   const scores = (answer as unknown as { scores?: unknown }).scores;
@@ -257,6 +271,7 @@ export function taskApiSolver(options: {
   return {
     label: `task-api at ${host}`,
     provider: "task-api",
+    tiles: false,
     async solve({ widget, pageUrl, signal }) {
       const created = await post(
         "createTask",

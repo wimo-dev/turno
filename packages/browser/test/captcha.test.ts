@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { WIDGETS, resolveCaptchaSource, solveCaptchaTool, taskApiSolver } from "../src/captcha.js";
+import {
+  WIDGETS,
+  classifyTilesForTest,
+  resolveCaptchaSource,
+  solveCaptchaTool,
+  taskApiSolver,
+} from "../src/captcha.js";
 import { Redactor, VaultGuard } from "../src/redact.js";
 import { readChallenges, readSolves, recordChallenge, recordSolve, reputationReport } from "../src/reputation.js";
 import { addIdentity } from "../src/identities.js";
@@ -122,6 +128,46 @@ describe("taskApiSolver", () => {
     });
     setTimeout(() => controller.abort(), 30);
     await expect(pending).rejects.toThrow("the solver did not answer in time");
+  });
+});
+
+describe("a solver that reads the image grid's tiles", () => {
+  function withFetch(results: Record<string, unknown>[]) {
+    const bodies: { path: string; body: Record<string, unknown> }[] = [];
+    let poll = 0;
+    const fetch = (async (url: string | URL, init?: RequestInit) => {
+      const path = new URL(String(url)).pathname;
+      bodies.push({ path, body: JSON.parse(String(init?.body)) as Record<string, unknown> });
+      if (path.endsWith("/createTask")) return json({ errorId: 0, taskId: 42 });
+      return json(results[Math.min(poll++, results.length - 1)]);
+    }) as typeof globalThis.fetch;
+    return { fetch, bodies };
+  }
+
+  it("asks task-api nothing for a grid's tiles, so no malformed task goes out", async () => {
+    // The task protocol reads a widget's token, not a question per tile: a grid sent to it would
+    // be a paid task with an empty site key, so task-api is never asked for tiles.
+    const f = withFetch([{ errorId: 0, status: "ready", solution: { scores: [0.9] } }]);
+    const solver = taskApiSolver({ endpoint: "https://s.example.com", key: KEY, fetch: f.fetch });
+    expect(solver.tiles).toBe(false);
+    expect(await classifyTilesForTest(solver, [new Uint8Array([1, 2, 3])], "crosswalks")).toEqual([]);
+    expect(f.bodies).toEqual([]);
+  });
+
+  it("takes one score per tile from a solver that reads them", async () => {
+    const seen: string[][] = [];
+    const solver = {
+      label: "tiles",
+      provider: "tiles",
+      tiles: true,
+      solve: async (request: { tiles?: { images: string[]; prompt: string } }) => {
+        seen.push(request.tiles?.images ?? []);
+        return { token: "", scores: [0.9, 0.1] } as never;
+      },
+    };
+    const scores = await classifyTilesForTest(solver as never, [new Uint8Array([1]), new Uint8Array([2])], "crosswalks");
+    expect(scores).toEqual([0.9, 0.1]);
+    expect(seen[0]?.length).toBe(2);
   });
 });
 
