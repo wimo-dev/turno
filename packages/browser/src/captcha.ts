@@ -194,14 +194,14 @@ class SolverError extends Error {
 
 type Fetch = typeof fetch;
 
+/** For the tests that pin what a solver is asked for a grid; not part of the package's surface. */
+export const classifyTilesForTest = classifyTiles;
+
 /**
  * One tile grid's probabilities from the configured solver: each tile goes in as a question (its
  * image and the prompt's label) and its distance from `yes` comes back as a probability. A solver
  * that does not answer one value per tile leaves the grid undecided.
  */
-/** For the tests that pin what a solver is asked for a grid; not part of the package's surface. */
-export const classifyTilesForTest = classifyTiles;
-
 async function classifyTiles(
   solver: CaptchaSolver,
   tiles: readonly Uint8Array[],
@@ -968,12 +968,7 @@ export function solveCaptchaTool(): TurnoTool {
           return fail(
             `the widget asked for its image grid, and the solver configured for this identity (${solver.label}) cannot read a grid's tiles, so this browser leaves the grid to the person. Hand it to them with browser_request_human.`,
           );
-        const screen: GridScreen = Object.assign(
-          (tiles: readonly Uint8Array[], prompt: string) => classifyTiles(solver, tiles, prompt),
-          {
-            reads: true as const,
-          },
-        );
+        const screen: GridScreen = (tiles, prompt) => classifyTiles(solver, tiles, prompt);
         const logged = logLocalLine(identity, url.host, "recaptcha-grid", "grid");
         if (typeof logged === "string") return fail(logged);
         const outcome = await solveGrid({
