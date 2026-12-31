@@ -1472,6 +1472,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       // Closed (idle limit, crash) before Playwright reported it: let it go and launch again.
       const stale = this.current;
       this.current = undefined;
+      this.started = false;
       this.live = undefined;
       this.launched = undefined;
       void stale.then(({ backend }) => backend.dispose()).catch(() => {});
