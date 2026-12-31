@@ -276,6 +276,42 @@ describe("a beta GeeTest the policy names", () => {
       maxTotalMs: 1_500,
     });
     expect(run.refusal ?? "").not.toContain("captcha:geetest-beta");
+    // The control: the slide went on to the solver, so the beta case's silence above means the
+    // refusal, not a path that never reached a solver at all. The env solver is one HTTP call
+    // away, and it is answered here.
+    const asked: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL) => {
+      asked.push(String(url));
+      const body = String(url).includes("createTask")
+        ? { errorId: 0, taskId: 1 }
+        : { errorId: 0, status: "ready", solution: { gRecaptchaResponse: "t" } };
+      return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    const env = { TURNO_BROWSER_CAPTCHA_ENDPOINT: "https://s.example.com", TURNO_BROWSER_CAPTCHA_KEY: "k" };
+    try {
+      const control = await solveGeetest({
+        page: {
+          on: () => undefined,
+          off: () => undefined,
+          evaluate: async () => 0,
+          url: () => "https://shop.example.com/signup",
+        } as never,
+        requests: async () => [betaLoad("slide")],
+        context: {} as never,
+        input: { remember: () => undefined } as never,
+        identity: { id: "slide", env },
+        // No switch and no consent: the slide is not played, so the solver is the only path.
+        settings: {},
+        policy: ["captcha:geetest-beta"],
+        timeoutMs: 300,
+        maxTotalMs: 1_500,
+      });
+      expect(control.refusal ?? "").not.toContain("captcha:geetest-beta");
+      expect(asked.some((url) => url.includes("createTask"))).toBe(true);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 });
 

@@ -672,35 +672,38 @@ describe("a page with two widgets", () => {
     }
   });
 
-  it("refuses a beta GeeTest type the policy names, before the solver", async () => {
-    // The page asked for a nine-tile GeeTest: the policy names the beta types, so nothing is
-    // played and nothing goes to the solver, and the refusal points at the policy, not a switch.
-    const asked: string[] = [];
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = (async (url: string | URL) => {
-      asked.push(String(url));
-      throw new Error("no request may be sent");
-    }) as typeof fetch;
-    try {
-      const tool = pageWith(
-        [{ kind: "geetest", siteKey: "geetest" }],
-        "",
-        { geetest: "on" },
-        { disabled: ["captcha:geetest-beta"] },
-        "keychain:s",
-      );
-      tool.geetestType("nine");
-      const res = await tool.handle();
-      const text = (res.content[0] as { text: string }).text;
-      expect(asked).toEqual([]);
-      expect(tool.calls).toEqual([]);
-      expect(text).toMatch(/policy names captcha:geetest-beta/);
-      expect(text).toMatch(/remove captcha:geetest-beta from the identity's policy/);
-      expect(text).not.toMatch(/turn it on in your own terminal/);
-    } finally {
-      globalThis.fetch = realFetch;
-    }
-  });
+  it.skipIf(plannerSource() !== "native")(
+    "refuses a beta GeeTest type the policy names, before the solver",
+    async () => {
+      // The page asked for a nine-tile GeeTest: the policy names the beta types, so nothing is
+      // played and nothing goes to the solver, and the refusal points at the policy, not a switch.
+      const asked: string[] = [];
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = (async (url: string | URL) => {
+        asked.push(String(url));
+        throw new Error("no request may be sent");
+      }) as typeof fetch;
+      try {
+        const tool = pageWith(
+          [{ kind: "geetest", siteKey: "geetest" }],
+          "",
+          { geetest: "on" },
+          { disabled: ["captcha:geetest-beta"] },
+          "keychain:s",
+        );
+        tool.geetestType("nine");
+        const res = await tool.handle();
+        const text = (res.content[0] as { text: string }).text;
+        expect(asked).toEqual([]);
+        expect(tool.calls).toEqual([]);
+        expect(text).toMatch(/policy names captcha:geetest-beta/);
+        expect(text).toMatch(/remove captcha:geetest-beta from the identity's policy/);
+        expect(text).not.toMatch(/turn it on in your own terminal/);
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    },
+  );
 
   // The slide needs the addon that reads its outline; the same rule is tested without it in
   // `geetest.test.ts`, where the refusal is decided.
