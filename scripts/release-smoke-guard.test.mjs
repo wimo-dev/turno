@@ -50,7 +50,7 @@ test("zizmor ignores the global install from its step's run header, and nothing 
     .reverse()
     .find((line) => line.trimStart().startsWith("- name: "));
   assert.equal(name?.trim(), "- name: Install the tarballs with npm into a clean prefix");
-  const next = lines.findIndex((line, at) => at > ignore && /^      - /.test(line));
+  const next = lines.findIndex((line, at) => at > ignore && line.startsWith("      - "));
   const body = lines.slice(ignore, next === -1 ? undefined : next).join("\n");
   assert.equal([...body.matchAll(/npm install --global/g)].length, 1);
   for (const other of [/\bnpx\b/, /\bpnpm (add|dlx|install)\b/, /\bpip[0-9]? install\b/, /curl[^|]*\| *sh\b/])
