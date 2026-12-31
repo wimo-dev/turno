@@ -214,6 +214,9 @@ jobs:
           # The glibc floor these bytes carry: the newest GLIBC_ symbol they reference, which is
           # what a machine must have. Above the ceiling declared here, a release would ship an
           # addon most distributions cannot load, and the twins would answer in its place.
+          # Any read below that fails, objdump's included, stops the release; only grep's
+          # "no match" is let through, so the floor check can name what was not found.
+          set -o pipefail
           ceiling="GLIBC_2.35"
           floor=$(objdump -T node_modules/.cache/turno-native/turno-native.node | { grep -o 'GLIBC_[0-9.]*' || true; } | sort -Vu | tail -1)
           if [ -z "$floor" ]; then
