@@ -27,7 +27,7 @@ can check is in [SECURITY.md](../SECURITY.md#releases-and-how-to-verify-them).
   request, six across the three Linux lines (a merge group runs the same six). A pull request also
   runs the full check on macOS, on Node 24 only, when it changes a path that behaves differently
   there (`scripts/macos-scope.mjs` lists them, each with its reason) or carries the `macos` label.
-  The scoped check splits the browser suite into three parts and runs the other checks in part `1/3`.
+  The scoped check splits the browser suite into four parts and runs the other checks in part `1/4`.
   That check is not required: the ruleset does not list it, so a red macOS check does not stop a
   merge, and a change outside the list (a dependency bump among them) is first tested on macOS
   by the nightly after it merges. No gate waits for macOS; the release smoke runs there too (below). A
@@ -49,7 +49,7 @@ Dependabot's pull request included, gets `macos-15-intel` from it. Unset, or any
 GitHub's. A run by hand (`gh workflow run ci.yml --ref refs/heads/main -f macos_runner=air`) takes its
 `macos_runner` input, `github` by default, instead of the variable, for that run only; no other
 event reads the input. The other workflows' macOS jobs (install, bench, standalone) keep GitHub's
-runners. The scoped parts use names like `check (macos-latest, node 24, scoped, 1/3)` on either
+runners. The scoped parts use names like `check (macos-latest, node 24, scoped, 1/4)` on either
 runner.
 
 The nightly runs main, which only a merge changes. A run by hand runs a branch of this repository,

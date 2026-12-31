@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mergeTimings } from "./browser-timings.mjs";
+import { MACOS_TIMINGS, mergeTimings, parseArgs, TIMINGS } from "./browser-timings.mjs";
 
 // Reports come from CI runners, whose checkout is somewhere else than this one.
 const LINUX = "/home/runner/work/turno/turno/packages/browser/";
@@ -35,4 +35,12 @@ test("timings: results outside the browser package or without times are left out
     mergeTimings(reports, {}, () => true),
     {},
   );
+});
+
+test("timings: --macos writes the macOS timings, and no report is an error", () => {
+  assert.deepEqual(parseArgs(["a.json", "b.json"]), { target: TIMINGS, paths: ["a.json", "b.json"] });
+  assert.deepEqual(parseArgs(["--macos", "a.json"]), { target: MACOS_TIMINGS, paths: ["a.json"] });
+  assert.match(MACOS_TIMINGS, /shard-timings-macos\.json$/);
+  assert.throws(() => parseArgs(["--macos"]), /usage/);
+  assert.throws(() => parseArgs([]), /usage/);
 });

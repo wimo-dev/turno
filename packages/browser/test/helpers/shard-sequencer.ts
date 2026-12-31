@@ -4,14 +4,19 @@
  * here one file can take 300 times as long as another: with the timings below, its six parts would
  * take from 3 to 8 minutes. This one deals the files out longest first, each to the part with the
  * least time so far, from shard-timings.json (seconds per file on a CI run of main; `node
- * scripts/browser-timings.mjs` refreshes it). A file with no timing counts as the mean file. A
- * stale timing can only make the parts less even: every file still lands in exactly one part.
+ * scripts/browser-timings.mjs` refreshes it). macOS reads shard-timings-macos.json instead: there a
+ * file takes from 1.1 to 4 times its Linux time, so the Linux timings leave its parts uneven (`node
+ * scripts/browser-timings.mjs --macos` refreshes it from the nightly). A file with no timing counts
+ * as the mean file. A stale timing can only make the parts less even: every file still lands in
+ * exactly one part.
  */
 import { readFileSync } from "node:fs";
 import { BaseSequencer, type TestSpecification } from "vitest/node";
-import { assignShards, costOf, longestFirst, type Timings, timingKey } from "./shard-plan.js";
+import { assignShards, costOf, longestFirst, type Timings, timingKey, timingsFile } from "./shard-plan.js";
 
-const TIMINGS: Timings = JSON.parse(readFileSync(new URL("../shard-timings.json", import.meta.url), "utf8"));
+const TIMINGS: Timings = JSON.parse(
+  readFileSync(new URL(timingsFile(process.platform), new URL("../", import.meta.url)), "utf8"),
+);
 
 export class DurationSequencer extends BaseSequencer {
   override async shard(files: TestSpecification[]): Promise<TestSpecification[]> {

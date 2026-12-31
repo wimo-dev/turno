@@ -3,6 +3,11 @@ import { relative, sep } from "node:path";
 
 export type Timings = Readonly<Record<string, number>>;
 
+/** The timings the parts are split by on this platform, a file next to the tests. */
+export function timingsFile(platform: NodeJS.Platform): string {
+  return platform === "darwin" ? "shard-timings-macos.json" : "shard-timings.json";
+}
+
 /** A file's key in shard-timings.json: its path from the package root, with forward slashes. */
 export function timingKey(root: string, file: string): string {
   return relative(root, file).split(sep).join("/");

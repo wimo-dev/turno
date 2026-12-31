@@ -456,7 +456,7 @@ test("ci.yml: the macos job and its gate, as the release reads them", () => {
   );
 });
 
-test("ci.yml: the scoped macOS check runs three Node 24 parts with separate cancellation groups", () => {
+test("ci.yml: the scoped macOS check runs four Node 24 parts with separate cancellation groups", () => {
   const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
   const job = yml.split("\n  check-macos:\n")[1].split(/\n {2}[A-Za-z0-9_-]+:\s*\n/)[0];
   assert.match(job, /^ {4}name: check \(macos-latest, node 24, scoped, \$\{\{ matrix\.part \}\}\)$/m);
@@ -466,9 +466,10 @@ test("ci.yml: the scoped macOS check runs three Node 24 parts with separate canc
     );
   assert.ok(matrix, "the scoped check has a matrix with fail-fast disabled");
   assert.deepEqual(JSON.parse(matrix[1]), [
-    { node: 24, part: "1/3", fast: true },
-    { node: 24, part: "2/3", fast: false },
-    { node: 24, part: "3/3", fast: false },
+    { node: 24, part: "1/4", fast: true },
+    { node: 24, part: "2/4", fast: false },
+    { node: 24, part: "3/4", fast: false },
+    { node: 24, part: "4/4", fast: false },
   ]);
   assert.match(job, /^ {4}timeout-minutes: 45$/m);
   assert.match(
@@ -1271,4 +1272,18 @@ test("PYTHON_MANIFEST names every file the dependency graph reads Python package
     assert.ok(PYTHON_MANIFEST.test(file), file);
   for (const file of ["package.json", "pnpm-lock.yaml", "scripts/requirements.mjs", "docs/requirements.md"])
     assert.ok(!PYTHON_MANIFEST.test(file), file);
+});
+
+test("ci.yml: main's Linux parts and the nightly's macOS parts keep their timings, and the upload matches", () => {
+  const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const when =
+    "((github.event_name == 'push' && runner.os == 'Linux') || (github.event_name == 'schedule' && runner.os == 'macOS'))";
+  assert.ok(
+    yml.includes(`TURNO_BROWSER_TIMINGS: \${{ ${when} && format('{0}/timings.json', runner.temp) || '' }}`),
+    "the browser suite keeps its timings on main's Linux parts and the nightly's macOS parts",
+  );
+  assert.ok(
+    yml.includes(`if: \${{ !cancelled() && ${when} && steps.build.outcome == 'success' }}`),
+    "the timings are uploaded where they are kept",
+  );
 });

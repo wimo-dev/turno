@@ -2,10 +2,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { assignShards, costOf, timingKey } from "./helpers/shard-plan.js";
+import { assignShards, costOf, timingKey, timingsFile } from "./helpers/shard-plan.js";
 
 const PKG = fileURLToPath(new URL("..", import.meta.url));
-const TIMINGS = JSON.parse(readFileSync(join(PKG, "test", "shard-timings.json"), "utf8")) as Record<string, number>;
+const read = (file: string) => JSON.parse(readFileSync(join(PKG, "test", file), "utf8")) as Record<string, number>;
+const TIMINGS = read("shard-timings.json");
+const MACOS = read("shard-timings-macos.json");
 const FILES = readdirSync(join(PKG, "test"), { recursive: true, encoding: "utf8" })
   .filter((file) => file.endsWith(".test.ts"))
   .map((file) => timingKey(PKG, join(PKG, "test", file)));
@@ -18,10 +20,13 @@ function loads(parts: Map<string, number>, count: number, cost: (key: string) =>
 }
 
 describe("the browser suite's parts", () => {
-  it("put every test file in exactly one part, for any number of parts", () => {
+  it.each([
+    ["Linux", TIMINGS],
+    ["macOS", MACOS],
+  ])("put every test file in exactly one part, for any number of parts, with the %s timings", (_, timings) => {
     expect(FILES.length).toBeGreaterThan(100);
-    for (const count of [1, 2, 3, 5, 6, 9]) {
-      const parts = assignShards(FILES, TIMINGS, count);
+    for (const count of [1, 2, 3, 4, 5, 6, 9]) {
+      const parts = assignShards(FILES, timings, count);
       expect([...parts.keys()].sort()).toEqual([...new Set(FILES)].sort());
       for (const part of parts.values()) {
         expect(part).toBeGreaterThanOrEqual(0);
@@ -30,15 +35,21 @@ describe("the browser suite's parts", () => {
     }
   });
 
-  it("take about as long: no part is over the even share by more than its longest file", () => {
-    const cost = costOf(TIMINGS);
-    const longest = Math.max(...FILES.map(cost));
-    for (const count of [2, 3, 5, 6]) {
-      const sums = loads(assignShards(FILES, TIMINGS, count), count, cost);
-      const even = sums.reduce((a, b) => a + b, 0) / count;
-      expect(Math.max(...sums)).toBeLessThanOrEqual(even + longest);
-    }
-  });
+  it.each([
+    ["Linux", TIMINGS],
+    ["macOS", MACOS],
+  ])(
+    "take about as long with the %s timings: no part is over the even share by more than its longest file",
+    (_, timings) => {
+      const cost = costOf(timings);
+      const longest = Math.max(...FILES.map(cost));
+      for (const count of [2, 3, 4, 5, 6]) {
+        const sums = loads(assignShards(FILES, timings, count), count, cost);
+        const even = sums.reduce((a, b) => a + b, 0) / count;
+        expect(Math.max(...sums)).toBeLessThanOrEqual(even + longest);
+      }
+    },
+  );
 
   it("come out the same whatever order the files are listed in", () => {
     const parts = assignShards(FILES, TIMINGS, 6);
@@ -59,6 +70,19 @@ describe("the browser suite's parts", () => {
   it("leave a part empty when there are more parts than files", () => {
     const parts = assignShards(["test/a.test.ts"], {}, 3);
     expect([...parts.values()]).toEqual([0]);
+  });
+
+  it("split by the macOS timings on macOS and by the Linux ones elsewhere", () => {
+    expect(timingsFile("darwin")).toBe("shard-timings-macos.json");
+    expect(timingsFile("linux")).toBe("shard-timings.json");
+    expect(timingsFile("win32")).toBe("shard-timings.json");
+  });
+
+  it("time only test files that exist, in both timings files", () => {
+    for (const timings of [TIMINGS, MACOS]) {
+      expect(Object.keys(timings).filter((key) => !FILES.includes(key))).toEqual([]);
+      expect(Object.keys(timings)).toEqual(Object.keys(timings).sort());
+    }
   });
 
   it("key a file by its path from the package, with forward slashes", () => {
