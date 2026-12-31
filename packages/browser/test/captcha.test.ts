@@ -312,60 +312,141 @@ describe("a widget whose own answer is off", () => {
 });
 
 describe("a page with two widgets", () => {
-  it("answers the local widget, not the generic checkbox before it", async () => {
-    // A Turnstile declared first, then the slideless widget this browser answers itself.
-    const calls: string[] = [];
-    const tool = solveCaptchaTool();
+  /**
+   * A page that shows `widgets`, in that order, with a solver, the switches the call sets and,
+   * when given, a policy. The browser's own lines are captured from the reputation log it writes.
+   */
+  function pageWith(
+    widgets: { kind: string; siteKey: string }[],
+    markup: string,
+    captchaLocal: Record<string, string>,
+    policy?: { disabled: string[] },
+    contract?: Record<string, string>,
+    // What the page's own challenge read sees; the click's marker test is not this test's subject.
+    challenge = "<title>Cart</title><div id=\"px-captcha\"></div>",
+  ) {
+    const lines: string[] = [];
     const page = {
       url: () => "https://shop.example.com/cart",
       evaluate: async (script: unknown) => {
         const source = String(script);
-        if (source.includes("data-sitekey"))
-          return [
-            { kind: "turnstile", siteKey: "0x4AAAAAAAtest" },
-            { kind: "perimeterx", siteKey: "perimeterx" },
-          ];
+        if (source.includes("data-sitekey")) return widgets;
         if (source.includes("getBoundingClientRect")) return { x: 10, y: 10, width: 20, height: 20 };
         if (source.includes("value")) return "none";
         return undefined;
       },
-      content: async () =>
-        `<title>Cart</title><div class="cf-turnstile" data-sitekey="0x4AAAAAAAtest"></div><div id="px-captcha"></div>`,
-      on: () => undefined,
-      off: () => undefined,
-      frames: () => [],
-      locator: () => ({ first: () => ({ boundingBox: async () => null, click: async () => undefined }) }),
+      content: async () => markup,
+      // The page's body as a challenge read sees it, which is not the same markup the finder parses.
+      mainFrame: () => ({ evaluate: async () => challenge }),
+      // A frame the click can aim at, and the box it finds inside: both where a checkbox would be.
+      locator: () => ({
+        first: () => {
+          const box = async () => ({ x: 10, y: 10, width: 20, height: 20 });
+          return { boundingBox: box, contentFrame: () => ({ locator: () => ({ first: () => ({ boundingBox: box }) }) }) };
+        },
+      }),
     };
     addIdentity("shop", sb.env);
     writeIdentitySettings(
       "shop",
-      {
-        consent: "full",
-        captchaLocal: { perimeterx: "off" },
-        captcha: { provider: "task-api", endpoint: "https://s.example.com", key: "keychain:s" },
-      },
+      { consent: "full", captchaLocal, captcha: contract ?? { provider: "task-api", endpoint: "https://s.example.com", key: "keychain:s" } },
       sb.env,
     );
-    const res = await tool.handle(
-      {
-        config: {} as McpConfig,
-        clientInfo: { cwd: "/", clientName: "t" },
-        stock: { currentPage: () => page, tabRequests: async () => [] } as unknown as StockAccess,
-        vault: { identity: { id: "shop", env: sb.env }, redactor: new Redactor(), guard: new VaultGuard() },
-        providers: {
-          solver: {
-            label: "f",
-            provider: "f",
-            solve: async (r: { widget: { kind: string } }) => {
-              calls.push(r.widget.kind);
-              return { token: "t" };
+    return {
+      lines,
+      handle: () =>
+        solveCaptchaTool().handle(
+          {
+            config: {} as McpConfig,
+            clientInfo: { cwd: "/", clientName: "t" },
+            stock: {
+              currentPage: () => page,
+              tabRequests: async () => [],
+              // The click asks no frame of its own: the test is about which widget gets the call.
+              frames: () => [],
+            } as unknown as StockAccess,
+            vault: {
+              identity: { id: "shop", env: sb.env },
+              redactor: new Redactor(),
+              guard: new VaultGuard(),
+              ...(policy ? { policy: policy as never } : {}),
+              captchaClick: true,
+              // A click that finds the box and leaves the page as it was: no token follows it.
+              input: { clickIn: async () => undefined },
+              // The solver's key, from memory: no test here reaches the secret store.
+              store: { get: async () => "solver-account-key-0123456789" },
             },
-          },
-        },
-      } as never,
-      {},
-    );
-    expect(calls).toEqual([]);
-    expect((res.content[0] as { text: string }).text).toMatch(/a perimeterx check is on the page/);
+            // No solver: the click is the only answer this call can give.
+            providers: {},
+          } as never,
+          {},
+        ),
+    };
+  }
+
+  const turnstile = { kind: "turnstile", siteKey: "0x4AAAAAAAtest" };
+  const turnstileMarkup = `<div class="cf-turnstile" data-sitekey="${turnstile.siteKey}"></div>`;
+
+  /** What each case's solver was sent. */
+  let sent: string[] = [];
+  beforeEach(() => {
+    sent = [];
   });
+
+  it("answers the local widget, not the generic checkbox before it", async () => {
+    // A PerimeterX check takes the call from the Turnstile the page declares before it. With its
+    // switch off it is not played: the click is spent on the Turnstile, not on a widget that is off.
+    const tool = pageWith(
+      [turnstile, { kind: "perimeterx", siteKey: "perimeterx" }],
+      turnstileMarkup,
+      { perimeterx: "off" },
+      undefined,
+      // No usable solver: the click is the last answer the call can give.
+      { provider: "task-api", endpoint: "https://s.example.com", key: "keychain:missing" },
+      '<div id="px-captcha"></div>',
+    );
+    const res = await tool.handle();
+    const text = (res.content[0] as { text: string }).text;
+    expect(text).toMatch(/Widget: Turnstile/);
+    expect(text).not.toMatch(/a perimeterx check is on the page/);
+    expect(tool.lines.filter((l) => l.includes("perimeterx"))).toEqual([]);
+  });
+
+  // A local kind switched off is not the check to answer: 0.30.0 answered the checkbox beside it,
+  // and only a widget this browser will actually play may take the call from that checkbox.
+  for (const kind of ["datadome", "perimeterx", "geetest"] as const) {
+    it(`falls back to the Turnstile checkbox when the ${kind} check beside it is off`, async () => {
+      const tool = pageWith(
+        [turnstile, { kind, siteKey: kind }],
+        turnstileMarkup,
+        { [kind]: "off" },
+        undefined,
+        // No usable solver, so no model and no task: the click is the last answer the call has.
+        { provider: "task-api", endpoint: "https://s.example.com", key: "keychain:missing" },
+        "",
+      );
+      const res = await tool.handle();
+      const text = (res.content[0] as { text: string }).text;
+      // The click never passed, and the refusal of the check that is switched off is not the
+      // answer either: that check did not take the call from the checkbox. The click's reason is.
+      expect(text).toMatch(/Not passed|no checkbox click/);
+      expect(text).not.toMatch(new RegExp(`a ${kind} check is on the page`));
+      expect(sent).not.toContain(kind);
+      expect(tool.lines.filter((l) => l.includes(kind))).toEqual([]);
+    });
+
+    it(`keeps the checkbox, and never plays the ${kind} check a policy disables`, async () => {
+      const tool = pageWith(
+        [turnstile, { kind, siteKey: kind }],
+        `${turnstileMarkup}<div id="px-captcha"></div>`,
+        { [kind]: "on" },
+        { disabled: [`captcha:${kind}`] },
+      );
+      const res = await tool.handle();
+      const text = (res.content[0] as { text: string }).text;
+      expect(tool.lines.filter((l) => l.includes(kind))).toEqual([]);
+      expect(text).not.toMatch(new RegExp(`a ${kind} check is on the page`));
+      expect(sent).not.toContain(kind);
+    });
+  }
 });
