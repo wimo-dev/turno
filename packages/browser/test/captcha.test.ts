@@ -326,7 +326,7 @@ describe("a page with two widgets", () => {
     markup: string,
     captchaLocal: CaptchaLocalSettings,
     policy?: { disabled: string[] },
-    // The solver's contract; with no key it can read, the call has no solver to fall back to.
+    // The solver's contract; with no key it can read, and with noSolver there is none at all.
     key = "keychain:s",
     // What the page's own challenge read sees: the click's marker test is not this test's subject.
     challenge = '<div id="px-captcha"></div>',
@@ -338,12 +338,13 @@ describe("a page with two widgets", () => {
     const calls: { kind: string; siteKey: string }[] = [];
     const page = {
       url: () => "https://shop.example.com/cart",
-      evaluate: async (script: unknown) => {
+      evaluate: async (script: unknown, arg?: unknown) => {
         const source = String(script);
         if (source.includes("data-sitekey")) return widgets;
         if (source.includes("getBoundingClientRect")) {
-          // The grid frame the click looks for, when a case says the page shows one.
-          if (source.includes("bframe") && grid) return { x: 0, y: 0, width: 300, height: 300 };
+          // The click asks about the grid by passing its selector as the script's argument: this
+          // page shows the grid only when the case says so.
+          if (String(arg).includes("bframe")) return grid ? { x: 0, y: 0, width: 300, height: 300 } : null;
           return { x: 10, y: 10, width: 20, height: 20 };
         }
         // The field reader's own answer, written as that function writes it: no wait runs, because
@@ -553,6 +554,8 @@ describe("a page with two widgets", () => {
     // is the solver's, as it was before the grid existed, not a refusal.
     const tool = pageWith([recaptcha], "", { recaptcha: "on" }, undefined, "keychain:s", "", false, true);
     const res = await tool.handle();
+    // The click wrote its line, then the grid's frame was seen and the task went to the solver.
+    expect(tool.lines()).toEqual(["recaptcha", "recaptcha"]);
     expect(tool.calls).toEqual([recaptcha]);
     expect((res.content[0] as { text: string }).text).not.toMatch(/turned recaptcha-grid on/);
   });
