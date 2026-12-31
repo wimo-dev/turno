@@ -15,6 +15,19 @@ import { sandbox } from "./helpers/sandbox.js";
 const reason = process.env.TURNO_SKIP_CHROME === "1" || !chromeExecutable();
 const cli = fileURLToPath(new URL("../dist/cli/main.js", import.meta.url));
 const SAMPLES = 12;
+// The most the median pin wait may be, per CI runner label, from the medians this test logs there
+// (#1071), each job log of every attempt one sample: the devbox, 52, median 16.3 ms and max 44.3;
+// ubuntu-latest, 29, median 49.1 and max 96.8; macos-15-intel, 40, median 69.6 and max 230.5. The
+// devbox keeps 50. A hosted budget is that max times 1.6, rounded up to 10 ms: one macOS job ran about
+// 1.55 times slower than another across every step (#665). Each stays far below the 2 s a pin may wait
+// before it counts as late. Other runners (Windows, turno-macos-air, a laptop) only log the median.
+const PIN_MEDIAN_BUDGET_MS: Record<string, number> = {
+  "turno-linux-self-hosted": 50,
+  "ubuntu-latest": 160,
+  "macos-15-intel": 370,
+};
+const runner = process.env.CI_LINUX_RUNNER ?? process.env.CI_MACOS_RUNNER;
+const pinBudget = runner === undefined ? undefined : PIN_MEDIAN_BUDGET_MS[runner];
 
 const PROGRAM = String.raw`
 import { readFileSync } from "node:fs";
@@ -127,13 +140,11 @@ describe.skipIf(reason)("the identity CDP endpoint", () => {
       expect(headers[0]).not.toContain("HeadlessChrome");
       expect(existsSync(join(identityDir("work", sb.env), "DevToolsActivePort"))).toBe(false);
       expect(readRuntimeLock("work", sb.env)).toBeUndefined();
-      // The 50 ms median holds on the devbox runner. Elsewhere (a GitHub runner, macOS, Windows) the
-      // median is only logged below: every check above still runs (#1071).
-      if (process.env.CI_LINUX_RUNNER === "turno-linux-self-hosted")
-        expect(reports[1].pinMedianMs).toBeLessThanOrEqual(50);
+      // Logged before the budget check, so a miss still leaves its number in the log.
       console.log(
         `CDP pin waits: ${SAMPLES} samples, median ${Number(reports[1].pinMedianMs).toFixed(2)} ms, ${reports[1].pin_late} late. First requests: ${headers.length} pinned. Chrome sandbox on.`,
       );
+      if (pinBudget !== undefined) expect(reports[1].pinMedianMs).toBeLessThanOrEqual(pinBudget);
     } finally {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));

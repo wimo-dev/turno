@@ -110,6 +110,8 @@ export async function cdp(c: Ctx, args: string[], io: Io): Promise<number> {
       title: "CDP",
       tuning,
       cdp: true,
+      // A CDP endpoint is a start a person or a tool asked for: it takes the next exit.
+      launchKind: "cdp",
       secret: (value, label) => proxySecrets.add(value, label),
     });
     if (reason) return 1;

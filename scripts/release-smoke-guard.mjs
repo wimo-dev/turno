@@ -1,14 +1,115 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { parse } from "yaml";
+import { SMOKE_MACOS_JOB } from "./ci-green.mjs";
 
 /**
- * The only conditions a smoke step, or a step that starts the local registry, may carry. Both hold
- * on the Linux x64 runner of the smoke that publish needs, so no step of that smoke is ever skipped,
- * and neither reads anything but the runner. The only continue-on-error allowed is macOS's.
+ * Each step of the smoke, and each step that starts the local registry, may only carry the
+ * condition or the continue-on-error the smoke has today, on the step that has it. Both conditions
+ * hold on the Linux x64 runner of the smoke that publish needs, so no step of that smoke is skipped
+ * there; and only the macOS run of the critical step may fail without failing the job. A step that
+ * starts the registry by any means other than local-registry.mjs in its run is out of this check.
  */
-const RUNNER_CONDITIONS = new Set(["runner.os == 'Linux'", "runner.os == 'Linux' && runner.arch == 'X64'"]);
+const HARDEN = "step-security/harden-runner@";
+const STEP_IF = new Map([["turno-input is installed and checks out", "runner.os == 'Linux' && runner.arch == 'X64'"]]);
+const CRITICAL = "Navigate, snapshot, read, type, click and log in";
 const MACOS_ONLY = "${{ runner.os == 'macOS' }}";
+
+/**
+ * The jobs publish waits on, and publish itself, in their exact shape: a job-level continue-on-error,
+ * another runner, a matrix, another condition or other needs could let publish go ahead after a
+ * failed Linux smoke, or a smoke on another platform.
+ */
+const BUILT = "needs.build.outputs.count != '0'";
+const GATE_JOB = (runsOn) => ({ needs: "build", if: BUILT, "runs-on": runsOn });
+const SHAPES = {
+  smoke: GATE_JOB("ubuntu-latest"),
+  "smoke-macos": GATE_JOB("macos-latest"),
+  "smoke-macos-gate": GATE_JOB("ubuntu-latest"),
+  "ci-gate": GATE_JOB("ubuntu-latest"),
+  publish: { needs: ["build", "smoke", "smoke-macos-gate", "ci-gate"], if: BUILT, "runs-on": "ubuntu-latest" },
+};
+// The rest must be absent: a defaults shell, a container, services or env could make a step do
+// nothing and pass.
+const SHAPED = [
+  "needs",
+  "if",
+  "runs-on",
+  "continue-on-error",
+  "strategy",
+  "uses",
+  "defaults",
+  "container",
+  "services",
+  "env",
+];
+const INSTALL = "Install the tarballs with npm into a clean prefix";
+const START = "The CLI and the MCP server start";
+// The one step with an env: an env elsewhere (NODE_OPTIONS, BASH_ENV, npm_config_*) could make a step
+// pass without running its check.
+const VERIFY = "The tarballs are the ones the build job packed";
+const VERIFY_ENV = { FILES: "${{ needs.build.outputs.files }}" };
+
+/**
+ * The steps that decide whether publish goes ahead: the wait for ci passed, the macOS smoke gate and
+ * publish's two checks. Each runs once in its job, on every run, as a run step with the env it has
+ * today, so its failure fails the job: an `if:` could skip it, a `continue-on-error:` could let it
+ * fail, and a shell, a `uses:` or another env could make it pass without checking.
+ */
+const TOKEN = "${{ github.token }}";
+const SHA = "${{ needs.build.outputs.sha }}";
+const RUN = "${{ needs.build.outputs.ci-run }}";
+const DECIDING = [
+  {
+    job: "ci-gate",
+    label: '"Wait for ci passed"',
+    is: (step) => step?.name === "Wait for ci passed",
+    env: { GH_TOKEN: TOKEN, SHA, RUN },
+  },
+  {
+    job: "smoke-macos-gate",
+    label: "the ci-green smoke-macos step",
+    is: (step) => typeof step?.run === "string" && /\bci-green\.mjs\s+smoke-macos\b/.test(step.run),
+    env: { GH_TOKEN: TOKEN },
+  },
+  {
+    job: "publish",
+    label: '"ci still passed"',
+    is: (step) => step?.name === "ci still passed",
+    env: { GH_TOKEN: TOKEN, SHA, RUN, EXPECTED_ATTEMPT: "${{ needs.ci-gate.outputs.attempt }}" },
+  },
+  {
+    job: "publish",
+    label: '"The macOS smoke did not fail since its gate"',
+    is: (step) => step?.name === "The macOS smoke did not fail since its gate",
+    env: { GH_TOKEN: TOKEN },
+  },
+];
+
+function checkDeciding(workflow) {
+  for (const { job, label, is, env } of DECIDING) {
+    const steps = (workflow.jobs[job].steps ?? []).filter(is);
+    if (steps.length !== 1) throw new Error(`${job} must have exactly one step ${label}, got ${steps.length}`);
+    const [step] = steps;
+    const name = `${job} step ${label}`;
+    if (step.if !== undefined) throw new Error(`${name} may not carry if:, got if: ${step.if}`);
+    if (step["continue-on-error"] !== undefined && step["continue-on-error"] !== false)
+      throw new Error(`${name} may not continue on error, got: ${step["continue-on-error"]}`);
+    if (typeof step.run !== "string" || step.uses !== undefined) throw new Error(`${name} must be a run step`);
+    if (step.shell !== undefined) throw new Error(`${name} may not set shell, got: ${step.shell}`);
+    if (!isDeepStrictEqual(step.env, env))
+      throw new Error(`${name} must have env: ${JSON.stringify(env)}, got ${JSON.stringify(step.env)}`);
+  }
+  // ci-green.mjs and publish's macOS check find the macOS smoke by its job name. A rename alone fails
+  // closed, but a rename plus another job given that name would let publish read the other job.
+  const macos = workflow.jobs["smoke-macos"];
+  if (macos.name !== SMOKE_MACOS_JOB)
+    throw new Error(`smoke-macos must be named "${SMOKE_MACOS_JOB}", got ${JSON.stringify(macos.name)}`);
+  const check = workflow.jobs.publish.steps.find(DECIDING[3].is);
+  if (!check.run.includes(`select(.name == "${SMOKE_MACOS_JOB}")`))
+    throw new Error(`publish's macOS check must look for the job "${SMOKE_MACOS_JOB}"`);
+}
 
 export function checkSmoke(source) {
   const workflow = parse(source, { merge: true, uniqueKeys: true });
@@ -25,16 +126,46 @@ export function checkSmoke(source) {
     if (job.steps.some((step) => typeof step?.run === "string" && /\bnpm\s+install\s+--global\b/.test(step.run)))
       installers.push(id);
   }
+  for (const key of ["defaults", "env"])
+    if (workflow[key] !== undefined)
+      throw new Error(`release.yml may not set ${key}, got ${JSON.stringify(workflow[key])}`);
+  for (const [id, expected] of Object.entries(SHAPES)) {
+    const job = workflow.jobs[id];
+    if (!job) throw new Error(`release.yml must have the ${id} job`);
+    for (const key of SHAPED)
+      if (!isDeepStrictEqual(job[key], expected[key]))
+        throw new Error(
+          `${id} must have ${key}: ${JSON.stringify(expected[key]) ?? "none"}, got ${JSON.stringify(job[key])}`,
+        );
+  }
+  checkDeciding(workflow);
+  for (const id of ["smoke", "smoke-macos"]) {
+    const names = (workflow.jobs[id].steps ?? []).map((step) => step?.name);
+    for (const required of [VERIFY, INSTALL, START, ...STEP_IF.keys(), CRITICAL])
+      if (names.filter((name) => name === required).length !== 1)
+        throw new Error(`${id} must have exactly one step named "${required}"`);
+  }
   for (const [id, job] of Object.entries(workflow.jobs)) {
     for (const [i, step] of (job.steps ?? []).entries()) {
       const registry = typeof step?.run === "string" && /\blocal-registry\.mjs\b/.test(step.run);
       if (!["smoke", "smoke-macos"].includes(id) && !registry) continue;
       const name = `${id} step ${i + 1}${step?.name ? ` (${step.name})` : ""}`;
-      if (step?.if !== undefined && !(typeof step.if === "string" && RUNNER_CONDITIONS.has(step.if.trim())))
-        throw new Error(`${name} may only run on the Linux smoke runner's own condition, got if: ${step.if}`);
+      const smoke = id === "smoke" || id === "smoke-macos";
+      const allowed = !smoke
+        ? undefined
+        : typeof step?.uses === "string" && step.uses.startsWith(HARDEN)
+          ? "runner.os == 'Linux'"
+          : STEP_IF.get(step?.name);
+      if (step?.if !== undefined && !(typeof step.if === "string" && step.if.trim() === allowed))
+        throw new Error(`${name} may only carry ${allowed ? `if: ${allowed}` : "no if:"}, got if: ${step.if}`);
+      if (step?.shell !== undefined) throw new Error(`${name} may not set shell, got: ${step.shell}`);
+      const env = smoke && step?.name === VERIFY ? VERIFY_ENV : undefined;
+      if (!isDeepStrictEqual(step?.env, env))
+        throw new Error(`${name} must have env: ${JSON.stringify(env) ?? "none"}, got ${JSON.stringify(step?.env)}`);
       const lenient = step?.["continue-on-error"];
-      if (lenient !== undefined && lenient !== false && lenient !== MACOS_ONLY)
-        throw new Error(`${name} may only continue on error on macOS, got: ${lenient}`);
+      const mayFail = smoke && step?.name === CRITICAL;
+      if (lenient !== undefined && lenient !== false && !(mayFail && lenient === MACOS_ONLY))
+        throw new Error(`${name} may not continue on error${mayFail ? " except on macOS" : ""}, got: ${lenient}`);
     }
   }
   if (installers.sort().join(",") !== "smoke,smoke-macos")

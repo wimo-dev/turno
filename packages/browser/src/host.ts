@@ -46,7 +46,7 @@ import {
   readModeHumanizeNote,
 } from "./engine.js";
 import { WEBKIT_LIVE, WEBKIT_PANEL, webkitRefusal } from "./engine-webkit.js";
-import { launchKindOf } from "./exits.js";
+import type { LaunchKind } from "./exits.js";
 import { TabGovernor, type TabView } from "./governor.js";
 import {
   type HealthContext,
@@ -1309,6 +1309,16 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     this.clientInfo = clientInfo;
   }
 
+  /** Whether this server has launched a browser: from then on a launch keeps the rotation's exit. */
+  private started = false;
+  /** The kind of this server's first launch: `start` for a background server (`shareHost`). */
+  private firstLaunch: LaunchKind = "server";
+
+  /** This server is a new start of the rotation: its first browser takes the next exit. */
+  newStart(): void {
+    this.firstLaunch = "start";
+  }
+
   /**
    * While set, this browser was launched for browser_login on a NEEDS_AUTH identity and no check
    * has passed since: every other call gets this NEEDS_AUTH, as with no browser.
@@ -1515,6 +1525,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         launchWait.to = Date.now();
       });
       if (this.disposed) throw new Error("the server closed while its browser waited for a slot");
+      // Only the server's first browser can be a new start; every later one keeps the exit (`LaunchKind`).
+      const launchKind = this.started ? "server" : this.firstLaunch;
+      this.started = true;
       const launchStarted = performance.now();
       const launched = await engine.launch({
         // Playwright writes a trace's raw files to tracesDir as it records: an identity's
@@ -1540,8 +1553,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         tuning,
         // Proxy credentials read at launch leave no tool result or saved trace unredacted.
         secret: (value, label) => this.host.redactor.add(value, label),
-        // The relay (`turno-browser do`) is a new start and takes the next exit; an agent's server keeps its own.
-        launchKind: launchKindOf(clientInfo.clientName),
+        launchKind,
         ...(identity ? { identity } : {}),
       });
       // A browser turno did not launch (attach mode) holds no slot; its own does until it closes.
@@ -6511,6 +6523,8 @@ export function shareHost(host: Host): SharedHost {
         const clientInfo = { cwd: process.cwd(), clientName: server.getClientVersion()?.name ?? "Playwright MCP" };
         const b = (await host.factory.create(clientInfo)) as SessionBackend;
         await b.initialize(clientInfo);
+        // A background server is a new start, whoever's client asked for it, by name or not.
+        b.newStart();
         b.on("dynamictoolschange", () => {
           for (const s of servers) void s.sendToolListChanged().catch(() => {});
         });

@@ -53,6 +53,19 @@ type Slice = { steps: number; looks: number; via: "idle" | "task" | "timer" };
 
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
 
+// The most the glide test's paired click median may be (#1071). A hosted runner has a budget from the
+// medians this test logs there after #1098. Every logged run of the test is one sample, in every
+// distinct job log of every attempt, a retry in the same job included: ubuntu-latest, 30, median 13.7
+// ms and max 67.1; macos-15-intel, 30, median 10.3 and max 58.2. Each is that max times 1.6, rounded up
+// to 10 ms, as for the CDP pin wait. Every other runner (the devbox, Windows, turno-macos-air, a
+// laptop) keeps 35 ms. The test stays on the quarantine list, so its one retry stays.
+const GLIDE_PAIRED_BUDGET_MS: Record<string, number> = {
+  "ubuntu-latest": 110,
+  "macos-15-intel": 100,
+};
+const runner = process.env.CI_LINUX_RUNNER ?? process.env.CI_MACOS_RUNNER;
+const glideBudget = (runner === undefined ? undefined : GLIDE_PAIRED_BUDGET_MS[runner]) ?? 35;
+
 /** A target link in the lower half of the view once the article is scrolled to 6000, marked `#t0`. */
 const ARTICLE_TARGET = () => {
   window.scrollTo(0, 6000);
@@ -694,7 +707,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
     console.log(
       `stroke on ${stroked.elements} elements: ${done.length} of 12 drawn in the glide, ${timed?.looked} looked at with time to end, find ${Math.min(...find).toFixed(1)} to ${Math.max(...find).toFixed(1)} ms (median ${median(find).toFixed(1)}); click median ${median(plain.times).toFixed(0)} ms plain, ${median(stroked.times).toFixed(0)} ms stroked, paired median ${pairedMedian.toFixed(3)} ms`,
     );
-    expect(pairedMedian).toBeLessThanOrEqual(35);
+    expect(pairedMedian).toBeLessThanOrEqual(glideBudget);
   });
 
   it("at balanced strokes the first action after each page load alone, and neither click waits on its search (7,990 elements)", async () => {
