@@ -392,7 +392,7 @@ pub fn outline_answer(bg: Buffer, piece: Buffer, piece_top: u32, left: u32) -> O
     turno_captcha_core::image::contour_answer(&runs, piece.width, skip)
 }
 
-/// A puzzle's image as the grayscale plane the scorer reads: `width`, `height`, then one byte per/// A puzzle's image as the grayscale plane the scorer reads: `width`, `height`, then one byte per
+/// A puzzle's image as the grayscale plane the scorer reads: `width`, `height`, then one byte per
 /// pixel row after row; `null` for a body that is not a PNG, a JPEG or a WebP, or is too large.
 #[napi(js_name = "decodeGray")]
 pub fn decode_gray(body: Buffer) -> Option<Buffer> {
@@ -404,7 +404,7 @@ pub fn decode_gray(body: Buffer) -> Option<Buffer> {
     Some(out.into())
 }
 
-/// The CSS px a slider's drag covers: best minus start, scaled; `null` when there is no drag./// The CSS px a slider's drag covers: best minus start, scaled; `null` when there is no drag.
+/// The CSS px a slider's drag covers: best minus start, scaled; `null` when there is no drag.
 #[napi(js_name = "slideAnswer")]
 pub fn slide_answer(best_x_px: u32, start_x_px: u32, css_per_px: f64) -> Option<f64> {
     turno_captcha_core::image::slide_answer(best_x_px, start_x_px, css_per_px)
@@ -415,6 +415,10 @@ pub fn slide_answer(best_x_px: u32, start_x_px: u32, css_per_px: f64) -> Option<
 pub fn persona_for(seed: u32) -> Persona {
     turno_captcha_core::rng::persona_for(seed)
 }
+
+/// The grid read: only in a build with the `vision` feature, which links the local tile model.
+#[cfg(feature = "vision")]
+pub mod vision_grid;
 
 /// The contract this file was built against. A build tool that keeps older object files across
 /// a change of `PackedPlan` keeps the older reader; this value moves when the struct does, and

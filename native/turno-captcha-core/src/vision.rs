@@ -69,6 +69,9 @@ impl TileModel {
     /// per category, and keeps the policy the caller stays with. An input or an output the caller
     /// did not expect is refused, so a model installed by mistake names itself instead of guessing.
     pub fn from_path(path: &Path, size: usize, config: VisionConfig) -> Result<Self, String> {
+        if size == 0 {
+            return Err("a model reads tiles of at least one pixel".to_string());
+        }
         let model = tract_onnx::onnx()
             .model_for_path(path)
             .map_err(|e| format!("the model file was not read: {e}"))?
@@ -85,7 +88,23 @@ impl TileModel {
         })
     }
 
-    /// One tile's probabilities, in the model's category order.
+    /// A second handle on the same loaded graph (the plan is held in an `Arc`, so this costs a
+    /// pointer), for a cache that keeps the model between calls.
+    pub fn handle(&self) -> Self {
+        Self {
+            model: self.model.clone(),
+            config: self.config,
+            size: self.size,
+        }
+    }
+
+    /// The side, in pixels, of the square tile the model reads.
+    pub fn tile_size(&self) -> usize {
+        self.size
+    }
+
+    /// One image's probabilities, in the model's category order, clipped to 0 to 1 (a model whose
+    /// head is not a sigmoid answers outside it). One inference.
     pub fn probabilities(&self, tile: &Gray) -> Result<Vec<f64>, String> {
         let input = tile_input(tile, self.size);
         let tensor = tract_ndarray::Array4::from_shape_vec((1, 3, self.size, self.size), input)
@@ -98,7 +117,7 @@ impl TileModel {
         let view = first
             .to_plain_array_view::<f32>()
             .map_err(|e| format!("the model's answer is not floats: {e}"))?;
-        let mut out: Vec<f64> = view.iter().map(|&p| f64::from(p)).collect();
+        let out: Vec<f64> = view.iter().map(|&p| p.clamp(0.0, 1.0)).collect();
         if out.len() != self.config.categories {
             return Err(format!(
                 "the model answers {} values and the policy expects {}",
@@ -106,14 +125,12 @@ impl TileModel {
                 self.config.categories
             ));
         }
-        // Clip: a model that answers outside 0 to 1 is a model whose head is not a sigmoid.
-        for p in &mut out {
-            *p = p.clamp(0.0, 1.0);
-        }
         Ok(out)
     }
 
-    /// A tile's probabilities averaged over its test-time variations.
+    /// A tile's probabilities averaged over its test-time variations: the upright tile, its flip,
+    /// and the centre crop of each. This is the only place a grid read is augmented; the tile
+    /// classifier of `vision_grid` calls it once per tile.
     pub fn augmented(&self, tile: &Gray) -> Result<Vec<f64>, String> {
         let variants = tta_tiles(tile, self.config.crop_tenths);
         let mut sums = vec![0.0f64; self.config.categories];

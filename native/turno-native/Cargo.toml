@@ -13,6 +13,10 @@ test = false
 [build-dependencies]
 napi-build = "=2.8.0"
 
+[features]
+# Reads a captcha grid with a local ONNX model (`readGrid`); the weights are never shipped.
+vision = ["turno-captcha-core/vision"]
+
 [dependencies]
 turno-captcha-core = { path = "../turno-captcha-core", features = ["napi"] }
 napi = { version = "=3.6.0", default-features = false, features = ["napi8"] }
