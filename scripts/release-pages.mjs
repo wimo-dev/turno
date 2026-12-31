@@ -219,8 +219,22 @@ export function renderPage({
   return `${front}\n\n${body.join("\n\n")}\n`;
 }
 
-const isMain = process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) main();
+/**
+ * Whether a package.json is a platform package: a binary for one CPU, which the published
+ * turno-browser lists among its optionalDependencies (scripts/native-dist.mjs adds them when it
+ * packs). Such a package has no page and no place in the sites' list of packages. turno-cli has
+ * an `os` field too, but no `cpu`.
+ */
+export const isPlatformPackage = (pkg) => Array.isArray(pkg.cpu);
+
+/**
+ * The tags for the `with` of a page of `pkg`, from the package.json of each public package the
+ * release moves: every other one as `<name>@<version>`, but the platform packages, since the
+ * sites' release pages fail the build on a tag they do not know.
+ */
+export function withTagsFor(moved, pkg) {
+  return moved.filter((m) => m.name !== pkg && !isPlatformPackage(m)).map((m) => `${m.name}@${m.version}`);
+}
 
 function main() {
   const root = new URL("..", import.meta.url).pathname;
@@ -244,7 +258,7 @@ function main() {
     .filter((dir) => existsSync(join(root, "packages", dir, "package.json")))
     .map((dir) => ({ dir, pkg: JSON.parse(readFileSync(join(root, "packages", dir, "package.json"), "utf8")) }))
     .filter(({ dir, pkg }) => !pkg.private && pkg.version !== versionAt(dir, "HEAD"))
-    .map(({ pkg }) => `${pkg.name}@${pkg.version}`);
+    .map(({ pkg }) => pkg);
   const date = releaseDay();
   const released = PRODUCTS.filter((p) => versionAt(p.dir) !== versionAt(p.dir, "HEAD"));
   const sectionOf = (p) =>
@@ -262,7 +276,7 @@ function main() {
       console.log(`keep ${p.app}/content/releases/${p.product}/${releaseSlug(version)}.mdx: it exists`);
       continue;
     }
-    const withTags = moved.filter((tag) => !tag.startsWith(`${p.package}@`));
+    const withTags = withTagsFor(moved, p.package);
     // The CLI page leaves a changeset it shares with turno-browser to the browser page. An entry
     // is shared when the browser section has one with the same hash and text: a commit can also
     // add one changeset per package, and each of those stays on its own package's page.
@@ -281,3 +295,7 @@ function main() {
     console.log(`draft ${p.app}/content/releases/${p.product}/${releaseSlug(version)}.mdx`);
   }
 }
+
+// Last, so every declaration above has its value when main() runs.
+const isMain = process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) main();

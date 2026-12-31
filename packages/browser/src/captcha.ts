@@ -695,7 +695,7 @@ function solveSchema(): ToolSchema {
       "Call it only when a captcha stands between you and a step the person asked for on an account they are authorized to use; then submit the form yourself, before the token expires (about two minutes).",
       "It does not answer full-page browser checks, verify-it's-you prompts or block pages: hand those to the person.",
       "When the person gave this identity their consent and turned the widget on for it, it first answers the check with the browser's own input: a Turnstile or hCaptcha checkbox, Friendly Captcha's start button, a GeeTest or DataDome slide, or a PerimeterX press and hold, once per widget and page load, and asks no solver.",
-      "The solver sees the page URL and the widget. Every use is logged in the identity's reputation log.",
+      "The solver sees the page URL and the widget. A solver's use is logged in the identity's reputation log, and so is every check this browser answers itself.",
     ].join(" "),
     inputSchema: z.object({}),
     type: "action",
@@ -762,7 +762,10 @@ export function solveCaptchaTool(): TurnoTool {
         }
       }
       const widgets = await findWidgets(page);
-      const widget = widgets[0];
+      // A widget this browser answers itself comes first: a generic checkbox beside it (a Turnstile
+      // on a Cloudflare page that also carries a slide) is not the check the person is asked about.
+      const localOnlyKinds = ["datadome", "perimeterx", "geetest"];
+      const widget = widgets.find((w) => localOnlyKinds.includes(w.kind)) ?? widgets[0];
       if (!widget) {
         // A v3 page has nothing to answer: say so instead of looking for a grid that is not there.
         const v3 = await readRecaptchaV3(page);
@@ -778,28 +781,42 @@ export function solveCaptchaTool(): TurnoTool {
       // that switch on, and the solver takes the other types. The DataDome slide is dragged across
       // its frame and the PerimeterX check is a press and a hold on its button, both with the
       // browser's own pointer, which sends nothing to anyone.
-      const modes = captchaLocalModes(settingsNow?.captchaLocal);
-      if (
-        widget.kind === "datadome" &&
-        click &&
-        captchaLocalAllowed(modes, "datadome", consent, source.kind !== "none")
-      ) {
+      // A kind the person's policy disables stays off, whatever the identity's switches say.
+      const modes = captchaLocalModes(settingsNow?.captchaLocal, vault.policy?.disabled ?? []);
+      // The pointer, when this browser answers `kind` itself: consent, its switch, and a pointer.
+      const pointerFor = (kind: CaptchaLocalKind): HumanInput | undefined =>
+        click && captchaLocalAllowed(modes, kind, consent, source.kind !== "none") ? click : undefined;
+      const datadome = pointerFor("datadome");
+      if (widget.kind === "datadome" && datadome) {
         const logged = logLocalLine(identity, url.host, "datadome", "drag");
         if (typeof logged === "string") return fail(logged);
-        const outcome = await solveDatadome({ page, input: click });
+        const outcome = await solveDatadome({ page, input: datadome });
         return localOutcome(identity.id, "DataDome (slider)", "drag", outcome.state);
       }
-      if (
-        widget.kind === "perimeterx" &&
-        click &&
-        captchaLocalAllowed(modes, "perimeterx", consent, source.kind !== "none")
-      ) {
+      const perimeterx = pointerFor("perimeterx");
+      if (widget.kind === "perimeterx" && perimeterx) {
         const logged = logLocalLine(identity, url.host, "perimeterx", "hold");
         if (typeof logged === "string") return fail(logged);
-        const outcome = await solvePerimeterx({ page, input: click, button: await readPerimeterxButton(page) });
+        const outcome = await solvePerimeterx({ page, input: perimeterx, button: await readPerimeterxButton(page) });
         return localOutcome(identity.id, "PerimeterX (press and hold)", "hold", outcome.state);
       }
-      if (widget.kind === "geetest" && click) {
+      // A widget this browser answers itself takes the call; one whose switch is off, or that has
+      // no pointer to play it, is not a task for the solver: it is no answer at all, as before.
+      const localOnly = (["datadome", "perimeterx", "geetest"] as const).find((kind) => kind === widget.kind);
+      if (localOnly && !pointerFor(localOnly)) {
+        const why = [
+          `captchaLocal.${localOnly} is ${modes[localOnly]}`,
+          ...(consent ? [] : ["consent is not full"]),
+          ...(click ? [] : ["this session has no pointer to play it with"]),
+        ].join(", ");
+        // The call fails here, after the checkbox click has had its turn: a widget with its
+        // switch off is not clicked, so its line is not in the log and the refusal says so.
+        return fail(
+          `a ${localOnly} check is on the page and this browser does not answer it now (${why}). A solver cannot play it either, so it is for the person to handle. Nothing was logged for it.`,
+        );
+      }
+      const geetest = pointerFor("geetest");
+      if (widget.kind === "geetest" && geetest) {
         const run = await solveGeetest({
           page,
           // The tab's own requests hold the challenge the page asked for while it loaded: the
@@ -818,7 +835,7 @@ export function solveCaptchaTool(): TurnoTool {
             }));
           },
           context: page.context(),
-          input: click!,
+          input: geetest,
           identity,
           settings: {
             ...(settingsNow?.captchaLocal ? { captchaLocal: settingsNow.captchaLocal } : {}),
