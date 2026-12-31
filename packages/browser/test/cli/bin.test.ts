@@ -7,7 +7,7 @@ import { type FakeSecretStore, fakeSecretStore } from "../helpers/fake-secret-st
 import { type Sandbox, sandbox } from "../helpers/sandbox.js";
 import { pasteIn } from "../../src/cli/setup.js";
 import { fakeProgram, pathWith, slashes } from "../helpers/programs.js";
-import { FEATURE_NAMES } from "../../src/policy.js";
+import { DISABLED_NAMES } from "../../src/policy.js";
 
 /**
  * The `turno-browser` program, run from dist/ in a throwaway HOME: the identity commands without
@@ -122,9 +122,9 @@ describe("turno-browser", () => {
     );
     const setHelp = run(["set", "--help"]).out;
     expect(setHelp).toContain("(turno-browser doctor says how)");
-    // --disable lists the policy's features, in the policy's order.
+    // --disable lists the policy's features and each captcha kind, in the policy's order.
     const disable = /features that do not exist for it: ([\s\S]*?)\n {2}--/.exec(setHelp)?.[1];
-    expect(disable?.split(/,\s+/)).toEqual(FEATURE_NAMES);
+    expect(disable?.split(/,\s+/)).toEqual(DISABLED_NAMES);
     expect(run(["set", "client", "--resources", "low"]).code).toBe(0);
     expect(run(["show", "client"]).out).toMatch(/^ *resources +low: at most 2 tabs/m);
     expect(run(["set", "client", "--resources", "tiny"]).err).toContain(

@@ -542,10 +542,16 @@ async function localClick(
   solver: boolean,
   local: CaptchaLocalSettings | undefined,
   consent: boolean,
+  // What the identity's policy disables: a kind it disables is neither clicked nor solved.
+  disabled: readonly string[] = [],
 ): Promise<LocalOutcome> {
   const where = CHECKBOXES[widget.kind];
   if (!where) return `${WIDGETS[widget.kind].label} has no checkbox this browser clicks`;
-  const modes = captchaLocalModes(local);
+  // The policy is read here as well as in the tool, which refuses a kind it disables before the
+  // click: this is the second line, so a caller that skips that refusal still cannot click it.
+  const modes = captchaLocalModes(local, disabled);
+  if (disabled.some((f) => f === `captcha:${where.local}` || featureKind(f) === where.local))
+    return `this browser does not answer ${WIDGETS[widget.kind].label} now (captcha:${where.local} is in the policy's disabled list)`;
   if (!captchaLocalAllowed(modes, where.local, consent, solver))
     return `this browser does not answer ${WIDGETS[widget.kind].label} now (captchaLocal.${where.local} is ${modes[where.local] === "fallback" && !solver ? "held for after the solver" : modes[where.local]}${consent ? "" : ", and consent is not full"})`;
   // A block or a locked account refuses the browser whatever the widget says. A site that says it
@@ -794,8 +800,19 @@ export function solveCaptchaTool(): TurnoTool {
       if (url.protocol !== "https:" && url.protocol !== "http:") return fail("the current page is not a web page");
       // Cloudflare's interstitial is waited out, never clicked: a Turnstile inside it is the
       // widget the branches below answer, under its own switch and consent.
+      // v3 and the full pages are answered by nobody once the policy names them: say which entry.
+      const policyNames = vault.policy?.disabled ?? [];
+      const refusedByPolicy = (kind: string): ToolResult | undefined =>
+        (policyNames as readonly string[]).includes(`captcha:${kind}`)
+          ? fail(
+              `this page asks for ${kind} and this identity's policy disables it (captcha:${kind}). Hand it to the person with browser_request_human.`,
+            )
+          : undefined;
+
       const settingsRead = readIdentitySettings(identity.id, identity.env);
-      const interstitialMode = captchaLocalModes(settingsRead?.captchaLocal, vault.policy?.disabled ?? []).interstitial;
+      const interstitialMode = captchaLocalModes(settingsRead?.captchaLocal, policyNames).interstitial;
+      // The policy turns a kind off through `captchaLocalModes`; the interstitial is not one it
+      // names on its own (captcha:interstitial is left for #1172).
       if (settingsRead?.consent === "full" && interstitialMode !== "off") {
         const hazard = await readCloudflareCheck(page);
         if (hazard) {
@@ -835,7 +852,9 @@ export function solveCaptchaTool(): TurnoTool {
       // Why a check of this browser's own is not answered: the switch, the policy, consent, the
       // pointer, and GeeTest's addon, each only when it is what holds it back.
       const disabled = vault.policy?.disabled ?? [];
-      const offByPolicy = (kind: CaptchaLocalKind): boolean => disabled.some((f) => featureKind(f) === kind);
+      // The kind's own entry, or the older names the captcha-local module maps onto it.
+      const offByPolicy = (kind: CaptchaLocalKind): boolean =>
+        disabled.some((f) => f === `captcha:${kind}` || featureKind(f) === kind);
       const whyNot = (kind: CaptchaLocalKind): string =>
         [
           // A policy names the entry it used, so the person edits the right place.
@@ -863,13 +882,39 @@ export function solveCaptchaTool(): TurnoTool {
       // took the call either.
       const unplayable = localWidgets.map((w) => w.kind as CaptchaLocalKind);
       // The checkboxes the solver and the click can answer: the count names this one among those.
-      const checkboxCount = widgets.filter((w) => !(LOCAL_KINDS as readonly string[]).includes(w.kind)).length;
+      // A checkbox the policy names is not answered: the next one it allows gets the call, the way
+      // #1127 leaves the call to a checkbox when a local check will not play.
+      const checkboxAllowed = (w: CaptchaWidget): boolean =>
+        !(policyNames as readonly string[]).includes(`captcha:${w.kind}`);
+      // The checkboxes this call may answer, which is what "the first of N" counts: one the
+      // policy names is not one of them.
+      const checkboxCount = widgets.filter(
+        (w) => !(LOCAL_KINDS as readonly string[]).includes(w.kind) && checkboxAllowed(w),
+      ).length;
       const widget =
-        playable ?? widgets.find((w) => !(LOCAL_KINDS as readonly string[]).includes(w.kind)) ?? widgets[0];
+        playable ??
+        widgets.find((w) => !(LOCAL_KINDS as readonly string[]).includes(w.kind) && checkboxAllowed(w)) ??
+        widgets.find((w) => !(LOCAL_KINDS as readonly string[]).includes(w.kind)) ??
+        widgets[0];
       if (!widget) {
         // A v3 page has nothing to answer: say so instead of looking for a grid that is not there.
         const v3 = await readRecaptchaV3(page);
-        if (v3) return { content: [{ type: "text", text: `### Captcha\n${recaptchaV3Note(v3)}` }] };
+        if (v3) {
+          const named = (policyNames as readonly string[]).includes("captcha:recaptcha-v3");
+          return {
+            content: [
+              {
+                type: "text",
+                text: `### Captcha\n${recaptchaV3Note(v3)}${named ? " This identity's policy names reCAPTCHA v3 (captcha:recaptcha-v3)." : ""}`,
+              },
+            ],
+          };
+        }
+        // A page the policy names says so, instead of the generic list.
+        if ((policyNames as readonly string[]).includes("captcha:full-page"))
+          return fail(
+            "this page asks for a full-page check and this identity's policy disables it (captcha:full-page). Hand it to the person with browser_request_human.",
+          );
         return fail(
           "no captcha widget this tool can answer is on the current page (reCAPTCHA v2, hCaptcha, Turnstile, Friendly Captcha, GeeTest v4, the DataDome slider, the PerimeterX hold). A full-page browser check, a verify-it's-you prompt or a block page is for the person to handle in the window.",
         );
@@ -897,6 +942,7 @@ export function solveCaptchaTool(): TurnoTool {
       if (widget.kind === "geetest" && geetest) {
         const run = await solveGeetest({
           page,
+          policy: policyNames as readonly string[],
           // The tab's own requests hold the challenge the page asked for while it loaded: the
           // same list `browser_network_requests` numbers (the first is the page itself).
           requests: async () => {
@@ -922,10 +968,15 @@ export function solveCaptchaTool(): TurnoTool {
           },
           ...(source.kind !== "none" ? { timeoutMs: captchaTimeoutMs(source.settings) } : {}),
         });
-        if (run.refusal)
+        if (run.refusal) {
+          // A refusal the policy caused does not send anyone to a switch that may be on already.
+          const byPolicy = /policy names captcha:geetest-beta/.test(run.refusal);
           return fail(
-            `the captcha was not solved: ${run.refusal}. Hand it to the person with browser_request_human, or turn it on in your own terminal (captchaLocal.geetest, which needs --consent full).`,
+            byPolicy
+              ? `the captcha was not solved: ${run.refusal}. Hand it to the person with browser_request_human, or remove captcha:geetest-beta from the identity's policy.`
+              : `the captcha was not solved: ${run.refusal}. Hand it to the person with browser_request_human, or turn it on in your own terminal (captchaLocal.geetest, which needs --consent full).`,
           );
+        }
         const passed = run.verdict?.state === "passed";
         return {
           content: [
@@ -956,13 +1007,33 @@ export function solveCaptchaTool(): TurnoTool {
           `a ${kind} check is on the page and this browser does not answer it now (${whyNot(kind)}). A solver cannot play it either, so it is for the person to handle. Nothing was logged for it.`,
         );
       }
+      // A checkbox the policy disables is not clicked and not solved: the call says which policy.
+      if (offByPolicy(widget.kind as CaptchaLocalKind))
+        return fail(
+          `a ${widget.kind} check is on the page and this identity's policy disables it (captcha:${widget.kind}), so this browser neither clicks it nor sends it to a solver. Hand it to the person with browser_request_human.`,
+        );
       const local = click
-        ? await localClick(page, widget, click, identity, source.kind !== "none", settingsNow?.captchaLocal, consent)
+        ? await localClick(
+            page,
+            widget,
+            click,
+            identity,
+            source.kind !== "none",
+            settingsNow?.captchaLocal,
+            consent,
+            vault.policy?.disabled ?? [],
+          )
         : undefined;
       // The click did not pass. It asked for a grid, and the grid plays only when the person
       // turned it on and a model can decide: with it off, the task is the solver's, as it was
       // before the grid existed, and the click's reason does not stand in its way.
       const askedGrid = local !== undefined && typeof local === "object" && "images" in local;
+      // The policy names the grid: it does not go to the solver as a token, and the loop does not
+      // run. The person gets it, and the refusal says which entry. The checkbox click above stays
+      // under captcha:recaptcha, so this only governs the grid.
+      if (askedGrid && (policyNames as readonly string[]).includes("captcha:recaptcha-grid")) {
+        return refusedByPolicy("recaptcha-grid") ?? fail("the widget's image grid is for the person");
+      }
       if (askedGrid && source.kind !== "none" && captchaLocalAllowed(modes, "recaptcha-grid", consent, true)) {
         // The model is the configured solver's, a tile at a time: no solver, no grid.
         const solver = ctx.providers?.solver ?? (await resolveSolver(ctx, source).catch(() => undefined));

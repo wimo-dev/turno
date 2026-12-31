@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { addIdentity } from "../src/identities.js";
 import {
   type HostPattern,
+  CAPTCHA_POLICY_KINDS,
   disabledTools,
   hostAllowed,
   navigationVerdict,
@@ -103,6 +104,17 @@ describe("the policy key of identity.json", () => {
     expect(() => writeIdentitySettings("shop", { policy: { disabled: ["request_human" as never] } }, sb.env)).toThrow(
       /unknown feature "request_human"/,
     );
+    // A captcha kind is a name of its own, and an unknown one is refused with the whole list.
+    expect(() =>
+      writeIdentitySettings("shop", { policy: { disabled: ["captcha:turnstile" as never] } }, sb.env),
+    ).not.toThrow();
+    expect(() => writeIdentitySettings("shop", { policy: { disabled: ["captcha:slider" as never] } }, sb.env)).toThrow(
+      /unknown feature "captcha:slider" \(one of .*captcha:datadome/,
+    );
+    // The interstitial is not gated by policy yet: the list refuses it, with the entry named.
+    expect(() =>
+      writeIdentitySettings("shop", { policy: { disabled: ["captcha:interstitial" as never] } }, sb.env),
+    ).toThrow(/unknown feature "captcha:interstitial"/);
     expect(() => writeIdentitySettings("shop", { policy: { extra: 1 } as never }, sb.env)).toThrow(
       /unknown key "policy.extra"/,
     );
@@ -123,12 +135,41 @@ describe("the policy key of identity.json", () => {
     ).toThrow(/allowedDomains does not go with attach mode/);
   });
 
+  it("lists in the policy page exactly the captcha kinds the policy accepts", () => {
+    // The docs page and the list cannot drift: every name the policy knows is on the page, and the
+    // page names nothing else.
+    // From this file: packages/browser/test, then up three to the repository's apps/docs.
+    const page = readFileSync(new URL("../../../apps/docs/content/docs/browser/policy.mdx", import.meta.url), "utf8");
+    const listed = [...page.matchAll(/`(?:captcha:)?([a-z][a-z0-9-]*)`/g)]
+      .map((m) => m[1] ?? "")
+      .filter((name) => (CAPTCHA_POLICY_KINDS as readonly string[]).includes(name));
+    expect(new Set(listed)).toEqual(new Set(CAPTCHA_POLICY_KINDS));
+    const tick = String.fromCharCode(96);
+    for (const kind of CAPTCHA_POLICY_KINDS) expect(page).toContain(tick + kind + tick);
+  });
+
   it("turns run_code off always and the network tools with allowedDomains", () => {
     expect([...disabledTools({}).keys()]).toEqual(["browser_run_code_unsafe"]);
     const tools = disabledTools({ allowedDomains: ["example.com"], disabled: ["evaluate", "login"] });
     for (const t of ["browser_evaluate", "browser_login", "browser_run_code_unsafe", "browser_route"])
       expect(tools.has(t), t).toBe(true);
     expect(disabledTools(undefined).size).toBe(0);
+  });
+
+  it("writes format 22 of identity.json for a policy with a captcha kind", () => {
+    // An older build reads 21; the entry has to sit in a format it refuses to misread.
+    addIdentity("shop", sb.env);
+    writeIdentitySettings("shop", { policy: { disabled: ["captcha:turnstile"] } }, sb.env);
+    const file = JSON.parse(readFileSync(identitySettingsPath("shop", sb.env), "utf8")) as { version: number };
+    expect(file.version).toBe(22);
+  });
+
+  it("keeps the solve tool listed when only a captcha kind is disabled", () => {
+    // A captcha kind turns that kind off inside the tool; it is not a tool feature.
+    const tools = disabledTools({ disabled: ["captcha:turnstile"] });
+    expect(tools.has("browser_solve_captcha")).toBe(false);
+    expect([...tools.keys()]).toEqual(["browser_run_code_unsafe"]);
+    expect(() => writeIdentitySettings("shop", { policy: { disabled: ["captcha:turnstile"] } }, sb.env)).not.toThrow();
   });
 });
 

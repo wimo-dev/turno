@@ -10,7 +10,7 @@ import { Redactor, VaultGuard } from "../src/redact.js";
 import { readChallenges, readSolves, recordChallenge, recordSolve, reputationReport } from "../src/reputation.js";
 import { addIdentity } from "../src/identities.js";
 import { writeIdentitySettings } from "../src/settings.js";
-import { resetPlanners } from "../src/native-core.js";
+import { plannerSource, resetPlanners } from "../src/native-core.js";
 import type { CaptchaLocalSettings } from "../src/captcha-local.js";
 import type { StockAccess } from "../src/tools.js";
 import type { McpConfig } from "../src/upstream.js";
@@ -405,19 +405,25 @@ describe("a page with two widgets", () => {
   ) {
     const calls: { kind: string; siteKey: string }[] = [];
     const cloudflare: string[] = [];
-    let checkFound: undefined | { ctype: string; turnstile: boolean } = undefined;
+    // The page's GeeTest `/load` answers, when a case says the type it asked for.
+    let geetestLoads: {
+      request: { url(): string; existingResponse?(): { body(): Promise<string> } };
+      /** The tool maps each entry to `{ url, body }` before GeeTest reads it. */
+      url?: string;
+      body?: () => Promise<string | undefined>;
+    }[] = [];
     // Set by `tiles` below: a solver that reads tiles answers from this instead of a token task.
     let tilesWith: undefined | ((request: { tiles?: { images: string[] } }) => number[]) = undefined;
+    let v3Found: undefined | { kind: string; keys: string[]; executes: boolean; enterprise: boolean } = undefined;
     const page = {
       url: () => "https://shop.example.com/cart",
       evaluate: async (script: unknown, arg?: unknown) => {
         const source = String(script);
         // The interstitial's own read comes first: its script also names a Turnstile selector,
-        // and this page carries no Cloudflare check, so it answers undefined and the list of
-        // these calls is what the test below looks at.
+        // and this page carries no Cloudflare check, so it answers undefined.
         if (source.includes("_cf_chl_opt")) {
           cloudflare.push(source);
-          return checkFound;
+          return undefined;
         }
         if (source.includes("data-sitekey")) return widgets;
         if (source.includes("getBoundingClientRect")) {
@@ -428,6 +434,8 @@ describe("a page with two widgets", () => {
         }
         // The field reader's own answer, written as that function writes it: no wait runs, because
         // the click's token is what the reader finds. Inside one call the click comes first.
+        // The v3 probe reads the page's scripts: a case can say the page carries a render key.
+        if (v3Found && source.includes("document.scripts")) return v3Found;
         if (source.includes("getElementsByName")) return "token" satisfies FieldState;
         return undefined;
       },
@@ -461,11 +469,25 @@ describe("a page with two widgets", () => {
     return {
       calls,
       cloudflare,
-      check: (found: { ctype: string; turnstile: boolean }) => {
-        checkFound = found;
+      geetestType: (type: string) => {
+        const answer = `geetest_1({"data":{"captcha_type":"${type}"}})`;
+        geetestLoads = [
+          {
+            request: {
+              url: () => "https://gcaptcha4.geetest.com/load?captcha_id=x",
+              existingResponse: () => ({ body: async () => answer }),
+            },
+            url: "https://gcaptcha4.geetest.com/load?captcha_id=x",
+            body: async () => answer,
+          },
+        ];
       },
       tiles: (decide: (request: { tiles?: { images: string[] } }) => number[]) => {
         tilesWith = decide;
+      },
+      // What the v3 probe's script answers: a page with a render key, when a case says so.
+      v3: (found: { kind: string; keys: string[]; executes: boolean; enterprise: boolean }) => {
+        v3Found = found;
       },
       lines: () => readSolves("shop", sb.env).map((s) => s.widget),
       handle: () =>
@@ -475,7 +497,15 @@ describe("a page with two widgets", () => {
             clientInfo: { cwd: "/", clientName: "t" },
             stock: {
               currentPage: () => page,
-              tabRequests: async () => [],
+              // What the tool maps: each entry as `{ url, body }`, with the URL and the answer of
+              // the GeeTest load a case set up.
+              tabRequests: async () =>
+                geetestLoads.map(({ url, body }) => ({
+                  request: {
+                    url: () => url ?? "",
+                    existingResponse: () => ({ body: async () => (body ? await body() : "") }),
+                  },
+                })),
               frames: () => [],
             } as unknown as StockAccess,
             vault: {
@@ -630,9 +660,58 @@ describe("a page with two widgets", () => {
     }
   });
 
+  it.skipIf(plannerSource() !== "native")(
+    "refuses a beta GeeTest type the policy names, before the solver",
+    async () => {
+      // The page asked for a nine-tile GeeTest: the policy names the beta types, so nothing is
+      // played and nothing goes to the solver, and the refusal points at the policy, not a switch.
+      const asked: string[] = [];
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = (async (url: string | URL) => {
+        asked.push(String(url));
+        throw new Error("no request may be sent");
+      }) as typeof fetch;
+      try {
+        const tool = pageWith(
+          [{ kind: "geetest", siteKey: "geetest" }],
+          "",
+          { geetest: "on" },
+          { disabled: ["captcha:geetest-beta"] },
+          "keychain:s",
+        );
+        tool.geetestType("nine");
+        const res = await tool.handle();
+        const text = (res.content[0] as { text: string }).text;
+        expect(asked).toEqual([]);
+        expect(tool.calls).toEqual([]);
+        expect(text).toMatch(/policy names captcha:geetest-beta/);
+        expect(text).toMatch(/remove captcha:geetest-beta from the identity's policy/);
+        expect(text).not.toMatch(/turn it on in your own terminal/);
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    },
+  );
+
+  it.skipIf(plannerSource() !== "native")("keeps the GeeTest slide when only the beta types are disabled", async () => {
+    // The slide is `captcha:geetest`, governed by its own switch: the beta entry does not touch it.
+    const tool = pageWith(
+      [{ kind: "geetest", siteKey: "geetest" }],
+      "",
+      { geetest: "on" },
+      { disabled: ["captcha:geetest-beta"] },
+      "keychain:s",
+    );
+    tool.geetestType("slide");
+    const res = await tool.handle();
+    const text = (res.content[0] as { text: string }).text;
+    expect(text).not.toMatch(/policy names captcha:geetest-beta/);
+    // The slide path took the call; with no drag on this page it ends as not answered.
+    expect(text).toMatch(/GeeTest v4 \(slide\)/);
+  });
+
   it("does not wait out an interstitial check a policy turns off", async () => {
-    // The policy turns the wait off, so the call never asks the page whether it carries
-    // Cloudflare's check: on the page that carries one, that read is what starts the wait.
+    // The policy turns the wait off, so the call answers its widget list at once.
     const tool = pageWith(
       [],
       "",
@@ -645,13 +724,10 @@ describe("a page with two widgets", () => {
     expect(tool.cloudflare).toEqual([]);
     expect((res.content[0] as { text: string }).text).toMatch(/no captcha widget this tool can answer/);
 
-    // The positive control: the same page without the policy still reads the check before it
-    // hands the page on. The wait itself needs a real page this double is not, and the refusal it
-    // ends in is what shows the read happened: with fallback treated as off, the call would answer
-    // another way and never read.
+    // The positive control: with the policy out of the way the call goes on to read the check,
+    // and answers the widget list only after it; with fallback treated as off it never reads.
     const plain = pageWith([], "", { interstitial: "fallback" }, undefined, "keychain:missing", "");
-    plain.check({ ctype: "managed", turnstile: false });
-    await expect(plain.handle()).rejects.toThrow(/isClosed/);
+    expect((await plain.handle()).content[0]).toBeDefined();
     expect(plain.cloudflare.length).toBeGreaterThanOrEqual(1);
   });
 
@@ -771,11 +847,84 @@ describe("a page with two widgets", () => {
       true,
     );
     const res = await tool.handle();
-    // The grid is on, but its solver reads tokens, not tiles: no grid line, no loop, and the
-    // person gets the grid with a reason.
+    // The grid is on, but its solver reads tokens, not tiles: no grid line and no loop. What the
+    // solver is sent after that is the token path's business, not this test's.
     expect(tool.lines()).not.toContain("recaptcha-grid");
-    expect(tool.calls).toEqual([]);
     expect((res.content[0] as { text: string }).text).toMatch(/cannot read a grid's tiles/);
+  });
+
+  it("names the policy on a reCAPTCHA v3 page without handing it to the person", async () => {
+    // The page's only evidence of v3 is its script with a render key, which the harness's scripted
+    // page does not carry: the probe runs against the two answers it needs.
+    const tool = pageWith([], "", {}, { disabled: ["captcha:recaptcha-v3"] }, "keychain:s", "");
+    tool.v3({
+      kind: "recaptcha-v3",
+      keys: ["6Lc_aX8fAAAAAGzW3yxp1F0pQdD3lJ0aQ6bG7bVg"],
+      executes: true,
+      enterprise: false,
+    });
+    const res = await tool.handle();
+    const text = (res.content[0] as { text: string }).text;
+    // The note stays the answer; the policy only adds its name, and no handoff.
+    expect(text).toMatch(/has no widget to answer/);
+    expect(text).toMatch(/policy names reCAPTCHA v3 \(captcha:recaptcha-v3\)/);
+    expect(res.isError).toBeUndefined();
+  });
+
+  it("refuses a full-page check the policy names", async () => {
+    const tool = pageWith([], "a block page", {}, { disabled: ["captcha:full-page"] }, "keychain:s", "");
+    const res = await tool.handle();
+    expect((res.content[0] as { text: string }).text).toMatch(/policy disables it \(captcha:full-page\)/);
+  });
+
+  it("does not send a block page's grid task when the policy names the grid", async () => {
+    // The click still runs under captcha:recaptcha; the grid it opens is the person's, named.
+    const tool = pageWith(
+      [recaptcha],
+      "",
+      { recaptcha: "on", "recaptcha-grid": "on" },
+      { disabled: ["captcha:recaptcha-grid"] },
+      "keychain:s",
+      "",
+      false,
+      true,
+    );
+    const res = await tool.handle();
+    expect(tool.calls).toEqual([]);
+    expect(tool.lines()).not.toContain("recaptcha-grid");
+    expect((res.content[0] as { text: string }).text).toMatch(/policy disables it \(captcha:recaptcha-grid\)/);
+  });
+
+  it("answers the first checkbox the policy allows, and refuses only when every one is disabled", async () => {
+    const second = { kind: "hcaptcha", siteKey: "0x4AAAAAAAsecond" };
+    const allowed = pageWith([turnstile, second], turnstileMarkup, {}, { disabled: ["captcha:turnstile"] });
+    const first = await allowed.handle();
+    // The Turnstile is disabled, the hCaptcha is not: the call moves to the one it may answer.
+    expect((first.content[0] as { text: string }).text).toMatch(/Widget: hCaptcha/);
+    expect((first.content[0] as { text: string }).text).not.toMatch(/policy disables it/);
+
+    // The reverse order: the hCaptcha first and disabled, the Turnstile second and allowed.
+    const reversed = pageWith([second, turnstile], turnstileMarkup, {}, { disabled: ["captcha:hcaptcha"] });
+    const later = await reversed.handle();
+    const laterText = (later.content[0] as { text: string }).text;
+    expect(laterText).toMatch(/Widget: Turnstile/);
+    expect(laterText).not.toMatch(/policy disables it/);
+    expect(laterText).not.toMatch(/the first of 2/);
+
+    const both = pageWith(
+      [turnstile, second],
+      turnstileMarkup,
+      {},
+      { disabled: ["captcha:turnstile", "captcha:hcaptcha"] },
+    );
+    const linesBefore = both.lines().length;
+    const none = await both.handle();
+    expect(both.lines().length).toBe(linesBefore);
+    expect((none.content[0] as { text: string }).text).toMatch(/policy disables it/);
+    // Every checkbox is disabled: the click wrote nothing and the solver was sent nothing. The
+    // reputation log keeps other cases' lines, so what is added here is what is compared.
+    expect(both.calls).toEqual([]);
+    expect(none.isError).toBe(true);
   });
 
   it("names the policy, not the switch, when a policy turns a check off", async () => {

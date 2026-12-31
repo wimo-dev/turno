@@ -87,6 +87,8 @@ How it is enforced, and where it stops:
 | `save` | `browser_save_page` |
 | `network` | `browser_route`, `browser_route_rewrite`, `browser_route_list`, `browser_unroute`, `browser_network_state_set` |
 
+A captcha kind can be turned off on its own with `captcha:<kind>`, for every kind the solve tool knows: `turnstile`, `hcaptcha`, `friendlycaptcha`, `recaptcha`, `imperva`, `geetest`, `recaptcha-grid`, `geetest-beta`, `datadome`, `perimeterx`, `full-page` and `recaptcha-v3`. The interstitial is not on this list yet ([#1172](https://github.com/wimo-dev/turno-browser/issues/1172)). `browser_solve_captcha` then refuses that kind and names the policy, and neither clicks it nor sends it to a solver; the other kinds stay as they are. An unknown kind is refused by `set` with the list of valid ones, and the whole `captcha` feature still turns the tool off.
+
 Whatever the list says:
 
 - **Any policy turns `run_code` off.** `browser_run_code_unsafe` runs code in the server process, which could rewrite `identity.json` and the policy with it.

@@ -147,13 +147,13 @@ import { captchaLocalProblems, type CaptchaLocalSettings } from "./captcha-local
  * format 21's keys (the experimental CDP keys under their flag, the exits and shape profile, and
  * the widgets this browser answers).
  */
-export const IDENTITY_FORMAT_VERSION = 21;
+export const IDENTITY_FORMAT_VERSION = 22;
 /** The newest format this build reads: 21, the experimental CDP keys and the exits and shape profile. */
-const READ_FORMAT_VERSION = 21;
+const READ_FORMAT_VERSION = 22;
 
 /** What this build writes by default: 21 under the CDP flag, and 20 for the rest. */
 export function identityFormatVersion(env: NodeJS.ProcessEnv): number {
-  return cdpEnabled(env) ? IDENTITY_FORMAT_VERSION : 20;
+  return cdpEnabled(env) ? 21 : 20;
 }
 
 /**
@@ -161,7 +161,10 @@ export function identityFormatVersion(env: NodeJS.ProcessEnv): number {
  * else `identityFormatVersion`.
  */
 function readFormatVersion(v: Record<string, unknown>, env: NodeJS.ProcessEnv): number {
-  return FORMAT_21_EXITS_KEYS.some((k) => v[k] !== undefined) || v.captchaLocal !== undefined
+  const policy = isObject(v.policy) ? v.policy : undefined;
+  const captchaEntry =
+    Array.isArray(policy?.disabled) && policy.disabled.some((f) => typeof f === "string" && f.startsWith("captcha:"));
+  return FORMAT_21_EXITS_KEYS.some((k) => v[k] !== undefined) || v.captchaLocal !== undefined || captchaEntry
     ? READ_FORMAT_VERSION
     : identityFormatVersion(env);
 }
@@ -1068,6 +1071,15 @@ function patched(
     next.captchaLocal !== undefined ||
     (cdpEnabled(env) && (next.cdp !== undefined || (Array.isArray(disabled) && disabled.includes("cdp"))));
   if ((next.version as number) < 21 && format21) next.version = 21;
+  // A policy that names a captcha kind (`captcha:<kind>`) writes 22, a format of its own: an older
+  // build reads up to 21 and refuses the file as one from a newer turno-browser, so it never opens
+  // a policy it would not honour.
+  if (
+    Array.isArray(disabled) &&
+    disabled.some((f) => typeof f === "string" && f.startsWith("captcha:")) &&
+    (next.version as number) < 22
+  )
+    next.version = 22;
   // Only the keys still in the file count: removing one goes back to what the rest need.
   if (typeof next.locale === "string") next.locale = canonicalLocale(next.locale) ?? next.locale;
   if (Array.isArray(next.languages)) next.languages = (next.languages as string[]).map((l) => canonicalLocale(l) ?? l);

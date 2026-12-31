@@ -75,7 +75,8 @@ describe("which widgets this browser answers", () => {
 
 describe("the settings file", () => {
   it("writes format 21 when the key is there, and reads it", () => {
-    expect(IDENTITY_FORMAT_VERSION).toBe(21);
+    // 22 is the newest this build reads and writes; a captcha switch alone still writes 21.
+    expect(IDENTITY_FORMAT_VERSION).toBe(22);
     expect(patchProblems(undefined, { captchaLocal: { recaptcha: "on" } })).toEqual([]);
     const bad = { captchaLocal: { recaptcha: "sometimes" } } as unknown as Parameters<typeof patchProblems>[1];
     expect(patchProblems(undefined, bad).join("\n")).toContain('captchaLocal."recaptcha" must be on, fallback or off');
