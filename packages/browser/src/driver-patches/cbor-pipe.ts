@@ -2,8 +2,9 @@ import { constants } from "node:buffer";
 import { type ChildProcess, spawn } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { versionFromFolders, versionFromPlist } from "../browsers.js";
+import { versionFromFolders } from "../browsers.js";
 import { cdpCborSize, decodeCdpCbor, encodeCdpCbor } from "../cdp-cbor.js";
+import { plistRoot } from "../plist.js";
 import { type DriverPatch, marker } from "./format.js";
 
 /**
@@ -127,15 +128,17 @@ export async function browserBuild(
           : undefined;
     version = versionFromFolders(readdirSync(dirname(path)));
   } else if (platform === "darwin" && isPlist(join(dirname(dirname(path)), "Info.plist"))) {
-    // A commented-out key does not count.
-    const plist = readFileSync(join(dirname(dirname(path)), "Info.plist"), "utf8").replace(/<!--[\s\S]*?-->/g, "");
-    const id = /<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>/.exec(plist)?.[1]?.trim();
-    const bundleName = /<key>CFBundleName<\/key>\s*<string>([^<]+)<\/string>/.exec(plist)?.[1]?.trim();
+    // Only the root dictionary's own keys count, as macOS reads them.
+    const root = plistRoot(readFileSync(join(dirname(dirname(path)), "Info.plist")));
+    const field = (key: string) => root?.get(key)?.trim() || undefined;
+    const id = field("CFBundleIdentifier");
+    const bundleName = field("CFBundleName");
     // An app with an identifier is named by it alone; one turno does not know keeps its own name,
-    // with the identifier, so it never passes for Chrome.
+    // with the identifier, so it never passes for Chrome. An identifier that is not a string, or
+    // is empty, names nothing. CFBundleName names an app whose root has no identifier.
     const known = id && Object.hasOwn(MAC_BUNDLES, id.toLowerCase()) ? MAC_BUNDLES[id.toLowerCase()] : undefined;
-    name = id ? (known ?? `${bundleName ?? id} (${id})`) : bundleName;
-    version = versionFromPlist(plist);
+    name = root?.has("CFBundleIdentifier") ? id && (known ?? `${bundleName ?? id} (${id})`) : bundleName;
+    version = field("CFBundleShortVersionString");
   } else {
     const out = (await versionOutput(path, ms))?.trim() ?? "";
     const match = /^(.*?)\s+(\d+\.\d+\.\d+\.\d+)/.exec(out);
