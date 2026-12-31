@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 
 /** A throwaway HOME with the env turno reads. Never touches the real home. */
 export interface Sandbox {
@@ -19,8 +19,12 @@ export interface Sandbox {
  */
 function windowsEnv(home: string): NodeJS.ProcessEnv {
   const keep = ["SystemRoot", "windir", "ComSpec", "PATHEXT", "TEMP", "TMP", "ProgramFiles", "ProgramFiles(x86)"];
+  return { ...Object.fromEntries(keep.map((k) => [k, process.env[k]])), ...homeFolders(home) };
+}
+
+/** The profile folders of Windows and turno's XDG folders, all inside the sandbox. */
+function homeFolders(home: string): Record<string, string> {
   return {
-    ...Object.fromEntries(keep.map((k) => [k, process.env[k]])),
     USERPROFILE: home,
     APPDATA: join(home, "AppData", "Roaming"),
     LOCALAPPDATA: join(home, "AppData", "Local"),
@@ -28,6 +32,17 @@ function windowsEnv(home: string): NodeJS.ProcessEnv {
     XDG_STATE_HOME: join(home, ".local", "state"),
     XDG_DATA_HOME: join(home, ".local", "share"),
   };
+}
+
+/**
+ * Points this process's own home at the sandbox, for a test that runs Chrome or a host in process:
+ * HOME, the XDG folders (caches included) and, on every OS, USERPROFILE, APPDATA and LOCALAPPDATA,
+ * which Node's homedir(), Chrome and the secret store read on Windows. The test's afterEach must
+ * call `vi.unstubAllEnvs()`.
+ */
+export function stubHomeEnv(sb: Sandbox): void {
+  const folders = { HOME: sb.home, XDG_CACHE_HOME: join(sb.home, ".cache"), ...homeFolders(sb.home) };
+  for (const [key, value] of Object.entries(folders)) vi.stubEnv(key, value);
 }
 
 /** Every sandbox made by this worker, removed when the process exits if a test never called cleanup. */

@@ -8,7 +8,7 @@ import { createHost, shareHost } from "../src/host.js";
 import { TURNO_TOOLS } from "../src/tools.js";
 import { upstream } from "../src/upstream.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
-import { type Sandbox, sandbox } from "./helpers/sandbox.js";
+import { type Sandbox, sandbox, stubHomeEnv } from "./helpers/sandbox.js";
 
 /**
  * A background server whose browser closed opens the next one on the exit it had: the rotation
@@ -19,13 +19,12 @@ import { type Sandbox, sandbox } from "./helpers/sandbox.js";
  */
 
 const reason = chromeUnavailable();
-const ENV_KEYS = ["HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"] as const;
 
 let sb: Sandbox;
 beforeEach(() => {
   sb = sandbox();
   // Chrome runs in this process with no identity: its caches and crash reports go to the sandbox.
-  for (const k of ENV_KEYS) vi.stubEnv(k, k === "HOME" ? sb.home : join(sb.home, `.${k.slice(4, -5).toLowerCase()}`));
+  stubHomeEnv(sb);
 });
 afterEach(async () => {
   await stopSandboxProcesses(sb.home);

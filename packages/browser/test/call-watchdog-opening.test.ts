@@ -12,7 +12,7 @@ import { SESSION_META_KEY } from "../src/session.js";
 import { TabSharing } from "../src/sharing.js";
 import { upstream } from "../src/upstream.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
-import { type Sandbox, sandbox } from "./helpers/sandbox.js";
+import { type Sandbox, sandbox, stubHomeEnv } from "./helpers/sandbox.js";
 
 /**
  * A call's limit counts once the call has the page its action uses: the time it spends starting
@@ -22,7 +22,6 @@ import { type Sandbox, sandbox } from "./helpers/sandbox.js";
  */
 
 const reason = chromeUnavailable();
-const ENV_KEYS = ["HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"] as const;
 const SLOW_MS = 2_500;
 
 let sb: Sandbox;
@@ -33,7 +32,7 @@ const hosts: Host[] = [];
 beforeEach(() => {
   asked = [];
   sb = sandbox();
-  for (const k of ENV_KEYS) vi.stubEnv(k, k === "HOME" ? sb.home : join(sb.home, `.${k.slice(4, -5).toLowerCase()}`));
+  stubHomeEnv(sb);
   sb.env.TURNO_BROWSER_CALL_TIMEOUT = "2s";
 });
 

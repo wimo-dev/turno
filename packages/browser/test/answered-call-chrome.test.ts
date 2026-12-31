@@ -14,7 +14,7 @@ import { SESSION_META_KEY } from "../src/session.js";
 import { writeIdentitySettings } from "../src/settings.js";
 import { upstream } from "../src/upstream.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
-import { type Sandbox, sandbox } from "./helpers/sandbox.js";
+import { type Sandbox, sandbox, stubHomeEnv } from "./helpers/sandbox.js";
 
 /**
  * A call the watchdog answered, or the client cancelled, starts no action after that: an action held
@@ -113,11 +113,7 @@ const settle = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function inProcess(o: { sharing?: boolean } = {}): Promise<{ client: Client; pages: Page[] }> {
   addIdentity("site", sb.env);
   writeIdentitySettings("site", o.sharing ? { sharing: "tabs" } : {}, sb.env);
-  vi.stubEnv("HOME", sb.home);
-  vi.stubEnv("XDG_CONFIG_HOME", join(sb.home, ".config"));
-  vi.stubEnv("XDG_CACHE_HOME", join(sb.home, ".cache"));
-  vi.stubEnv("XDG_DATA_HOME", join(sb.home, ".local", "share"));
-  vi.stubEnv("XDG_STATE_HOME", join(sb.home, ".local", "state"));
+  stubHomeEnv(sb);
   const config = await upstream().tools.resolveCLIConfigForMCP(
     { browser: "chrome", userDataDir: join(sb.home, "profile"), headless: true, outputDir: join(sb.home, "output") },
     {},
