@@ -46,7 +46,11 @@ test("timings: --macos writes the macOS timings, and no report is an error", () 
 });
 
 test("timings: the reports' runs are counted by their part folders, one per part in each run's download", () => {
-  const one = ["d/browser-timings-1/timings.json", "d/browser-timings-2/timings.json", "d/browser-timings-3/timings.json"];
+  const one = [
+    "d/browser-timings-1/timings.json",
+    "d/browser-timings-2/timings.json",
+    "d/browser-timings-3/timings.json",
+  ];
   assert.equal(runsOf(one), 1);
   const three = ["a", "b", "c"].flatMap((run) => one.map((path) => path.replace("d/", `${run}/`)));
   assert.equal(runsOf(three), 3);

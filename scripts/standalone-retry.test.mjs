@@ -199,6 +199,9 @@ test("a dispatch runs on the tag of its version, a prerelease one included", () 
     assert.equal(run(version).status, 0, `${version}: ${run(version).stdout}`);
   for (const version of ["1.2", "v1.2.0", "1.2.0-", "1.2.0-next..0", "1.2.0+build.1", "1.2.0-next.0 ", "", "1.2.0;x"])
     assert.match(run(version).stdout, /version must be x\.y\.z or x\.y\.z-<prerelease>/, JSON.stringify(version));
-  assert.match(run("1.2.0-next.0", "refs/heads/main").stdout, /dispatch this workflow on the tag turno-browser@1\.2\.0-next\.0/);
+  assert.match(
+    run("1.2.0-next.0", "refs/heads/main").stdout,
+    /dispatch this workflow on the tag turno-browser@1\.2\.0-next\.0/,
+  );
   assert.match(run("1.2.0-next.0", "refs/tags/turno-browser@1.2.0").stdout, /not refs\/tags\/turno-browser@1\.2\.0$/m);
 });

@@ -428,7 +428,10 @@ test("the deciding steps keep only their keys, the wait its id, and ci-gate its 
   // The wait keeps `id: ci`; no other deciding step takes one.
   const id = "        id: ci\n";
   assert.equal(workflow.split(id).length, 2, id);
-  assert.throws(() => checkSmoke(changed(workflow, id, "        id: wait\n")), /"Wait for ci passed" must have id: ci, got "wait"$/);
+  assert.throws(
+    () => checkSmoke(changed(workflow, id, "        id: wait\n")),
+    /"Wait for ci passed" must have id: ci, got "wait"$/,
+  );
   assert.throws(() => checkSmoke(changed(workflow, id, "")), /"Wait for ci passed" must have id: ci, got undefined$/);
   assert.throws(
     () => checkSmoke(changed(workflow, decide[2], `${decide[2]}        id: ci\n`)),

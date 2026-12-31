@@ -40,7 +40,9 @@ export function looksLikeRequirements(text) {
 
 /** Of `files`, the ones a dependency reader may take for Python manifests. */
 export function pythonManifests(files, read) {
-  return files.filter((file) => PYTHON_MANIFEST.test(file) || (/\.(txt|in)$/i.test(file) && looksLikeRequirements(read(file))));
+  return files.filter(
+    (file) => PYTHON_MANIFEST.test(file) || (/\.(txt|in)$/i.test(file) && looksLikeRequirements(read(file))),
+  );
 }
 
 /** The version of reuse each of the two files pins, which must be the same. */
