@@ -9,11 +9,54 @@ import { ghApi, MAX_ATTEMPTS, runnerCuts } from "./ci-green.mjs";
 const RETRIED =
   /^((standalone executables \/ )?(standalone build|smoke \((darwin-arm64|darwin-x64|linux-x64|win-x64)\))|smoke \(macos-latest\))$/;
 
+/** The prefix release.yml's call gives the standalone jobs, and the release job that tags. */
+const CALLED = "standalone executables / ";
+const TAG_JOB = "git tags and releases";
+
+/** The newest of `runs`, as the log names it. */
+function newest(runs) {
+  const run = runs.reduce((a, b) => (b.id > a.id ? b : a));
+  return `standalone run ${run.id} (${run.html_url})`;
+}
+
+/**
+ * The standalone dispatches of `tag`, which a maintainer starts by hand on the tag
+ * turno-browser@<version> (RELEASING.md), other than `run` itself.
+ */
+function dispatches({ repo, tag, api, not }) {
+  const query = `branch=${encodeURIComponent(tag)}&event=workflow_dispatch&per_page=100`;
+  return api(`repos/${repo}/actions/workflows/standalone.yml/runs?${query}`).workflow_runs.filter(
+    (other) => other.head_branch === tag && other.event === "workflow_dispatch" && other.id !== not,
+  );
+}
+
+/**
+ * The turno-browser release a release run created: its tag job creates the GitHub release
+ * turno-browser@<version> that the run's standalone jobs upload to, so that release was published
+ * while the job ran. `{ tag }`, or `{ skip }` when that is not exactly one release.
+ */
+function releasedTag({ repo, run, api }) {
+  const tagJobs = api(`repos/${repo}/actions/runs/${run.id}/jobs?filter=all&per_page=100`, true)
+    .flatMap((page) => page.jobs)
+    .filter((job) => job.name === TAG_JOB && job.conclusion === "success");
+  const during = (at) =>
+    tagJobs.some((job) => Date.parse(job.started_at) <= Date.parse(at) && Date.parse(at) <= Date.parse(job.completed_at));
+  const tags = api(`repos/${repo}/releases?per_page=100`)
+    .filter((release) => release.tag_name.startsWith("turno-browser@") && release.published_at && during(release.published_at))
+    .map((release) => release.tag_name);
+  if (tags.length !== 1)
+    return { skip: `cannot tell which turno-browser release this run created (found ${tags.join(", ") || "none"})` };
+  return { tag: tags[0] };
+}
+
 /**
  * Whether to run again the jobs of a release or standalone run that GitHub cancelled for want of a
- * runner: `{ rerun: names }`, or `{ skip: why }`. Only jobs that never started (no steps, and the
- * runner annotation), only up to MAX_ATTEMPTS, and never when a newer standalone run of the same
- * tag exists, so a retry does not run beside a run dispatched again by hand.
+ * runner: `{ rerun: names, why }`, or `{ skip: why }`. Only jobs that never started (no steps, and
+ * the runner annotation), only up to MAX_ATTEMPTS. A retry and a standalone dispatch of the same
+ * version both upload to its GitHub release with --clobber, and two builds differ byte for byte,
+ * so a dispatch made by hand wins: no rerun of a release run's standalone jobs when a standalone
+ * dispatch of the version it released exists, nor of a dispatch when a newer one of its tag
+ * exists. `why` and `skip` name the run that uploads.
  */
 export function decideStandalone({ repo, run, attempt, api }) {
   if (
@@ -43,13 +86,19 @@ export function decideStandalone({ repo, run, attempt, api }) {
   if (cuts.length !== failed.length || failed.some((job) => !cuts.includes(job.name)))
     return { skip: "a cancelled job has no runner annotation" };
   if (run.path === ".github/workflows/standalone.yml" && run.event === "workflow_dispatch") {
-    const query = `branch=${encodeURIComponent(run.head_branch)}&event=workflow_dispatch&per_page=100`;
-    const newer = api(`repos/${repo}/actions/workflows/standalone.yml/runs?${query}`).workflow_runs.some(
-      (other) => other.id > run.id && other.head_branch === run.head_branch,
-    );
-    if (newer) return { skip: "a newer standalone run of the same tag exists" };
+    const newer = dispatches({ repo, tag: run.head_branch, api, not: run.id }).filter((other) => other.id > run.id);
+    if (newer.length) return { skip: `${newest(newer)}, a newer dispatch of ${run.head_branch}, uploads instead` };
+    return { rerun: cuts, why: `no newer dispatch of ${run.head_branch}: this run uploads` };
   }
-  return { rerun: cuts };
+  if (run.path === ".github/workflows/release.yml" && cuts.some((name) => name.startsWith(CALLED))) {
+    const released = releasedTag({ repo, run, api });
+    if (released.skip) return released;
+    const dispatched = dispatches({ repo, tag: released.tag, api });
+    if (dispatched.length)
+      return { skip: `${newest(dispatched)}, dispatched for ${released.tag}, uploads instead` };
+    return { rerun: cuts, why: `no standalone dispatch of ${released.tag}: this run uploads` };
+  }
+  return { rerun: cuts, why: "nothing it runs again uploads to a release" };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -64,7 +113,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       execFileSync("gh", ["api", "--method", "POST", `repos/${repo}/actions/runs/${id}/rerun-failed-jobs`], {
         stdio: "inherit",
       });
-      console.log(`run ${id}: running again ${result.rerun.join(", ")}`);
+      console.log(`run ${id}: running again ${result.rerun.join(", ")} (${result.why})`);
     }
   } catch (error) {
     console.error(`standalone-retry: ${error.message}`);
