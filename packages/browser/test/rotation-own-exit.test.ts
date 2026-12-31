@@ -94,7 +94,11 @@ function exitEngine(proxyFlag: (n: number) => boolean = () => false): Engine & {
 }
 
 async function config(): Promise<McpConfig> {
-  return await upstream().tools.resolveCLIConfigForMCP({ browser: "chrome", userDataDir: `${sb.home}/profile` }, {});
+  // The output folder too: a navigate that succeeds writes its page snapshot there.
+  return await upstream().tools.resolveCLIConfigForMCP(
+    { browser: "chrome", userDataDir: `${sb.home}/profile`, outputDir: `${sb.home}/output` },
+    {},
+  );
 }
 
 /** A background server of the identity, and one client of it that navigates once per call. */
@@ -259,6 +263,47 @@ describe("a server whose identity had no egress", () => {
     ]);
     // That launch was the start: the next new start takes peer.
     expect(await handLogin(who)).toBe("peer");
+  });
+});
+
+describe("a server's own exit outlives its browser", () => {
+  it("keeps the row after the browser closed, unreported and then reported", async () => {
+    const who = identity(roundRobin);
+    let open = true;
+    const launches: Launch[] = [];
+    const opened: LaunchedBrowser[] = [];
+    // Reports the row a rotation chose, then opens a browser that nothing runs behind.
+    const engine: Engine = {
+      id: "chrome",
+      async launch(request) {
+        launches.push({ kind: request.launchKind, pinned: request.exitPlan?.pinned });
+        request.exitPlan?.chosen?.("office");
+        open = true;
+        const browser = fakeBrowser(() => open);
+        opened.push(browser);
+        return browser;
+      },
+    };
+    const server = await background(engine, who);
+    try {
+      await server.navigate(false);
+      // Closed before it was reported (the host finds it not open on the next call).
+      open = false;
+      await server.navigate(false);
+      // Closed and reported: its context fires "close".
+      open = false;
+      const second = opened[1];
+      if (!second) throw new Error("the second browser did not open");
+      (second.context as unknown as EventEmitter).emit("close");
+      await server.navigate(false);
+    } finally {
+      await server.dispose();
+    }
+    expect(launches.map((l) => [l.kind, l.pinned])).toEqual([
+      ["start", undefined],
+      ["server", "office"],
+      ["server", "office"],
+    ]);
   });
 });
 
@@ -459,6 +504,30 @@ describe.skipIf(process.platform === "win32")("the real engines keep the server'
       /exit "office", which this server of "work" went out through, cannot be carried by engine "lightpanda": stop the server and start it again/,
     );
     expect(existsSync(marker)).toBe(false);
+  });
+
+  it("a bad shape profile on the first launch leaves the start for the next launch", async () => {
+    const who = lockedIdentity("chrome");
+    sb.write(".local/share/turno/browser/shapes/bench.json", "{}");
+    writeIdentitySettings("work", { shape: { profile: "bench.json" } }, who.env);
+    // Broken after it was set: the launch reads it and stops before the rotation is asked.
+    sb.write(".local/share/turno/browser/shapes/bench.json", "{");
+    const engine = await observed("chrome");
+    const server = await background(engine, who);
+    try {
+      await server.navigate();
+      writeIdentitySettings("work", { shape: null }, who.env);
+      await server.navigate();
+    } finally {
+      await server.dispose();
+    }
+    expect(engine.launches.map((l) => [l.kind, l.pinned, l.row])).toEqual([
+      ["start", undefined, undefined],
+      ["start", undefined, "office"],
+    ]);
+    expect(engine.launches[0]?.error).toMatch(/is not valid JSON/);
+    // One start moved the rotation: the next new start takes peer.
+    await expect(handLogin(who)).rejects.toThrow(/exit "peer"/);
   });
 
   it("refuses to attach the server's later browser to a Chrome of the person's own", async () => {
