@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { CEILING, floorOf, main, newerFloor, withinCeiling } from "./glibc-floor.mjs";
+import { CEILING, floorOf, main, newerFloor, USAGE, withinCeiling } from "./glibc-floor.mjs";
 
 const read = (lines) => () => lines.join("\n");
 
@@ -63,6 +63,21 @@ test("a read that fails, with no symbol, or over the ceiling stops the gate", ()
   assert.equal(main(["x"], { run: () => "", summary: undefined }), 1);
   assert.equal(main(["x", "GLIBC_2.10"], { run: () => "GLIBC_2.30", summary: undefined }), 2);
   assert.equal(main(["x"], { run: () => "GLIBC_2.34", summary: undefined }), 0);
+});
+
+test("the usage names the one argument the gate takes, and every wrong call prints it", (t) => {
+  // The header's usage line and the printed one are the same text, with no optional ceiling.
+  const header = readFileSync(new URL("glibc-floor.mjs", import.meta.url), "utf8");
+  assert.ok(header.includes(`//   ${USAGE.replace(/^usage: /, "")}\n`));
+  assert.equal(USAGE, "usage: node scripts/glibc-floor.mjs <addon>");
+  const printed = [];
+  t.mock.method(console, "error", (line) => printed.push(line));
+  const run = () => "GLIBC_2.34";
+  for (const argv of [[], [""], ["x", "y"], ["x", "GLIBC_2.10"]]) {
+    printed.length = 0;
+    assert.equal(main(argv, { run, summary: undefined }), 2, JSON.stringify(argv));
+    assert.deepEqual(printed, [USAGE], JSON.stringify(argv));
+  }
 });
 
 test("both workflows call the one script, with the same ceiling", () => {

@@ -14,8 +14,11 @@ import { appendFileSync, realpathSync } from "node:fs";
 import { dirname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** The ceiling the release promises unless a caller says otherwise. */
+/** The ceiling the release promises. No argument overrides it. */
 export const CEILING = "GLIBC_2.35";
+
+/** What the CLI accepts: one addon path, and nothing else. */
+export const USAGE = "usage: node scripts/glibc-floor.mjs <addon>";
 
 /** Compares two `GLIBC_x.y[.z...]` names by every component, padding the shorter with zeros. */
 export function newerFloor(a, b) {
@@ -52,18 +55,15 @@ export function objdump(file) {
 }
 
 /**
- * The gate: 0 within the ceiling, 1 otherwise or when the read fails, 2 without an argument. The
- * ceiling is this file's constant and no argument overrides it, so a workflow cannot type its own.
+ * The gate: 0 within the ceiling, 1 otherwise or when the read fails, 2 unless it gets exactly one
+ * argument, the addon. The ceiling is this file's constant and no argument overrides it, so a
+ * workflow cannot type its own.
  */
 export function main(argv, { run = objdump, summary = process.env.GITHUB_STEP_SUMMARY } = {}) {
   const [file] = argv;
   const ceiling = CEILING;
-  if (argv.length > 1) {
-    console.error("usage: node scripts/glibc-floor.mjs <addon>");
-    return 2;
-  }
-  if (!file) {
-    console.error("usage: node scripts/glibc-floor.mjs <addon> [ceiling]");
+  if (argv.length !== 1 || !file) {
+    console.error(USAGE);
     return 2;
   }
   let found;
