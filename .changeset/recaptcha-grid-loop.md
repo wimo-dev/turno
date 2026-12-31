@@ -2,4 +2,10 @@
 "turno-browser": minor
 ---
 
-`browser_solve_captcha` answers reCAPTCHA v2's image grid when the person turns `captchaLocal.recaptcha-grid` on and the configured solver reads tiles: it waits for the tiles, reads the round from the widget's own traffic, asks that solver one question per tile, reloads when a tile lands in the band instead of guessing, and clicks the marked tiles with the browser's own pointer, within Captain's limits of five rounds and three reloads per challenge. The task-protocol solvers turno-browser ships do not read tiles, so with them the grid is not played: the call hands it to the person and says the solver cannot read the grid's tiles. With `captchaLocal.recaptcha-grid` off, or a policy that disables it, the grid is not played and no solver is asked for it. When `captchaLocal.recaptcha` lets the browser click, that click comes first; if the widget then asks for its grid and a solver is configured, the widget is the solver's task, a token at a time; without a solver, the refusal names the grid. Without the click, a configured solver answers the widget as it always did.
+`browser_solve_captcha` settles what happens when reCAPTCHA v2 answers the browser's own checkbox click (`captchaLocal.recaptcha`) with its image grid. A solver is configured with identity.json `captcha`, or with `TURNO_BROWSER_CAPTCHA_ENDPOINT` and `TURNO_BROWSER_CAPTCHA_KEY`.
+
+- With `captchaLocal.recaptcha-grid` on (or `fallback`) and a solver that does not read tiles, the grid goes to the person. The call fails, says the solver cannot read the grid's tiles, and points to `browser_request_human`. The task-api solver, the only one turno-browser ships, does not read tiles.
+- With `captchaLocal.recaptcha-grid` off, or a policy that disables it, and a solver configured, the challenge goes to the solver as a token task.
+- With no solver configured, the call fails and names the grid.
+
+Without the click, a configured solver answers the widget as it always did.
