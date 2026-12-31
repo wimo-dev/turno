@@ -856,14 +856,16 @@ export function solveCaptchaTool(): TurnoTool {
           "no captcha widget this tool can answer is on the current page (reCAPTCHA v2, hCaptcha, Turnstile, Friendly Captcha, GeeTest v4, the DataDome slider, the PerimeterX hold). A full-page browser check, a verify-it's-you prompt or a block page is for the person to handle in the window.",
         );
       }
-      const datadome = pointerFor("datadome");
+      // Each local check is played only when its switch says on: fallback promises a solver step
+      // after the gesture, and none of these has one, so it is no play at all, here or alone.
+      const datadome = playableKind("datadome") ? pointerFor("datadome") : undefined;
       if (widget.kind === "datadome" && datadome) {
         const logged = logLocalLine(identity, url.host, "datadome", "drag");
         if (typeof logged === "string") return fail(logged);
         const outcome = await solveDatadome({ page, input: datadome });
         return localOutcome(identity.id, "DataDome (slider)", "drag", outcome.state);
       }
-      const perimeterx = pointerFor("perimeterx");
+      const perimeterx = playableKind("perimeterx") ? pointerFor("perimeterx") : undefined;
       if (widget.kind === "perimeterx" && perimeterx) {
         const logged = logLocalLine(identity, url.host, "perimeterx", "hold");
         if (typeof logged === "string") return fail(logged);

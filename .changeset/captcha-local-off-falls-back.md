@@ -6,4 +6,4 @@ browser_solve_captcha: a DataDome, PerimeterX or GeeTest check takes the call fr
 
 A DataDome or PerimeterX switch left on fallback is not played either, alone or beside a checkbox: fallback promises a solver step these checks do not have, so the checkbox (or the person) answers where 0.31.1 dragged. Set the switch to `on` to get that drag back.
 
-Two messages changed from 0.30.0, for pages with nothing to answer: the failure now lists the widgets it looked for ("no checkbox click (...) among Turnstile, ..."), and the widget line counts checkboxes when the page has several ("the first of 2 on the page").
+One message changed from 0.30.0, for pages with nothing to answer: the failure now lists the checkboxes it looked for ("no checkbox click (...) among Turnstile, ..."). The widget line is 0.30.0's, "the first of 2 on the page", counting checkboxes.

@@ -473,32 +473,68 @@ describe("a page with two widgets", () => {
     expect(tool.calls).toEqual([]);
   });
 
-  it("treats a local check on fallback as not played, and the Turnstile takes the call", async () => {
-    // fallback promises a solver step after the gesture; these checks have none, so it is off.
-    const tool = pageWith([turnstile, { kind: "datadome", siteKey: "datadome" }], turnstileMarkup, {
-      datadome: "fallback",
+  for (const kind of ["datadome", "perimeterx"] as const) {
+    it(`treats a ${kind} check on fallback as not played, and the Turnstile takes the call`, async () => {
+      // fallback promises a solver step after the gesture; these checks have none, so it is off.
+      const tool = pageWith([turnstile, { kind, siteKey: kind }], turnstileMarkup, { [kind]: "fallback" });
+      const res = await tool.handle();
+      expect(tool.lines()).not.toContain(kind);
+      expect(tool.calls).toEqual([]);
+      expect((res.content[0] as { text: string }).text).toMatch(/Widget: Turnstile/);
     });
-    const res = await tool.handle();
-    expect(tool.lines()).not.toContain("datadome");
-    expect(tool.calls).toEqual([]);
-    expect((res.content[0] as { text: string }).text).toMatch(/Widget: Turnstile/);
-  });
+
+    it(`hands a ${kind} check alone on fallback to the person, with no line and no task`, async () => {
+      const tool = pageWith([{ kind, siteKey: kind }], "", { [kind]: "fallback" }, undefined, "keychain:s", "");
+      const res = await tool.handle();
+      expect(tool.lines()).not.toContain(kind);
+      expect(tool.calls).toEqual([]);
+      expect((res.content[0] as { text: string }).text).toMatch(new RegExp(`a ${kind} check is on the page`));
+    });
+  }
 
   it("hands a GeeTest slide left on fallback to the person, and sends no task", async () => {
     // The slide alone, with a solver the environment names: fallback has no step after the slide,
-    // so nothing is played and no task with an empty site key goes out.
+    // so nothing is played and no task, with an empty site key or otherwise, leaves the browser.
+    const asked: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL) => {
+      asked.push(String(url));
+      throw new Error("no request may be sent");
+    }) as typeof fetch;
+    try {
+      const tool = pageWith(
+        [{ kind: "geetest", siteKey: "geetest" }],
+        "",
+        { geetest: "fallback" },
+        undefined,
+        "keychain:missing",
+        "",
+      );
+      const res = await tool.handle();
+      expect(asked).toEqual([]);
+      expect(tool.calls).toEqual([]);
+      expect(tool.lines()).not.toContain("geetest");
+      expect((res.content[0] as { text: string }).text).toMatch(/a geetest check is on the page/);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it("does not wait out an interstitial check a policy turns off", async () => {
+    // No check is on this page, so the one thing that must not happen is waiting for one: the
+    // policy turns the interstitial off, and the call answers its widget list at once.
     const tool = pageWith(
-      [{ kind: "geetest", siteKey: "geetest" }],
+      [],
       "",
-      { geetest: "fallback" },
-      undefined,
-      "keychain:s",
+      { interstitial: "fallback" },
+      { disabled: ["captcha:interstitial"] },
+      "keychain:missing",
       "",
     );
+    const started = Date.now();
     const res = await tool.handle();
-    expect(tool.calls).toEqual([]);
-    expect(tool.lines()).not.toContain("geetest");
-    expect((res.content[0] as { text: string }).text).toMatch(/a geetest check is on the page/);
+    expect(Date.now() - started).toBeLessThan(10_000);
+    expect((res.content[0] as { text: string }).text).toMatch(/no captcha widget this tool can answer/);
   });
 
   it("names the policy, not the switch, when a policy turns a check off", async () => {
@@ -514,7 +550,7 @@ describe("a page with two widgets", () => {
     expect((res.content[0] as { text: string }).text).toMatch(/captchaLocal.datadome is off by policy/);
   });
 
-  it("never sends GeeTest's empty Turnstile task when its switch says fallback", async () => {
+  it("gives the Turnstile beside a GeeTest on fallback the call, and sends no task", async () => {
     // fallback has no step after the slide for these kinds: it is not played, so it is not the
     // check to answer, and the checkbox beside it is.
     const tool = pageWith([turnstile, { kind: "geetest", siteKey: "geetest" }], turnstileMarkup, {
