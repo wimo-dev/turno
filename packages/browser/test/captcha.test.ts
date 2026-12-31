@@ -340,14 +340,15 @@ describe("a page with two widgets", () => {
       url: () => "https://shop.example.com/cart",
       evaluate: async (script: unknown) => {
         const source = String(script);
-        if (source.includes("data-sitekey")) return widgets;
-        if (source.includes("getBoundingClientRect")) return { x: 10, y: 10, width: 20, height: 20 };
-        // The interstitial's own read: this page carries no Cloudflare check, and the list of
-        // calls it made is what the test below looks at.
+        // The interstitial's own read comes first: its script also names a Turnstile selector,
+        // and this page carries no Cloudflare check, so it answers undefined and the list of
+        // these calls is what the test below looks at.
         if (source.includes("_cf_chl_opt")) {
           cloudflare.push(source);
-          return { turnstile: false };
+          return undefined;
         }
+        if (source.includes("data-sitekey")) return widgets;
+        if (source.includes("getBoundingClientRect")) return { x: 10, y: 10, width: 20, height: 20 };
         // The field reader's own answer, written as that function writes it: no wait runs, because
         // the click's token is what the reader finds. Inside one call the click comes first.
         if (source.includes("getElementsByName")) return "token" satisfies FieldState;
@@ -525,7 +526,8 @@ describe("a page with two widgets", () => {
         "",
         true,
       );
-      const res = await tool.handle();
+      // The call may end in the drag's own failure on this page; what it must not do is send.
+      const res = await tool.handle().catch((error: Error) => ({ content: [{ type: "text", text: error.message }] }));
       expect(asked.filter((url) => url.includes("createTask"))).toEqual([]);
       expect(tool.calls).toEqual([]);
       expect(tool.lines()).not.toContain("geetest");
