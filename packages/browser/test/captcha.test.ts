@@ -788,7 +788,9 @@ describe("a page with two widgets", () => {
       "",
     );
     const res = await tool.handle();
-    expect((res.content[0] as { text: string }).text).toMatch(/captchaLocal.datadome is off by policy/);
+    expect((res.content[0] as { text: string }).text).toMatch(
+      /captchaLocal.datadome is off by policy \(captcha:datadome\)/,
+    );
   });
 
   it("gives the Turnstile beside a GeeTest on fallback the call, and sends no task", async () => {

@@ -838,7 +838,8 @@ export function solveCaptchaTool(): TurnoTool {
       const offByPolicy = (kind: CaptchaLocalKind): boolean => disabled.some((f) => featureKind(f) === kind);
       const whyNot = (kind: CaptchaLocalKind): string =>
         [
-          `captchaLocal.${kind} is ${offByPolicy(kind) ? "off by policy" : modes[kind]}`,
+          // A policy names the entry it used, so the person edits the right place.
+          `captchaLocal.${kind} is ${offByPolicy(kind) ? `off by policy (captcha:${kind})` : modes[kind]}`,
           ...(consent ? [] : ["consent is not full"]),
           ...(click ? [] : ["this session has no pointer to play it with"]),
           ...(kind === "geetest" && plannerSource() !== "native"
