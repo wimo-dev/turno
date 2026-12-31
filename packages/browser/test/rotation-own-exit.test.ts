@@ -164,6 +164,28 @@ describe("a server spends its start only on a real choice", () => {
 });
 
 describe("a server's later browser takes the server's own exit", () => {
+  it("names its exit when its identity lost egress, even beside a proxy of the server's own", async () => {
+    // The second launch carries --proxy-server: with egress gone, that flag is no clash, and the
+    // launch fails on the server's exit, not on "both set".
+    const who = identity(roundRobin);
+    const engine = exitEngine((n) => n === 2);
+    const server = await background(engine, who);
+    try {
+      await server.navigate();
+      writeIdentitySettings("work", { egress: null }, sb.env);
+      await server.navigate();
+    } finally {
+      await server.dispose();
+    }
+    expect(engine.launches.map((l) => [l.kind, l.pinned, l.row])).toEqual([
+      ["start", undefined, "office"],
+      ["server", "office", undefined],
+    ]);
+    expect(engine.launches[1]?.error).toMatch(
+      /exit "office", which this server of "work" went out through, is gone: identity.json has no egress rotation now/,
+    );
+  });
+
   it("after a hand login moved the rotation while the server's browser was closed", async () => {
     const who = identity(roundRobin);
     const engine = exitEngine();
@@ -226,9 +248,10 @@ describe("a server's later browser takes the server's own exit", () => {
 });
 
 /**
- * The same rule through the real engines, still with no browser: every exit's password is a
- * keychain item that does not exist, so each launch fails right after the rotation chose its row,
- * at the secret read, before the profile lock and before the browser. Camoufox is a script that
+ * The same rule through the real engines, still with no browser: each launch fails right after the
+ * rotation chose its row, at the secret read, before the profile lock and before the browser. The
+ * test setup's secret store stand-in refuses every read, and every exit's password names an item
+ * that does not exist, as a second guard. Camoufox is a script that
  * prints a version, with a stock Playwright that is never asked to launch.
  */
 describe.skipIf(process.platform === "win32")("the real engines keep the server's own exit", () => {
@@ -318,7 +341,7 @@ describe.skipIf(process.platform === "win32")("the real engines keep the server'
       const server = await background(engine, who);
       try {
         await server.navigate();
-        // The identity now has its own proxy and no rotation. Its secret is missing too, so nothing
+        // The identity now has its own proxy and no rotation. Its secret cannot be read either, so nothing
         // would start a browser here even if the launch took that proxy.
         writeIdentitySettings(
           "work",
