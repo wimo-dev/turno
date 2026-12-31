@@ -3,4 +3,6 @@ rules:
     ignore:
       # Mirrors a user's global install on purpose; both jobs have contents: read and no secrets;
       # Linux egress is allowlisted; publish verifies tarball sha256.
+      # Taken by line, so the smoke steps above the install can move it: release.yml:504 after 0.31.1.
       - release.yml:475
+      - release.yml:504
