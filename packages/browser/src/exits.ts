@@ -66,22 +66,19 @@ export type ExitKind = (typeof KINDS)[number];
 export type ExitRole = (typeof ROLES)[number];
 type Rotation = (typeof ROTATIONS)[number];
 
-/** A launch that may advance the rotation: a relay session and a hand login do, a server does not. */
-export type LaunchKind = "server" | "relay" | "login";
-
 /**
- * The MCP client names a new start reports: the relay (`connect.ts`, what `turno-browser do`
- * starts) and `do` itself (`cli/do-background.ts`, `turno browser do`).
+ * What a launch is to the rotation. The exit changes on each new start, and nothing inside one moves
+ * it. How the server was started decides, never the MCP client's name.
+ *
+ * - `start`: the first browser of a background server (`shareHost`, `background.ts`), whatever
+ *   started it: `turno-browser do`, an agent through `--connect` (named or not), or teach.
+ * - `login`: a hand login (`login.ts`).
+ * - `cdp`: a CDP endpoint (`cli/cdp.ts`).
+ * - `server`: anything else. An agent's own server keeps the exit it launched with, and every
+ *   browser a server opens after its first one keeps that server's exit: after an agent joins it,
+ *   after the idle limit closed the last one, or after a crash (`host.ts`).
  */
-const RELAY_CLIENTS = new Set(["turno-browser-connect", "turno-browser-do"]);
-
-/**
- * The launch kind from the MCP client name: the relay is a new start every time (so it takes the
- * next exit of a rotation); a server serving an agent keeps the exit it had for its lifetime.
- */
-export function launchKindOf(clientName: string | undefined): LaunchKind {
-  return clientName !== undefined && RELAY_CLIENTS.has(clientName) ? "relay" : "server";
-}
+export type LaunchKind = "server" | "start" | "login" | "cdp";
 
 /** One named exit. `password` is a `keychain:<item>` reference, never a value. */
 export interface ExitRecord {
@@ -311,7 +308,7 @@ export function chooseExit(
         return last ?? usable[0];
       }
       default: {
-        // `round-robin`: the next exit on every launch that advances; a server keeps the one it had.
+        // `round-robin`: the next exit on every new start; a server's later browser keeps the one it had.
         if (!advance) {
           const last = state.last && usable.find((u) => u.row === state.last?.row);
           if (last) return last;
@@ -356,7 +353,7 @@ export async function resolveEgressProxy(
   egress: EgressSettings | undefined,
   env: NodeJS.ProcessEnv,
   secret: (value: string, label: string) => void,
-  kind: LaunchKind = "relay",
+  kind: LaunchKind = "start",
 ): Promise<{ proxy: ResolvedProxy; row?: string } | undefined> {
   if (!egress) {
     if (!own) return undefined;
