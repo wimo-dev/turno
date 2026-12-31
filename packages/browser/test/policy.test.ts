@@ -137,7 +137,7 @@ describe("the policy key of identity.json", () => {
     // From this file: packages/browser/test, then up three to the repository's apps/docs.
     const page = readFileSync(new URL("../../../apps/docs/content/docs/browser/policy.mdx", import.meta.url), "utf8");
     const listed = [...page.matchAll(/`(?:captcha:)?([a-z][a-z0-9-]*)`/g)]
-      .map((m) => m[1])
+      .map((m) => m[1] ?? "")
       .filter((name) => (CAPTCHA_POLICY_KINDS as readonly string[]).includes(name));
     expect(new Set(listed)).toEqual(new Set(CAPTCHA_POLICY_KINDS));
     const tick = String.fromCharCode(96);
@@ -150,6 +150,14 @@ describe("the policy key of identity.json", () => {
     for (const t of ["browser_evaluate", "browser_login", "browser_run_code_unsafe", "browser_route"])
       expect(tools.has(t), t).toBe(true);
     expect(disabledTools(undefined).size).toBe(0);
+  });
+
+  it("writes format 22 of identity.json for a policy with a captcha kind", () => {
+    // An older build reads 21; the entry has to sit in a format it refuses to misread.
+    addIdentity("shop", sb.env);
+    writeIdentitySettings("shop", { policy: { disabled: ["captcha:turnstile"] } }, sb.env);
+    const file = JSON.parse(readFileSync(identitySettingsPath("shop", sb.env), "utf8")) as { version: number };
+    expect(file.version).toBe(22);
   });
 
   it("keeps the solve tool listed when only a captcha kind is disabled", () => {

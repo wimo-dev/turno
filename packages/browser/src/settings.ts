@@ -147,13 +147,13 @@ import { captchaLocalProblems, type CaptchaLocalSettings } from "./captcha-local
  * format 21's keys (the experimental CDP keys under their flag, the exits and shape profile, and
  * the widgets this browser answers).
  */
-export const IDENTITY_FORMAT_VERSION = 21;
+export const IDENTITY_FORMAT_VERSION = 22;
 /** The newest format this build reads: 21, the experimental CDP keys and the exits and shape profile. */
-const READ_FORMAT_VERSION = 21;
+const READ_FORMAT_VERSION = 22;
 
 /** What this build writes by default: 21 under the CDP flag, and 20 for the rest. */
 export function identityFormatVersion(env: NodeJS.ProcessEnv): number {
-  return cdpEnabled(env) ? IDENTITY_FORMAT_VERSION : 20;
+  return cdpEnabled(env) ? 21 : 20;
 }
 
 /**
@@ -175,12 +175,7 @@ const legacy21 = (v: Record<string, unknown>, env: NodeJS.ProcessEnv): boolean =
   v.version === 21 &&
   !cdpEnabled(env) &&
   !FORMAT_21_EXITS_KEYS.some((k) => v[k] !== undefined) &&
-  v.captchaLocal === undefined &&
-  !(
-    isObject(v.policy) &&
-    Array.isArray(v.policy.disabled) &&
-    v.policy.disabled.some((f) => typeof f === "string" && f.startsWith("captcha:"))
-  );
+  v.captchaLocal === undefined;
 
 /** The keys format 2 added. */
 const FORMAT_2_KEYS = ["tabs", "backgroundThrottling", "settle", "block", "cache"] as const;
@@ -1071,14 +1066,19 @@ function patched(
   if (FORMAT_20_KEYS.some((k) => next[k] !== undefined)) next.version = 20;
   // A patch that sets (or clears) an exit rotation or a shape profile writes 21, and so does the
   // captcha switch; neither pulls a file that is already newer back.
-  // A policy that names a captcha kind (`captcha:<kind>`) is format 21 too, the way consent and
-  // extensions raise the file to their own format: an older build would ignore it.
   const format21 =
     FORMAT_21_EXITS_KEYS.some((k) => next[k] !== undefined) ||
     next.captchaLocal !== undefined ||
-    (Array.isArray(disabled) && disabled.some((f) => typeof f === "string" && f.startsWith("captcha:"))) ||
     (cdpEnabled(env) && (next.cdp !== undefined || (Array.isArray(disabled) && disabled.includes("cdp"))));
   if ((next.version as number) < 21 && format21) next.version = 21;
+  // A policy that names a captcha kind (`captcha:<kind>`) writes 22, a format of its own: an older
+  // build reads 21 and would ignore the entry, which is the one thing this must not allow.
+  if (
+    Array.isArray(disabled) &&
+    disabled.some((f) => typeof f === "string" && f.startsWith("captcha:")) &&
+    (next.version as number) < 22
+  )
+    next.version = 22;
   // Only the keys still in the file count: removing one goes back to what the rest need.
   if (typeof next.locale === "string") next.locale = canonicalLocale(next.locale) ?? next.locale;
   if (Array.isArray(next.languages)) next.languages = (next.languages as string[]).map((l) => canonicalLocale(l) ?? l);
