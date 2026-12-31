@@ -414,6 +414,8 @@ describe("a page with two widgets", () => {
     }[] = [];
     // Set by `tiles` below: a solver that reads tiles answers from this instead of a token task.
     let tilesWith: undefined | ((request: { tiles?: { images: string[] } }) => number[]) = undefined;
+    let noPointerFlag = false;
+    let fakeSolverOff = false;
     let v3Found: undefined | { kind: string; keys: string[]; executes: boolean; enterprise: boolean } = undefined;
     const page = {
       url: () => "https://shop.example.com/cart",
@@ -485,6 +487,14 @@ describe("a page with two widgets", () => {
       tiles: (decide: (request: { tiles?: { images: string[] } }) => number[]) => {
         tilesWith = decide;
       },
+      // No pointer: the browser cannot click, so the call goes to the solver.
+      noPointer: () => {
+        noPointerFlag = true;
+      },
+      // No fake solver: the call resolves the identity's own, which the store cannot build here.
+      withoutFakeSolver: () => {
+        fakeSolverOff = true;
+      },
       // What the v3 probe's script answers: a page with a render key, when a case says so.
       v3: (found: { kind: string; keys: string[]; executes: boolean; enterprise: boolean }) => {
         v3Found = found;
@@ -513,32 +523,34 @@ describe("a page with two widgets", () => {
               redactor: new Redactor(),
               guard: new VaultGuard(),
               ...(policy ? { policy: policy as never } : {}),
-              captchaClick: true,
+              captchaClick: !noPointerFlag,
               // A click that finds the box and leaves the page as it was: no token follows it.
               // A click whose locators find nothing: the test is about which widget gets the call.
               input: { clickIn: async () => undefined },
-              // The solver's key, from memory: no test here reaches the secret store.
-              store: { get: async () => KEY },
+              // The solver's key, from memory, but only for the item the identity asked for: a
+              // case that names one that is not there gets the store's own answer.
+              store: { get: async (item: string) => (item === "s" ? KEY : undefined) },
             },
-            providers: noSolver
-              ? {}
-              : {
-                  solver: {
-                    label: "f",
-                    provider: "f",
-                    get tiles() {
-                      return tilesWith !== undefined;
-                    },
-                    solve: async (request: {
-                      widget: { kind: string; siteKey: string };
-                      tiles?: { images: string[] };
-                    }) => {
-                      if (tilesWith) return { token: "", scores: tilesWith(request) } as never;
-                      calls.push(request.widget);
-                      return { token: "t" };
+            providers:
+              noSolver || fakeSolverOff
+                ? {}
+                : {
+                    solver: {
+                      label: "f",
+                      provider: "f",
+                      get tiles() {
+                        return tilesWith !== undefined;
+                      },
+                      solve: async (request: {
+                        widget: { kind: string; siteKey: string };
+                        tiles?: { images: string[] };
+                      }) => {
+                        if (tilesWith) return { token: "", scores: tilesWith(request) } as never;
+                        calls.push(request.widget);
+                        return { token: "t" };
+                      },
                     },
                   },
-                },
           } as never,
           {},
         ),
@@ -660,39 +672,38 @@ describe("a page with two widgets", () => {
     }
   });
 
-  it.skipIf(plannerSource() !== "native")(
-    "refuses a beta GeeTest type the policy names, before the solver",
-    async () => {
-      // The page asked for a nine-tile GeeTest: the policy names the beta types, so nothing is
-      // played and nothing goes to the solver, and the refusal points at the policy, not a switch.
-      const asked: string[] = [];
-      const realFetch = globalThis.fetch;
-      globalThis.fetch = (async (url: string | URL) => {
-        asked.push(String(url));
-        throw new Error("no request may be sent");
-      }) as typeof fetch;
-      try {
-        const tool = pageWith(
-          [{ kind: "geetest", siteKey: "geetest" }],
-          "",
-          { geetest: "on" },
-          { disabled: ["captcha:geetest-beta"] },
-          "keychain:s",
-        );
-        tool.geetestType("nine");
-        const res = await tool.handle();
-        const text = (res.content[0] as { text: string }).text;
-        expect(asked).toEqual([]);
-        expect(tool.calls).toEqual([]);
-        expect(text).toMatch(/policy names captcha:geetest-beta/);
-        expect(text).toMatch(/remove captcha:geetest-beta from the identity's policy/);
-        expect(text).not.toMatch(/turn it on in your own terminal/);
-      } finally {
-        globalThis.fetch = realFetch;
-      }
-    },
-  );
+  it("refuses a beta GeeTest type the policy names, before the solver", async () => {
+    // The page asked for a nine-tile GeeTest: the policy names the beta types, so nothing is
+    // played and nothing goes to the solver, and the refusal points at the policy, not a switch.
+    const asked: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL) => {
+      asked.push(String(url));
+      throw new Error("no request may be sent");
+    }) as typeof fetch;
+    try {
+      const tool = pageWith(
+        [{ kind: "geetest", siteKey: "geetest" }],
+        "",
+        { geetest: "on" },
+        { disabled: ["captcha:geetest-beta"] },
+        "keychain:s",
+      );
+      tool.geetestType("nine");
+      const res = await tool.handle();
+      const text = (res.content[0] as { text: string }).text;
+      expect(asked).toEqual([]);
+      expect(tool.calls).toEqual([]);
+      expect(text).toMatch(/policy names captcha:geetest-beta/);
+      expect(text).toMatch(/remove captcha:geetest-beta from the identity's policy/);
+      expect(text).not.toMatch(/turn it on in your own terminal/);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
 
+  // The slide needs the addon that reads its outline; the same rule is tested without it in
+  // `geetest.test.ts`, where the refusal is decided.
   it.skipIf(plannerSource() !== "native")("keeps the GeeTest slide when only the beta types are disabled", async () => {
     // The slide is `captcha:geetest`, governed by its own switch: the beta entry does not touch it.
     const tool = pageWith(
@@ -925,6 +936,21 @@ describe("a page with two widgets", () => {
     // reputation log keeps other cases' lines, so what is added here is what is compared.
     expect(both.calls).toEqual([]);
     expect(none.isError).toBe(true);
+  });
+
+  it("hands a solver that cannot be built to the person by name", async () => {
+    // The key the identity names is not in the store, and there is no pointer: the call cannot
+    // click and goes to the solver, which cannot be built. It says so and points at
+    // browser_request_human, instead of leaving the person with no way forward.
+    // The harness's own solver is the key this case names for nothing; what it must reach is the
+    // real one, which the store cannot build, so the fake solver is taken out for this case.
+    const tool = pageWith([turnstile], turnstileMarkup, {}, undefined, "keychain:absent");
+    tool.noPointer();
+    tool.withoutFakeSolver();
+    const res = await tool.handle();
+    const text = (res.content[0] as { text: string }).text;
+    expect(text).toMatch(/the captcha was not handed to a solver: the secret store has no item "absent"/);
+    expect(text).toMatch(/Hand it to the person with browser_request_human\./);
   });
 
   it("names the policy, not the switch, when a policy turns a check off", async () => {

@@ -166,8 +166,11 @@ export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun>
   // own timeout.
   const overallMs = options.maxTotalMs ?? MISSES_END_MS;
   const overallStart = Date.now();
+  // The policy first, and with it a kind that is off: a beta challenge the policy names is
+  // refused before anything is played or asked, whether or not a solver is there.
+  const betaRefusal = "the identity's policy names captcha:geetest-beta, and this challenge is one of the beta types";
   if (!allowed && !(await solverFor(identity, settings.captcha)))
-    return { refusal: "captchaLocal.geetest is off and no solver is configured" };
+    return { refusal: betaRefused ? betaRefusal : "captchaLocal.geetest is off and no solver is configured" };
   if (options.budgetExhausted) return { refusal: options.budgetExhausted };
   // The slide's answer is the core's outline scan: without the addon there is no answer to play,
   // and a drag with no distance is refused before it starts rather than tried and dropped.
@@ -204,11 +207,10 @@ export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun>
     // The policy names the beta types and this challenge is one of them: refused before the
     // solver, with the entry named; a slide is not one of them and keeps its own path. It reads
     // the same last challenge the loop does, so a type learned on a refresh is refused here too.
-    const arrivedType = lastChallenge(challengeReading, seen, early)?.type;
-    if (betaRefused && arrivedType !== undefined && arrivedType !== "slide")
-      return {
-        refusal: "the identity's policy names captcha:geetest-beta, and this challenge is one of the beta types",
-      };
+    const arrived = lastChallenge(challengeReading, seen, early);
+    // A challenge with no type is not one the policy can decide: it goes on to the solver's
+    // path, and an answer there would be the page's own traffic, not a beta type guessed.
+    if (betaRefused && arrived?.type !== undefined && arrived.type !== "slide") return { refusal: betaRefusal };
     const solver = await solverFor(identity, settings.captcha);
     if (!solver) return { verdict };
     const solved = await solver.solve({ widget: { kind: "turnstile", siteKey: "" }, pageUrl: page.url() });

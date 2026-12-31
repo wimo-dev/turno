@@ -232,6 +232,53 @@ describe("the piece's place in the frame", () => {
   });
 });
 
+// The beta refusal needs no addon: it is decided before the slide is looked for, so this runs in
+// every lane.
+describe("a beta GeeTest the policy names", () => {
+  const betaLoad = (type: string) => ({
+    url: "https://gcaptcha4.geetest.com/load?callback=cb",
+    body: async () => `cb({"status":"success","data":{"captcha_type":"${type}","lot_number":"l"}})`,
+  });
+  it("refuses a beta type before the solver, and sends it nothing", async () => {
+    const run = await solveGeetest({
+      page: { on: () => undefined, off: () => undefined, evaluate: async () => 0 } as never,
+      requests: async () => [betaLoad("nine")],
+      context: {} as never,
+      input: { remember: () => undefined } as never,
+      identity: { id: "slide", env: {} },
+      settings: {
+        consent: "full",
+        // Fallback keeps the slide off, so the refusal can only come from the policy, and the
+        // solver is the one a solve would reach.
+        captchaLocal: { geetest: "fallback" },
+        captcha: { provider: "task-api", endpoint: "https://s.example.com", key: "keychain:s" },
+      },
+      policy: ["captcha:geetest-beta"],
+      timeoutMs: 300,
+      maxTotalMs: 1_500,
+    });
+    // The refusal names the policy, and no solver answer came back: the refusal returns before the
+    // solver is reached.
+    expect(run.refusal).toContain("captcha:geetest-beta");
+    expect(run.solver).toBeUndefined();
+  });
+
+  it("keeps a slide with only the beta types named", async () => {
+    const run = await solveGeetest({
+      page: { on: () => undefined, off: () => undefined, evaluate: async () => 0 } as never,
+      requests: async () => [betaLoad("slide")],
+      context: {} as never,
+      input: { remember: () => undefined } as never,
+      identity: { id: "slide", env: {} },
+      settings: { consent: "full", captchaLocal: { geetest: "on" } },
+      policy: ["captcha:geetest-beta"],
+      timeoutMs: 300,
+      maxTotalMs: 1_500,
+    });
+    expect(run.refusal ?? "").not.toContain("captcha:geetest-beta");
+  });
+});
+
 describe("a GeeTest the core cannot read", () => {
   it("refuses the slide before it drags, and says what to build", async () => {
     const run = await solveGeetest({
