@@ -776,7 +776,9 @@ jobs:
           fi
       # reuse (GPL-3.0-or-later) and python-debian (GPL-2.0-or-later) are the REUSE lint's tools from
       # scripts/reuse-requirements.txt: they run in CI and are never shipped (scripts/pack-check.mjs
-      # and scripts/ci-green.test.mjs check that). The action matches these by exact name.
+      # keeps them out of every tarball). The action matches these by exact name, from any Python
+      # manifest, so scripts/python-manifests.mjs fails on any other one; it runs in the build job's
+      # guards, so a docs-only pull request, which skips the tests and pack-check, runs it too.
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: moderate

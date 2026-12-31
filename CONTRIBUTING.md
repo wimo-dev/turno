@@ -30,7 +30,15 @@ pnpm build
 pnpm test               # unit and integration tests, with a sandbox HOME
 pnpm format             # format the code with Biome (pnpm check fails on unformatted code)
 pnpm check              # typecheck, lint and format check (Biome, knip), tests, repository text rules, dependency licenses
-pipx run reuse==6.3.0 lint  # check REUSE license and copyright declarations (also runs in CI)
+```
+
+The REUSE lint (license and copyright declarations) also runs in CI. Run it as CI does, from wheels
+pinned by hash in `scripts/reuse-requirements.txt`, in a virtual environment outside the checkout:
+
+```sh
+python3 -m venv "${TMPDIR:-/tmp}/turno-reuse"
+"${TMPDIR:-/tmp}/turno-reuse/bin/pip" install --require-hashes --only-binary :all: -r scripts/reuse-requirements.txt
+"${TMPDIR:-/tmp}/turno-reuse/bin/reuse" lint
 ```
 
 Tests never touch your real setup: they run with a temporary `HOME` (see

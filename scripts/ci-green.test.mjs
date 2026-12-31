@@ -20,7 +20,8 @@ import {
   waitForGreen,
   waitForMacosSmoke,
 } from "./ci-green.mjs";
-import { PYTHON_MANIFEST } from "./python-manifests.mjs";
+import { parse } from "yaml";
+import { PYTHON_MANIFEST, pythonManifests, REUSE_REQUIREMENTS, reusePins } from "./python-manifests.mjs";
 
 const repo = "owner/repo";
 const sha = "a".repeat(40);
@@ -1223,12 +1224,28 @@ test("ci.yml: the hosted build job runs the REUSE lint, installs, builds and req
   assert.ok(pins.some((m) => m[1] === "reuse"));
   // Those tools stay CI-only: dependency review allows their licenses by exact name, no other
   // Python manifest exists in the repository, and pack-check keeps every one out of a tarball.
-  const review = yml.slice(yml.indexOf("actions/dependency-review-action@"));
-  assert.match(review, /\n {10}allow-dependencies-licenses: pkg:pypi\/reuse, pkg:pypi\/python-debian\n/);
-  const python = spawnSync("git", ["ls-files", "-z"], { cwd: new URL("..", import.meta.url), encoding: "utf8" })
-    .stdout.split("\0")
-    .filter((file) => PYTHON_MANIFEST.test(file));
-  assert.deepEqual(python.sort(), ["scripts/reuse-requirements.in", "scripts/reuse-requirements.txt"]);
+  // The whole with: block, so a config-file or another license input cannot join it unseen.
+  const reviews = Object.values(parse(yml, { merge: true }).jobs)
+    .flatMap((each) => each.steps ?? [])
+    .filter((step) => String(step?.uses).startsWith("actions/dependency-review-action@"));
+  assert.equal(reviews.length, 1, "one dependency review step");
+  assert.deepEqual(reviews[0].with, {
+    "fail-on-severity": "moderate",
+    "deny-licenses":
+      "GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, SSPL-1.0",
+    "allow-dependencies-licenses": "pkg:pypi/reuse, pkg:pypi/python-debian",
+  });
+  const root = new URL("..", import.meta.url);
+  const python = pythonManifests(
+    spawnSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" }).stdout.split("\0").filter(Boolean),
+    (file) => readFileSync(new URL(file, root), "utf8"),
+  );
+  assert.deepEqual(python.sort(), REUSE_REQUIREMENTS);
+  // The input and its compile pin the same reuse.
+  assert.equal(
+    reusePins(readFileSync(new URL("reuse-requirements.in", import.meta.url), "utf8"), requirements),
+    "6.3.0",
+  );
   // After the scope step, with no condition of its own, so a failing lint keeps the scope outputs.
   assert.ok(job.indexOf("- name: REUSE lint") > job.indexOf("id: scope"));
   assert.ok(job.indexOf("id: scope") > 0);
@@ -1292,9 +1309,12 @@ test("ci.yml: dispatched commit refuses a short, non-hex or off-main sha, and pa
   assert.equal(check("b".repeat(40)).code, 1);
 });
 
-test("PYTHON_MANIFEST names every file the dependency graph reads Python packages from", () => {
+test("PYTHON_MANIFEST names the Python manifests GitHub documents, and the requirements/ folder", () => {
   for (const file of [
     "requirements.txt",
+    "requirements/base.txt",
+    "requirements/dev/test.in",
+    "docs/requirements/prod.txt",
     "packages/browser/extension/dev-requirements.txt",
     "requirements-dev.in",
     "docs/reuse-requirements.txt",
@@ -1313,8 +1333,38 @@ test("PYTHON_MANIFEST names every file the dependency graph reads Python package
     "a/b/Requirements.TXT",
   ])
     assert.ok(PYTHON_MANIFEST.test(file), file);
-  for (const file of ["package.json", "pnpm-lock.yaml", "scripts/requirements.mjs", "docs/requirements.md"])
+  for (const file of [
+    "package.json",
+    "pnpm-lock.yaml",
+    "scripts/requirements.mjs",
+    "docs/requirements.md",
+    "requirements/README.md",
+  ])
     assert.ok(!PYTHON_MANIFEST.test(file), file);
+});
+
+test("a .txt or .in file whose every line is a requirement counts as a Python manifest, whatever its name", () => {
+  const files = {
+    "deps.txt": "requests\nDjango>=4,<5  # web\n",
+    "tools.in": "-r base.txt\nflask[async]==3.0 ; python_version < '3.13'\n",
+    "pinned.txt": "attrs==26.1.0 \\\n    --hash=sha256:00\npkg @ https://example.com/pkg.whl\n",
+    "notes.txt": "Read the docs first.\n",
+    "fixture.txt": "proxy: http://192.0.2.1:8080\n",
+    "empty.txt": "# nothing\n\n",
+    "README.md": "requests\n",
+  };
+  assert.deepEqual(
+    pythonManifests(Object.keys(files), (file) => files[file]),
+    ["deps.txt", "tools.in", "pinned.txt"],
+  );
+});
+
+test("the REUSE lint's .in and .txt must pin the same reuse", () => {
+  const compiled = "attrs==26.1.0 \\\n    --hash=sha256:00\nreuse==6.3.0 \\\n    --hash=sha256:11\n";
+  assert.equal(reusePins("reuse==6.3.0\n", compiled), "6.3.0");
+  for (const input of ["reuse==6.4.0\n", "reuse\n", "reuse==6.3.0\nreuse==6.4.0\n", ""])
+    assert.throws(() => reusePins(input, compiled), /compile the \.txt again from the \.in/, input);
+  assert.throws(() => reusePins("reuse==6.3.0\n", "attrs==26.1.0\n"), /pins reuse 6\.3\.0, \S+ nowhere/);
 });
 
 test("ci.yml: main's Linux parts and the nightly's macOS parts keep their timings, and the upload matches", () => {
