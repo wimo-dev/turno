@@ -8,12 +8,16 @@ import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 
 // The release's native job builds, loads and collects the captcha addon on each target, and a
-// command there that CI never ran reaches a release untried. CI's native job runs the same
-// commands; these tests keep the two in step and run the load as a step runs it.
+// command there that CI never ran reaches a release untried. CI's native jobs, one per target's
+// runner, run the same commands; these tests keep the copies in step and run the load as a step
+// runs it.
 const root = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 const ADDON = "node_modules/.cache/turno-native/turno-native.node";
 const RELEASE = ".github/workflows/release.yml";
 const CI = ".github/workflows/ci.yml";
+// The CI jobs that run the release's addon steps: the native core's, where the x64 runner runs,
+// and the arm64 lane, on the runner the release builds arm64 on.
+const LANES = ["native", "native-arm"];
 
 function step(file, job, name) {
   const workflow = parse(readFileSync(join(root, file), "utf8"));
@@ -29,32 +33,35 @@ const commands = (run) =>
     .map((line) => line.trim())
     .filter((line) => line && !line.startsWith("#"));
 
-test("CI's native job runs the release's addon build, load and floor, line for line", () => {
-  const release = step(RELEASE, "native", "Build the captcha addon");
-  const ci = step(CI, "native", "Build the captcha addon");
-  assert.deepEqual(commands(ci.run), commands(release.run));
-  // Where and how the lines run, and when: a working-directory on one copy alone would move the
-  // relative paths in that copy only. The release's scope gate reads an output CI does not have,
-  // so it is the one condition the copies may differ by, and it is pinned here.
-  const SCOPE = "steps.scope.outputs.build == 'true'";
-  assert.equal(release.if, SCOPE);
-  const how = (s) => ({ "working-directory": s["working-directory"], shell: s.shell, if: s.if });
-  assert.deepEqual(how(ci), { ...how(release), if: undefined });
-  for (const line of ["node scripts/native-build.mjs", `node scripts/glibc-floor.mjs ${ADDON}`])
-    assert.ok(commands(release.run).includes(line), line);
-});
+for (const lane of LANES) {
+  test(`CI's ${lane} job runs the release's addon build, load and floor, line for line`, () => {
+    const release = step(RELEASE, "native", "Build the captcha addon");
+    const ci = step(CI, lane, "Build the captcha addon");
+    assert.deepEqual(commands(ci.run), commands(release.run));
+    // Where and how the lines run, and when: a working-directory on one copy alone would move the
+    // relative paths in that copy only. The release's scope gate reads an output CI does not have,
+    // so it is the one condition the copies may differ by, and it is pinned here.
+    const SCOPE = "steps.scope.outputs.build == 'true'";
+    assert.equal(release.if, SCOPE);
+    const how = (s) => ({ "working-directory": s["working-directory"], shell: s.shell, if: s.if });
+    assert.deepEqual(how(ci), { ...how(release), if: undefined });
+    for (const line of ["node scripts/native-build.mjs", `node scripts/glibc-floor.mjs ${ADDON}`])
+      assert.ok(commands(release.run).includes(line), line);
+  });
 
-test("CI collects the addon with the release's own lines", () => {
-  const ours = (run) => commands(run).filter((line) => line.includes("turno-native.node") && !line.startsWith("cat "));
-  const release = ours(step(RELEASE, "native", "Collect").run);
-  assert.equal(release.length, 2, "the release copies the addon and records its digest");
-  const ci = commands(step(CI, "native", "Collect the captcha addon as the release does").run);
-  for (const line of release) assert.ok(ci.includes(line), line);
-});
+  test(`CI's ${lane} job collects the addon with the release's own lines`, () => {
+    const ours = (run) =>
+      commands(run).filter((line) => line.includes("turno-native.node") && !line.startsWith("cat "));
+    const release = ours(step(RELEASE, "native", "Collect").run);
+    assert.equal(release.length, 2, "the release copies the addon and records its digest");
+    const ci = commands(step(CI, lane, "Collect the captcha addon as the release does").run);
+    for (const line of release) assert.ok(ci.includes(line), line);
+  });
+}
 
-for (const file of [RELEASE, CI]) {
-  test(`${file}: the addon load check finds the file by the relative path it is given`, () => {
-    const { run } = step(file, "native", "Build the captcha addon");
+for (const [file, lane] of [[RELEASE, "native"], ...LANES.map((lane) => [CI, lane])]) {
+  test(`${file}: ${lane} finds the addon by the relative path the load check is given`, () => {
+    const { run } = step(file, lane, "Build the captcha addon");
     const match = run.match(/node -e '\n([\s\S]*?)\n\s*' "([^"]+)"/);
     assert.ok(match, `${file} has no addon load check`);
     const [, code, path] = match;

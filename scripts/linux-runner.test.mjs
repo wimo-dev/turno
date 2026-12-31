@@ -210,12 +210,14 @@ test("route: Linux jobs share the guard and use their pool label, with no choose
 test("route: build stays hosted and the macOS and Windows suites keep their platforms", () => {
   assert.equal(runsOn("build"), HOSTED);
   assert.equal(runsOn("windows"), "windows-latest");
+  // The arm64 addon lane is on GitHub's arm runners, the ones the release builds on, not routed.
+  assert.equal(runsOn("native-arm"), "ubuntu-24.04-arm");
   for (const id of MACOS_MATRICES) {
     assert.match(runsOn(id), /'macos-15-intel' \}\}$/, id);
     assert.doesNotMatch(runsOn(id), new RegExp(`${LABEL}|${GATE_LABEL}`), id);
   }
   // Every job is one or the other: a new job has to be placed here.
-  const placed = [...ROUTED, ...GATES, "build", "windows", ...MACOS_MATRICES];
+  const placed = [...ROUTED, ...GATES, "build", "windows", ...MACOS_MATRICES, "native-arm"];
   assert.deepEqual([...ids].sort(), placed.sort());
   for (const label of [LABEL, GATE_LABEL])
     assert.equal(yml.split(label).length - 1, 2, `${label} only in its shared route and the comment`);

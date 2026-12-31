@@ -587,6 +587,9 @@ jobs:
   # pull request runs it only when native/, the twins or this workflow change; otherwise the job is
   # skipped, and ci passed accepts that skip from the build's native output. Pushes to main, the nightly and a merge group always run
   # it. The lockstep oracle itself (test/native-plan.test.ts) runs in the browser job.
+  # The `native-arm` job right after it runs the release's native steps on the arm64 runner the
+  # release builds on, where the x64 job runs its own; scripts/native-release-steps.test.mjs keeps
+  # the two blocks equal.
   native:
     name: native captcha core (linux)
     needs: [build]
@@ -673,6 +676,71 @@ jobs:
           ' "$out/turno-native.node" "$TARGET"
       - run: pnpm bench:native-planners
 
+  # The release's native job, done on arm64 before a release does it: the captcha addon built on
+  # the runner, loaded with its planners, held to the glibc floor, and collected as the release
+  # collects it. Before this lane, the arm64 addon was first built inside a release; 0.32.0's
+  # first run stopped there. It runs when the job above runs. The commands below are the
+  # release's, line for line (release.yml, "Build the captcha addon" and "Collect"); they stay
+  # inline in both files because the release's job checks out the version commit, where a script
+  # added here would not exist. scripts/native-release-steps.test.mjs fails when they differ.
+  native-arm:
+    name: native captcha addon (linux arm64)
+    needs: [build]
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'merge_group' || needs.build.outputs.native == 'true') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read # check out the code
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Rust toolchain
+        working-directory: native
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal --component rust-src
+      - run: pnpm install --frozen-lockfile
+      - name: Build the captcha addon
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/native-build.mjs
+          node -e '
+            const mod = require(require("node:path").resolve(process.argv[1]));
+            if (typeof mod.planMove !== "function") throw new Error("the addon loaded without its planners");
+          ' "node_modules/.cache/turno-native/turno-native.node"
+          node scripts/glibc-floor.mjs node_modules/.cache/turno-native/turno-native.node
+      - name: Collect the captcha addon as the release does
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$(uname -m)" in
+            x86_64) TARGET=linux-x64 ;;
+            aarch64) TARGET=linux-arm64 ;;
+            *) echo "no release target for $(uname -m)" >&2; exit 1 ;;
+          esac
+          out="$RUNNER_TEMP/turno-input-$TARGET"
+          mkdir -p "$out"
+          cp node_modules/.cache/turno-native/turno-native.node "$out/turno-native.node"
+          (cd "$out" && sha256sum turno-native.node > turno-native.node.sha256)
+          (cd "$out" && sha256sum -c turno-native.node.sha256)
+          node -e '
+            const { addonProblem } = require(require("node:path").resolve("scripts/native-dist.mjs"));
+            const [file, target] = process.argv.slice(1);
+            const why = addonProblem(require("node:fs").readFileSync(file), target);
+            if (why) throw new Error(`${target}: the addon is ${why}`);
+            console.log(`${target}: the addon is a shared object of this machine`);
+          ' "$out/turno-native.node" "$TARGET"
+
   # Title, changeset and dependency review are about the pull request, and a merge group has
   # none: there the job is skipped, which counts as passing, as short bench does on every pull
   # request but the release one.
@@ -715,11 +783,11 @@ jobs:
           allow-dependencies-licenses: pkg:pypi/reuse, pkg:pypi/python-debian
 
   # Report the browser shards, the helper and the native core together. On a pull request the build
-  # outputs are the proof that a skipped helper or native core was out of scope. The scoped macOS
-  # check and pull request rules report separately.
+  # outputs are the proof that a skipped helper, native core or arm64 addon lane was out of scope.
+  # The scoped macOS check and pull request rules report separately.
   ci-passed:
     name: ci passed
-    needs: [build, browser, turno-input, native]
+    needs: [build, browser, turno-input, native, native-arm]
     if: ${{ always() && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     # ci-retry recovers runs that were already queued when the gate pool stopped taking jobs.
     runs-on: *linux-gate

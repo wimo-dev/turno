@@ -3,7 +3,8 @@
  *
  * `node scripts/ci-green.mjs needs`: the `ci passed` job of ci.yml. It reads its jobs' results
  * (`NEEDS`, the `needs` context as JSON). Only the helper and the native core can be skipped, and
- * only when build confirmed that the skipped one was out of scope on a pull request.
+ * only when build confirmed that the skipped one was out of scope on a pull request, and the
+ * arm64 addon lane under the native core's output.
  *
  * `node scripts/ci-green.mjs release --wait <minutes> [--sha <commit>]`: release.yml, before the
  * npm approval. It finds the ci run of the push of the commit to main (`--sha`, the commit the
@@ -65,11 +66,11 @@ const POLL_MS = 120_000;
 export function needsProblems(needs, event) {
   const jobs = Object.entries(needs);
   if (!jobs.length) return ["no job results to check"];
-  // A pull request skips the helper and the native core when it changes nothing of theirs; the build
-  // job's scope output is the proof. Every other event runs them both.
+  // A pull request skips the helper, the native core and the arm64 addon lane when it changes
+  // nothing of theirs; the build job's native output is the proof. Every other event runs them.
   const outOfScope = (output) =>
     event === "pull_request" && needs.build?.result === "success" && needs.build.outputs?.[output] === "false";
-  const scoped = { "turno-input": "turno_input", native: "native" };
+  const scoped = { "turno-input": "turno_input", native: "native", "native-arm": "native" };
   return jobs
     .filter(
       ([id, { result }]) =>

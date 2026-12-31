@@ -108,6 +108,38 @@ test("the ci passed job accepts the native core skipped by the pull request scop
   assert.deepEqual(needsProblems({ ...needs, native: { result: "failure" } }, "pull_request"), ["native: failure"]);
 });
 
+test("the ci passed job accepts the arm64 addon lane skipped only with the native core, and only then", () => {
+  const needs = {
+    build: { result: "success", outputs: { turno_input: "false", native: "false" } },
+    browser: { result: "success" },
+    "turno-input": { result: "skipped" },
+    native: { result: "skipped" },
+    "native-arm": { result: "skipped" },
+  };
+  assert.deepEqual(needsProblems(needs, "pull_request"), []);
+  // In scope, a skip is a problem, as is a failure or a cancel anywhere.
+  const inScope = {
+    ...needs,
+    "turno-input": { result: "success" },
+    build: { ...needs.build, outputs: { turno_input: "true", native: "true" } },
+  };
+  assert.deepEqual(needsProblems(inScope, "pull_request"), ["native: skipped", "native-arm: skipped"]);
+  const ran = { ...needs, "turno-input": { result: "success" }, native: { result: "success" } };
+  assert.deepEqual(needsProblems(ran, "pull_request"), []);
+  assert.deepEqual(needsProblems({ ...ran, "native-arm": { result: "failure" } }, "pull_request"), [
+    "native-arm: failure",
+  ]);
+  assert.deepEqual(needsProblems({ ...ran, "native-arm": { result: "cancelled" } }, "pull_request"), [
+    "native-arm: cancelled",
+  ]);
+  // Out of scope is a pull request's rule: every other event runs the lane.
+  const push = { ...needs, "turno-input": { result: "success" }, native: { result: "success" } };
+  for (const event of ["push", "schedule", "merge_group"])
+    assert.deepEqual(needsProblems(push, event), ["native-arm: skipped"], event);
+  // No other job gets the excuse: a skipped browser shard still fails the gate.
+  assert.deepEqual(needsProblems({ ...needs, browser: { result: "skipped" } }, "pull_request"), ["browser: skipped"]);
+});
+
 test("release: passes once the build job succeeded, across pages, whatever the rest of the run does", () => {
   const api = fakeApi(
     () => [run({ run_attempt: 3, status: "in_progress", conclusion: null })],
@@ -275,6 +307,8 @@ test("release: a build job GitHub gave no runner is waited for while ci-retry ma
 // and the build job, the required check, which the release reads by its own name. Every other job
 // of ci.yml is one the ci passed job needs.
 const MERGE_GROUP_ONLY = ["macos-scope"];
+// The arm64 addon lane: the native core's events, on the arm runner.
+const NATIVE_EVENTS = ["native-arm"];
 const PULL_REQUEST_ONLY = ["check-macos", "pull-request"]; // Job IDs, including the scoped matrix.
 const MACOS_ONLY = ["macos-commit", "macos", "macos-passed"];
 const WINDOWS_BETA = ["windows"];
@@ -323,6 +357,15 @@ test("ci.yml: the ci passed job needs every job a push runs", () => {
         assert.equal(runsOn(when, event), event === "merge_group", `${id} on ${event}`);
       }
       assert.ok(!needs.includes(id), `${id} runs only on a merge group`);
+    } else if (NATIVE_EVENTS.includes(id)) {
+      // Needed, and on the native core's events: every one but a pull request, which runs it
+      // only when native/ changes and the gate lets one without them skip it (tested above).
+      for (const event of ["push", "schedule", "merge_group"]) {
+        assert.equal(runsOn(when, event), true, `${id} on ${event}`);
+      }
+      assert.equal(runsOn(when, "pull_request", { "needs.build.outputs.native": "false" }), false, `${id} on ${when}`);
+      assert.equal(runsOn(when, "pull_request", { "needs.build.outputs.native": "true" }), true, `${id} on ${when}`);
+      assert.ok(needs.includes(id), `ci-passed does not need the job "${id}"`);
     } else if (PULL_REQUEST_ONLY.includes(id)) {
       const when = /^ {4}if: (.*)$/m.exec(block(id))?.[1] ?? "";
       assert.match(when, /github\.event_name == 'pull_request'/, `${id} runs only on a pull request`);
@@ -339,7 +382,7 @@ test("ci.yml: the ci passed job needs every job a push runs", () => {
   for (const id of ids) {
     const when = /^ {4}if: (.*)$/m.exec(block(id))?.[1] ?? "";
     const byHand = (MACOS_ONLY.includes(id) && id !== "macos-commit") || WINDOWS_BETA.includes(id);
-    const nightly = byHand || NIGHTLY_LINUX.includes(id);
+    const nightly = byHand || NIGHTLY_LINUX.includes(id) || NATIVE_EVENTS.includes(id);
     assert.equal(runsOn(when, "schedule"), nightly, `${id} on the nightly`);
     assert.equal(runsOn(when, "workflow_dispatch"), byHand, `${id} by hand`);
     assert.equal(
@@ -367,6 +410,8 @@ test("ci.yml: the ci passed job needs every job a push runs", () => {
   for (const event of ["push", "schedule", "merge_group"]) {
     assert.equal(runsOn(whenNative, event, { "needs.build.outputs.native": "false" }), true);
   }
+  const whenArm = /^ {4}if: (.*)$/m.exec(block("native-arm"))?.[1];
+  assert.equal(whenArm, whenNative, "the arm64 addon lane runs when the native core runs");
   const whenHelper = /^ {4}if: (.*)$/m.exec(block("turno-input"))?.[1];
   const outOfScope = { "needs.build.outputs.turno_input": "false" };
   assert.equal(runsOn(whenHelper, "pull_request", outOfScope), false);
