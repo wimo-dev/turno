@@ -236,3 +236,82 @@ test("smoke steps keep their shell, env and names, and the workflow sets no defa
       /may only carry no if:/,
     );
 });
+
+test("the steps that decide whether publish goes ahead run once, on every run, and fail their job", () => {
+  const decide = [
+    "      - name: Wait for ci passed\n",
+    "      - run: node scripts/ci-green.mjs smoke-macos --wait-start 30\n",
+    "      - name: ci still passed\n",
+    "      - name: The macOS smoke did not fail since its gate\n",
+  ];
+  for (const anchor of decide) {
+    assert.equal(workflow.split(anchor).length, 2, anchor);
+    for (const [key, message] of [
+      ["if: false", /may not carry if:/],
+      ["if: always()", /may not carry if:/],
+      ["continue-on-error: true", /may not continue on error/],
+      ["shell: true {0}", /may not set shell/],
+    ])
+      assert.throws(
+        () => checkSmoke(workflow.replace(anchor, `${anchor}        ${key}\n`)),
+        message,
+        `${anchor} ${key}`,
+      );
+  }
+  // An env that could make the check pass without checking, on each deciding step.
+  const token = "          GH_TOKEN: ${{ github.token }}\n";
+  const hook = "          NODE_OPTIONS: --import=./skip.mjs\n";
+  for (const anchor of decide) {
+    const at = workflow.indexOf(anchor);
+    const next = workflow.indexOf(token, at);
+    const probe = `${workflow.slice(0, next)}${token}${hook}${workflow.slice(next + token.length)}`;
+    assert.throws(() => checkSmoke(probe), /must have env:/, anchor);
+  }
+  // A deciding step run as an action instead, twice, or gone.
+  const check = decide[3];
+  const start = workflow.indexOf(check);
+  const end = workflow.indexOf("\n      - ", start + 1) + 1;
+  assert.ok(end > start, check);
+  assert.throws(
+    () =>
+      checkSmoke(
+        `${workflow.slice(0, start)}${check}        uses: ./.github/actions/nothing\n        env:\n${token}${workflow.slice(end)}`,
+      ),
+    /must be a run step/,
+  );
+  assert.throws(
+    () => checkSmoke(`${workflow.slice(0, start)}${check}        env:\n${token}${workflow.slice(end)}`),
+    /must be a run step/,
+  );
+  const macosRun = "      - run: node scripts/ci-green.mjs smoke-macos --wait-start 30\n";
+  assert.throws(
+    () => checkSmoke(workflow.replace(macosRun, `${macosRun}        uses: ./.github/actions/nothing\n`)),
+    /must be a run step/,
+  );
+  assert.throws(
+    () => checkSmoke(workflow.replace(macosRun, `${macosRun}        env:\n${token}${macosRun}`)),
+    /exactly one step the ci-green smoke-macos step, got 2/,
+  );
+  assert.throws(
+    () => checkSmoke(workflow.replace(macosRun, "      - run: node scripts/ci-green.mjs needs\n")),
+    /exactly one step the ci-green smoke-macos step, got 0/,
+  );
+  const wait = "      - name: Wait for ci passed\n";
+  assert.throws(
+    () => checkSmoke(workflow.replace(wait, "      - name: Wait for ci\n")),
+    /exactly one step "Wait for ci passed", got 0/,
+  );
+});
+
+test("the macOS smoke keeps the name its gate and publish look for", () => {
+  const name = "    name: smoke (macos-latest)\n";
+  assert.equal(workflow.split(name).length, 2, name);
+  assert.throws(() => checkSmoke(workflow.replace(name, "    name: smoke (macOS)\n")), /smoke-macos must be named/);
+  assert.throws(() => checkSmoke(workflow.replace(name, "")), /smoke-macos must be named/);
+  const pick = 'select(.name == "smoke (macos-latest)")';
+  assert.equal(workflow.split(pick).length, 2, pick);
+  assert.throws(
+    () => checkSmoke(workflow.replace(pick, 'select(.name == "smoke (macOS)")')),
+    /publish's macOS check must look for the job/,
+  );
+});

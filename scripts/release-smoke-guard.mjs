@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { parse } from "yaml";
+import { SMOKE_MACOS_JOB } from "./ci-green.mjs";
 
 /**
  * Each step of the smoke, and each step that starts the local registry, may only carry the
@@ -50,6 +51,66 @@ const START = "The CLI and the MCP server start";
 const VERIFY = "The tarballs are the ones the build job packed";
 const VERIFY_ENV = { FILES: "${{ needs.build.outputs.files }}" };
 
+/**
+ * The steps that decide whether publish goes ahead: the wait for ci passed, the macOS smoke gate and
+ * publish's two checks. Each runs once in its job, on every run, as a run step with the env it has
+ * today, so its failure fails the job: an `if:` could skip it, a `continue-on-error:` could let it
+ * fail, and a shell, a `uses:` or another env could make it pass without checking.
+ */
+const TOKEN = "${{ github.token }}";
+const SHA = "${{ needs.build.outputs.sha }}";
+const RUN = "${{ needs.build.outputs.ci-run }}";
+const DECIDING = [
+  {
+    job: "ci-gate",
+    label: '"Wait for ci passed"',
+    is: (step) => step?.name === "Wait for ci passed",
+    env: { GH_TOKEN: TOKEN, SHA, RUN },
+  },
+  {
+    job: "smoke-macos-gate",
+    label: "the ci-green smoke-macos step",
+    is: (step) => typeof step?.run === "string" && /\bci-green\.mjs\s+smoke-macos\b/.test(step.run),
+    env: { GH_TOKEN: TOKEN },
+  },
+  {
+    job: "publish",
+    label: '"ci still passed"',
+    is: (step) => step?.name === "ci still passed",
+    env: { GH_TOKEN: TOKEN, SHA, RUN, EXPECTED_ATTEMPT: "${{ needs.ci-gate.outputs.attempt }}" },
+  },
+  {
+    job: "publish",
+    label: '"The macOS smoke did not fail since its gate"',
+    is: (step) => step?.name === "The macOS smoke did not fail since its gate",
+    env: { GH_TOKEN: TOKEN },
+  },
+];
+
+function checkDeciding(workflow) {
+  for (const { job, label, is, env } of DECIDING) {
+    const steps = (workflow.jobs[job].steps ?? []).filter(is);
+    if (steps.length !== 1) throw new Error(`${job} must have exactly one step ${label}, got ${steps.length}`);
+    const [step] = steps;
+    const name = `${job} step ${label}`;
+    if (step.if !== undefined) throw new Error(`${name} may not carry if:, got if: ${step.if}`);
+    if (step["continue-on-error"] !== undefined && step["continue-on-error"] !== false)
+      throw new Error(`${name} may not continue on error, got: ${step["continue-on-error"]}`);
+    if (typeof step.run !== "string" || step.uses !== undefined) throw new Error(`${name} must be a run step`);
+    if (step.shell !== undefined) throw new Error(`${name} may not set shell, got: ${step.shell}`);
+    if (!isDeepStrictEqual(step.env, env))
+      throw new Error(`${name} must have env: ${JSON.stringify(env)}, got ${JSON.stringify(step.env)}`);
+  }
+  // ci-green.mjs and publish's macOS check find the macOS smoke by its job name. A rename alone fails
+  // closed, but a rename plus another job given that name would let publish read the other job.
+  const macos = workflow.jobs["smoke-macos"];
+  if (macos.name !== SMOKE_MACOS_JOB)
+    throw new Error(`smoke-macos must be named "${SMOKE_MACOS_JOB}", got ${JSON.stringify(macos.name)}`);
+  const check = workflow.jobs.publish.steps.find(DECIDING[3].is);
+  if (!check.run.includes(`select(.name == "${SMOKE_MACOS_JOB}")`))
+    throw new Error(`publish's macOS check must look for the job "${SMOKE_MACOS_JOB}"`);
+}
+
 export function checkSmoke(source) {
   const workflow = parse(source, { merge: true, uniqueKeys: true });
   if (!workflow || typeof workflow.jobs !== "object" || !workflow.jobs || Array.isArray(workflow.jobs))
@@ -77,6 +138,7 @@ export function checkSmoke(source) {
           `${id} must have ${key}: ${JSON.stringify(expected[key]) ?? "none"}, got ${JSON.stringify(job[key])}`,
         );
   }
+  checkDeciding(workflow);
   for (const id of ["smoke", "smoke-macos"]) {
     const names = (workflow.jobs[id].steps ?? []).map((step) => step?.name);
     for (const required of [VERIFY, INSTALL, START, ...STEP_IF.keys(), CRITICAL])
