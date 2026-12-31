@@ -24,4 +24,4 @@ body:
     attributes:
       label: Scope
       options:
-        - label: This adds an agent, changes the config format, the security model, or breaks a command (it needs an `rfc` issue).
+        - label: This is a large change as CONTRIBUTING.md lists them, so it needs an `rfc` issue. Say in the proposal which kind it is.

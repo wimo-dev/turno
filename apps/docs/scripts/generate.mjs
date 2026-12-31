@@ -41,8 +41,17 @@ process.on("exit", () => rmSync(home, { recursive: true, force: true }));
 // ---------------------------------------------------------------------------------------------
 // MDX helpers
 // ---------------------------------------------------------------------------------------------
-/** Text that goes into prose or a table cell: no JSX, no expressions, no column breaks. */
-const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\{/g, "&#123;").replace(/\}/g, "&#125;").replace(/\|/g, "\\|");
+const escProse = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\{/g, "&#123;").replace(/\}/g, "&#125;").replace(/\|/g, "\\|");
+/**
+ * Text that goes into prose or a table cell: no JSX, no expressions, no column breaks. MDX reads `<`
+ * and `{` in prose as JSX, so prose gets entities; inline code is literal there (an entity would
+ * show as typed), so a code span keeps its text and only escapes a table's `|`.
+ */
+const esc = (s) =>
+  s
+    .split(/(`[^`]*`)/)
+    .map((part, i) => (i % 2 ? part.replace(/\|/g, "\\|") : escProse(part)))
+    .join("");
 /** Inline code inside a table cell or prose. */
 const code = (s) => `\`${s.replace(/\|/g, "\\|")}\``;
 const fence = (text, lang = "text", meta = "") => {
@@ -243,6 +252,20 @@ const walk = (dir) => {
   }
 };
 for (const dir of OWNED) walk(join(CONTENT, dir));
+// Inline code is literal in MDX: an entity there shows as typed (`&lt;id&gt;` instead of `<id>`).
+const entityInCode = [];
+for (const [rel, content] of files) {
+  if (!rel.endsWith(".mdx")) continue;
+  let fenced = false;
+  for (const line of content.split("\n")) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    if (!fenced && /`[^`]*&(?:lt|gt|amp|#\d+);[^`]*`/.test(line)) entityInCode.push(`apps/docs/content/docs/${rel}: ${line.trim()}`);
+  }
+}
+if (entityInCode.length) {
+  console.error(`An HTML entity in inline code shows as typed; the generator must leave code spans as they are:\n  ${entityInCode.join("\n  ")}`);
+  process.exit(1);
+}
 const changed = [];
 for (const [rel, content] of files) {
   const full = join(CONTENT, rel);
