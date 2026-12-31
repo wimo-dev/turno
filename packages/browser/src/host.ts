@@ -1672,6 +1672,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           this.current = undefined;
           this.live = undefined;
           this.launched = undefined;
+          this.started = false;
         }
       };
       const sessionConfig = configForSession(config, cliOptions, tuning);
