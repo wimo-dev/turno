@@ -165,7 +165,11 @@ describe("a solver that reads the image grid's tiles", () => {
         return { token: "", scores: [0.9, 0.1] } as never;
       },
     };
-    const scores = await classifyTilesForTest(solver as never, [new Uint8Array([1]), new Uint8Array([2])], "crosswalks");
+    const scores = await classifyTilesForTest(
+      solver as never,
+      [new Uint8Array([1]), new Uint8Array([2])],
+      "crosswalks",
+    );
     expect(scores).toEqual([0.9, 0.1]);
     expect(seen[0]?.length).toBe(2);
   });
