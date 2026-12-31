@@ -869,6 +869,13 @@ export function createEngine(
     launch: async (request) => {
       const engine = choose(request.identity);
       const identity = request.identity;
+      // Only the chrome and camoufox engines carry an exit. A server that already went out through
+      // one cannot open its later browser on another engine, which would go out directly.
+      const pinned = request.exitPlan?.pinned;
+      if (pinned !== undefined && engine.id !== "chrome" && engine.id !== "camoufox")
+        throw new Error(
+          `exit "${pinned}", which this server of "${identity?.id ?? "no identity"}" went out through, cannot be carried by engine "${engine.id}": stop the server and start it again`,
+        );
       if (identity)
         reportProfilePermissions(
           identity.id,

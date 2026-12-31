@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { chmodSync } from "node:fs";
+import { chmodSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { type Engine, createEngine } from "../src/engine.js";
 import { playwrightMinor } from "../src/engine-camoufox.js";
@@ -182,7 +182,7 @@ describe("a server's later browser takes the server's own exit", () => {
       ["server", "office", undefined],
     ]);
     expect(engine.launches[1]?.error).toMatch(
-      /exit "office", which this server of "work" went out through, is gone: identity.json has no egress rotation now/,
+      /exit "office", which this server of "work" went out through, is gone: identity\.json has no egress rotation now/,
     );
   });
 
@@ -333,6 +333,35 @@ describe.skipIf(process.platform === "win32")("the real engines keep the server'
     },
   );
 
+  it("refuses to open the server's later browser on an engine that carries no exit", async () => {
+    const who = lockedIdentity("chrome");
+    const marker = join(sb.home, "lightpanda-served");
+    const lightpanda = sb.write(
+      "lightpanda/lightpanda",
+      `#!/bin/sh\nif [ "$1" = version ]; then echo 'lightpanda 0.0'; exit 0; fi\ntouch '${marker}'\nexit 1\n`,
+    );
+    chmodSync(lightpanda, 0o755);
+    const env = { ...who.env, TURNO_LIGHTPANDA_PATH: lightpanda };
+    const engine = await observed("chrome");
+    const server = await background(engine, { id: who.id, env });
+    try {
+      await server.navigate();
+      // Read mode goes out directly: it can carry no exit, so the server must not open it.
+      writeIdentitySettings("work", { egress: null, engine: "lightpanda" }, env);
+      await server.navigate();
+    } finally {
+      await server.dispose();
+    }
+    expect(engine.launches.map((l) => [l.kind, l.pinned, l.row])).toEqual([
+      ["start", undefined, "office"],
+      ["server", "office", undefined],
+    ]);
+    expect(engine.launches[1]?.error).toMatch(
+      /exit "office", which this server of "work" went out through, cannot be carried by engine "lightpanda": stop the server and start it again/,
+    );
+    expect(existsSync(marker)).toBe(false);
+  });
+
   it.each(["chrome", "camoufox"] as const)(
     "%s: a server whose identity lost egress fails loud, naming its exit, instead of going out another way",
     async (name) => {
@@ -360,7 +389,7 @@ describe.skipIf(process.platform === "win32")("the real engines keep the server'
         ["server", "office"],
       ]);
       expect(engine.launches[1]?.error).toMatch(
-        /exit "office", which this server of "work" went out through, is gone: identity.json has no egress rotation now/,
+        /exit "office", which this server of "work" went out through, is gone: identity\.json has no egress rotation now/,
       );
     },
   );

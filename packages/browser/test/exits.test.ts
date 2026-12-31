@@ -122,6 +122,12 @@ describe("egress rotation", () => {
       /cannot be used now \(over its byte budget\)/,
     ],
     ["removed from the catalog", { peer }, roundRobin, /cannot be used now \(not declared/],
+    [
+      "no longer for the role",
+      { office: { ...office, roles: ["login"] }, peer },
+      { ...roundRobin, roles: ["run"] },
+      /cannot be used now \(not for role run\)/,
+    ],
     ["dropped from the rows", { office, peer }, { ...roundRobin, rows: ["peer"] }, /no longer in its egress rows/],
     ["outside egress.kind", { office, peer }, { ...roundRobin, kind: ["hosting"] }, /kind isp is not in egress.kind/],
   ] as const)(
