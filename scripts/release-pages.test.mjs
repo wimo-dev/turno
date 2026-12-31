@@ -82,16 +82,20 @@ test("a page's with leaves out the platform packages, from their real package.js
   ]);
 });
 
-test("the script drafts a release of turno-browser with its platform packages, with no with", () => {
-  // A repository with the packages as they are, one commit, then a version change as changeset
-  // version makes it: the script runs as pnpm version-packages runs it.
+/**
+ * Runs scripts/release-pages.mjs as pnpm version-packages does, in a repository of the packages as
+ * they are: one commit, then a version change to 0.2.0 of the packages `moves` names. Returns the
+ * page drafted at each path asked for. The repository's git ignores the machine's own config,
+ * hooks and signing, and no GIT_DIR or work tree of an outer repository reaches it.
+ */
+function draftPages(moves, pages) {
   const dir = mkdtempSync(join(tmpdir(), "release-pages-"));
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+  for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[name];
   try {
+    const config = ["user.name=t", "user.email=t@example.test", "commit.gpgsign=false", "core.hooksPath=/dev/null"];
     const git = (...args) =>
-      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", ...args], {
-        cwd: dir,
-        stdio: "pipe",
-      });
+      execFileSync("git", [...config.flatMap((c) => ["-c", c]), ...args], { cwd: dir, env, stdio: "pipe" });
     for (const file of ["release-pages.mjs", "release-plan.mjs", "native-dist.mjs"])
       cpSync(new URL(file, import.meta.url), join(dir, "scripts", file));
     const write = (pkg, version, changelog) => {
@@ -107,16 +111,33 @@ test("the script drafts a release of turno-browser with its platform packages, w
     git("init", "-q");
     git("add", "-A");
     git("commit", "-q", "-m", "packages");
-    const section = `# turno-browser\n\n## 0.2.0\n\n### Minor Changes\n\n- aaaaaaa: A change.\n`;
     for (const pkg of packages)
-      if (pkg.json.name === "turno-browser" || isPlatformPackage(pkg.json)) write(pkg, "0.2.0", section);
-    execFileSync("node", ["scripts/release-pages.mjs"], { cwd: dir, stdio: "pipe" });
-    const page = readFileSync(join(dir, "apps/docs/content/releases/browser/0-2-0.mdx"), "utf8");
-    assert.match(page, /^---\ntitle: turno-browser 0\.2\.0\n/);
-    assert.doesNotMatch(page, /\nwith:/);
+      if (moves(pkg.json))
+        write(pkg, "0.2.0", `# ${pkg.json.name}\n\n## 0.2.0\n\n### Minor Changes\n\n- aaaaaaa: A change.\n`);
+    execFileSync("node", ["scripts/release-pages.mjs"], { cwd: dir, env, stdio: "pipe" });
+    return pages.map((page) => readFileSync(join(dir, page), "utf8"));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+test("the script drafts a release of turno-browser with its platform packages, with no with", () => {
+  const [page] = draftPages(
+    (pkg) => pkg.name === "turno-browser" || isPlatformPackage(pkg),
+    ["apps/docs/content/releases/browser/0-2-0.mdx"],
+  );
+  assert.match(page, /^---\ntitle: turno-browser 0\.2\.0\n/);
+  assert.doesNotMatch(page, /\nwith:/);
+});
+
+test("the script drafts both pages of a release of turno-browser and turno-cli, each with the other", () => {
+  const [browser, cli] = draftPages(
+    (pkg) => pkg.name === "turno-browser" || pkg.name === "turno-cli" || isPlatformPackage(pkg),
+    ["apps/docs/content/releases/browser/0-2-0.mdx", "apps/cli-site/content/releases/cli/0-2-0.mdx"],
+  );
+  assert.match(browser, /\nwith: \["turno-cli@0\.2\.0"\]\n/);
+  assert.match(cli, /^---\ntitle: turno 0\.2\.0\n/);
+  assert.match(cli, /\nwith: \["turno-browser@0\.2\.0"\]\n/);
 });
 
 test("every public package that is not a platform package is one the sites' release pages know", () => {
