@@ -844,6 +844,19 @@ export function withIdentityBrowser(
   return { ...config, browser: { ...config.browser, launchOptions } };
 }
 
+/**
+ * Throws when a launch that must keep a server's exit (`ExitPlan.pinned`) would run on an engine
+ * that carries no exit. Only the chrome and camoufox engines go out through an exit: a server whose
+ * identity moved to another engine would open a browser that goes out directly.
+ */
+export function refusePinnedOn(engine: EngineId, plan: ExitPlan | undefined, identity: IdentityRef | undefined): void {
+  const pinned = plan?.pinned;
+  if (pinned === undefined || engine === "chrome" || engine === "camoufox") return;
+  throw new Error(
+    `exit "${pinned}", which this server of "${identity?.id ?? "no identity"}" went out through, cannot be carried by engine "${engine}": stop the server and start it again`,
+  );
+}
+
 export function createEngine(
   config: McpConfig,
   flags: EngineFlags = {},
@@ -869,13 +882,7 @@ export function createEngine(
     launch: async (request) => {
       const engine = choose(request.identity);
       const identity = request.identity;
-      // Only the chrome and camoufox engines carry an exit. A server that already went out through
-      // one cannot open its later browser on another engine, which would go out directly.
-      const pinned = request.exitPlan?.pinned;
-      if (pinned !== undefined && engine.id !== "chrome" && engine.id !== "camoufox")
-        throw new Error(
-          `exit "${pinned}", which this server of "${identity?.id ?? "no identity"}" went out through, cannot be carried by engine "${engine.id}": stop the server and start it again`,
-        );
+      refusePinnedOn(engine.id, request.exitPlan, identity);
       if (identity)
         reportProfilePermissions(
           identity.id,

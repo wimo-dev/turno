@@ -3,7 +3,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { chmodSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { type Engine, createEngine } from "../src/engine.js";
+import { type Engine, type EngineId, createEngine, refusePinnedOn } from "../src/engine.js";
 import { playwrightMinor } from "../src/engine-camoufox.js";
 import { type EgressSettings, type ExitRecord, type LaunchKind, resolveEgressProxy, writeExit } from "../src/exits.js";
 import { createHost, type SharedHost, shareHost } from "../src/host.js";
@@ -362,6 +362,25 @@ describe.skipIf(process.platform === "win32")("the real engines keep the server'
     expect(existsSync(marker)).toBe(false);
   });
 
+  it("refuses to attach the server's later browser to a Chrome of the person's own", async () => {
+    const who = lockedIdentity("chrome");
+    const engine = await observed("chrome");
+    const server = await background(engine, who);
+    try {
+      await server.navigate();
+      // A target with no DevToolsActivePort: nothing would connect even if the launch went on.
+      writeIdentitySettings("work", { egress: null, attach: join(sb.home, "no-chrome-here") }, who.env);
+      await server.navigate();
+    } finally {
+      await server.dispose();
+    }
+    expect(engine.launches.map((l) => [l.kind, l.pinned])).toEqual([
+      ["start", undefined],
+      ["server", "office"],
+    ]);
+    expect(engine.launches[1]?.error).toMatch(/cannot be carried by engine "attach"/);
+  });
+
   it.each(["chrome", "camoufox"] as const)(
     "%s: a server whose identity lost egress fails loud, naming its exit, instead of going out another way",
     async (name) => {
@@ -393,4 +412,26 @@ describe.skipIf(process.platform === "win32")("the real engines keep the server'
       );
     },
   );
+});
+
+describe("which engines carry a server's exit", () => {
+  const work = { id: "work", env: {} };
+  it.each([
+    ["chrome", true],
+    ["camoufox", true],
+    ["upstream", false],
+    ["lightpanda", false],
+    ["attach", false],
+    ["webkit", false],
+  ] as [EngineId, boolean][])("%s carries it: %s", (engine, carries) => {
+    const pinned = () => refusePinnedOn(engine, { pinned: "office" }, work);
+    if (carries) expect(pinned).not.toThrow();
+    else
+      expect(pinned).toThrow(
+        `exit "office", which this server of "work" went out through, cannot be carried by engine "${engine}": stop the server and start it again`,
+      );
+    // Without a pin there is nothing to keep: every engine may launch.
+    expect(() => refusePinnedOn(engine, {}, work)).not.toThrow();
+    expect(() => refusePinnedOn(engine, undefined, work)).not.toThrow();
+  });
 });
