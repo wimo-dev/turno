@@ -631,7 +631,10 @@ jobs:
       # (release.yml, "Build the captcha addon"), the same ones line for line: the build, one load
       # of the addon with its planners, and the glibc floor held to the one ceiling. A command the
       # release runs is tried here first, on every pull request and push;
-      # scripts/native-release-steps.test.mjs fails when the two blocks differ.
+      # scripts/native-release-steps.test.mjs fails when the two blocks differ. They are inline, not
+      # in a shared script: the release's native job checks out the version commit first, so a
+      # script added after that commit would not exist in the tree it runs, and the release would
+      # fail.
       - name: Build the captcha addon
         shell: bash
         run: |

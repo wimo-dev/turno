@@ -201,6 +201,9 @@ jobs:
       # is that architecture) and loaded once, so a package never ships an addon that does not link.
       # Node runs the build script itself: no package manager has to exist for it. ci.yml's native
       # job runs these commands line for line (scripts/native-release-steps.test.mjs).
+      # They are inline, not in a shared script: this job checks out the version commit first, so
+      # a script added after that commit would not exist in the tree it runs, and the release would
+      # fail.
       - name: Build the captcha addon
         if: steps.scope.outputs.build == 'true'
         shell: bash

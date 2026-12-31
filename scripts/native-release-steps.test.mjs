@@ -33,7 +33,13 @@ test("CI's native job runs the release's addon build, load and floor, line for l
   const release = step(RELEASE, "native", "Build the captcha addon");
   const ci = step(CI, "native", "Build the captcha addon");
   assert.deepEqual(commands(ci.run), commands(release.run));
-  assert.equal(ci.shell, release.shell);
+  // Where and how the lines run, and when: a working-directory on one copy alone would move the
+  // relative paths in that copy only. The release's scope gate reads an output CI does not have,
+  // so it is the one condition the copies may differ by, and it is pinned here.
+  const SCOPE = "steps.scope.outputs.build == 'true'";
+  assert.equal(release.if, SCOPE);
+  const how = (s) => ({ "working-directory": s["working-directory"], shell: s.shell, if: s.if });
+  assert.deepEqual(how(ci), { ...how(release), if: undefined });
   for (const line of ["node scripts/native-build.mjs", `node scripts/glibc-floor.mjs ${ADDON}`])
     assert.ok(commands(release.run).includes(line), line);
 });
