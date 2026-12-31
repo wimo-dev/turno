@@ -487,6 +487,11 @@ export function loginTool(): TurnoTool {
           code,
         };
         const filled: string[] = [];
+        /** The values this call typed so far (not empty), to tell an input it filled already. */
+        const put: string[] = [];
+        const empty = async () => {
+          for (const field of secretFields) await field.fill("", { timeout: 5_000 }).catch(() => {});
+        };
         let last: Locator | undefined;
         let lastField: Locator | undefined;
         // With humanize on, the fields are clicked into and typed key by key (`human-input.ts`).
@@ -507,11 +512,22 @@ export function loginTool(): TurnoTool {
           }
           filled.push(extra.name);
           if (!extra.select) {
+            if (value) put.push(value);
             last = typed;
             lastField = extra.locator;
           }
         }
+        const holds = (el: Element, values: string[]) => values.includes((el as HTMLInputElement).value);
         for (const [field, found] of fields) {
+          // Each field is found again by its selector here. When the page removed the field, the
+          // selector may find an input this call filled already (a PIN in a password input): it
+          // is not overwritten. The check runs in the page; no value comes back.
+          if (put.length && (await found.evaluate(holds, put, { timeout: 2_000 }).catch(() => false))) {
+            await empty();
+            throw new VaultError(
+              `the page removed the ${field} field: the input found in its place holds a value this call filled already. The filled fields were emptied; nothing was submitted. Take a snapshot and call browser_login again.`,
+            );
+          }
           const locator = humanized ? humanized.wrapLocator(found, page) : found;
           try {
             await locator.fill(values[field]!, { timeout: 5_000 });
@@ -519,12 +535,13 @@ export function loginTool(): TurnoTool {
             throw new VaultError(`could not fill the ${field} field: ${vault.redactor.text(firstLine(error))}`);
           }
           filled.push(field);
+          if (values[field]) put.push(values[field]!);
           last = locator;
           lastField = found;
         }
 
         if (scriptRan()) {
-          for (const field of secretFields) await field.fill("", { timeout: 5_000 }).catch(() => {});
+          await empty();
           throw new VaultError(`${scriptDuringFill} The filled fields were emptied; nothing was submitted.`);
         }
         // A code sent before this fill is an old one, the code just typed included.

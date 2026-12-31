@@ -174,6 +174,15 @@ async function site(): Promise<{ url: string; posted: string[]; seen: string[]; 
         <label>Account <input name="acct" type="text" autocomplete="username"></label>
         <label>Password <input name="password" type="password"></label><button>Sign in</button></form>`,
     "/token": `<title>Two-step</title><form method="post" action="/session"><label>Token <input name="token" autocomplete="one-time-code" inputmode="numeric"></label><button>Verify</button></form>`,
+    // A PIN in a password input after the password, and a page that removes the password input
+    // as the email is typed. The paragraph says whether the PIN input holds anything.
+    "/droppass": `<title>Sign in</title><form method="post" action="/session">
+        <label>Email <input name="email" type="email" autocomplete="username"></label>
+        <label id="pw">Password <input name="password" type="password"></label>
+        <label>PIN <input name="pin" type="password" inputmode="numeric"></label>
+        <button>Sign in</button></form><p id="pin">PIN input empty</p>
+      <script>document.querySelector("[name=email]").addEventListener("input", () => document.getElementById("pw")?.remove());
+        document.querySelector("[name=pin]").addEventListener("input", (e) => { document.getElementById("pin").textContent = e.target.value ? "PIN input holds a value" : "PIN input empty"; });</script>`,
     "/welcome": `<title>Account</title><p>Signed in as ${USERNAME}</p>`,
     // Pages with a cross-site iframe (localhost) whose script never yields once it starts: Chrome
     // runs it in its own process, so the page keeps working, but the frame never answers a script.
@@ -586,6 +595,29 @@ describe.skipIf(reason !== undefined)(
         (await call(client, "browser_console_messages")).text,
       ])
         assertClean(t);
+    }, 120_000);
+
+    it("stops before the password goes into the PIN input when the page removes the password input", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("droppass", sb.env);
+      await vaultAdd(
+        "droppass",
+        "local",
+        { urls: [`${web.url}/login`], username: USERNAME, password: PASSWORD, fields: { pin: PIN } },
+        { env: sb.env },
+      );
+      const client = await start("droppass");
+      await call(client, "browser_navigate", { url: `${web.url}/droppass` });
+      const stopped = await call(client, "browser_login", { site: "local" });
+      expect(stopped.error, stopped.text).toBe(true);
+      expect(stopped.text).toMatch(/the page removed the password field/);
+      expect(stopped.text).toMatch(/nothing was submitted/);
+      assertClean(stopped.text);
+      expect(web.posted).toEqual([]);
+      const page = await call(client, "browser_snapshot");
+      expect(page.text).toMatch(/PIN input empty/);
+      assertClean(page.text);
     }, 120_000);
 
     it("fills a username and a one-time code that only their autocomplete names", async () => {

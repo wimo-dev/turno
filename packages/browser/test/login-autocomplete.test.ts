@@ -12,13 +12,15 @@ import { type Sandbox, sandbox } from "./helpers/sandbox.js";
  * one-time code input that only its autocomplete names is still found then, by the autocomplete
  * marking kept (`SAVED_AUTOCOMPLETE`). A stand-in page, without a browser, whose inputs match the
  * real selectors by their attributes and are marked by the guard's own page function; the same
- * pages in a real Chrome are in login-tool.test.ts.
+ * pages in a real Chrome are in login-tool.test.ts. The same stand-in checks that a page that
+ * removes the password input does not get the password in a PIN input the call filled.
  */
 
 const ORIGIN = "https://shop.example";
 const LOGIN = `${ORIGIN}/login`;
 const USERNAME = "ada@example.com";
 const PASSWORD = "Vault-pass-1";
+const PIN = "4826";
 const TOTP = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
 
 /** A stand-in input: its attributes, and the value filled into it. */
@@ -26,6 +28,8 @@ class Input {
   readonly tagName = "INPUT";
   readonly ownerDocument = { location: { origin: ORIGIN } };
   readonly form = null;
+  /** Its snapshot ref, for a field the model names. */
+  ref?: string;
   value = "";
   /** Runs once a value is filled in, as a page reacting to typing would. */
   onFill?: () => void;
@@ -95,6 +99,14 @@ function matches(input: Input, selector: string): boolean {
  */
 function pageOf(inputs: Input[], beforeFill?: (call: number) => void) {
   let fills = 0;
+  // An element handle stands for its input in an evaluate argument.
+  const handles = new WeakMap<object, Input | null>();
+  const unwrap = (arg: unknown) => (arg && typeof arg === "object" && handles.has(arg) ? handles.get(arg) : arg);
+  const handle = (input: Input | null) => {
+    const h = { ownerFrame: async () => frame, dispose: async () => {} };
+    handles.set(h, input);
+    return h;
+  };
   const frame = {
     url: () => LOGIN,
     locator: (selector: string) => locator(() => inputs.filter((i) => matches(i, selector))),
@@ -115,14 +127,28 @@ function pageOf(inputs: Input[], beforeFill?: (call: number) => void) {
         input.value = value;
         input.onFill?.();
       },
-      evaluate: async (fn: (el: Input, arg: unknown) => unknown, arg?: unknown) => fn(one(), arg),
+      press: async () => {
+        one();
+        submitted = true;
+      },
+      elementHandle: async () => (find()[0] ? handle(find()[0]!) : null),
+      // The form of a field: none, as in a page whose sign-in has no form.
+      evaluateHandle: async () => handle(null),
+      evaluate: async (fn: (el: Input, arg: unknown) => unknown, arg?: unknown) => fn(one(), unwrap(arg)),
     };
   }
-  return { url: () => LOGIN, frames: () => [frame] };
+  return {
+    url: () => LOGIN,
+    frames: () => [frame],
+    waitForLoadState: async () => {},
+    getByRef: (ref: string) => locator(() => inputs.filter((i) => i.ref === ref)),
+  };
 }
 
 let sb: Sandbox;
 let inputs: Input[] = [];
+/** Enter was pressed in a filled field: the form was submitted. */
+let submitted = false;
 beforeEach(() => {
   sb = sandbox();
   addIdentity("acct", sb.env);
@@ -137,16 +163,26 @@ afterEach(() => {
 });
 
 /** browser_login of site `shop` on a page of `inputs`; its result or error text, and whether it failed. */
-async function login(page: Input[], o: { totp?: boolean; beforeFill?: (call: number) => void } = {}) {
+async function login(
+  page: Input[],
+  o: { totp?: boolean; pin?: Input; submit?: boolean; beforeFill?: (call: number) => void } = {},
+) {
   inputs = page;
+  submitted = false;
   const store = memorySecretStore();
   await vaultAdd(
     "acct",
     "shop",
-    { urls: [LOGIN], username: USERNAME, password: PASSWORD, ...(o.totp ? { totp: TOTP } : {}) },
+    {
+      urls: [LOGIN],
+      username: USERNAME,
+      password: PASSWORD,
+      ...(o.totp ? { totp: TOTP } : {}),
+      ...(o.pin ? { fields: { pin: PIN } } : {}),
+    },
     { env: sb.env, store },
   );
-  vaultSetSubmit("acct", "confirm", { env: sb.env });
+  vaultSetSubmit("acct", o.submit ? "auto" : "confirm", { env: sb.env });
   const guard = new VaultGuard();
   const ctx = {
     config: {},
@@ -160,7 +196,8 @@ async function login(page: Input[], o: { totp?: boolean; beforeFill?: (call: num
     },
   };
   try {
-    const result = await loginTool().handle(ctx as never, { site: "shop" });
+    const params = { site: "shop", ...(o.pin?.ref ? { fields: { pin: o.pin.ref } } : {}) };
+    const result = await loginTool().handle(ctx as never, params);
     const text = result.content.map((c) => (c as { text?: string }).text ?? "").join("\n");
     return { text, error: result.isError === true };
   } catch (error) {
@@ -223,5 +260,48 @@ describe("browser_login on fields that only their autocomplete names", () => {
     expect(error, text).toBe(false);
     expect(user.value).toBe(USERNAME);
     expect(pass.value).toBe(PASSWORD);
+  });
+});
+
+describe("browser_login when the page removes the password input", () => {
+  /** A sign-in with a PIN in a password input of its own, after the password input. */
+  const pinPage = () => {
+    const user = account();
+    const pass = password();
+    const pin = new Input({ name: "pin", type: "password" });
+    pin.ref = "e9";
+    return { user, pass, pin, page: [user, pass, pin] };
+  };
+
+  it("stops before the password goes into the PIN input the call filled, and submits nothing", async () => {
+    const { user, pass, pin, page } = pinPage();
+    // The PIN is filled first; the page drops its password input as the username is typed.
+    user.onFill = () => {
+      if (page.includes(pass)) page.splice(page.indexOf(pass), 1);
+    };
+    const { text, error } = await login(page, { pin, submit: true });
+    expect(error, text).toBe(true);
+    expect(text).toContain("the page removed the password field");
+    expect(text).toContain("nothing was submitted");
+    expect(submitted).toBe(false);
+    // The PIN input never takes the password, and what the call filled is emptied.
+    expect(pin.value).toBe("");
+    expect(user.value).toBe("");
+    expect(text).not.toContain(PIN);
+    expect(text).not.toContain(PASSWORD);
+  });
+
+  it("fills the password input a re-render put in place of the old one", async () => {
+    const { user, pass, pin, page } = pinPage();
+    const fresh = password();
+    user.onFill = () => {
+      if (page.includes(pass)) page.splice(page.indexOf(pass), 1, fresh);
+    };
+    const { text, error } = await login(page, { pin, submit: true });
+    expect(error, text).toBe(false);
+    expect(text).toContain("Filled the pin, username and password");
+    expect(fresh.value).toBe(PASSWORD);
+    expect(pin.value).toBe(PIN);
+    expect(submitted).toBe(true);
   });
 });
