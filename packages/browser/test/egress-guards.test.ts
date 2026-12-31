@@ -239,12 +239,13 @@ describe("a setting cannot lock an identity", () => {
     const box = sandbox();
     const api = await real();
     try {
-      // The 0.30.0 file, written straight to disk: a clash this build never produced.
+      // The 0.30.0 file, written straight to disk at that release's format (20): a clash this build
+      // never produced.
       mkdirSync(join(box.home, ".local/share/turno/browser/identities/legacy"), { recursive: true });
       box.write(
         ".local/share/turno/browser/identities/legacy.json",
         JSON.stringify({
-          version: 11,
+          version: 20,
           engine: "webkit",
           proxy: { server: "http://192.0.2.10:8080" },
           created: "2026-12-01T00:00:00.000Z",
@@ -275,12 +276,13 @@ describe("a setting cannot lock an identity", () => {
     const box = sandbox();
     try {
       box.write(".local/share/turno/browser/shapes/bench.json", JSON.stringify({ name: "bench" }));
-      // A Camoufox identity carrying a shape, as an older build or a hand edit could leave it.
+      // A Camoufox identity carrying a shape, as an older build or a hand edit could leave it, at
+      // format 21, the first with the shape key.
       mkdirSync(join(box.home, ".local/share/turno/browser/identities/undo"), { recursive: true });
       box.write(
         ".local/share/turno/browser/identities/undo.json",
         JSON.stringify({
-          version: 11,
+          version: 21,
           engine: "camoufox",
           shape: { profile: "bench.json" },
           created: "2026-12-01T00:00:00.000Z",
