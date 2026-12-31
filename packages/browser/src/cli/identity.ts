@@ -1581,7 +1581,7 @@ export function optInNotes(c: Ctx, id: string, patch: SettingsPatch): string[] {
     );
   if (patch.egress !== undefined && patch.egress !== null)
     notes.push(
-      `egress ${patch.egress.rotation}: this identity's exit changes on each new start (the first browser of a background server, a hand login), and a server keeps it for its later browsers, so a sign-in may move to another exit on the next start. ${own}`,
+      `egress ${patch.egress.rotation}: this identity's exit changes on each new start (the first browser of a background server, a hand login, a CDP endpoint), and a server keeps it for its later browsers, so a sign-in may move to another exit on the next start. ${own}`,
     );
   if (patch.shape !== undefined && patch.shape !== null)
     notes.push(

@@ -49,7 +49,7 @@ import { SIDE_PANEL_SWITCH } from "./side-panel.js";
 import { extensionReport, extensionsEngineClash, extensionsToLoad, loadExtensions } from "./extensions.js";
 import { geolocationEngineClash, geolocationToolRefusal, launchGeolocation } from "./geolocation.js";
 import type { ExitProxy } from "./exit-geo.js";
-import type { LaunchKind } from "./exits.js";
+import type { ExitPlan, LaunchKind } from "./exits.js";
 import { applyShape, describeShape, readShapeProfile, writeLaunchRecord } from "./shapes.js";
 
 /**
@@ -130,6 +130,12 @@ export interface LaunchRequest {
    * chose, so a scenario stays on one network; a new start (`start`, `login`, `cdp`) takes the next.
    */
   launchKind?: LaunchKind;
+  /**
+   * The server's own exit: the row it already chose, given back on a later launch, and the call
+   * that tells it which row this launch chose (`ExitPlan`). A launch that chooses no exit (no
+   * `egress` rotation, or a failure before the choice) never calls it.
+   */
+  exitPlan?: ExitPlan;
   cdp?: boolean;
 }
 
@@ -321,7 +327,7 @@ function userSetViewport(config: McpConfig, cliOptions: Record<string, unknown>,
  */
 const chromeEngine: Engine = {
   id: "chrome",
-  async launch({ config, clientInfo, cliOptions, title, identity, tuning, secret, cdp, launchKind }) {
+  async launch({ config, clientInfo, cliOptions, title, identity, tuning, secret, cdp, launchKind, exitPlan }) {
     if (cdp) requireCdp(identity?.env ?? process.env);
     const userDataDir = config.browser.userDataDir;
     if (userDataDir === undefined) throw new Error("the chrome engine needs a profile directory");
@@ -375,7 +381,7 @@ const chromeEngine: Engine = {
     // secret or an unknown Chrome version stops here, with nothing to undo. The proxy is
     // resolved once, and its failure is never the user agent's to drop.
     const proxied = base
-      ? await chromeProxy(base, config, identity!.env, secret ?? (() => {}), identity!.id, launchKind)
+      ? await chromeProxy(base, config, identity!.env, secret ?? (() => {}), identity!.id, launchKind, exitPlan)
       : undefined;
     const dropped = (error: unknown) =>
       process.stderr.write(

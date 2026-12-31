@@ -226,14 +226,14 @@ export function createCamoufoxEngine(): Engine {
   return {
     id: "camoufox",
     refuse: camoufoxRefusal,
-    async launch({ config, identity, secret, launchKind }): Promise<LaunchedBrowser> {
+    async launch({ config, identity, secret, launchKind, exitPlan }): Promise<LaunchedBrowser> {
       const env = identity?.env ?? process.env;
       const found = findCamoufox(env);
       if (!found) throw camoufoxMissing(env);
       const firefox = loadFirefox(env);
       const settings = identity ? readIdentitySettings(identity.id, identity.env) : undefined;
       // An `egress` rotation picks the exit like the chrome engine's: a new start takes the next and
-      // a server's later browser keeps it (`LaunchKind`). The single `proxy` is the fallback.
+      // a server's later browser keeps its own (`LaunchKind`, `ExitPlan`). The single `proxy` is the fallback.
       const proxy = settings?.egress
         ? (
             await resolveEgressProxy(
@@ -243,6 +243,7 @@ export function createCamoufoxEngine(): Engine {
               env,
               secret ?? (() => {}),
               launchKind ?? "server",
+              exitPlan,
             )
           )?.proxy
         : settings?.proxy

@@ -1309,8 +1309,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     this.clientInfo = clientInfo;
   }
 
-  /** Whether this server has launched a browser: from then on a launch keeps the rotation's exit. */
-  private started = false;
+  /**
+   * The exit this server's rotation chose, once one launch chose it: every later browser goes out
+   * through this row (`ExitPlan.pinned`), never the rotation's last row, which a hand login, a CDP
+   * endpoint or a sticky TTL can move meanwhile. Undefined until a launch chose an exit, so a launch
+   * that failed before the choice (an engine clash, a bad shape profile, a proxy flag with egress)
+   * leaves the start for the next one. A launch that failed after the choice spent it: a retry
+   * goes out through the same row instead of walking the rotation.
+   */
+  private exit: string | undefined;
   /** The kind of this server's first launch: `start` for a background server (`shareHost`). */
   private firstLaunch: LaunchKind = "server";
 
@@ -1525,9 +1532,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         launchWait.to = Date.now();
       });
       if (this.disposed) throw new Error("the server closed while its browser waited for a slot");
-      // Only the server's first browser can be a new start; every later one keeps the exit (`LaunchKind`).
-      const launchKind = this.started ? "server" : this.firstLaunch;
-      this.started = true;
+      // Only a launch before the server chose an exit can be a new start; every later one keeps
+      // the server's own exit (`LaunchKind`, `ExitPlan`).
+      const kept = this.exit;
+      const launchKind = kept === undefined ? this.firstLaunch : "server";
       const launchStarted = performance.now();
       const launched = await engine.launch({
         // Playwright writes a trace's raw files to tracesDir as it records: an identity's
@@ -1554,6 +1562,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         // Proxy credentials read at launch leave no tool result or saved trace unredacted.
         secret: (value, label) => this.host.redactor.add(value, label),
         launchKind,
+        exitPlan: {
+          ...(kept === undefined ? {} : { pinned: kept }),
+          chosen: (row) => {
+            this.exit ??= row;
+          },
+        },
         ...(identity ? { identity } : {}),
       });
       // A browser turno did not launch (attach mode) holds no slot; its own does until it closes.

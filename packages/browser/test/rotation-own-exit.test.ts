@@ -1,0 +1,223 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Engine } from "../src/engine.js";
+import { type EgressSettings, type ExitRecord, type LaunchKind, resolveEgressProxy, writeExit } from "../src/exits.js";
+import { createHost, type SharedHost, shareHost } from "../src/host.js";
+import { addIdentity } from "../src/identities.js";
+import { chromeProxy } from "../src/network-chrome.js";
+import { readIdentitySettings, writeIdentitySettings } from "../src/settings.js";
+import { TURNO_TOOLS } from "../src/tools.js";
+import { type McpConfig, upstream } from "../src/upstream.js";
+import { type Sandbox, sandbox } from "./helpers/sandbox.js";
+
+/**
+ * A server keeps its own exit: it spends its start only when the rotation chose a row, and every
+ * later browser goes out through that row whatever moved the rotation meanwhile. No browser runs:
+ * the engine resolves the proxy with the chrome engine's own code (`chromeProxy`), records the row,
+ * and fails the launch, as a Chrome that crashes at start would.
+ */
+
+const office: ExitRecord = { server: "http://192.0.2.10:8080", kind: "isp" };
+const peer: ExitRecord = { server: "http://192.0.2.11:8080", kind: "isp" };
+const roundRobin: EgressSettings = { rotation: "round-robin", rows: ["office", "peer"] };
+
+let sb: Sandbox;
+beforeEach(() => {
+  sb = sandbox();
+});
+afterEach(() => sb.cleanup());
+
+interface Launch {
+  kind?: LaunchKind;
+  pinned?: string;
+  row?: string;
+  error?: string;
+}
+
+function identity(egress: EgressSettings): { id: string; env: NodeJS.ProcessEnv } {
+  addIdentity("work", sb.env);
+  writeIdentitySettings("work", { egress }, sb.env);
+  writeExit("office", office, sb.env);
+  writeExit("peer", peer, sb.env);
+  return { id: "work", env: sb.env };
+}
+
+/** identity.json of the identity, which this test always wrote. */
+function settingsOf(who: { id: string; env: NodeJS.ProcessEnv }) {
+  const settings = readIdentitySettings(who.id, who.env);
+  if (!settings) throw new Error(`identity "${who.id}" has no identity.json`);
+  return settings;
+}
+
+/**
+ * Resolves each launch's proxy as the chrome engine does, then fails it. `proxyFlag(n)`: launch n
+ * carries a proxy of the server's own, which the chrome engine refuses beside egress before it
+ * chooses an exit.
+ */
+function exitEngine(proxyFlag: (n: number) => boolean = () => false): Engine & { launches: Launch[] } {
+  const launches: Launch[] = [];
+  return {
+    id: "chrome",
+    launches,
+    async launch(request) {
+      const launch: Launch = { kind: request.launchKind, pinned: request.exitPlan?.pinned };
+      launches.push(launch);
+      const who = request.identity;
+      if (!who) throw new Error("this test launches an identity");
+      const lo = request.config.browser.launchOptions;
+      const args = proxyFlag(launches.length) ? ["--proxy-server=http://192.0.2.99:8080"] : [];
+      const config = { ...request.config, browser: { ...request.config.browser, launchOptions: { ...lo, args } } };
+      try {
+        const network = await chromeProxy(
+          settingsOf(who),
+          config,
+          who.env,
+          () => {},
+          who.id,
+          request.launchKind,
+          request.exitPlan,
+        );
+        launch.row = network.exit;
+      } catch (error) {
+        launch.error = (error as Error).message;
+        throw error;
+      }
+      throw new Error("no browser in this test: it failed after its exit was chosen");
+    },
+  };
+}
+
+async function config(): Promise<McpConfig> {
+  return await upstream().tools.resolveCLIConfigForMCP({ browser: "chrome", userDataDir: `${sb.home}/profile` }, {});
+}
+
+/** A background server of the identity, and one client of it that navigates once per call. */
+async function background(engine: Engine, who: { id: string; env: NodeJS.ProcessEnv }) {
+  const shared: SharedHost = shareHost(
+    createHost({ config: await config(), cliOptions: {}, turnoTools: TURNO_TOOLS, engine, identity: who }),
+  );
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await shared.connect(serverSide);
+  const client = new Client({ name: "an-agent", version: "0.0.0" });
+  await client.connect(clientSide);
+  const navigate = async (): Promise<string> => {
+    const result = await client.callTool({ name: "browser_navigate", arguments: { url: "about:blank" } });
+    expect(result.isError).toBe(true);
+    return JSON.stringify(result.content);
+  };
+  const dispose = async () => {
+    await client.close().catch(() => {});
+    await shared.dispose();
+  };
+  return { navigate, dispose };
+}
+
+/** A hand login of the identity, a new start of its rotation: the row it went out through. */
+async function handLogin(who: { id: string; env: NodeJS.ProcessEnv }): Promise<string | undefined> {
+  const settings = settingsOf(who);
+  return (await resolveEgressProxy(who.id, settings.proxy, settings.egress, who.env, () => {}, "login"))?.row;
+}
+
+describe("a server spends its start only on a real choice", () => {
+  it("a first launch refused before an exit was chosen leaves the start for the next launch", async () => {
+    const who = identity(roundRobin);
+    const engine = exitEngine((n) => n === 1);
+    const server = await background(engine, who);
+    try {
+      await server.navigate();
+      await server.navigate();
+      await server.navigate();
+    } finally {
+      await server.dispose();
+    }
+    expect(engine.launches[0]?.error).toMatch(/egress and a proxy of the server's own/);
+    expect(engine.launches.map((l) => [l.kind, l.pinned, l.row])).toEqual([
+      ["start", undefined, undefined],
+      ["start", undefined, "office"],
+      ["server", "office", "office"],
+    ]);
+    // The second launch was the start that moved the rotation: the next new start takes peer.
+    expect(await handLogin(who)).toBe("peer");
+  });
+
+  it("a launch that fails after its exit was chosen spent the start: the retry keeps that exit", async () => {
+    const who = identity(roundRobin);
+    const engine = exitEngine();
+    const server = await background(engine, who);
+    try {
+      await server.navigate();
+      await server.navigate();
+    } finally {
+      await server.dispose();
+    }
+    expect(engine.launches.map((l) => [l.kind, l.pinned, l.row])).toEqual([
+      ["start", undefined, "office"],
+      ["server", "office", "office"],
+    ]);
+    // The retry did not move the rotation: one start, so the next new start takes peer.
+    expect(await handLogin(who)).toBe("peer");
+  });
+});
+
+describe("a server's later browser takes the server's own exit", () => {
+  it("after a hand login moved the rotation while the server's browser was closed", async () => {
+    const who = identity(roundRobin);
+    const engine = exitEngine();
+    const server = await background(engine, who);
+    try {
+      await server.navigate();
+      expect(await handLogin(who)).toBe("peer");
+      await server.navigate();
+    } finally {
+      await server.dispose();
+    }
+    expect(engine.launches.map((l) => l.row)).toEqual(["office", "office"]);
+  });
+
+  it("after a sticky rotation's TTL passed", async () => {
+    // A 1 ms TTL. The server starts while office is disabled and goes out through peer; office is
+    // enabled again, and once the TTL passed the rotation would answer office.
+    const who = identity({ rotation: "sticky", rows: ["office", "peer"], stickyTtl: "1" });
+    writeExit("office", { ...office, enabled: false }, sb.env);
+    const engine = exitEngine();
+    const server = await background(engine, who);
+    try {
+      await server.navigate();
+      writeExit("office", office, sb.env);
+      const at = Date.now();
+      while (Date.now() - at < 5) await new Promise((resolve) => setTimeout(resolve, 1));
+      expect(await handLogin(who)).toBe("office");
+      await server.navigate();
+    } finally {
+      await server.dispose();
+    }
+    expect(engine.launches.map((l) => [l.kind, l.row])).toEqual([
+      ["start", "peer"],
+      ["server", "peer"],
+    ]);
+  });
+
+  it("fails loud, naming the exit, when the server's own exit can no longer be used", async () => {
+    const who = identity(roundRobin);
+    const engine = exitEngine();
+    const server = await background(engine, who);
+    let refused = "";
+    try {
+      await server.navigate();
+      writeExit("office", { ...office, enabled: false }, sb.env);
+      refused = await server.navigate();
+    } finally {
+      await server.dispose();
+    }
+    expect(engine.launches.map((l) => [l.kind, l.pinned, l.row])).toEqual([
+      ["start", undefined, "office"],
+      ["server", "office", undefined],
+    ]);
+    // Never peer, the other usable row: the call fails and says why.
+    expect(engine.launches[1]?.error).toMatch(
+      /exit "office", which this server of "work" went out through, cannot be used now \(disabled\)/,
+    );
+    expect(refused).toMatch(/exit \\"office\\"/);
+  });
+});
