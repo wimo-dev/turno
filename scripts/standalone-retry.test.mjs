@@ -15,10 +15,15 @@ const run = {
   path: ".github/workflows/standalone.yml",
 };
 const smoke = { id: 42, name: "smoke (darwin-arm64)", conclusion: "cancelled", steps: [] };
-const apiFor = (job) => (path) =>
-  path.includes("/annotations")
-    ? [{ message: "The job was not acquired by Runner of type hosted even after multiple attempts" }]
-    : [{ jobs: [job] }];
+const cut = [{ message: "The job was not acquired by Runner of type hosted even after multiple attempts" }];
+const apiFor =
+  (job, runs = [run]) =>
+  (path) =>
+    path.includes("/annotations")
+      ? cut
+      : path.includes("/workflows/standalone.yml/runs?")
+        ? { workflow_runs: runs }
+        : [{ jobs: [job] }];
 const decide = (job, changes = {}) =>
   decideStandalone({ repo, run: { ...run, ...changes }, attempt: 1, api: apiFor(job) });
 
@@ -54,6 +59,48 @@ test("only cut smokes: rerun", () => {
   const api = (path) =>
     path.includes("/annotations")
       ? [{ message: "The job was not acquired by Runner of type hosted even after multiple attempts" }]
-      : [{ jobs: [smoke] }, { jobs: [other, { name: "upload to the release", conclusion: "skipped" }] }];
+      : path.includes("/workflows/standalone.yml/runs?")
+        ? { workflow_runs: [run] }
+        : [{ jobs: [smoke] }, { jobs: [other, { name: "upload to the release", conclusion: "skipped" }] }];
   assert.deepEqual(decideStandalone({ repo, run, attempt: 1, api }), { rerun: [smoke.name, other.name] });
+});
+
+test("the build cut for want of a runner reruns, in standalone.yml and under release.yml's caller", () => {
+  const build = { ...smoke, name: "standalone build" };
+  assert.deepEqual(decide(build), { rerun: [build.name] });
+  const called = { ...build, name: "standalone executables / standalone build" };
+  assert.deepEqual(decide(called, { path: ".github/workflows/release.yml", event: "push" }), {
+    rerun: [called.name],
+  });
+});
+
+test("the release's own macOS smoke reruns; its Linux smoke and other jobs do not", () => {
+  const release = { path: ".github/workflows/release.yml", event: "push" };
+  const macos = { ...smoke, name: "smoke (macos-latest)" };
+  assert.deepEqual(decide(macos, release), { rerun: [macos.name] });
+  for (const name of ["smoke (ubuntu-latest)", "publish to npm", "standalone executables / upload to the release"])
+    assert.ok(decide({ ...smoke, name }, release).skip, name);
+});
+
+test("a newer dispatch of the same tag: no rerun beside it", () => {
+  const dispatched = { ...run, head_branch: "turno-browser@1.2.3" };
+  const build = { ...smoke, name: "standalone build" };
+  const api = apiFor(build, [dispatched, { ...dispatched, id: 2 }]);
+  assert.ok(decideStandalone({ repo, run: dispatched, attempt: 1, api }).skip);
+  const otherTag = apiFor(build, [dispatched, { ...dispatched, id: 2, head_branch: "turno-browser@1.2.4" }]);
+  assert.deepEqual(decideStandalone({ repo, run: dispatched, attempt: 1, api: otherTag }), { rerun: [build.name] });
+});
+
+test("the release's no runner cuts of the 0.31.1 release rerun, all together", () => {
+  // Release run of 0.31.1: its macOS smoke and the standalone build both got no runner.
+  const jobs = [
+    { ...smoke, id: 1, name: "smoke (macos-latest)" },
+    { ...smoke, id: 2, name: "standalone executables / standalone build" },
+    { id: 3, name: "standalone executables / smoke (darwin-arm64)", conclusion: "skipped", steps: [] },
+  ];
+  const api = (path) => (path.includes("/annotations") ? cut : [{ jobs }]);
+  const release = { ...run, path: ".github/workflows/release.yml", event: "push" };
+  assert.deepEqual(decideStandalone({ repo, run: release, attempt: 1, api }), {
+    rerun: ["smoke (macos-latest)", "standalone executables / standalone build"],
+  });
 });
