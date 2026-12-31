@@ -122,7 +122,11 @@ case "$manager" in
     # Where each manager put turno-browser; the native package resolves from there.
     case "$manager" in
       npm) browser_dir="$work/npm-prefix/lib/node_modules/turno-browser" ;;
-      pnpm) browser_dir="$(pnpm root --global)/turno-browser" ;;
+      # pnpm 11 and later give each global install a folder of its own: pnpm itself says where.
+      pnpm) browser_dir=$(pnpm ls --global --json | node -e '
+        const lists = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+        console.log(lists.map((l) => l.dependencies?.["turno-browser"]?.path).find(Boolean) ?? "");
+      ') ;;
       bun) browser_dir="$BUN_INSTALL/install/global/node_modules/turno-browser" ;;
       yarn) browser_dir="$work/yarn-global/node_modules/turno-browser" ;;
     esac
