@@ -487,8 +487,16 @@ For turno-core, when the "chore(release): version packages" pull request first b
    no provenance; every later one does.
 2. On npmjs.com, package `turno-core`, Settings:
    - Trusted publisher: GitHub Actions, organization `wimo-dev`, repository `turno-browser`, workflow
-     `release.yml`, environment `npm` (the same as the other packages).
+     `release.yml`, environment `npm` (the same as the other packages), with "Allow npm publish"
+     checked and "Allow npm dist-tag" off, as `turno-browser`'s working link is: the publish job's
+     `--tag` does not need that permission, which is for `npm dist-tag add`, a command no workflow
+     runs.
    - Publishing access: "Require two-factor authentication and disallow tokens".
+   - While npm validates the new link it shows "Pending validation" next to it. Read the date that
+     package's Trusted Publisher settings show (about two days from its creation when this was
+     written): the link is only usable for a publish before that date, and the pull request's
+     first release has to go out inside it. This is the path for a package npm does not have yet;
+     the native packages below create their link on a placeholder already published.
 3. Check that it worked: `npm view turno-core@0.1.0 version`.
 4. Merge the pull request. The build job skips turno-core (already on npm) and the publish job
    publishes turno-browser and turno-cli, whose shrinkwraps lock turno-core at 0.1.0.
@@ -504,7 +512,7 @@ request that first bumps them, for each of the two, from an empty folder, signed
 
 ```sh
 name=turno-browser-native-linux-x64   # then turno-browser-native-linux-arm64
-printf '{"name":"%s","version":"0.0.0","description":"Placeholder: the release workflow publishes the real versions.","license":"Apache-2.0","repository":{"type":"git","url":"git+https://github.com/wimo-dev/turno.git"}}\n' "$name" > package.json
+printf '{"name":"%s","version":"0.0.0","description":"Placeholder: the release workflow publishes the real versions.","license":"Apache-2.0","repository":{"type":"git","url":"git+https://github.com/wimo-dev/turno-browser.git"}}\n' "$name" > package.json
 npm publish --access public --provenance=false
 npm deprecate "$name@0.0.0" "placeholder; install turno-browser instead"
 ```
