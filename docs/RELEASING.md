@@ -353,7 +353,11 @@ to `main`, in these jobs:
    named is the push of the version commit to main and that the `build` job of its current
    attempt passed, then reads the macOS smoke again (above), then checks its copy of the
    tarballs against the build job's digests, and publishes each by that file name, reading the
-   macOS smoke once more right before each one.
+   macOS smoke once more right before each one. Before each tarball it asks npm for that version
+   (`npm view <name>@<version> version`) and skips a version npm already has, with a warning in the
+   log, so a rerun after a partial publish publishes only the rest. Only E404 means npm does not
+   have it; any other failure of `npm view`, or an answer other than the version, stops the job
+   there. The log and the run's summary list what it published and what it skipped.
 5. **tag**: creates the `name@version` git tags, on the version commit, and GitHub releases,
    with the SBOM attached.
    Each release's notes are its package's `CHANGELOG.md` section for that version, under a
@@ -476,8 +480,9 @@ then releases go to the `next` dist-tag (`turno upgrade --channel next` follows 
 ### When a release stops partway
 
 Publish, tag and standalone read the run's `release` artifact, which is kept 7 days. After that a
-rerun of any of them fails, and only the dispatches below and a `--failed` rerun of the registry
-job, which reads no artifact, still work. Every rerun joins the `release-refs/heads/main`
+rerun of a job that reads the old artifact fails. A rerun of all the run's jobs still works, since
+its build uploads a new `release` artifact, and so do the dispatches below and a `--failed` rerun
+of the registry job, which reads no artifact. Every rerun joins the `release-refs/heads/main`
 concurrency group: it can wait behind a newer push's release run, and a newer pending run can
 replace it, which shows it as cancelled.
 
@@ -485,10 +490,10 @@ replace it, which shows it as cancelled.
 `smoke-macos-gate` and `ci-gate` ("check and pack", "smoke (ubuntu-latest)", "smoke on macOS, or
 no runner", "ci gate"), whether with `gh run rerun <run> --job <id>` or "Re-run this job". A job
 rerun also reruns every job that needs it. For `smoke`, `smoke-macos-gate` and `ci-gate` that
-is publish with the run's old artifact: it waits for the approval, attests again and fails with
-E403 on the first tarball npm already has. A rerun of `build` plans again against npm: after a
-full publish it finds nothing to do, and after a partial one it is item 1's rerun without item
-1's first step. Use
+is publish with the run's old artifact, and the tag job after it: publish waits for the approval,
+attests again and skips each tarball npm already has, and tag then fails at the first tag that
+exists. A rerun of `build` plans again against npm: after a full publish it finds nothing to do,
+and after a partial one it packs only the missing packages, so the tag job tags only those. Use
 
 ```sh
 gh run rerun <run> --failed --repo wimo-dev/turno-browser
@@ -498,35 +503,60 @@ which requeues the jobs that failed, were cancelled or timed out, and every job 
 No job needs `smoke (macos-latest)`, so a macOS smoke that fails or never got a runner reruns
 alone, and ci-retry already reruns one that got no runner.
 
-1. **Some packages reached npm, not all.** Do not use `--failed` here: it runs publish again with
-   the same tarballs, which stops with E403 at the first package npm already has, so the rest
-   never go out. Instead:
-   1. Download the run's `release` artifact before you rerun anything:
-      `gh run download <run> --repo wimo-dev/turno-browser --name release --dir release`.
-      The rerun's build uploads a new `release` artifact that holds only the missing packages,
-      so the notes and SBOM of the published ones are in this copy only.
-   2. Rerun all the run's jobs: `gh run rerun <run> --repo wimo-dev/turno-browser`. The build
-      job then plans only the packages still missing, and the tag job tags only those.
-   3. Tag and release by hand each package the first attempt published, with the files of the
-      artifact (`plan.json` lists them; the version commit is on the run's summary page):
+1. **Some packages reached npm, not all.** Within the 7 days, rerun the failed jobs:
+   `gh run rerun <run> --failed --repo wimo-dev/turno-browser`. Publish runs again with the same
+   tarballs once the `npm` environment is approved again: it skips each version npm already has,
+   publishes the rest, and its log and the run's summary say which were skipped and which were
+   published. A failure of `npm view` other than E404 stops it, and the same rerun applies once
+   npm answers. The tag job, which a failed publish skipped, then tags every package of the plan,
+   and standalone and registry follow.
 
-      ```sh
-      gh api repos/wimo-dev/turno-browser/git/refs -f "ref=refs/tags/<name>@<version>" -f "sha=<version commit>"
-      gh release create "<name>@<version>" --repo wimo-dev/turno-browser --verify-tag \
-        --title "<name> <version>" --notes-file "release/<name>-<version>.notes.md" \
-        "release/<name>-<version>.cdx.json"
-      ```
+   Once the artifact is gone, rerun all the run's jobs instead
+   (`gh run rerun <run> --repo wimo-dev/turno-browser`). The build job then plans only the
+   packages still missing, and the tag job tags only those. Tag and release by hand each package
+   the first attempt published (`npm view <name> versions` says which; the version commit is on
+   the run's summary page):
 
-      Add `--prerelease` when the package's `tag` in `plan.json` is not `latest`. When
-      turno-browser was among them, dispatch standalone and registry (items 3 and 4): the
-      rerun skips both, so `--failed` does nothing for them.
+   ```sh
+   gh api repos/wimo-dev/turno-browser/git/refs -f "ref=refs/tags/<name>@<version>" -f "sha=<version commit>"
+   gh release create "<name>@<version>" --repo wimo-dev/turno-browser --verify-tag \
+     --title "<name> <version>" --notes-file "release/<name>-<version>.notes.md" \
+     "release/<name>-<version>.cdx.json"
+   ```
 
-   Once the artifact is gone, the run no longer holds the notes and SBOM of the packages already
-   published, and the rerun's build does not remake them, since it skips what npm has. Write
-   them from a checkout of the version commit after `pnpm install --frozen-lockfile`: the notes
-   are the package's `CHANGELOG.md` section for that version under a link to its release page
-   (`releaseNotes` in `scripts/release-plan.mjs`), and the SBOM is the output of
-   `pnpm sbom --sbom-format cyclonedx --sbom-type application --prod` in the package's folder.
+   Add `--prerelease` when the version has a prerelease part (`1.2.0-next.0`), whose dist-tag is
+   not `latest`. When turno-browser was among them, dispatch standalone and registry (items 3
+   and 4): the rerun skips both, so `--failed` does nothing for them.
+
+   The rerun's build does not remake the notes and SBOM of a package npm already has, so write
+   the two files that command reads, `release/<name>-<version>.notes.md` and
+   `release/<name>-<version>.cdx.json`, from a checkout of the version commit after
+   `pnpm install --frozen-lockfile`, on Linux x64 with the pnpm that `packageManager` in the root
+   `package.json` names (corepack picks it), as the build job does. The notes, with
+   `releaseNotes` from `scripts/release-plan.mjs`; `PAGE=yes` when the package has a release page
+   for that version (turno-cli and turno-browser do, as [the release pages](#the-release-pages)
+   say), anything else when it has none:
+
+   ```sh
+   mkdir -p release
+   NAME=<name> FOLDER=<folder in packages/> VERSION=<version> PAGE=yes node --input-type=module -e '
+   import { readFileSync, writeFileSync } from "node:fs";
+   import { releaseNotes } from "./scripts/release-plan.mjs";
+   const { NAME: name, FOLDER: folder, VERSION: version, PAGE: page } = process.env;
+   const changelog = readFileSync(`packages/${folder}/CHANGELOG.md`, "utf8");
+   writeFileSync(`release/${name}-${version}.notes.md`, releaseNotes({ changelog, name, version, hasPage: page === "yes" }));
+   '
+   ```
+
+   Pass the values in the environment, not as arguments: `release-plan.mjs` runs its plan when
+   it finds an argument. The SBOM is what the build job runs in the package's folder:
+
+   ```sh
+   (cd packages/<folder> && pnpm sbom --sbom-format cyclonedx --sbom-type application --prod) > "release/<name>-<version>.cdx.json"
+   ```
+
+   Its serial number and timestamp differ from the ones the original would have had; the
+   components are the same when the lockfile is.
 2. **Some tags exist, not all.** The tag job fails at the first ref that already exists, so no
    rerun finishes it. Create the missing tags and releases by hand as in item 1. The job creates
    each ref before its release, so a tag can exist without its release: for that package run only
@@ -542,8 +572,17 @@ alone, and ci-retry already reruns one that got no runner.
    gh workflow run standalone.yml --repo wimo-dev/turno-browser --ref turno-browser@<version> -f version=<version> -f dry-run=false
    ```
 
-   `dry-run` defaults to `true`, which uploads nothing. Before you dispatch, check that no
-   automatic rerun is still running. Read the release run's attempt and when it ended:
+   `dry-run` defaults to `true`, which uploads nothing. A retry and a dispatch both upload to the
+   same release with `--clobber`, and two builds differ byte for byte, so the archives and
+   `SHA256SUMS` could come from different builds if both ran at once. A dispatch wins: once a
+   standalone dispatch of the version the release run released exists, dry run or not, ci-retry
+   no longer reruns that run's standalone jobs, and its log names the dispatch:
+   `run <run>: standalone run <id> (<url>), dispatched for turno-browser@<version>, uploads instead`.
+   When it does rerun them, its log says `no standalone dispatch of turno-browser@<version>: this
+   run uploads`. It finds the version as the turno-browser release published while the run's tag
+   job ran, and skips, saying so, when that is not exactly one release. A dispatch made after a
+   retry started is not checked, so before you dispatch, check that no automatic rerun is still
+   running. Read the release run's attempt and when it ended:
 
    ```sh
    gh run view <run> --repo wimo-dev/turno-browser --json attempt,status,updatedAt
@@ -552,23 +591,37 @@ alone, and ci-retry already reruns one that got no runner.
    ```
 
    The ci-retry run to read is the one created right after that attempt ended, whose job "retry
-   standalone jobs that got no runner" ran; its log says `run <run>: running again ...` or why
-   it skipped. A retry and a dispatch both upload to the same release with `--clobber`, so the
-   archives and `SHA256SUMS` could come from different builds
-   ([#1176](https://github.com/wimo-dev/turno-browser/issues/1176)).
+   standalone jobs that got no runner" ran; its log says `run <run>: running again ...` and which
+   run uploads, or why it skipped. When it is running again, wait for the release run's
+   standalone jobs to end, and dispatch only if they failed.
 4. **MCP Registry entry.** When the registry job failed in the release run, rerun it there with
    `gh run rerun <run> --failed`: it reads `server.json` from the version commit, and a version
-   the registry already has counts as published. When it was skipped (items 1 and 2), dispatch
-   it. A dispatch reads main's `packages/browser/server.json` instead. The version pull request
-   sets that file, so main names the released version until the next version pull request
-   merges; after that a dispatch works on the newer version: it publishes that one, fails while
-   npm does not have it, or exits 0 on "already exists", and the released version stays out each
-   time. So check the version first:
+   the registry already has counts as published. `--failed` also requeues every other failed job
+   of the run. When standalone also failed for real, dispatch standalone first (item 3) and let
+   it end, so the release run's standalone jobs, which the rerun requeues too, upload after it and
+   not beside it; or rerun the registry job alone, which no job needs:
+
+   ```sh
+   gh run view <run> --repo wimo-dev/turno-browser --json jobs --jq '.jobs[] | select(.name == "MCP Registry entry / publish to the MCP Registry") | .databaseId'
+   gh run rerun <run> --repo wimo-dev/turno-browser --job <id>
+   ```
+
+   When it was skipped (items 1 and 2), dispatch it. A dispatch reads main's
+   `packages/browser/server.json` instead. The version pull request sets that file when it bumps
+   turno-browser, so main names the released version until a version pull request that bumps
+   turno-browser merges; after that a dispatch works on the newer version: it publishes that
+   one, fails while npm does not have it, or exits 0 on "already exists", and the released
+   version stays out each time. So check the version first:
 
    ```sh
    gh api -H "Accept: application/vnd.github.raw" repos/wimo-dev/turno-browser/contents/packages/browser/server.json --jq .version
    gh workflow run registry.yml --repo wimo-dev/turno-browser --ref main
    ```
+
+   When main already names a newer version, no dispatch can publish the older one: registry.yml
+   runs a dispatch only from main, and main's `server.json` names the newer version. Do not
+   dispatch; the older version stays out of the MCP Registry, and the release of the newer one
+   publishes its entry.
 
 ## A new package
 
