@@ -202,7 +202,10 @@ jobs:
       # Node runs the build script itself: no package manager has to exist for it.
       - name: Build the captcha addon
         if: steps.scope.outputs.build == 'true'
+        shell: bash
         run: |
+          # The gate fails closed: a broken objdump, or a read it cannot make, stops the release.
+          set -euo pipefail
           node scripts/native-build.mjs
           node -e '
             const mod = require(process.argv[1]);
@@ -213,8 +216,12 @@ jobs:
           # addon most distributions cannot load, and the twins would answer in its place.
           ceiling="GLIBC_2.35"
           floor=$(objdump -T node_modules/.cache/turno-native/turno-native.node | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
-          echo "captcha addon glibc floor: ${floor:-none recorded} (ceiling $ceiling)" >> "$GITHUB_STEP_SUMMARY"
-          if [ -n "$floor" ] && [ "$(printf '%s\n%s\n' "$ceiling" "$floor" | sort -V | tail -1)" != "$ceiling" ]; then
+          if [ -z "$floor" ]; then
+            echo "the captcha addon needs no GLIBC_ symbol, which this gate cannot vouch for" >&2
+            exit 1
+          fi
+          echo "captcha addon glibc floor: $floor (ceiling $ceiling)" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$(printf '%s\n%s\n' "$ceiling" "$floor" | sort -V | tail -1)" != "$ceiling" ]; then
             echo "the captcha addon needs $floor, above the declared ceiling $ceiling" >&2
             exit 1
           fi
