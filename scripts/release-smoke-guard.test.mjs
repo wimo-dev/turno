@@ -33,31 +33,27 @@ test("release smoke jobs have no secrets, write permissions or id-token", () => 
   assert.throws(() => checkSmoke(workflow.replace("  publish:\n", `${safeThird}  publish:\n`)));
 });
 
-test("zizmor ignores only the line of the global install", () => {
+test("zizmor ignores the global install from its step's run header", () => {
+  // A comment inside a run block is shell, which zizmor does not read; the step's `run:` header
+  // is a YAML comment it honours, and it moves with the step instead of with a line number.
   const config = readFileSync(new URL("../.github/zizmor.yml", import.meta.url), "utf8");
+  assert.deepEqual([...config.matchAll(/^\s*-\s*(\S+)/gm)].map((match) => match[1]), []);
   const lines = workflow.split("\n");
-  const start = lines.findIndex((line) => line.includes("npm install --global --prefix"));
-  assert.notEqual(start, -1);
-  assert.match(lines[start + 1], /--cache .*--no-audit --no-fund/);
-  const ignores = [...config.matchAll(/^\s*-\s*(\S+)/gm)].map((match) => match[1]);
-  // A branch that inserts steps above the install moves it: its line is the one to ignore. The
-  // line main had before the branch (475) may stay next to it, nothing else.
-  assert.ok(
-    ignores.includes(`release.yml:${start + 1}`),
-    `zizmor must ignore release.yml:${start + 1}, the line the install is on; it ignores ${ignores.join(", ")}`,
-  );
-  assert.deepEqual(
-    ignores.filter((entry) => entry !== "release.yml:475"),
-    [`release.yml:${start + 1}`],
-  );
+  const install = lines.findIndex((line) => line.includes("npm install --global --prefix"));
+  assert.notEqual(install, -1);
+  assert.match(lines[install + 1], /--cache .*--no-audit --no-fund/);
+  const header = lines.findLastIndex((line, at) => at < install && line.startsWith("        run:"), install);
+  const step = lines.findLastIndex((line, at) => at < install && line.startsWith("      - "), install);
+  assert.ok(step !== -1 && header > step, "the install belongs to a step with a run block");
+  assert.match(lines[header], /^\s+run: \| # zizmor: ignore\[adhoc-packages\]$/);
 });
 
 test("release smoke guard checks resolved aliases and inherited secrets", () => {
   for (const anchor of ["_i", "1", "é"]) {
     const changed = workflow
       .replace(
-        "        run: |\n          node scripts/local-registry.mjs",
-        `        run: &${anchor} |\n          node scripts/local-registry.mjs`,
+        "        run: | # zizmor: ignore[adhoc-packages]\n          node scripts/local-registry.mjs",
+        `        run: &${anchor} | # zizmor: ignore[adhoc-packages]\n          node scripts/local-registry.mjs`,
       )
       .replace("  publish:\n", `  extra:\n    runs-on: ubuntu-latest\n    steps: [{run: *${anchor}}]\n\n  publish:\n`);
     assert.throws(() => checkSmoke(changed), /Review the zizmor ignore/, anchor);
