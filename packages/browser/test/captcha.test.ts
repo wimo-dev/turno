@@ -4,6 +4,7 @@ import { Redactor, VaultGuard } from "../src/redact.js";
 import { readChallenges, readSolves, recordChallenge, recordSolve, reputationReport } from "../src/reputation.js";
 import { addIdentity } from "../src/identities.js";
 import { writeIdentitySettings } from "../src/settings.js";
+import { resetPlanners } from "../src/native-core.js";
 import type { CaptchaLocalSettings } from "../src/captcha-local.js";
 import type { StockAccess } from "../src/tools.js";
 import type { McpConfig } from "../src/upstream.js";
@@ -556,13 +557,23 @@ describe("a page with two widgets", () => {
 
   it("names the native addon, and how to build it, when GeeTest is held back for it", async () => {
     // The GeeTest branch needs the addon that reads the slide's outline: its refusal says so and
-    // points at the command, since the generic refusal that names the switch has no part in it.
-    const tool = pageWith([{ kind: "geetest", siteKey: "geetest" }], "", { geetest: "on" });
-    const res = await tool.handle();
-    const text = (res.content[0] as { text: string }).text;
-    expect(tool.lines()).not.toContain("geetest");
-    // On a lane with the addon loaded, the slide is played instead: then there is no refusal.
-    if (/geetest check is on the page/.test(text)) expect(text).toMatch(/pnpm native:build/);
+    // points at the command. The lane is told the addon is off, so the case checks the same thing
+    // wherever it runs, loaded or not.
+    const before = process.env.TURNO_BROWSER_NATIVE;
+    process.env.TURNO_BROWSER_NATIVE = "off";
+    resetPlanners();
+    try {
+      const tool = pageWith([{ kind: "geetest", siteKey: "geetest" }], "", { geetest: "on" });
+      const res = await tool.handle();
+      const text = (res.content[0] as { text: string }).text;
+      expect(tool.lines()).not.toContain("geetest");
+      expect(text).toMatch(/a geetest check is on the page/);
+      expect(text).toMatch(/its outline needs the native addon \(pnpm native:build\)/);
+    } finally {
+      if (before === undefined) delete process.env.TURNO_BROWSER_NATIVE;
+      else process.env.TURNO_BROWSER_NATIVE = before;
+      resetPlanners();
+    }
   });
 
   it("names the policy, not the switch, when a policy turns a check off", async () => {
