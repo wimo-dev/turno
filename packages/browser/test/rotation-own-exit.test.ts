@@ -245,7 +245,9 @@ describe("a server whose identity had no egress", () => {
       await server.navigate(false);
       // The browser closed (idle limit, a crash), and the person gave the identity a rotation meanwhile.
       open = false;
-      (opened[0]?.context as unknown as EventEmitter).emit("close");
+      const first = opened[0];
+      if (!first) throw new Error("the first browser did not open");
+      (first.context as unknown as EventEmitter).emit("close");
       writeIdentitySettings("work", { egress: roundRobin }, sb.env);
       await server.navigate();
     } finally {
