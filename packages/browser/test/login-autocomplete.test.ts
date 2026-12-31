@@ -172,18 +172,21 @@ const account = () => new Input({ name: "acct", type: "text", autocomplete: "use
 const password = () => new Input({ name: "password", type: "password" });
 
 describe("browser_login on fields that only their autocomplete names", () => {
-  it.each(["username", "email"])("fills a username input that only its autocomplete %s names", async (token) => {
-    const user = new Input({ name: "acct", type: "text", autocomplete: token });
-    const pass = password();
-    const { text, error } = await login([user, pass]);
-    expect(error, text).toBe(false);
-    expect(text).toContain("Filled the username and password");
-    expect(user.value).toBe(USERNAME);
-    expect(pass.value).toBe(PASSWORD);
-    // Marked as before: its autocomplete is off, and its own is kept beside it.
-    expect(user.getAttribute("autocomplete")).toBe("off");
-    expect(user.getAttribute(SAVED_AUTOCOMPLETE)).toBe(token);
-  });
+  it.each(["username", "email", "username webauthn"])(
+    "fills a username input that only its autocomplete %s names",
+    async (token) => {
+      const user = new Input({ name: "acct", type: "text", autocomplete: token });
+      const pass = password();
+      const { text, error } = await login([user, pass]);
+      expect(error, text).toBe(false);
+      expect(text).toContain("Filled the username and password");
+      expect(user.value).toBe(USERNAME);
+      expect(pass.value).toBe(PASSWORD);
+      // Marked as before: its autocomplete is off, and its own is kept beside it.
+      expect(user.getAttribute("autocomplete")).toBe("off");
+      expect(user.getAttribute(SAVED_AUTOCOMPLETE)).toBe(token);
+    },
+  );
 
   it("fills a one-time code input whose name does not say code", async () => {
     const code = new Input({ name: "token", autocomplete: "one-time-code", inputmode: "numeric" });

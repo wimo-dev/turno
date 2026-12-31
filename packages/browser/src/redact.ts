@@ -1337,7 +1337,7 @@ export class VaultGuard {
  * The attribute that keeps a marked field's own `autocomplete` once marking turns it off, so the
  * login selectors that read an autocomplete still find the field (`LOGIN_SELECTORS`).
  */
-export const SAVED_AUTOCOMPLETE = "data-turno-autocomplete";
+export const SAVED_AUTOCOMPLETE = "data-saved-autocomplete";
 
 /**
  * Runs in the isolated world of a filled document (on an element: that field; on none: the

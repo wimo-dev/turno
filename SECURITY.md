@@ -433,8 +433,9 @@ What it does not guard against:
   username or a secret extra field in a tel input, like a PIN (not a password). Each filled field
   other than a password gets `autocomplete="off"` when it is filled, which keeps the browser from
   restoring it; that is partial hardening, since a script in the page can change the attribute
-  back, and the page can see the attribute change. A password typed by a person in a step is
-  guarded the same way, by the hold.
+  back, and the page can see the attribute change. The field also keeps its own autocomplete
+  value in a `data-saved-autocomplete` attribute, which the page can read and which stays after
+  the call. A password typed by a person in a step is guarded the same way, by the hold.
 - A script (`browser_evaluate`, `browser_evaluate_page`, `browser_run_code_unsafe`) can
   transform a cookie or token before returning it, a screenshot shows what the page shows
   outside the fields it covers, and
