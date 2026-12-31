@@ -4,7 +4,10 @@ name: install
 # globally with npm, pnpm, bun and yarn, and run once with npx, pnpm dlx and bunx. Each run uses
 # a throwaway HOME and prefix (scripts/install-smoke.sh) and checks `turno --version`,
 # `turno doctor --summary`, the install method `turno upgrade` detects, and that turno finds
-# turno-browser installed next to it.
+# turno-browser installed next to it. On linux-x64 and linux-arm64 it also checks that the
+# installed turno-browser picked the native package of its machine, at its own version, and loads
+# the captcha addon from it (scripts/native-installed.mjs): each Linux leg builds turno-input and
+# the addon with the release's own commands and stages them before it packs.
 on:
   push:
     branches: [main]
@@ -32,8 +35,15 @@ on:
       - "LICENSE"
       - "NOTICE"
       - "README.md"
+      - "native/**"
+      - "scripts/allowed-licenses.mjs"
+      - "scripts/crate-licenses.mjs"
+      - "scripts/glibc-floor.mjs"
       - "scripts/install-smoke.sh"
       - "scripts/local-registry.mjs"
+      - "scripts/native-build.mjs"
+      - "scripts/native-dist.mjs"
+      - "scripts/native-installed.mjs"
       - "scripts/readme-for-npm.mjs"
       - "scripts/shrinkwrap.mjs"
       - ".github/workflows/install.yml"
@@ -52,7 +62,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # Each Linux leg is one native target, built on its own architecture as the release builds
+        # it (release.yml, native job).
+        include:
+          - os: ubuntu-latest
+            target: linux-x64
+            triple: x86_64-unknown-linux-musl
+          - os: ubuntu-24.04-arm
+            target: linux-arm64
+            triple: aarch64-unknown-linux-musl
+          - os: macos-latest
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read # check out the code
@@ -81,6 +100,62 @@ jobs:
           yarn --version
           case "$(yarn --version)" in 1.*) ;; *) echo "expected Yarn 1 on the runner"; exit 1 ;; esac
       - run: pnpm install --frozen-lockfile
+      # turno-input and the captcha addon of this machine's target, built and collected with the
+      # release native job's commands (scripts/native-release-steps.test.mjs keeps them equal),
+      # then staged into its native package from this build, even when npm has that version: the
+      # packed turno-browser then records them in dist/native.json, as a release's does.
+      - name: Rust toolchain
+        if: runner.os == 'Linux'
+        working-directory: native/turno-input
+        env:
+          TRIPLE: ${{ matrix.triple }}
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal --component rust-src
+          rustup target add --toolchain "$channel" "$TRIPLE"
+      - name: Build
+        if: runner.os == 'Linux'
+        working-directory: native/turno-input
+        env:
+          TRIPLE: ${{ matrix.triple }}
+        run: cargo build --locked --release --target "$TRIPLE"
+      - name: Build the captcha addon
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/native-build.mjs
+          # require() reads a bare relative path as a package name, so the path is resolved first.
+          node -e '
+            const mod = require(require("node:path").resolve(process.argv[1]));
+            if (typeof mod.planMove !== "function") throw new Error("the addon loaded without its planners");
+          ' "node_modules/.cache/turno-native/turno-native.node"
+          node scripts/glibc-floor.mjs node_modules/.cache/turno-native/turno-native.node
+      - name: Crate licenses
+        if: runner.os == 'Linux'
+        working-directory: native/turno-input
+        run: |
+          cargo fetch --locked
+          node ../../scripts/crate-licenses.mjs --out "$RUNNER_TEMP/THIRD_PARTY_LICENSES.txt"
+      - name: Collect
+        if: runner.os == 'Linux'
+        env:
+          TRIPLE: ${{ matrix.triple }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          out="$RUNNER_TEMP/turno-input-$TARGET"
+          mkdir -p "$out"
+          cp "native/turno-input/target/$TRIPLE/release/turno-input" "$out/turno-input"
+          cp "$RUNNER_TEMP/THIRD_PARTY_LICENSES.txt" "$out/"
+          (cd "$out" && sha256sum turno-input > turno-input.sha256)
+          cp node_modules/.cache/turno-native/turno-native.node "$out/turno-native.node"
+          (cd "$out" && sha256sum turno-native.node > turno-native.node.sha256)
+          cat "$out/turno-input.sha256" "$out/turno-native.node.sha256"
+      - name: Stage turno-input and the captcha addon into the native package
+        if: runner.os == 'Linux'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: node scripts/native-dist.mjs stage "$RUNNER_TEMP" --target "$TARGET" --from-build
       # turno-cli compiles against turno-browser's types, so both are built before packing.
       - run: pnpm build
       # turno-core too: both depend on it, and the smoke test installs it from this folder through

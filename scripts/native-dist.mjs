@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 // The turno-input helpers in the npm packages turno-browser-native-<target> (release.yml).
 //   node scripts/native-dist.mjs stage <folder>      copy each target's build into its package
+//   node scripts/native-dist.mjs stage <folder> --target <target> --from-build
+//                                                   one target, from the build even when npm has it
+//                                                   (the install smoke, install.yml)
 //   node scripts/native-dist.mjs manifest <dir>      write <dir>/dist/native.json (turno-browser's prepack)
 //   node scripts/native-dist.mjs manifest <dir> --require   the same, failing unless every target is staged
 // <folder> holds one folder per target, turno-input-<target>/, as the native job uploads it:
@@ -87,10 +90,12 @@ export function npmTarball(name, version) {
 /**
  * Put each target's binary and licenses into its package: from npm when that version of the
  * package is already published (`published` gives its tarball), else from the build in `from`,
- * after checking its digest. Either way the binary must fit the target.
+ * after checking its digest. Either way the binary must fit the target. `targets` limits it to
+ * those targets: the install smoke stages the one its machine built.
  */
-export function stage(from, base = root, { published = npmTarball } = {}) {
-  for (const target of TARGETS) {
+export function stage(from, base = root, { published = npmTarball, targets = TARGETS } = {}) {
+  for (const target of targets) {
+    if (!TARGETS.includes(target)) throw new Error(`${target} is not a native target (${TARGETS.join(", ")})`);
     const dir = packageDir(target, base);
     const { version } = readJson(join(dir, "package.json"));
     const tarball = published(packageName(target), version);
@@ -278,7 +283,16 @@ export function checkPacked(out, plan, { published = npmTarball } = {}) {
 
 function main(argv) {
   const [cmd, arg, ...rest] = argv;
-  if (cmd === "stage" && arg) return stage(resolve(arg));
+  if (cmd === "stage" && arg) {
+    const at = rest.indexOf("--target");
+    if (at !== -1 && !rest[at + 1]) throw new Error("--target needs a target");
+    const known = rest.filter((a, i) => a !== "--from-build" && a !== "--target" && rest[i - 1] !== "--target");
+    if (known.length) throw new Error(`unknown arguments: ${known.join(" ")}`);
+    return stage(resolve(arg), root, {
+      ...(rest.includes("--from-build") ? { published: () => undefined } : {}),
+      ...(at !== -1 ? { targets: [rest[at + 1]] } : {}),
+    });
+  }
   if (cmd === "manifest" && arg) {
     const manifest = manifestFor(root, { require: rest.includes("--require") });
     mkdirSync(join(resolve(arg), "dist"), { recursive: true });
@@ -287,7 +301,9 @@ function main(argv) {
       console.log(`dist/native.json: ${key} for ${Object.keys(entries).join(", ") || "no targets"}`);
     return;
   }
-  console.error("usage: native-dist.mjs stage <folder> | manifest <package dir> [--require]");
+  console.error(
+    "usage: native-dist.mjs stage <folder> [--target <target>] [--from-build] | manifest <package dir> [--require]",
+  );
   process.exit(2);
 }
 

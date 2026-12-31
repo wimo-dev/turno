@@ -188,6 +188,24 @@ test("stage refuses a build whose digest is wrong, one for the other machine, an
   }
 });
 
+test("stage of one target (the install smoke's) stages that build alone, and the manifest records it alone", () => {
+  const { base, builds } = fixture();
+  try {
+    rmSync(join(builds, "turno-input-linux-arm64"), { recursive: true });
+    quiet(() => stage(builds, base, { published: nothingOnNpm, targets: ["linux-x64"] }));
+    assert.deepEqual(manifestFor(base), {
+      "turno-input": { "linux-x64": record("linux-x64") },
+      "turno-native": { "linux-x64": record("linux-x64", "1.2.3", elf("linux-x64", " addon", 3)) },
+    });
+    assert.throws(
+      () => quiet(() => stage(builds, base, { published: nothingOnNpm, targets: ["darwin-arm64"] })),
+      /darwin-arm64 is not a native target/,
+    );
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
 test("stage takes a package already on npm from npm's tarball, so a release run again records what users get", () => {
   const { base, builds } = fixture();
   const out = mkdtempSync(join(tmpdir(), "native-npm-"));

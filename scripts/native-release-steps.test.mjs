@@ -65,7 +65,66 @@ for (const lane of LANES) {
   });
 }
 
-for (const [file, lane] of [[RELEASE, "native"], ...LANES.map((lane) => [CI, lane])]) {
+// The install smoke packs turno-browser with the turno-input and addon of the leg's machine, built
+// and collected by the release's own steps, so what it installs is what a release would ship. Its
+// copies run on the Linux legs only; the rest of each step is the release's.
+const INSTALL = ".github/workflows/install.yml";
+const LINUX = "runner.os == 'Linux'";
+const RELEASE_GATE = "steps.scope.outputs.build == 'true'";
+const shape = (s) => ({ "working-directory": s["working-directory"], shell: s.shell, env: s.env });
+
+for (const name of ["Rust toolchain", "Build", "Build the captcha addon", "Crate licenses"]) {
+  test(`${INSTALL}: "${name}" is the release native job's, line for line`, () => {
+    const release = step(RELEASE, "native", name);
+    const install = step(INSTALL, "install", name);
+    assert.deepEqual(commands(install.run), commands(release.run));
+    assert.deepEqual(shape(install), shape(release));
+    assert.equal(release.if, RELEASE_GATE);
+    assert.equal(install.if, LINUX);
+  });
+}
+
+test(`${INSTALL}: "Collect" runs the release's lines for the files it stages`, () => {
+  const release = step(RELEASE, "native", "Collect");
+  const install = step(INSTALL, "install", "Collect");
+  // The commit stamp and the run summary are the release's alone: the stage reads neither.
+  const own = (line) =>
+    line.includes('"$out/commit"') || line.includes("GITHUB_STEP_SUMMARY") || /^(\{|\}|echo)/.test(line);
+  const lines = commands(release.run).filter((line) => !own(line) && !/^(cat|```)/.test(line));
+  assert.ok(
+    lines.some((line) => line.includes("turno-native.node")),
+    "the release collects the addon",
+  );
+  assert.ok(
+    lines.some((line) => line.includes("release/turno-input")),
+    "the release collects turno-input",
+  );
+  for (const line of lines) assert.ok(commands(install.run).includes(line), line);
+  assert.equal(install.if, LINUX);
+  assert.deepEqual(
+    { ...shape(install), env: { TRIPLE: install.env.TRIPLE, TARGET: install.env.TARGET } },
+    { ...shape(release), env: { TRIPLE: release.env.TRIPLE, TARGET: release.env.TARGET } },
+  );
+});
+
+test(`${INSTALL}: each Linux leg builds the target of its own machine, and stages it before packing`, () => {
+  const workflow = parse(readFileSync(join(root, INSTALL), "utf8"));
+  const release = parse(readFileSync(join(root, RELEASE), "utf8")).jobs.native.strategy.matrix.include;
+  const legs = workflow.jobs.install.strategy.matrix.include.filter((leg) => leg.target);
+  const runner = { "linux-x64": "ubuntu-latest", "linux-arm64": "ubuntu-24.04-arm" };
+  assert.deepEqual(
+    legs.map(({ os, target, triple }) => ({ os, target, triple })),
+    release.map(({ target, triple }) => ({ os: runner[target], target, triple })),
+  );
+  const names = workflow.jobs.install.steps.map((s) => s.name ?? s.run ?? s.uses);
+  const stage = names.indexOf("Stage turno-input and the captcha addon into the native package");
+  const pack = names.indexOf("Pack the packages as a release would (prepack builds and writes the shrinkwrap)");
+  assert.ok(stage > names.indexOf("Collect") && stage < pack, "stage after collect and before pack");
+  const { run } = workflow.jobs.install.steps[stage];
+  assert.equal(run, 'node scripts/native-dist.mjs stage "$RUNNER_TEMP" --target "$TARGET" --from-build');
+});
+
+for (const [file, lane] of [[RELEASE, "native"], ...LANES.map((lane) => [CI, lane]), [INSTALL, "install"]]) {
   test(`${file}: ${lane} finds the addon by the relative path the load check is given`, () => {
     const { run } = step(file, lane, "Build the captcha addon");
     const match = run.match(/node -e '\n([\s\S]*?)\n\s*' "([^"]+)"/);
