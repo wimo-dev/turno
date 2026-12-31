@@ -6,7 +6,7 @@ tags: [benchmarks, performance]
 product: browser
 releases: ["turno-browser@0.3.0", "turno-browser@0.9.0", "turno-browser@0.11.0", "turno-browser@0.13.0"]
 measured: 2026-11-30
-method: https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/bench/browser/memory.mjs
+method: https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.13.1/bench/browser/memory.mjs
 environment: Apple M3, 16 GB, macOS 27.2.1, Chrome 158 headless, turno-browser 0.13.0
 stat:
   value: "-56%"
@@ -17,7 +17,7 @@ An agent's Chrome stays open between tool calls. As the comment at the top of tu
 
 ## How the numbers were taken
 
-Every chart comes from one file, `bench/results/2026-11-29-m3-16gb-browser-memory.json`, written by [`bench/browser/memory.mjs`](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/bench/browser/memory.mjs) in a run from 04:21 to 05:02 UTC on 2026-11-30 (the file name keeps 2026-11-29) on an Apple M3 (8 cores, 16 GB, macOS 27.2.1) with Chrome 158.0.8127.37 headless and turno-browser 0.13.0. Each run starts the built server on a throwaway identity and opens five local pages the way an agent does: a news page with 12 decoded images and an ad frame from another site, a dashboard of 3,000 rows built by a script, a mail page with three frames from three other sites, a canvas animation and a long docs page. It reads the memory of Chrome's processes 10 seconds later, and again later for some settings.
+Every chart comes from one file, `bench/results/2026-11-29-m3-16gb-browser-memory.json`, written by [`bench/browser/memory.mjs`](https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.13.1/bench/browser/memory.mjs) in a run from 04:21 to 05:02 UTC on 2026-11-30 (the file name keeps 2026-11-29) on an Apple M3 (8 cores, 16 GB, macOS 27.2.1) with Chrome 158.0.8127.37 headless and turno-browser 0.13.0. Each run starts the built server on a throwaway identity and opens five local pages the way an agent does: a news page with 12 decoded images and an ad frame from another site, a dashboard of 3,000 rows built by a script, a mail page with three frames from three other sites, a canvas animation and a long docs page. It reads the memory of Chrome's processes 10 seconds later, and again later for some settings.
 
 turno-browser's default is `resources: auto`, which turns the low-resource preset on when the system reports memory pressure as Chrome starts. The rows called "Preset off" ran with `--resources normal`: as the script's comment says, `auto` "would turn the preset on at launch while macOS reports memory pressure".
 
@@ -75,7 +75,7 @@ The parked settings park the four background tabs after 20 seconds and read memo
   env="Apple M3, 16 GB, macOS 27.2.1, Chrome 158.0.8127.37 headless, turno-browser 0.13.0"
   runs="median of 5, whiskers from best to worst run"
   measured="2026-11-30"
-  reproduce="https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/bench/browser/memory.mjs"
+  reproduce="https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.13.1/bench/browser/memory.mjs"
 />
 
 In the 45 seconds in which the four tabs were parked, the median went from 885 to 763 MB with the cache on, about 120 MB, and from 886 to 487 MB with it off, about 400 MB. With the cache on, parking freed about a third as much, and the sessions ended with 18 renderers, four more than before parking; with it off, with 10, four fewer.
@@ -109,10 +109,10 @@ On top of the preset, with two tabs:
   env="Apple M3, 16 GB, macOS 27.2.1, Chrome 158.0.8127.37 headless, turno-browser 0.13.0"
   runs="median of 5, whiskers from best to worst run"
   measured="2026-11-30"
-  reproduce="https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/bench/browser/memory.mjs"
+  reproduce="https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.13.1/bench/browser/memory.mjs"
 />
 
-Chromium's page says it "often creates a spare RenderProcessHost with a live but unlocked renderer process". Turning that spare off read 14 MB less, with runs from 366 to 402 MB that overlap the preset's, so it saved nothing this run can show. Low-end device mode read less in all five runs (360 to 373 MB against 378 to 398 MB), 17 MB at the median: a difference five runs show but cannot size, smaller than the preset's own 20 MB spread. Both removed one renderer (7 to 6). [Pull request 143](https://github.com/wimo-dev/turno/pull/143), which added the preset, gives another reason to leave it out: it "changes how Chrome runs pages".
+Chromium's page says it "often creates a spare RenderProcessHost with a live but unlocked renderer process". Turning that spare off read 14 MB less, with runs from 366 to 402 MB that overlap the preset's, so it saved nothing this run can show. Low-end device mode read less in all five runs (360 to 373 MB against 378 to 398 MB), 17 MB at the median: a difference five runs show but cannot size, smaller than the preset's own 20 MB spread. Both removed one renderer (7 to 6). [Pull request 143](https://github.com/wimo-dev/turno-browser/pull/143), which added the preset, gives another reason to leave it out: it "changes how Chrome runs pages".
 
 With five tabs and the preset off:
 
@@ -129,7 +129,7 @@ With five tabs and the preset off:
   env="Apple M3, 16 GB, macOS 27.2.1, Chrome 158.0.8127.37 headless, turno-browser 0.13.0"
   runs="median of 5, whiskers from best to worst run"
   measured="2026-11-30"
-  reproduce="https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/bench/browser/memory.mjs"
+  reproduce="https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.13.1/bench/browser/memory.mjs"
 />
 
 `--renderer-process-limit=2` read 11 MB less and `--disable-gpu` 10 MB less, both with runs that overlap the preset off's (872 to 901 MB), so neither saved anything this run can show. Chrome still ran 13 renderers with the limit of 2.
@@ -149,7 +149,7 @@ With five tabs and the preset off:
   env="Apple M3, 16 GB, macOS 27.2.1, Chrome 158.0.8127.37 headless, turno-browser 0.13.0"
   runs="median of 5, whiskers from best to worst run"
   measured="2026-11-30"
-  reproduce="https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/bench/browser/memory.mjs"
+  reproduce="https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.13.1/bench/browser/memory.mjs"
 />
 
 - **`--process-per-site`** read about 115 MB less, 13%. The [tabs docs](/docs/browser/tabs#what-it-saves) give the reason it was left out: "it runs every tab of a site in one process, so one busy tab slows the others". Chromium's page, among its historical process models, says process-per-site "generally led to poor usability when a single process was used for too many tabs". Here all five pages come from one site, `127.0.0.1`, and renderers went from 14 to 10.
@@ -166,10 +166,10 @@ One machine, one Chrome version, headless, five local pages. A session whose tab
 
 ## Sources
 
-- Result file: [`bench/results/2026-11-29-m3-16gb-browser-memory.json`](https://github.com/wimo-dev/turno/blob/acc16d6/bench/results/2026-11-29-m3-16gb-browser-memory.json), first in a release tag at turno-browser 0.13.1, with the build at the code of `turno-browser@0.13.0` (88e8b51), as its `note` says.
-- Script: [`bench/browser/memory.mjs` at turno-browser 0.13.1](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/bench/browser/memory.mjs), the first release tag that holds it, unchanged at 0.15.1; `pnpm bench:memory` in `package.json`.
-- Tab governor: `packages/browser/src/governor.ts`, added in commit 85d9bff, [pull request 60](https://github.com/wimo-dev/turno/pull/60), released in [0.3.0](/releases/browser/0-3-0).
-- Preset: `LOW_RESOURCES` in `packages/browser/src/tuning.ts` at `turno-browser@0.13.0`, added in commit 6bf9b12, [pull request 143](https://github.com/wimo-dev/turno/pull/143) (with the Chrome 157 tables), released in [0.9.0](/releases/browser/0-9-0), whose release page gives this run's figures, rounded, before the Chrome 157 run's.
-- `auto` as the default: commit f717317, released in [0.11.0](/releases/browser/0-11-0), in the [changelog at that tag](https://github.com/wimo-dev/turno/blob/turno-browser%400.11.0/packages/browser/CHANGELOG.md); resolved in `packages/browser/src/defaults.ts` at `turno-browser@0.13.0`.
+- Result file: [`bench/results/2026-11-29-m3-16gb-browser-memory.json`](https://github.com/wimo-dev/turno-browser/blob/acc16d6/bench/results/2026-11-29-m3-16gb-browser-memory.json), first in a release tag at turno-browser 0.13.1, with the build at the code of `turno-browser@0.13.0` (88e8b51), as its `note` says.
+- Script: [`bench/browser/memory.mjs` at turno-browser 0.13.1](https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.13.1/bench/browser/memory.mjs), the first release tag that holds it, unchanged at 0.15.1; `pnpm bench:memory` in `package.json`.
+- Tab governor: `packages/browser/src/governor.ts`, added in commit 85d9bff, [pull request 60](https://github.com/wimo-dev/turno-browser/pull/60), released in [0.3.0](/releases/browser/0-3-0).
+- Preset: `LOW_RESOURCES` in `packages/browser/src/tuning.ts` at `turno-browser@0.13.0`, added in commit 6bf9b12, [pull request 143](https://github.com/wimo-dev/turno-browser/pull/143) (with the Chrome 157 tables), released in [0.9.0](/releases/browser/0-9-0), whose release page gives this run's figures, rounded, before the Chrome 157 run's.
+- `auto` as the default: commit f717317, released in [0.11.0](/releases/browser/0-11-0), in the [changelog at that tag](https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.11.0/packages/browser/CHANGELOG.md); resolved in `packages/browser/src/defaults.ts` at `turno-browser@0.13.0`.
 - Docs: [Tabs and lifecycle, what it saves](/docs/browser/tabs#what-it-saves). Chrome's close after 5 idle minutes: [closing an idle Chrome](/blog/closing-an-idle-chrome).
 - Chrome: [Process model and site isolation at 158.0.8127.37](https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.37/docs/process_model_and_site_isolation.md) and [Back/forward cache](https://web.dev/articles/bfcache), both read on 2026-11-30.

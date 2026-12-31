@@ -512,13 +512,18 @@ request that first bumps them, for each of the two, from an empty folder, signed
 
 ```sh
 name=turno-browser-native-linux-x64   # then turno-browser-native-linux-arm64
-printf '{"name":"%s","version":"0.0.0","description":"Placeholder: the release workflow publishes the real versions.","license":"Apache-2.0","repository":{"type":"git","url":"git+https://github.com/wimo-dev/turno-browser.git"}}\n' "$name" > package.json
+printf '{"name":"%s","version":"0.0.0","description":"Placeholder: the release workflow publishes the real versions.","license":"Apache-2.0","repository":{"type":"git","url":"git+https://github.com/wimo-dev/turno-browser.git","directory":"packages/%s"},"bugs":{"url":"https://github.com/wimo-dev/turno-browser/issues"}}\n' "$name" "${name#turno-}" > package.json
 npm publish --access public --provenance=false
 npm deprecate "$name@0.0.0" "placeholder; install turno-browser instead"
 ```
 
 Then set the trusted publisher and publishing access as in step 2, and check with
 `npm view <name> versions`.
+
+The package's own `package.json` in `packages/` must name the same repository as turno-browser:
+npm compares `repository.url` with the repository its provenance names and refuses the publish
+when they differ (E422). `scripts/package-repository.test.mjs` fails when a public package names
+another repository, folder or issues page than turno-browser's.
 
 ## Supply chain
 
@@ -564,7 +569,7 @@ stay. The allow lists only apply on `main`, so a change shows up on the first pu
 ## Before the first publish
 
 1. Done on 2026-11-16: the name (`turno`, trademark risk accepted by the owner), the GitHub
-   repository `wimo-dev/turno`, `repository`, `homepage` and `bugs` in each package.json,
+   repository `wimo-dev/turno` (since renamed `wimo-dev/turno-browser`), `repository`, `homepage` and `bugs` in each package.json,
    no `private` flag, changelogs for 0.1.0.
 2. Repository settings: private vulnerability reporting, Discussions (with an "Español"
    category), secret scanning with push protection, the open pull request limit, the "require

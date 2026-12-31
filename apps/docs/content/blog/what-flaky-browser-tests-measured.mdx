@@ -21,13 +21,13 @@ As the test now says in a comment, Chrome fires one `pointermove` per frame and 
   addEventListener("pointermove", (e) => { log.moves += e.getCoalescedEvents?.().length || 1; /* ... */ save(); }, true);
 ```
 
-The fix is [pull request 105](https://github.com/wimo-dev/turno/pull/105), commit 271002d.
+The fix is [pull request 105](https://github.com/wimo-dev/turno-browser/pull/105), commit 271002d.
 
 ## A tick count that could not tell busy from throttled
 
 The test for background tabs at full speed loads a page that runs a timer every 4 ms and keeps how many times it ran in each second. It opens a second tab, waits 4 seconds and goes back. The check was that two of the background seconds each had more than 3 ticks.
 
-In the words of [commit fda4abb](https://github.com/wimo-dev/turno/commit/fda4abb) (pull request 103), "A tick threshold could not tell a loaded macOS runner from a throttled tab". A busy CPU starves the timer chain too, and the test's comment puts a throttled tab at 1 to 10 ticks a second. Chrome throttles timers only once the page is hidden, and the page already recorded whether it ever saw itself hidden, which it never should, because focus emulation keeps it visible. The test now relies on that condition alone.
+In the words of [commit fda4abb](https://github.com/wimo-dev/turno-browser/commit/fda4abb) (pull request 103), "A tick threshold could not tell a loaded macOS runner from a throttled tab". A busy CPU starves the timer chain too, and the test's comment puts a throttled tab at 1 to 10 ticks a second. Chrome throttles timers only once the page is hidden, and the page already recorded whether it ever saw itself hidden, which it never should, because focus emulation keeps it visible. The test now relies on that condition alone.
 
 ```ts title="packages/browser/test/browser-tools.test.ts"
       expect(state).not.toContain("hidden");
@@ -35,7 +35,7 @@ In the words of [commit fda4abb](https://github.com/wimo-dev/turno/commit/fda4ab
       expect(seconds.slice(-4, -1).reduce((a, n) => a + n, 0)).toBeGreaterThan(0); // [!code highlight]
 ```
 
-The ticks stay only to show that the timer chain kept running. The first fix asked for at least one tick in each background second; later the same day, [commit d97dbec](https://github.com/wimo-dev/turno/commit/d97dbec) (pull request 114) asked for at least one over the whole period, because a runner can starve the chain for a whole second.
+The ticks stay only to show that the timer chain kept running. The first fix asked for at least one tick in each background second; later the same day, [commit d97dbec](https://github.com/wimo-dev/turno-browser/commit/d97dbec) (pull request 114) asked for at least one over the whole period, because a runner can starve the chain for a whole second.
 
 <Aside label="The default since 0.11.0">
 In a headless Chrome with the live view off, background tabs are throttled by default since 0.11.0. The [tabs docs](/docs/browser/tabs) say how to set it either way.
@@ -60,9 +60,9 @@ Since 0.4.0 a call waits for that work before it runs:
   }
 ```
 
-The message of [commit 3bd7bc2](https://github.com/wimo-dev/turno/commit/3bd7bc2) (pull request 100) ties this change to the popup and parking flakes, and the 0.4.0 changelog describes it for users.
+The message of [commit 3bd7bc2](https://github.com/wimo-dev/turno-browser/commit/3bd7bc2) (pull request 100) ties this change to the popup and parking flakes, and the 0.4.0 changelog describes it for users.
 
-The parking test still failed now and then, on its own timing. It slept 4 seconds, then 9, and read the tab list once, while the governor runs on a timer that a loaded runner can delay by seconds. [Commit 40c5492](https://github.com/wimo-dev/turno/commit/40c5492) (pull request 122), late that day, makes it list the tabs every half second until the park or the close shows, for up to 30 seconds.
+The parking test still failed now and then, on its own timing. It slept 4 seconds, then 9, and read the tab list once, while the governor runs on a timer that a loaded runner can delay by seconds. [Commit 40c5492](https://github.com/wimo-dev/turno-browser/commit/40c5492) (pull request 122), late that day, makes it list the tabs every half second until the park or the close shows, for up to 30 seconds.
 
 ## A cookie name inside base64
 

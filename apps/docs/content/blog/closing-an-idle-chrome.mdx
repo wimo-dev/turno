@@ -73,11 +73,11 @@ Where a call used to run `running.launched.idleTimer?.poke()`, it now runs `endC
 
 The wrapper handles three cases. A counter, not a flag, because two calls can overlap and the countdown must wait for the last one. The function `begin` returns does its work once, so a call that ends on two paths does not release a hold it no longer has. And the `open` check keeps the timer from starting again for a Chrome that has already closed, which would only close it a second time.
 
-The tests that came with it cover each one: a call that waits until the test releases it must find the timer disarmed and leave it armed with a final poke, two overlapping calls keep it stopped until the second ends, and a browser that closed during a call does not start counting again. The change is [pull request 64](https://github.com/wimo-dev/turno/pull/64).
+The tests that came with it cover each one: a call that waits until the test releases it must find the timer disarmed and leave it armed with a final poke, two overlapping calls keep it stopped until the second ends, and a browser that closed during a call does not start counting again. The change is [pull request 64](https://github.com/wimo-dev/turno-browser/pull/64).
 
 ## How others handle it
 
-The Playwright MCP and agent-browser rows come from each project's own docs, as listed on [the alternatives page](/docs/browser/alternatives#memory-on-a-laptop), checked on 2026-11-19. The turno-browser row comes from its own docs and changelog: the 15 minutes from [Tabs and lifecycle](/docs/browser/tabs#lifecycle), the 5 under memory pressure from the [low-resource preset](/docs/browser/tabs#low-resource-mode), and "headed too" from the 0.3.0 entry of the [changelog](https://github.com/wimo-dev/turno/blob/main/packages/browser/CHANGELOG.md).
+The Playwright MCP and agent-browser rows come from each project's own docs, as listed on [the alternatives page](/docs/browser/alternatives#memory-on-a-laptop), checked on 2026-11-19. The turno-browser row comes from its own docs and changelog: the 15 minutes from [Tabs and lifecycle](/docs/browser/tabs#lifecycle), the 5 under memory pressure from the [low-resource preset](/docs/browser/tabs#low-resource-mode), and "headed too" from the 0.3.0 entry of the [changelog](https://github.com/wimo-dev/turno-browser/blob/main/packages/browser/CHANGELOG.md).
 
 | Project | Without calls |
 | --- | --- |
@@ -93,7 +93,7 @@ The same "Target page, context or browser has been closed" error had a second ca
 
 ## A Chrome nobody closed
 
-The idle limit covers a server that is alive. A server that is killed with SIGKILL never runs its exit handlers, and Playwright only kills Chrome's process group from those handlers, so the Chrome stays open on the profile. The same release, in [pull request 52](https://github.com/wimo-dev/turno/pull/52), handles both ends.
+The idle limit covers a server that is alive. A server that is killed with SIGKILL never runs its exit handlers, and Playwright only kills Chrome's process group from those handlers, so the Chrome stays open on the profile. The same release, in [pull request 52](https://github.com/wimo-dev/turno-browser/pull/52), handles both ends.
 
 On start, `turno-browser-mcp` closes a Chrome that an earlier run left open, under strict conditions: the profile's lock names the process, the process table confirms it is a Chrome browser process for exactly that profile, and its parent is gone. A Chrome that another live process drives is never touched. When it closes one, it says so on stderr.
 

@@ -13,7 +13,7 @@
   <a href="https://www.npmjs.com/package/turno-browser"><img alt="npm" src="https://img.shields.io/npm/v/turno-browser?color=2457F5"></a>
   <a href="https://github.com/wimo-dev/turno-browser/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/wimo-dev/turno-browser/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
-  <a href="https://scorecard.dev/viewer/?uri=github.com/wimo-dev/turno"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/wimo-dev/turno/badge"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/wimo-dev/turno-browser"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/wimo-dev/turno-browser/badge"></a>
 </p>
 
 <p align="center">

@@ -6,7 +6,7 @@ tags: [research, benchmarks]
 product: cli
 releases: ["turno-cli@0.2.0", "turno-cli@0.3.0", "turno-cli@0.12.1"]
 measured: 2026-11-30
-method: https://github.com/wimo-dev/turno/blob/71ea0b7/bench/install-size.mjs
+method: https://github.com/wimo-dev/turno-browser/blob/71ea0b7/bench/install-size.mjs
 environment: Apple M3, 16 GB, macOS 27.2.1, Node 26.13.0, npm 11.20.0
 stat:
   value: "-57%"
@@ -19,7 +19,7 @@ turno-cli, in its package's words, switches accounts in coding agents and keeps 
 
 ## What left the default install
 
-[Pull request 24](https://github.com/wimo-dev/turno/pull/24) moved both packages from `optionalDependencies` to `devDependencies`, where the tests still use them. At turno-cli@0.12.1, as at 0.7.0 and 0.6.3, the manifest reads:
+[Pull request 24](https://github.com/wimo-dev/turno-browser/pull/24) moved both packages from `optionalDependencies` to `devDependencies`, where the tests still use them. At turno-cli@0.12.1, as at 0.7.0 and 0.6.3, the manifest reads:
 
 ```json title="packages/turno/package.json"
     "prepack": "pnpm run build && node ../../scripts/shrinkwrap.mjs . && node ../../scripts/readme-for-npm.mjs README.md && cp ../../LICENSE ../../NOTICE ."
@@ -50,10 +50,10 @@ turno-cli, in its package's words, switches accounts in coding agents and keeps 
   env="Apple M3, 16 GB, macOS 27.2.1, Node 26.13.0, npm 11.20.0"
   runs="one install per version"
   measured="2026-11-30"
-  reproduce="https://github.com/wimo-dev/turno/blob/71ea0b7/bench/install-size.mjs"
+  reproduce="https://github.com/wimo-dev/turno-browser/blob/71ea0b7/bench/install-size.mjs"
 />
 
-From 0.1.1 to 0.2.0 the bytes fell by 57%, from 43,109,463 to 18,541,668 ([result file](https://github.com/wimo-dev/turno/blob/acc16d6/bench/results/2026-11-30-m3-16gb-install-size.json)). On disk, `du -sk` gives 54.6, 27.8 and 28.2 MiB, which the script's comment says varies by a few MiB between runs. A package is a folder under a `node_modules` with a `package.json`, turno-cli's own included; 0.6.3 adds one, turno-core. Without a shrinkwrap, 0.1.1's ranges resolve to the registry of the day, as the script's comment notes. An earlier figure for this change, "about 52 MB down to 27 MB", came from a measurement of the branch, given in MiB in pull request 24 ("with npm 11.20 into an empty prefix"), which does not say what was summed; the [0.2.0 release page](/releases/cli/0-2-0) now gives the figures above.
+From 0.1.1 to 0.2.0 the bytes fell by 57%, from 43,109,463 to 18,541,668 ([result file](https://github.com/wimo-dev/turno-browser/blob/acc16d6/bench/results/2026-11-30-m3-16gb-install-size.json)). On disk, `du -sk` gives 54.6, 27.8 and 28.2 MiB, which the script's comment says varies by a few MiB between runs. A package is a folder under a `node_modules` with a `package.json`, turno-cli's own included; 0.6.3 adds one, turno-core. Without a shrinkwrap, 0.1.1's ranges resolve to the registry of the day, as the script's comment notes. An earlier figure for this change, "about 52 MB down to 27 MB", came from a measurement of the branch, given in MiB in pull request 24 ("with npm 11.20 into an empty prefix"), which does not say what was summed; the [0.2.0 release page](/releases/cli/0-2-0) now gives the figures above.
 
 The font download, already the fallback without the optional package, is now the normal path of `turno ui install`, which checks each of the four files against a pinned SHA-256 before writing it. Browser users run `npm install --global turno-browser`, as `turno browser` says when it is missing.
 
@@ -96,13 +96,13 @@ export function installScripts(manifest, dir, { project = false } = {}) {
 }
 ```
 
-The pack check applies the project list to each published package's own manifest, without the scripts `pnpm pack` leaves out, and the dependency list to each package of its installed production tree, in `ci.yml` on every pull request and push to main, on macOS and Linux (since 0.12.0 a pull request runs macOS on Node 24 only, and main runs every Node line on both), and as `pnpm pack:check` in the release build job. The pack check itself is older than 0.2.0; [commit b3cfa89](https://github.com/wimo-dev/turno/commit/b3cfa89) added the shrinkwrap and install script checks to it.
+The pack check applies the project list to each published package's own manifest, without the scripts `pnpm pack` leaves out, and the dependency list to each package of its installed production tree, in `ci.yml` on every pull request and push to main, on macOS and Linux (since 0.12.0 a pull request runs macOS on Node 24 only, and main runs every Node line on both), and as `pnpm pack:check` in the release build job. The pack check itself is older than 0.2.0; [commit b3cfa89](https://github.com/wimo-dev/turno-browser/commit/b3cfa89) added the shrinkwrap and install script checks to it.
 
 What it does not cover: the other four scripts in dependencies. 28 of the 94 distinct package versions in the 0.6.3 shrinkwrap (some entries repeat a version) declare `prepare` (6) or `prepublish` (22), per `npm view <package>@<version> scripts` on 2026-11-30. The page says all seven run on a global install; the npm 11.20.0 source does not. Its [`rebuild.js`](https://github.com/npm/cli/blob/v11.20.0/workspaces/arborist/lib/arborist/rebuild.js#L142-L167), which builds installed packages, runs `preinstall`, `install` and `postinstall`, and `prepare` only for linked folders, never `prepublish`; [`install.js`](https://github.com/npm/cli/blob/v11.20.0/lib/commands/install.js#L160-L179) runs all seven only for the project's own root, never on a global install. So with that version, none of the 28 runs on `npm install --global turno-cli`. Homebrew's formula "runs `npm ci` on the package" (install page), making turno-cli that root, which the project list covers; the published manifests of 0.6.3 and 0.7.0 have none of those scripts, per `npm view turno-cli@<version> scripts` on 2026-12-03, and `packages/turno/package.json` at 0.12.1 has none either. Each entry except a workspace sibling needs a sha512 hash from `pnpm-lock.yaml`, so a git dependency cannot pass. The check covers install time only; the dependencies' code still runs whenever `turno` runs.
 
 ## An allow list for the release jobs
 
-The release workflow runs on pushes to main; its version job can push a branch, build runs the install and tests, and publish can request an id-token for npm trusted publishing. At 0.1.1 all four jobs ran Harden-Runner, StepSecurity's GitHub Action that watches a job's network connections, in audit mode, which records connections and enforces no allow list. Commit b3cfa89 (0.2.0) switched publish and tag to `egress-policy: block`; [commit 0bbdd38](https://github.com/wimo-dev/turno/commit/0bbdd38) (0.3.0) switched version and build, with lists drawn from the 0.2.0 release run and its steps. The publish job at turno-cli@0.12.1, as at 0.7.0 and 0.6.3:
+The release workflow runs on pushes to main; its version job can push a branch, build runs the install and tests, and publish can request an id-token for npm trusted publishing. At 0.1.1 all four jobs ran Harden-Runner, StepSecurity's GitHub Action that watches a job's network connections, in audit mode, which records connections and enforces no allow list. Commit b3cfa89 (0.2.0) switched publish and tag to `egress-policy: block`; [commit 0bbdd38](https://github.com/wimo-dev/turno-browser/commit/0bbdd38) (0.3.0) switched version and build, with lists drawn from the 0.2.0 release run and its steps. The publish job at turno-cli@0.12.1, as at 0.7.0 and 0.6.3:
 
 ```yaml title=".github/workflows/release.yml"
       - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
@@ -138,7 +138,7 @@ The publish job has no checkout, install or cache, attests the tarballs and runs
 
 ```sh
 npm pack turno-cli@0.12.1
-gh attestation verify turno-cli-0.12.1.tgz --repo wimo-dev/turno
+gh attestation verify turno-cli-0.12.1.tgz --repo wimo-dev/turno-browser
 npm audit signatures
 ```
 
@@ -159,8 +159,8 @@ No check was removed through 0.12.1. In 0.3.0 the shrinkwrap script learned to h
 
 ## Sources
 
-- Commits [b3cfa89](https://github.com/wimo-dev/turno/commit/b3cfa89), [0bbdd38](https://github.com/wimo-dev/turno/commit/0bbdd38), [233caaf](https://github.com/wimo-dev/turno/commit/233caaf), [a0bfce8](https://github.com/wimo-dev/turno/commit/a0bfce8) and [30e4617](https://github.com/wimo-dev/turno/commit/30e4617).
+- Commits [b3cfa89](https://github.com/wimo-dev/turno-browser/commit/b3cfa89), [0bbdd38](https://github.com/wimo-dev/turno-browser/commit/0bbdd38), [233caaf](https://github.com/wimo-dev/turno-browser/commit/233caaf), [a0bfce8](https://github.com/wimo-dev/turno-browser/commit/a0bfce8) and [30e4617](https://github.com/wimo-dev/turno-browser/commit/30e4617).
 - At turno-cli@0.12.1: the files named above and `packages/turno/src/ui/fonts.ts`.
-- Commit 71ea0b7, first released with turno-cli 0.6.4: the project list of the install script check, audit mode in the standalone jobs, [`bench/install-size.mjs`](https://github.com/wimo-dev/turno/blob/71ea0b7/bench/install-size.mjs) and [`bench/results/2026-11-30-m3-16gb-install-size.json`](https://github.com/wimo-dev/turno/blob/acc16d6/bench/results/2026-11-30-m3-16gb-install-size.json).
+- Commit 71ea0b7, first released with turno-cli 0.6.4: the project list of the install script check, audit mode in the standalone jobs, [`bench/install-size.mjs`](https://github.com/wimo-dev/turno-browser/blob/71ea0b7/bench/install-size.mjs) and [`bench/results/2026-11-30-m3-16gb-install-size.json`](https://github.com/wimo-dev/turno-browser/blob/acc16d6/bench/results/2026-11-30-m3-16gb-install-size.json).
 - npm 11.20.0 source: [`rebuild.js`](https://github.com/npm/cli/blob/v11.20.0/workspaces/arborist/lib/arborist/rebuild.js) and [`install.js`](https://github.com/npm/cli/blob/v11.20.0/lib/commands/install.js).
 - Release pages [turno-cli 0.2.0](/releases/cli/0-2-0) and [turno-browser 0.10.0](/releases/browser/0-10-0); outside documentation as linked, read on 2026-11-29 and 2026-11-30.

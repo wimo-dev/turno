@@ -36,7 +36,7 @@ Before any pattern, a name that reads as a step on the way is set aside: "Add to
 
 ## 0.13.1: "Place order" needs a sign of money
 
-From 0.11.0 to 0.13.0, a name that says a purchase outright ("Place order", "Submit order", "Realizar pedido") counted on any page, even on the demo pizza form on httpbin.org that the 0.13.1 changelog names. Commit [f5bbb7d](https://github.com/wimo-dev/turno/commit/f5bbb7dc84419a321d184a1b73a1854cedbc316e) changed that: such a button is "now left to the person only when the page shows a sign of money". The decision, in turno-browser 0.13.1 (`money` is the banner's total; `scope`, `page` and `said` are the dialog or form text, the page text and both):
+From 0.11.0 to 0.13.0, a name that says a purchase outright ("Place order", "Submit order", "Realizar pedido") counted on any page, even on the demo pizza form on httpbin.org that the 0.13.1 changelog names. Commit [f5bbb7d](https://github.com/wimo-dev/turno-browser/commit/f5bbb7dc84419a321d184a1b73a1854cedbc316e) changed that: such a button is "now left to the person only when the page shows a sign of money". The decision, in turno-browser 0.13.1 (`money` is the banner's total; `scope`, `page` and `said` are the dialog or form text, the page text and both):
 
 ```ts title="packages/browser/src/last-click.ts"
   const money = amount(target);
@@ -114,7 +114,7 @@ The docs call the check conservative, "because a wrong stop is a harmless click 
 
 ## Sources
 
-- Commit [3a1482a](https://github.com/wimo-dev/turno/commit/3a1482aa9901e578e81937bcaea1adcf5e28e7a5), [pull request 171](https://github.com/wimo-dev/turno/pull/171): the rule, in [turno-browser 0.11.0](/releases/browser/0-11-0).
-- Commit [a41a13e](https://github.com/wimo-dev/turno/commit/a41a13e888eab88bf346499353f0075379904d04), [pull request 177](https://github.com/wimo-dev/turno/pull/177): the amber "Handed to you" line, in [turno-browser 0.12.0](/releases/browser/0-12-0).
-- Commit [f5bbb7d](https://github.com/wimo-dev/turno/commit/f5bbb7dc84419a321d184a1b73a1854cedbc316e), [pull request 203](https://github.com/wimo-dev/turno/pull/203): the sign of money, in [turno-browser 0.13.1](/releases/browser/0-13-1).
-- At the 0.13.1 tag: [`last-click.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/packages/browser/src/last-click.ts), [`last-click.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/packages/browser/test/last-click.test.ts), [`host.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/packages/browser/src/host.ts) and [`live-view.mdx`](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/apps/docs/content/docs/browser/live-view.mdx).
+- Commit [3a1482a](https://github.com/wimo-dev/turno-browser/commit/3a1482aa9901e578e81937bcaea1adcf5e28e7a5), [pull request 171](https://github.com/wimo-dev/turno-browser/pull/171): the rule, in [turno-browser 0.11.0](/releases/browser/0-11-0).
+- Commit [a41a13e](https://github.com/wimo-dev/turno-browser/commit/a41a13e888eab88bf346499353f0075379904d04), [pull request 177](https://github.com/wimo-dev/turno-browser/pull/177): the amber "Handed to you" line, in [turno-browser 0.12.0](/releases/browser/0-12-0).
+- Commit [f5bbb7d](https://github.com/wimo-dev/turno-browser/commit/f5bbb7dc84419a321d184a1b73a1854cedbc316e), [pull request 203](https://github.com/wimo-dev/turno-browser/pull/203): the sign of money, in [turno-browser 0.13.1](/releases/browser/0-13-1).
+- At the 0.13.1 tag: [`last-click.ts`](https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.13.1/packages/browser/src/last-click.ts), [`last-click.test.ts`](https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.13.1/packages/browser/test/last-click.test.ts), [`host.ts`](https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.13.1/packages/browser/src/host.ts) and [`live-view.mdx`](https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.13.1/apps/docs/content/docs/browser/live-view.mdx).
