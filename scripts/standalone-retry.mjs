@@ -2,6 +2,19 @@ import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { ghApi, MAX_ATTEMPTS, runnerCuts } from "./ci-green.mjs";
 
+/**
+ * The jobs a missing runner may cancel and that run again: the standalone build and its smokes,
+ * under release.yml's caller name too, and the release's own macOS smoke.
+ */
+const RETRIED =
+  /^((standalone executables \/ )?(standalone build|smoke \((darwin-arm64|darwin-x64|linux-x64|win-x64)\))|smoke \(macos-latest\))$/;
+
+/**
+ * Whether to run again the jobs of a release or standalone run that GitHub cancelled for want of a
+ * runner: `{ rerun: names }`, or `{ skip: why }`. Only jobs that never started (no steps, and the
+ * runner annotation), only up to MAX_ATTEMPTS, and never when a newer standalone run of the same
+ * tag exists, so a retry does not run beside a run dispatched again by hand.
+ */
 export function decideStandalone({ repo, run, attempt, api }) {
   if (
     run.head_repository?.full_name !== repo ||
@@ -19,16 +32,23 @@ export function decideStandalone({ repo, run, attempt, api }) {
     !failed.length ||
     failed.some(
       (job) =>
-        !/(^| \/ )smoke \((darwin-arm64|darwin-x64|linux-x64|win-x64)\)$/.test(job.name) ||
+        !RETRIED.test(job.name) ||
         job.conclusion !== "cancelled" ||
         !Array.isArray(job.steps) ||
         job.steps.length !== 0,
     )
   )
-    return { skip: "another job failed or was cancelled after starting" };
+    return { skip: "another job failed, or a job was cancelled after starting" };
   const cuts = runnerCuts({ repo, run, api });
   if (cuts.length !== failed.length || failed.some((job) => !cuts.includes(job.name)))
-    return { skip: "a cancelled smoke job has no runner annotation" };
+    return { skip: "a cancelled job has no runner annotation" };
+  if (run.path === ".github/workflows/standalone.yml" && run.event === "workflow_dispatch") {
+    const query = `branch=${encodeURIComponent(run.head_branch)}&event=workflow_dispatch&per_page=100`;
+    const newer = api(`repos/${repo}/actions/workflows/standalone.yml/runs?${query}`).workflow_runs.some(
+      (other) => other.id > run.id && other.head_branch === run.head_branch,
+    );
+    if (newer) return { skip: "a newer standalone run of the same tag exists" };
+  }
   return { rerun: cuts };
 }
 

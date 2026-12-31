@@ -59,7 +59,7 @@ jobs:
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
 
   standalone-retry:
-    name: retry standalone smoke jobs that got no runner
+    name: retry standalone jobs that got no runner
     if: github.event_name == 'workflow_run' && (github.event.workflow_run.name == 'release' || github.event.workflow_run.name == 'standalone') && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled') && github.event.workflow_run.run_attempt < 3
     runs-on: ubuntu-latest
     timeout-minutes: 5
