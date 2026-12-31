@@ -826,7 +826,9 @@ export function solveCaptchaTool(): TurnoTool {
           `captchaLocal.${kind} is ${offByPolicy(kind) ? "off by policy" : modes[kind]}`,
           ...(consent ? [] : ["consent is not full"]),
           ...(click ? [] : ["this session has no pointer to play it with"]),
-          ...(kind === "geetest" && plannerSource() !== "native" ? ["its outline needs the native addon (pnpm native:build)"] : []),
+          ...(kind === "geetest" && plannerSource() !== "native"
+            ? ["its outline needs the native addon (pnpm native:build)"]
+            : []),
         ].join(", ");
       // Kinds this browser answers itself, in the order the page declares them.
       const localWidgets = widgets.filter((w) => (LOCAL_KINDS as readonly string[]).includes(w.kind));
