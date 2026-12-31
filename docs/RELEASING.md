@@ -551,8 +551,10 @@ alone, and ci-retry already reruns one that got no runner.
    '
    ```
 
-   Pass the values in the environment, not as arguments: `release-plan.mjs` runs its plan when
-   it finds an argument. The SBOM is what the build job runs in the package's folder:
+   Pass the values in the environment, not as arguments: to tell whether it was started as a
+   script, `release-plan.mjs` resolves the first argument as a file path, and with `node -e`
+   that argument is a value, so the import stops with ENOENT when no file has that name. The
+   SBOM is what the build job runs in the package's folder:
 
    ```sh
    (cd packages/<folder> && pnpm sbom --sbom-format cyclonedx --sbom-type application --prod) > "release/<name>-<version>.cdx.json"
@@ -579,8 +581,11 @@ alone, and ci-retry already reruns one that got no runner.
    same release with `--clobber`, and two builds differ byte for byte, so the archives and
    `SHA256SUMS` could come from different builds if both ran at once. A dispatch wins: once a
    standalone dispatch of the version the release run released exists, dry run or not, ci-retry
-   no longer reruns that run's standalone jobs, and its log names the dispatch:
-   `run <run>: standalone run <id> (<url>), dispatched for turno-browser@<version>, uploads instead`.
+   no longer reruns that run's standalone jobs, and its log names the dispatch and where it stands
+   (`queued`, `in_progress`, or `ended <conclusion>`):
+   `run <run>: standalone run <id> (<url>, <state>), dispatched for turno-browser@<version>, wins: no rerun here`.
+   A dispatch that ended in success uploaded unless it was a dry run; after any other end, or a
+   dry run, dispatch again with `dry-run=false`.
    When it does rerun them, its log says `no standalone dispatch of turno-browser@<version>: this
    run uploads`. It finds the version as the turno-browser release published while the run's tag
    job ran, and skips, saying so, when that is not exactly one release. A dispatch made after a

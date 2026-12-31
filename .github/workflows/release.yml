@@ -803,8 +803,10 @@ jobs:
       # other answer stops the step. npm view can still answer E404 for minutes after a publish, so
       # npm publish refusing the version as already published (the registry's E403, or npm's own
       # check, which has no code) is a skip too; any other publish failure stops the step. The log
-      # and the summary name what was skipped and what went out.
-      # scripts/release-publish-step.test.mjs runs this block with a stand-in npm.
+      # and the summary name what was skipped and what went out, on a failure too (the EXIT trap).
+      # The step runs as `bash -e` with no pipefail, so npm publish writes to a file, not a pipe,
+      # and its own status decides. scripts/release-publish-step.test.mjs runs this block with a
+      # stand-in npm, under `bash -e`.
       - name: Publish the tarballs (dependencies first)
         working-directory: release
         env:
@@ -813,6 +815,10 @@ jobs:
           . "$RUNNER_TEMP/macos-smoke.sh"
           published=()
           skipped=()
+          summary() {
+            echo "Published: ${published[*]:-none}. Already on npm, skipped: ${skipped[*]:-none}." | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          trap summary EXIT
           for row in $(jq -c '.[]' plan.json); do
             name=$(jq -r .name <<<"$row")
             version=$(jq -r .version <<<"$row")
@@ -836,7 +842,10 @@ jobs:
             echo "$name@$version is not on npm (E404): publishing $tarball"
             # The macOS smoke again, seconds before this version goes to npm.
             macos_smoke_check
-            if npm publish "./$tarball" --provenance --access public --tag "$tag" 2>&1 | tee "$RUNNER_TEMP/npm-publish.log"; then
+            publish=0
+            npm publish "./$tarball" --provenance --access public --tag "$tag" >"$RUNNER_TEMP/npm-publish.log" 2>&1 || publish=$?
+            cat "$RUNNER_TEMP/npm-publish.log"
+            if [ "$publish" = 0 ]; then
               published+=("$name@$version")
               continue
             fi
@@ -847,10 +856,9 @@ jobs:
               skipped+=("$name@$version")
               continue
             fi
-            echo "::error::npm publish $name@$version failed: stopping" >&2
+            echo "::error::npm publish $name@$version failed (exit $publish): stopping" >&2
             exit 1
           done
-          echo "Published: ${published[*]:-none}. Already on npm, skipped: ${skipped[*]:-none}." | tee -a "$GITHUB_STEP_SUMMARY"
 
   tag:
     name: git tags and releases

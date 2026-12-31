@@ -743,7 +743,7 @@ function releaseGate({
   const script = stepScript("release.yml", step);
   const env = { GH_TOKEN: "x", SHA: sha, RUN: runId, EXPECTED_ATTEMPT: "1", FAKE_RERUN_REFUSED: refused ? "1" : "0" };
   const files = { "step.sh": `sleep() { [ "$1" = 120 ]; SECONDS=$((SECONDS + 240 * 60)); }\n${script}` };
-  return withFakeGh("bash", ["--noprofile", "--norc", "-eo", "pipefail", "$DIR/step.sh"], {
+  return withFakeGh("bash", ["-e", "$DIR/step.sh"], {
     answers,
     after,
     env,
@@ -908,7 +908,8 @@ test("smoke on macOS: a failure blocks; a runner that never came, or never arriv
 
 /**
  * Runs publish's "The macOS smoke did not fail since its gate" step, and with `plan` its "Publish
- * the tarballs" step after it, as the job does, with a fake `gh` that answers each read of this
+ * the tarballs" step after it, as the job does (`bash -e`, a run step's shell with no `shell:`),
+ * with a fake `gh` that answers each read of this
  * run's jobs with the next of `seen` (the last one again once they run out), a fake `npm` that
  * finds no version on npm (E404) and records each publish between those reads, and a `sleep` that
  * returns at once. Returns the status
@@ -949,7 +950,7 @@ process.stdout.write(require("node:child_process").execFileSync("jq", ["-r", jq]
       GITHUB_STEP_SUMMARY: join(dir, "summary.md"),
     };
     const step = (file) =>
-      spawnSync("bash", ["--noprofile", "--norc", "-e", "-o", "pipefail", join(dir, file)], {
+      spawnSync("bash", ["-e", join(dir, file)], {
         cwd: join(dir, file === "publish.sh" ? "release" : ""),
         encoding: "utf8",
         env,
@@ -1069,14 +1070,7 @@ function verifyRelease({ tarballs, plan, files }) {
     writeFileSync(join(dir, "plan.json"), JSON.stringify(plan));
     const r = spawnSync(
       "bash",
-      [
-        "--noprofile",
-        "--norc",
-        "-eo",
-        "pipefail",
-        "-c",
-        stepScript("release.yml", "The tarballs are the ones the build job packed"),
-      ],
+      ["-e", "-c", stepScript("release.yml", "The tarballs are the ones the build job packed")],
       {
         cwd: dir,
         encoding: "utf8",

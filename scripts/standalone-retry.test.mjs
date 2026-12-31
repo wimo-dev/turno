@@ -29,21 +29,25 @@ const RELEASES = [
   { tag_name: "turno-browser-native-linux-x64@1.2.3", published_at: "2026-01-01T10:00:10Z" },
   { tag_name: "turno-browser@1.2.2", published_at: "2025-12-30T10:00:15Z" },
 ];
-const dispatch = (id, tag = "turno-browser@1.2.3") => ({
+const dispatch = (id, tag = "turno-browser@1.2.3", fields = {}) => ({
   id,
   event: "workflow_dispatch",
   head_branch: tag,
   html_url: `https://github.com/${repo}/actions/runs/${id}`,
+  status: "completed",
+  conclusion: "success",
+  ...fields,
 });
-/** The API as the retry reads it: `jobs` for the attempt, `runs` for the standalone dispatches. */
+/**
+ * The API as the retry reads it: `jobs` for the attempt, `runs` for the standalone dispatches. Every
+ * run comes back whatever the query's branch, so the retry's own check of the tag is what keeps a
+ * dispatch of another version out.
+ */
 const routes =
   ({ jobs, runs = [run], notes = cut, tagJobs = [tagJob], releases = RELEASES }) =>
   (path) => {
     if (path.includes("/annotations")) return notes;
-    if (path.includes("/workflows/standalone.yml/runs?")) {
-      const branch = decodeURIComponent(new URLSearchParams(path.split("?")[1]).get("branch"));
-      return { workflow_runs: runs.filter((other) => other.head_branch === branch) };
-    }
+    if (path.includes("/workflows/standalone.yml/runs?")) return { workflow_runs: runs };
     if (path.includes("/jobs?filter=all")) return [{ jobs: [...jobs, ...tagJobs] }];
     if (path.includes("/releases?")) return releases;
     if (path.includes("/attempts/")) return [{ jobs }];
@@ -102,9 +106,12 @@ test("the release's own macOS smoke reruns; its Linux smoke and other jobs do no
 test("a newer dispatch of the same tag: no rerun beside it, and the log names it", () => {
   const dispatched = { ...run, head_branch: "turno-browser@1.2.3" };
   const build = { ...smoke, name: "standalone build" };
-  const api = apiFor(build, [dispatched, { ...dispatch(2), html_url: "https://example.test/2" }]);
+  const api = apiFor(build, [
+    dispatched,
+    dispatch(2, undefined, { html_url: "https://example.test/2", status: "queued" }),
+  ]);
   assert.deepEqual(decideStandalone({ repo, run: dispatched, attempt: 1, api }), {
-    skip: "standalone run 2 (https://example.test/2), a newer dispatch of turno-browser@1.2.3, uploads instead",
+    skip: "standalone run 2 (https://example.test/2, queued), a newer dispatch of turno-browser@1.2.3, wins: no rerun here",
   });
   const otherTag = apiFor(build, [dispatched, dispatch(2, "turno-browser@1.2.4")]);
   assert.deepEqual(decideStandalone({ repo, run: dispatched, attempt: 1, api: otherTag }), {
@@ -140,10 +147,17 @@ test("a release run's standalone jobs with no dispatch of the version: they reru
     why: "no standalone dispatch of turno-browser@1.2.3: this run uploads",
   }));
 
-test("a standalone dispatch of the version the release run released wins: no rerun, and the log names it", () =>
-  assert.deepEqual(decideRelease({ runs: [dispatch(11), dispatch(12), dispatch(3, "turno-browser@1.2.2")] }), {
-    skip: `standalone run 12 (https://github.com/${repo}/actions/runs/12), dispatched for turno-browser@1.2.3, uploads instead`,
-  }));
+test("a standalone dispatch of the version the release run released wins: no rerun, and the log names it", () => {
+  const url = (id) => `https://github.com/${repo}/actions/runs/${id}`;
+  const runs = [dispatch(11), dispatch(12, undefined, { conclusion: "failure" }), dispatch(13, "turno-browser@1.2.2")];
+  assert.deepEqual(decideRelease({ runs }), {
+    skip: `standalone run 12 (${url(12)}, ended failure), dispatched for turno-browser@1.2.3, wins: no rerun here`,
+  });
+  const running = [dispatch(11, undefined, { status: "in_progress", conclusion: null })];
+  assert.deepEqual(decideRelease({ runs: running }), {
+    skip: `standalone run 11 (${url(11)}, in_progress), dispatched for turno-browser@1.2.3, wins: no rerun here`,
+  });
+});
 
 test("the version is the turno-browser release published while the run's tag job ran", () => {
   // Read from every attempt: a rerun of failed jobs keeps the first attempt's tag job.

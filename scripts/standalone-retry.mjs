@@ -13,10 +13,15 @@ const RETRIED =
 const CALLED = "standalone executables / ";
 const TAG_JOB = "git tags and releases";
 
-/** The newest of `runs`, as the log names it. */
+/**
+ * The newest of `runs`, as the log names it, with where it stands: queued or in_progress, or how it
+ * ended. A dispatch that ended in success uploaded unless it was a dry run, which the run does not
+ * say; any other end uploaded nothing complete, so the maintainer dispatches again.
+ */
 function newest(runs) {
   const run = runs.reduce((a, b) => (b.id > a.id ? b : a));
-  return `standalone run ${run.id} (${run.html_url})`;
+  const state = run.status === "completed" ? `ended ${run.conclusion}` : run.status;
+  return `standalone run ${run.id} (${run.html_url}, ${state})`;
 }
 
 /**
@@ -43,6 +48,8 @@ function releasedTag({ repo, run, api }) {
     tagJobs.some(
       (job) => Date.parse(job.started_at) <= Date.parse(at) && Date.parse(at) <= Date.parse(job.completed_at),
     );
+  // One page: the list is newest first (by the tagged commit's date), and the retry runs minutes
+  // after the run, which creates a handful of releases. Its release cannot be 100 releases down.
   const tags = api(`repos/${repo}/releases?per_page=100`)
     .filter(
       (release) =>
@@ -61,7 +68,7 @@ function releasedTag({ repo, run, api }) {
  * version both upload to its GitHub release with --clobber, and two builds differ byte for byte,
  * so a dispatch made by hand wins: no rerun of a release run's standalone jobs when a standalone
  * dispatch of the version it released exists, nor of a dispatch when a newer one of its tag
- * exists. `why` and `skip` name the run that uploads.
+ * exists. `why` and `skip` name the run that wins, and how far it got.
  */
 export function decideStandalone({ repo, run, attempt, api }) {
   if (
@@ -92,14 +99,15 @@ export function decideStandalone({ repo, run, attempt, api }) {
     return { skip: "a cancelled job has no runner annotation" };
   if (run.path === ".github/workflows/standalone.yml" && run.event === "workflow_dispatch") {
     const newer = dispatches({ repo, tag: run.head_branch, api, not: run.id }).filter((other) => other.id > run.id);
-    if (newer.length) return { skip: `${newest(newer)}, a newer dispatch of ${run.head_branch}, uploads instead` };
+    if (newer.length) return { skip: `${newest(newer)}, a newer dispatch of ${run.head_branch}, wins: no rerun here` };
     return { rerun: cuts, why: `no newer dispatch of ${run.head_branch}: this run uploads` };
   }
   if (run.path === ".github/workflows/release.yml" && cuts.some((name) => name.startsWith(CALLED))) {
     const released = releasedTag({ repo, run, api });
     if (released.skip) return released;
     const dispatched = dispatches({ repo, tag: released.tag, api });
-    if (dispatched.length) return { skip: `${newest(dispatched)}, dispatched for ${released.tag}, uploads instead` };
+    if (dispatched.length)
+      return { skip: `${newest(dispatched)}, dispatched for ${released.tag}, wins: no rerun here` };
     return { rerun: cuts, why: `no standalone dispatch of ${released.tag}: this run uploads` };
   }
   return { rerun: cuts, why: "nothing it runs again uploads to a release" };

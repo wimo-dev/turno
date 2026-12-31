@@ -8,9 +8,10 @@ import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 
 // The publish job runs only in a release, with the npm token. These tests run its "Publish the
-// tarballs" block itself, read from release.yml, as a step runs it (bash -eo pipefail in the
-// step's working directory), with a stand-in npm on PATH and a stand-in macOS smoke check. So the
-// lines CI runs are the release's own lines, with no copy to drift.
+// tarballs" block itself, read from release.yml, as a step runs it (`bash -e`, a run step's shell
+// when it sets no `shell:`, so no pipefail, in the step's working directory), with a stand-in npm
+// on PATH and a stand-in macOS smoke check. So the lines CI runs are the release's own lines, with
+// no copy to drift.
 const root = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 const STEP = "Publish the tarballs (dependencies first)";
 const PUBLISH = 'npm publish "./$tarball" --provenance --access public --tag "$tag"';
@@ -23,7 +24,7 @@ function publishStep() {
 }
 
 // The stand-in npm: `view <name>@<version> version` answers from NPM_VIEW (a JSON map from
-// name@version to "found", "missing", "down" or { print }), and `publish ./<tarball>` from
+// name@version to "found", "missing", "down", "unauthorized", "forbidden" or { print }), and `publish ./<tarball>` from
 // NPM_PUBLISH (a JSON map from tarball to { exit, err }; absent, it succeeds). Every call, and
 // every macOS smoke check, goes to the calls file in order.
 const NPM = `#!/usr/bin/env node
@@ -43,6 +44,14 @@ else if (answer === "missing") {
   process.exit(1);
 } else if (answer === "down") {
   console.error("npm error code ETIMEDOUT");
+  process.exit(1);
+} else if (answer === "unauthorized") {
+  console.error("npm error code E401");
+  console.error("npm error 401 Unauthorized - GET https://registry.npmjs.org/turno-core - authentication token not valid");
+  process.exit(1);
+} else if (answer === "forbidden") {
+  console.error("npm error code E403");
+  console.error("npm error 403 403 Forbidden - GET https://registry.npmjs.org/turno-core - Forbidden");
   process.exit(1);
 } else if (answer?.print !== undefined) console.log(answer.print);
 else process.exit(99);
@@ -72,7 +81,7 @@ function runStep(view, publishes = {}) {
     writeFileSync(summary, "");
     const script = join(dir, "step.sh");
     writeFileSync(script, step.run);
-    const result = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", script], {
+    const result = spawnSync("bash", ["-e", script], {
       cwd: work,
       encoding: "utf8",
       env: {
@@ -121,8 +130,13 @@ test("the step keeps its place, its flags and the macOS check right before each 
   const lines = step.run.split("\n").map((line) => line.trim());
   const publishing = lines.filter((line) => line.includes('npm publish "'));
   assert.equal(publishing.length, 1);
-  assert.ok(publishing[0].startsWith(`if ${PUBLISH} 2>&1 | tee `), `the step runs exactly: ${PUBLISH}`);
-  assert.equal(lines[lines.indexOf(publishing[0]) - 1], "macos_smoke_check");
+  // Its own status decides: no pipe, which `bash -e` without pipefail would let pass a failure.
+  assert.ok(
+    publishing[0].startsWith(`${PUBLISH} >"$RUNNER_TEMP/npm-publish.log" 2>&1 || publish=$?`),
+    `the step runs exactly: ${PUBLISH}`,
+  );
+  const at = lines.indexOf(publishing[0]);
+  assert.deepEqual(lines.slice(at - 2, at), ["macos_smoke_check", "publish=0"]);
 });
 
 test("(a) every version already on npm: nothing is published, and each skip is a warning", () => {
@@ -174,7 +188,23 @@ test("(d) npm view fails without E404: the step fails there and publishes nothin
   ]);
   assert.match(run.err, /ETIMEDOUT/);
   assert.match(run.err, /::error::npm view turno-browser@4\.5\.6 failed with no E404/);
-  assert.equal(run.summary, "");
+  // What went out before the failure is still in the summary.
+  assert.match(run.summary, /^Published: turno-core@1\.2\.3\. Already on npm, skipped: none\.$/m);
+  assert.match(run.out, /Published: turno-core@1\.2\.3\. Already on npm, skipped: none\./);
+});
+
+test("(d) npm view refused (E401, E403): the step fails, and nothing is published", () => {
+  for (const [answer, code] of [
+    ["unauthorized", "E401"],
+    ["forbidden", "E403"],
+  ]) {
+    const run = runStep({ "turno-core@1.2.3": "found", "turno-browser@4.5.6": answer });
+    assert.notEqual(run.status, 0, code);
+    assert.deepEqual(run.calls, [view("turno-core@1.2.3"), view("turno-browser@4.5.6")]);
+    assert.match(run.err, new RegExp(`code ${code}`));
+    assert.match(run.err, /::error::npm view turno-browser@4\.5\.6 failed with no E404/);
+    assert.match(run.summary, /^Published: none\. Already on npm, skipped: turno-core@1\.2\.3\.$/m);
+  }
 });
 
 test("(d) npm view answers something other than the version: the step fails, nothing is published", () => {
@@ -183,6 +213,7 @@ test("(d) npm view answers something other than the version: the step fails, not
     assert.notEqual(run.status, 0, `npm view printed '${print}'`);
     assert.deepEqual(run.calls, [view("turno-core@1.2.3")]);
     assert.match(run.err, /::error::npm view turno-core@1\.2\.3 answered/);
+    assert.match(run.summary, /^Published: none\. Already on npm, skipped: none\.$/m);
   }
 });
 
@@ -208,7 +239,9 @@ test("a failed npm publish still stops the step at that package", () => {
   const run = runStep(missing, { "turno-core-1.2.3.tgz": { exit: 1, err: "npm error code E500\n" } });
   assert.notEqual(run.status, 0);
   assert.deepEqual(run.calls, [view("turno-core@1.2.3"), "macos_smoke_check", publish("turno-core-1.2.3.tgz")]);
-  assert.match(run.err, /::error::npm publish turno-core@1\.2\.3 failed: stopping/);
+  assert.match(run.out, /npm error code E500/);
+  assert.match(run.err, /::error::npm publish turno-core@1\.2\.3 failed \(exit 1\): stopping/);
+  assert.match(run.summary, /^Published: none\. Already on npm, skipped: none\.$/m);
 });
 
 test("npm view still says E404 but npm publish refuses the version as already published: skipped", () => {
@@ -238,8 +271,8 @@ test("any other refusal of npm publish fails the step, an E403 included", () => 
     const run = runStep(missing, { "turno-core-1.2.3.tgz": { exit: 1, err } });
     assert.notEqual(run.status, 0, err);
     assert.deepEqual(run.calls, [view("turno-core@1.2.3"), "macos_smoke_check", publish("turno-core-1.2.3.tgz")]);
-    assert.match(run.err, /::error::npm publish turno-core@1\.2\.3 failed: stopping/);
-    assert.equal(run.summary, "");
+    assert.match(run.err, /::error::npm publish turno-core@1\.2\.3 failed \(exit 1\): stopping/);
+    assert.match(run.summary, /^Published: none\. Already on npm, skipped: none\.$/m);
   }
 });
 
