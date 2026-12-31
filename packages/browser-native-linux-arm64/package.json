@@ -1,6 +1,6 @@
 {
   "name": "turno-browser-native-linux-arm64",
-  "version": "0.31.1",
+  "version": "0.32.0",
   "description": "turno-input for turno-browser on Linux ARM64: a static binary that posts input events through X11. turno-browser installs it as an optional dependency.",
   "license": "Apache-2.0",
   "author": "William Frank Monroy Mamani (https://github.com/william-monroy)",
