@@ -161,7 +161,10 @@ export function identityFormatVersion(env: NodeJS.ProcessEnv): number {
  * else `identityFormatVersion`.
  */
 function readFormatVersion(v: Record<string, unknown>, env: NodeJS.ProcessEnv): number {
-  return FORMAT_21_EXITS_KEYS.some((k) => v[k] !== undefined) || v.captchaLocal !== undefined
+  const policy = isObject(v.policy) ? v.policy : undefined;
+  const captchaEntry =
+    Array.isArray(policy?.disabled) && policy.disabled.some((f) => typeof f === "string" && f.startsWith("captcha:"));
+  return FORMAT_21_EXITS_KEYS.some((k) => v[k] !== undefined) || v.captchaLocal !== undefined || captchaEntry
     ? READ_FORMAT_VERSION
     : identityFormatVersion(env);
 }
@@ -172,7 +175,12 @@ const legacy21 = (v: Record<string, unknown>, env: NodeJS.ProcessEnv): boolean =
   v.version === 21 &&
   !cdpEnabled(env) &&
   !FORMAT_21_EXITS_KEYS.some((k) => v[k] !== undefined) &&
-  v.captchaLocal === undefined;
+  v.captchaLocal === undefined &&
+  !(
+    isObject(v.policy) &&
+    Array.isArray(v.policy.disabled) &&
+    v.policy.disabled.some((f) => typeof f === "string" && f.startsWith("captcha:"))
+  );
 
 /** The keys format 2 added. */
 const FORMAT_2_KEYS = ["tabs", "backgroundThrottling", "settle", "block", "cache"] as const;
@@ -1063,9 +1071,12 @@ function patched(
   if (FORMAT_20_KEYS.some((k) => next[k] !== undefined)) next.version = 20;
   // A patch that sets (or clears) an exit rotation or a shape profile writes 21, and so does the
   // captcha switch; neither pulls a file that is already newer back.
+  // A policy that names a captcha kind (`captcha:<kind>`) is format 21 too, the way consent and
+  // extensions raise the file to their own format: an older build would ignore it.
   const format21 =
     FORMAT_21_EXITS_KEYS.some((k) => next[k] !== undefined) ||
     next.captchaLocal !== undefined ||
+    (Array.isArray(disabled) && disabled.some((f) => typeof f === "string" && f.startsWith("captcha:"))) ||
     (cdpEnabled(env) && (next.cdp !== undefined || (Array.isArray(disabled) && disabled.includes("cdp"))));
   if ((next.version as number) < 21 && format21) next.version = 21;
   // Only the keys still in the file count: removing one goes back to what the rest need.

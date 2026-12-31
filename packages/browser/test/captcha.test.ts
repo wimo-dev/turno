@@ -400,6 +400,8 @@ describe("a page with two widgets", () => {
     grid = false,
   ) {
     const calls: { kind: string; siteKey: string }[] = [];
+    // Each read of the page's Cloudflare check, counted: the interstitial's policy case looks here.
+    const cloudflare: string[] = [];
     // Set by `tiles` below: a solver that reads tiles answers from this instead of a token task.
     let tilesWith: undefined | ((request: { tiles?: { images: string[] } }) => number[]) = undefined;
     let v3Found: undefined | { kind: string; keys: string[]; executes: boolean; enterprise: boolean } = undefined;
@@ -407,6 +409,11 @@ describe("a page with two widgets", () => {
       url: () => "https://shop.example.com/cart",
       evaluate: async (script: unknown, arg?: unknown) => {
         const source = String(script);
+        // The interstitial's own read comes first: its script also names a Turnstile selector.
+        if (source.includes("_cf_chl_opt")) {
+          cloudflare.push(source);
+          return undefined;
+        }
         if (source.includes("data-sitekey")) return widgets;
         if (source.includes("getBoundingClientRect")) {
           // The click asks about the grid by passing its selector as the script's argument: this
@@ -450,6 +457,7 @@ describe("a page with two widgets", () => {
     );
     return {
       calls,
+      cloudflare,
       tiles: (decide: (request: { tiles?: { images: string[] } }) => number[]) => {
         tilesWith = decide;
       },
@@ -628,7 +636,8 @@ describe("a page with two widgets", () => {
     const started = Date.now();
     const res = await tool.handle();
     expect(Date.now() - started).toBeLessThan(10_000);
-    expect((res.content[0] as { text: string }).text).toMatch(/no captcha widget this tool can answer/);
+    expect((res.content[0] as { text: string }).text).toMatch(/policy disables it \(captcha:interstitial\)/);
+    expect(tool.cloudflare).toEqual([]);
   });
 
   // A checkbox a policy disables is neither clicked nor sent to a solver, whatever its switch.
@@ -753,7 +762,7 @@ describe("a page with two widgets", () => {
     expect((res.content[0] as { text: string }).text).toMatch(/cannot read a grid's tiles/);
   });
 
-  it("refuses reCAPTCHA v3 when the policy names it", async () => {
+  it("names the policy on a reCAPTCHA v3 page without handing it to the person", async () => {
     // The page's only evidence of v3 is its script with a render key, which the harness's scripted
     // page does not carry: the probe runs against the two answers it needs.
     const tool = pageWith([], "", {}, { disabled: ["captcha:recaptcha-v3"] }, "keychain:s", "");
@@ -764,9 +773,35 @@ describe("a page with two widgets", () => {
       enterprise: false,
     });
     const res = await tool.handle();
-    expect((res.content[0] as { text: string }).text).toMatch(
-      /asks for recaptcha-v3 and this identity's policy disables it/,
+    const text = (res.content[0] as { text: string }).text;
+    // The note stays the answer; the policy only adds its name, and no handoff.
+    expect(text).toMatch(/has no widget to answer/);
+    expect(text).toMatch(/policy names reCAPTCHA v3 \(captcha:recaptcha-v3\)/);
+    expect(res.isError).toBeUndefined();
+  });
+
+  it("refuses a full-page check the policy names", async () => {
+    const tool = pageWith([], "a block page", {}, { disabled: ["captcha:full-page"] }, "keychain:s", "");
+    const res = await tool.handle();
+    expect((res.content[0] as { text: string }).text).toMatch(/policy disables it \(captcha:full-page\)/);
+  });
+
+  it("does not send a block page's grid task when the policy names the grid", async () => {
+    // The click still runs under captcha:recaptcha; the grid it opens is the person's, named.
+    const tool = pageWith(
+      [recaptcha],
+      "",
+      { recaptcha: "on", "recaptcha-grid": "on" },
+      { disabled: ["captcha:recaptcha-grid"] },
+      "keychain:s",
+      "",
+      false,
+      true,
     );
+    const res = await tool.handle();
+    expect(tool.calls).toEqual([]);
+    expect(tool.lines()).not.toContain("recaptcha-grid");
+    expect((res.content[0] as { text: string }).text).toMatch(/policy disables it \(captcha:recaptcha-grid\)/);
   });
 
   it("answers the first checkbox the policy allows, and refuses only when every one is disabled", async () => {

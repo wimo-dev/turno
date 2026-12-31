@@ -34,6 +34,8 @@ import { pathWithin, privateRoots } from "turno-core/paths";
  * The server reads the policy when it starts: a change applies from the next start.
  */
 
+import { CAPTCHA_LOCAL_KINDS } from "./captcha-local.js";
+
 const ROUTE_TOOLS = ["browser_route", "browser_route_rewrite", "browser_route_list", "browser_unroute"] as const;
 /** What `disabled` can name, the tools each one removes and the setting it needs. */
 const POLICY_FEATURES = {
@@ -94,26 +96,12 @@ export type PolicyFeature = keyof typeof POLICY_FEATURES;
  * knows: the checkbox kinds, reCAPTCHA v3, the local checks and the pages. The person decides,
  * so a kind that exists can be turned off; an unknown one is refused with the list.
  */
-export const CAPTCHA_POLICY_KINDS = [
-  "turnstile",
-  "hcaptcha",
-  "friendlycaptcha",
-  "recaptcha",
-  "imperva",
-  "geetest",
-  "recaptcha-grid",
-  "geetest-beta",
-  "datadome",
-  "perimeterx",
-  "interstitial",
-  "full-page",
-  "recaptcha-v3",
-] as const;
+export const CAPTCHA_POLICY_KINDS = [...CAPTCHA_LOCAL_KINDS, "recaptcha-v3"] as const;
 
-export type CaptchaPolicyEntry = `captcha:${(typeof CAPTCHA_POLICY_KINDS)[number]}`;
+type CaptchaPolicyEntry = `captcha:${(typeof CAPTCHA_POLICY_KINDS)[number]}`;
 
 /** What `policy.disabled` may name: the features, and a captcha kind after `captcha:`. */
-export type PolicyDisabledEntry = PolicyFeature | CaptchaPolicyEntry;
+type PolicyDisabledEntry = PolicyFeature | CaptchaPolicyEntry;
 
 /** The features in `POLICY_FEATURES` order: the one order for errors, `set --help` and the docs. */
 export const FEATURE_NAMES = (Object.keys(POLICY_FEATURES) as PolicyFeature[]).filter((feature) => feature !== "cdp");
@@ -125,9 +113,11 @@ export const DISABLED_NAMES: readonly string[] = [
 ];
 
 /** Whether a name is a captcha kind the policy knows (`captcha:<kind>`). */
-export function isCaptchaPolicyEntry(name: string): name is CaptchaPolicyEntry {
+function isCaptchaPolicyEntry(name: string): name is CaptchaPolicyEntry {
   return (
-    name.startsWith("captcha:") && (CAPTCHA_POLICY_KINDS as readonly string[]).includes(name.slice("captcha:".length))
+    typeof name === "string" &&
+    name.startsWith("captcha:") &&
+    (CAPTCHA_POLICY_KINDS as readonly string[]).includes(name.slice("captcha:".length))
   );
 }
 

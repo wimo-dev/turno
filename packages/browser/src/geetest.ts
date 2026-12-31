@@ -128,6 +128,8 @@ export interface GeetestOptions {
   identity: { id: string; env: NodeJS.ProcessEnv };
   /** The identity's settings, already resolved: the `geetest` switch, the consent and the solver. */
   settings: GeetestSettings;
+  /** The policy's captcha entries, which a kind the caller names is checked against first. */
+  policy?: readonly string[];
   /** A budget already spent for this site, if the caller counted one. */
   budgetExhausted?: string;
   /** How long the whole answer may take across lots (two minutes); each round gets `timeoutMs`. */
@@ -152,6 +154,9 @@ function isGeetestTraffic(url: string): boolean {
  */
 export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun> {
   const { page, identity, settings, input } = options;
+  // The policy first: a kind it names is neither played nor sent, and the refusal says which.
+  if ((options.policy ?? []).includes("captcha:geetest-beta"))
+    return { refusal: "the identity's policy names captcha:geetest-beta" };
   const allowed = settings.consent === "full" && settings.captchaLocal?.geetest === "on";
   // The size of the round's box, in the plan's terms: it grows with each new lot, up to two minutes.
   const timeoutMs = options.timeoutMs ?? 30_000;
