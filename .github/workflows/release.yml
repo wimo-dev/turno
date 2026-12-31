@@ -145,8 +145,8 @@ jobs:
       contents: read # check out the code
     steps:
       # Block mode: checkout (github.com), release-commit's `npm view` (registry.npmjs.org),
-      # setup-node's downloads as in build, the Rust toolchain (static.rust-lang.org) and the
-      # crates (index.crates.io, static.crates.io).
+      # setup-node's downloads as in build, pnpm's own (github.com), the Rust toolchain
+      # (static.rust-lang.org) and the crates (index.crates.io, static.crates.io).
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
@@ -195,12 +195,12 @@ jobs:
         env:
           TRIPLE: ${{ matrix.triple }}
         run: cargo build --locked --release --target "$TRIPLE"
+      # Loaded by this checkout's own Node, which needs a cache directory before anything else builds.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       # The captcha addon, loaded by the machine's own Node: built here on the target (each runner
       # is that architecture) and loaded once, so a package never ships an addon that does not link.
       - name: Build the captcha addon
         if: steps.scope.outputs.build == 'true'
-        env:
-          TARGET: ${{ matrix.target }}
         run: |
           pnpm native:build
           node -e '
