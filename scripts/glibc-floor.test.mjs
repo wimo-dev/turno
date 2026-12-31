@@ -33,9 +33,9 @@ test("the ceiling compares by version on every component", () => {
 test("the script, run as a process, fails closed on every path", () => {
   // Run as the step runs it, so a guard that misses the entry cannot turn the gate into a pass.
   const here = fileURLToPath(new URL(".", import.meta.url));
-  const run = (args, cwd = here) => {
+  const run = (args, script = join(here, "glibc-floor.mjs")) => {
     try {
-      execFileSync(process.execPath, [join(here, "glibc-floor.mjs"), ...args], { cwd, stdio: "pipe" });
+      execFileSync(process.execPath, [script, ...args], { stdio: "pipe" });
       return 0;
     } catch (error) {
       return error.status;
@@ -43,11 +43,13 @@ test("the script, run as a process, fails closed on every path", () => {
   };
   assert.notEqual(run(["/nonexistent/addon"]), 0);
   assert.equal(run([]), 2);
-  // A path with a space: the script still runs, so the failure is the read's and not a silent pass.
+  // A path with a space: the copy in that folder is the one run, so the old guard, which compared
+  // the script's URL to the argument as text, would leave it a silent pass and this would catch it.
   const spaced = mkdtempSync(join(tmpdir(), "glibc with space-"));
   try {
-    copyFileSync(join(here, "glibc-floor.mjs"), join(spaced, "glibc-floor.mjs"));
-    assert.notEqual(run(["/nonexistent/addon"], spaced), 0);
+    const copy = join(spaced, "glibc-floor.mjs");
+    copyFileSync(join(here, "glibc-floor.mjs"), copy);
+    assert.notEqual(run(["/nonexistent/addon"], copy), 0);
   } finally {
     rmSync(spaced, { recursive: true, force: true });
   }
