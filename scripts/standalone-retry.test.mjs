@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { parse } from "yaml";
 import { MAX_ATTEMPTS } from "./ci-green.mjs";
 import { decideStandalone } from "./standalone-retry.mjs";
 
@@ -180,4 +183,22 @@ test("a release run whose only cut is its macOS smoke reads no dispatch", () => 
   const macos = { ...smoke, name: "smoke (macos-latest)" };
   const api = routes({ jobs: [macos], runs: [dispatch(11)] });
   assert.deepEqual(rerun(decideStandalone({ repo, run: releaseRun, attempt: 1, api })), [macos.name]);
+});
+
+test("a dispatch runs on the tag of its version, a prerelease one included", () => {
+  const workflow = parse(readFileSync(new URL("../.github/workflows/standalone.yml", import.meta.url), "utf8"));
+  const step = workflow.jobs.build.steps.find((each) => each.name === "Dispatched on the tag turno-browser@<version>");
+  assert.equal(step.if, "github.event_name == 'workflow_dispatch'");
+  // As the runner runs a step: bash -e, with no pipefail.
+  const run = (version, ref = `refs/tags/turno-browser@${version}`) =>
+    spawnSync("bash", ["--noprofile", "--norc", "-e", "-c", step.run], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, VERSION: version, REF: ref },
+    });
+  for (const version of ["0.22.0", "1.2.0-next.0", "1.2.0-rc.1", "2.0.0-beta-2.x"])
+    assert.equal(run(version).status, 0, `${version}: ${run(version).stdout}`);
+  for (const version of ["1.2", "v1.2.0", "1.2.0-", "1.2.0-next..0", "1.2.0+build.1", "1.2.0-next.0 ", "", "1.2.0;x"])
+    assert.match(run(version).stdout, /version must be x\.y\.z or x\.y\.z-<prerelease>/, JSON.stringify(version));
+  assert.match(run("1.2.0-next.0", "refs/heads/main").stdout, /dispatch this workflow on the tag turno-browser@1\.2\.0-next\.0/);
+  assert.match(run("1.2.0-next.0", "refs/tags/turno-browser@1.2.0").stdout, /not refs\/tags\/turno-browser@1\.2\.0$/m);
 });
