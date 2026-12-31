@@ -130,7 +130,7 @@ export async function browserBuild(
   } else if (platform === "darwin" && isPlist(join(dirname(dirname(path)), "Info.plist"))) {
     // Only the root dictionary's own keys count, as macOS reads them.
     const root = plistRoot(readFileSync(join(dirname(dirname(path)), "Info.plist")));
-    const field = (key: string) => root?.get(key)?.trim() || undefined;
+    const field = (key: string) => xmlTrim(root?.get(key)) || undefined;
     const id = field("CFBundleIdentifier");
     const bundleName = field("CFBundleName");
     // An app with an identifier is named by it alone; one turno does not know keeps its own name,
@@ -148,6 +148,20 @@ export async function browserBuild(
   const major = Number(version?.split(".")[0]);
   if (!name || !Number.isInteger(major)) return undefined;
   return { name, major };
+}
+
+/**
+ * A plist string without the XML whitespace (space, tab, CR, LF) around it. Other characters stay:
+ * an identifier that ends in a no-break space is not Chrome's.
+ */
+function xmlTrim(value: string | null | undefined): string | undefined {
+  if (value == null) return undefined;
+  const space = (c: string | undefined) => c === " " || c === "\t" || c === "\r" || c === "\n";
+  let start = 0;
+  let end = value.length;
+  while (start < end && space(value[start])) start++;
+  while (end > start && space(value[end - 1])) end--;
+  return value.slice(start, end);
 }
 
 /** An app's Info.plist: a regular file of a size a plist has. */

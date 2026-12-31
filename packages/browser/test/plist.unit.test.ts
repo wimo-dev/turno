@@ -85,9 +85,41 @@ describe("an XML plist's root dictionary", () => {
       "<plist><dict/></plist><dict/>",
       "<plist><dict><key>k</key><string><![CDATA[open</string></dict></plist>",
       "<plist><dict><!-- open </dict></plist>",
+      // Whitespace that XML does not define as such.
+      "<plist><dict>\u00a0<key>k</key><string>v</string></dict></plist>",
+      "<plist><dict><key>k</key><string\u00a0>v</string></dict></plist>",
+      // A declaration other than one document type before the root.
+      "<!FOO><plist><dict/></plist>",
+      "<plist><dict><!DOCTYPE plist><key>k</key><string>v</string></dict></plist>",
+      "<!DOCTYPE plist><!DOCTYPE plist><plist><dict/></plist>",
+      // A root value that is not a plist value element.
+      "<plist><dict><key>k</key><bogus>v</bogus></dict></plist>",
+      "<plist><dict><key>k</key><key>v</key></dict></plist>",
+      // A character reference to something that is not an XML character.
+      "<plist><dict><key>k</key><string>&#0;</string></dict></plist>",
+      "<plist><dict><key>k</key><string>&#xD800;</string></dict></plist>",
+      "<plist><dict><key>k</key><string>&#xFFFE;</string></dict></plist>",
     ])
       expect(xml(body), body).toBeUndefined();
     expect(entries(xml("<plist><dict/></plist>"))).toEqual({});
+    expect(entries(xml('<!DOCTYPE plist [ <!ENTITY x "]>"> ]>\n<plist><dict/></plist>'))).toEqual({});
+    // Text that is not UTF-8, or UTF-16 with a lone surrogate.
+    expect(
+      plistRoot(Buffer.from([...Buffer.from("<dict><key>k</key><string>"), 0xff, ...Buffer.from("</string></dict>")])),
+    ).toBe(undefined);
+    const lone = Buffer.from("<dict><key>k</key><string>\ud800</string></dict>", "utf16le");
+    expect(plistRoot(Buffer.concat([Buffer.from([0xff, 0xfe]), lone]))).toBeUndefined();
+  });
+
+  it("reads a megabyte of bare ampersands in linear time", () => {
+    // A global replace with a callback finds every match before the first callback: an entity
+    // name that ran to the next ";" made that quadratic, minutes for a file under the size cap.
+    const started = performance.now();
+    expect(xml(`<plist><dict><key>k</key><string>${"&a".repeat(500_000)}</string></dict></plist>`)).toBeUndefined();
+    expect(xml(`<plist><dict><key>k</key><string>${"a&amp;".repeat(200_000)}</string></dict></plist>`)?.get("k")).toBe(
+      "a&".repeat(200_000),
+    );
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 });
 
@@ -111,6 +143,53 @@ describe("a binary plist's root dictionary", () => {
       CFBundleVersion: null,
       Nested: null,
     });
+  });
+
+  /**
+   * A binary plist from its objects, written in order: one byte per offset and per reference
+   * unless told otherwise, the first object as the root.
+   */
+  const bplist = (objects: number[][], options: { offsets?: number[]; refSize?: number; count?: bigint } = {}) => {
+    const body = [...Buffer.from("bplist00")];
+    const offsets: number[] = [];
+    for (const object of objects) {
+      offsets.push(body.length);
+      body.push(...object);
+    }
+    const trailer = Buffer.alloc(32);
+    trailer[6] = 1;
+    trailer[7] = options.refSize ?? 1;
+    trailer.writeBigUInt64BE(options.count ?? BigInt(objects.length), 8);
+    trailer.writeBigUInt64BE(BigInt(body.length), 24);
+    return Buffer.concat([Buffer.from(body), Buffer.from(options.offsets ?? offsets), trailer]);
+  };
+  // { k: "ok" }: a dictionary of one entry, its key and its value.
+  const OK = [
+    [0xd1, 1, 2],
+    [0x51, 0x6b],
+    [0x52, 0x6f, 0x6b],
+  ];
+
+  it("reads a crafted one, and nothing from one whose objects or references are out of bounds", () => {
+    expect(entries(plistRoot(bplist(OK)))).toEqual({ k: "ok" });
+    // A string longer than what is left before the offset table.
+    expect(plistRoot(bplist([OK[0] as number[], OK[1] as number[], [0x5f, 0x10, 0xff, 0x6f, 0x6b]]))).toBeUndefined();
+    // A value whose offset points inside the header.
+    expect(plistRoot(bplist(OK, { offsets: [8, 11, 0] }))).toBeUndefined();
+    // An object count far past the offset table.
+    expect(plistRoot(bplist(OK, { count: 2n ** 53n - 1n }))).toBeUndefined();
+    // References of no bytes, in a dictionary that claims a large count.
+    expect(
+      plistRoot(
+        bplist(
+          [
+            [0xdf, 0x13, 0, 0, 0, 0, 0x80, 0, 0, 0],
+            [0x51, 0x6b],
+          ],
+          { refSize: 0 },
+        ),
+      ),
+    ).toBeUndefined();
   });
 
   it("reads nothing from one whose root is not a dictionary, or that is cut short", () => {

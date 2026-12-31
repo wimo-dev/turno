@@ -1,10 +1,18 @@
 /**
  * The top-level entries of a property list's root dictionary, read from an XML or a binary plist
  * (a macOS app's Info.plist). Each key maps to its value when that value is a string, and to null
- * when it is anything else, so a caller can tell a key that is missing from one it cannot use.
+ * when it is any other plist value, so a caller can tell a key that is missing from one it cannot
+ * use. A key given twice keeps its last value, as Python's plistlib reads it.
  *
- * Undefined when the data is not a well-formed plist whose root is a dictionary: a caller that
- * decides from it then knows it read nothing. A key given twice keeps its last value.
+ * Undefined for anything it cannot read, so a caller that decides from it knows it read nothing:
+ * - XML: text that is not UTF-8, or UTF-16 with a byte order mark (the encoding declaration is not
+ *   read); a document that is not well-formed XML, with whitespace only as XML defines it (space,
+ *   tab, CR, LF) and only the five predefined entities and character references to XML
+ *   characters; a declaration other than one document type before the root element; a root that
+ *   is not a dictionary, alone or in a plist element; a root entry that is not a key followed by
+ *   a plist value element. Values nested inside a root value are only checked as XML.
+ * - Binary (bplist00): a trailer, offset table, object or reference out of bounds, or a root that
+ *   is not a dictionary whose keys are strings.
  */
 export function plistRoot(data: Buffer): ReadonlyMap<string, string | null> | undefined {
   try {
@@ -21,12 +29,15 @@ function fail(): never {
   throw new PlistError("not a plist");
 }
 
-/** The text of an XML plist: UTF-8, or UTF-16 when it starts with a byte order mark. */
+const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+const UTF16 = new TextDecoder("utf-16le", { fatal: true, ignoreBOM: true });
+
+/** The text of an XML plist: UTF-8, or UTF-16 after a byte order mark. Throws when it does not decode. */
 function text(data: Buffer): string {
-  if (data[0] === 0xff && data[1] === 0xfe) return data.subarray(2).toString("utf16le");
-  if (data[0] === 0xfe && data[1] === 0xff) return swap16(data.subarray(2)).toString("utf16le");
-  if (data[0] === 0xef && data[1] === 0xbb && data[2] === 0xbf) return data.subarray(3).toString("utf8");
-  return data.toString("utf8");
+  if (data[0] === 0xff && data[1] === 0xfe) return UTF16.decode(data.subarray(2));
+  if (data[0] === 0xfe && data[1] === 0xff) return UTF16.decode(swap16(data.subarray(2)));
+  if (data[0] === 0xef && data[1] === 0xbb && data[2] === 0xbf) return UTF8.decode(data.subarray(3));
+  return UTF8.decode(data);
 }
 
 /** A copy of UTF-16BE bytes in UTF-16LE order. */
@@ -40,21 +51,28 @@ interface XmlElement {
   children: (XmlElement | string)[];
 }
 
+/** XML's whitespace: space, tab, CR and LF, and nothing else. */
+const S = "[ \\t\\r\\n]";
 const NAME = "[A-Za-z_:][-\\w.:]*";
-const START = new RegExp(`<(${NAME})((?:\\s+${NAME}\\s*=\\s*(?:"[^"]*"|'[^']*'))*)\\s*(/?)>`, "y");
-const END = new RegExp(`</(${NAME})\\s*>`, "y");
+const START = new RegExp(`<(${NAME})((?:${S}+${NAME}${S}*=${S}*(?:"[^"]*"|'[^']*'))*)${S}*(/?)>`, "y");
+const END = new RegExp(`</(${NAME})${S}*>`, "y");
+/** An entity's name stops at the next `&`, `;` or `<`, so the scans never overlap: linear in the text. */
+const ENTITY = /&([^;&<]*);|&/g;
+/** The values a plist element holds. */
+const VALUES = new Set(["string", "data", "date", "integer", "real", "true", "false", "array", "dict"]);
 const ENTITIES: Readonly<Record<string, string>> = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'" };
 
 /**
- * The element tree of an XML document: comments, processing instructions and the document type
- * are skipped, CDATA sections and character data become text, entities are decoded. Anything
- * else that is not well-formed throws.
+ * The element tree of an XML document: comments, processing instructions and one document type
+ * before the root element are skipped, CDATA sections and character data become text, entities
+ * are decoded. Anything else that is not well-formed throws.
  */
 function parseXml(source: string): XmlElement {
   const document: XmlElement = { name: "", children: [] };
   const open: XmlElement[] = [document];
   const current = () => open[open.length - 1] as XmlElement;
   let at = 0;
+  let doctype = false;
   while (at < source.length) {
     const lt = source.indexOf("<", at);
     if (lt < 0) {
@@ -70,8 +88,13 @@ function parseXml(source: string): XmlElement {
       at = end;
     } else if (source.startsWith("<?", lt)) {
       at = after(source, "?>", lt + 2);
-    } else if (source.startsWith("<!", lt)) {
-      at = afterDoctype(source, lt + 2);
+    } else if (
+      source.startsWith("<!DOCTYPE", lt) &&
+      !doctype &&
+      document.children.every((c) => typeof c === "string")
+    ) {
+      doctype = true;
+      at = afterDoctype(source, lt + 9);
     } else if (source[lt + 1] === "/") {
       END.lastIndex = lt;
       const match = END.exec(source);
@@ -115,14 +138,33 @@ function afterDoctype(source: string, from: number): number {
 }
 
 function entities(raw: string): string {
-  return raw.replace(/&([^;]*);|&/g, (_whole, name: string | undefined) => {
+  return raw.replace(ENTITY, (_whole, name: string | undefined) => {
     if (name === undefined) fail();
     if (Object.hasOwn(ENTITIES, name)) return ENTITIES[name] as string;
     const code = /^#x([0-9A-Fa-f]+)$/.exec(name)?.[1];
     const decimal = /^#(\d+)$/.exec(name)?.[1];
     if (code === undefined && decimal === undefined) fail();
-    return String.fromCodePoint(code === undefined ? Number(decimal) : Number.parseInt(code, 16));
+    const point = code === undefined ? Number(decimal) : Number.parseInt(code, 16);
+    if (!xmlChar(point)) fail();
+    return String.fromCodePoint(point);
   });
+}
+
+/** A character XML allows: tab, LF, CR, and the rest from U+0020 without surrogates, U+FFFE and U+FFFF. */
+function xmlChar(point: number): boolean {
+  return (
+    point === 0x9 ||
+    point === 0xa ||
+    point === 0xd ||
+    (point >= 0x20 && point <= 0xd7ff) ||
+    (point >= 0xe000 && point <= 0xfffd) ||
+    (point >= 0x10000 && point <= 0x10ffff)
+  );
+}
+
+/** True for text that is only XML whitespace. */
+function blank(text: string): boolean {
+  return /^[ \t\r\n]*$/.test(text);
 }
 
 /** The element children of an element that holds only elements and whitespace. */
@@ -130,7 +172,7 @@ function elements(element: XmlElement): XmlElement[] {
   const found: XmlElement[] = [];
   for (const child of element.children) {
     if (typeof child !== "string") found.push(child);
-    else if (child.trim()) fail();
+    else if (!blank(child)) fail();
   }
   return found;
 }
@@ -154,7 +196,7 @@ function xmlRoot(source: string): Map<string, string | null> | undefined {
   for (let i = 0; i < entries.length; i += 2) {
     const key = entries[i] as XmlElement;
     const value = entries[i + 1] as XmlElement;
-    if (key.name !== "key") fail();
+    if (key.name !== "key" || !VALUES.has(value.name)) fail();
     root.set(textOf(key), value.name === "string" ? textOf(value) : null);
   }
   return root;

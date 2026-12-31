@@ -203,6 +203,16 @@ describe("reading the browser's name and version", () => {
     ["an identifier that is not a string", asChromium("<array/>"), undefined],
     ["an empty identifier", asChromium("<string></string>"), undefined],
     [
+      "an identifier with XML whitespace around it",
+      "<key>CFBundleIdentifier</key><string>\n\tcom.google.Chrome </string>",
+      "Google Chrome",
+    ],
+    [
+      "an identifier that ends in a no-break space",
+      "<key>CFBundleIdentifier</key><string>com.google.Chrome\u00a0</string><key>CFBundleName</key><string>Chrome</string>",
+      "Chrome (com.google.Chrome\u00a0)",
+    ],
+    [
       "a plist that is not well-formed",
       "<key>CFBundleName</key><string>Chromium</string><key>Broken</key><string>a & b</string>",
       undefined,
