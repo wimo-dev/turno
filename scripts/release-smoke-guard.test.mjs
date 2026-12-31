@@ -163,6 +163,11 @@ test("the jobs publish waits on, and publish, keep their exact shape", () => {
       ["runs-on", "[self-hosted, linux]"],
       ["needs", "[]"],
       ["strategy", "{matrix: {os: [ubuntu-latest]}}"],
+      ["uses", "./.github/workflows/standalone.yml"],
+      ["defaults", "{run: {shell: 'true {0}'}}"],
+      ["container", "ubuntu:24.04"],
+      ["services", "{db: {image: 'postgres'}}"],
+      ["env", "{npm_config_dry_run: 'true'}"],
     ])
       assert.throws(
         () => checkSmoke(withKey(id, key, value)),
@@ -176,4 +181,32 @@ test("the jobs publish waits on, and publish, keep their exact shape", () => {
     () => checkSmoke(workflow.replace("  ci-gate:\n", "  ci-gate-renamed:\n")),
     /release.yml must have the ci-gate job|publish must have needs/,
   );
+});
+
+test("smoke steps keep their shell and their names, and the workflow sets no defaults", () => {
+  const install = "      - name: Install the tarballs with npm into a clean prefix\n";
+  const critical = "      - name: Navigate, snapshot, read, type, click and log in\n";
+  const native = "      - name: turno-input is installed and checks out\n";
+  for (const anchor of [install, critical, native]) assert.equal(workflow.split(anchor).length, 2, anchor);
+  for (const anchor of [install, critical])
+    assert.throws(
+      () => checkSmoke(workflow.replace(anchor, `${anchor}        shell: true {0}\n`)),
+      /may not set shell/,
+    );
+  assert.throws(
+    () => checkSmoke(workflow.replace("\njobs:\n", "\ndefaults:\n  run:\n    shell: true {0}\n\njobs:\n")),
+    /release.yml may not set defaults/,
+  );
+  // A step renamed to carry another step's condition or continue-on-error leaves a name twice or
+  // a required step missing.
+  const twice = /must have exactly one step named/;
+  assert.throws(() => checkSmoke(workflow.replace(install, native)), twice);
+  assert.throws(() => checkSmoke(workflow.replace(install, critical)), twice);
+  assert.throws(() => checkSmoke(workflow.replace(critical, "      - name: Something else\n")), twice);
+  // A condition that is not a string, on the critical step.
+  for (const value of ["false", "null"])
+    assert.throws(
+      () => checkSmoke(workflow.replace(critical, `${critical}        if: ${value}\n`)),
+      /may only carry no if:/,
+    );
 });

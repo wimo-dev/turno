@@ -29,7 +29,21 @@ const SHAPES = {
   "ci-gate": GATE_JOB("ubuntu-latest"),
   publish: { needs: ["build", "smoke", "smoke-macos-gate", "ci-gate"], if: BUILT, "runs-on": "ubuntu-latest" },
 };
-const SHAPED = ["needs", "if", "runs-on", "continue-on-error", "strategy", "uses"];
+// The rest must be absent: a defaults shell, a container, services or env could make a step do
+// nothing and pass.
+const SHAPED = [
+  "needs",
+  "if",
+  "runs-on",
+  "continue-on-error",
+  "strategy",
+  "uses",
+  "defaults",
+  "container",
+  "services",
+  "env",
+];
+const INSTALL = "Install the tarballs with npm into a clean prefix";
 
 export function checkSmoke(source) {
   const workflow = parse(source, { merge: true, uniqueKeys: true });
@@ -46,6 +60,8 @@ export function checkSmoke(source) {
     if (job.steps.some((step) => typeof step?.run === "string" && /\bnpm\s+install\s+--global\b/.test(step.run)))
       installers.push(id);
   }
+  if (workflow.defaults !== undefined)
+    throw new Error(`release.yml may not set defaults, got ${JSON.stringify(workflow.defaults)}`);
   for (const [id, expected] of Object.entries(SHAPES)) {
     const job = workflow.jobs[id];
     if (!job) throw new Error(`release.yml must have the ${id} job`);
@@ -54,6 +70,12 @@ export function checkSmoke(source) {
         throw new Error(
           `${id} must have ${key}: ${JSON.stringify(expected[key]) ?? "none"}, got ${JSON.stringify(job[key])}`,
         );
+  }
+  for (const id of ["smoke", "smoke-macos"]) {
+    const names = (workflow.jobs[id].steps ?? []).map((step) => step?.name);
+    for (const required of [INSTALL, ...STEP_IF.keys(), CRITICAL])
+      if (names.filter((name) => name === required).length !== 1)
+        throw new Error(`${id} must have exactly one step named "${required}"`);
   }
   for (const [id, job] of Object.entries(workflow.jobs)) {
     for (const [i, step] of (job.steps ?? []).entries()) {
@@ -68,6 +90,7 @@ export function checkSmoke(source) {
           : STEP_IF.get(step?.name);
       if (step?.if !== undefined && !(typeof step.if === "string" && step.if.trim() === allowed))
         throw new Error(`${name} may only carry ${allowed ? `if: ${allowed}` : "no if:"}, got if: ${step.if}`);
+      if (step?.shell !== undefined) throw new Error(`${name} may not set shell, got: ${step.shell}`);
       const lenient = step?.["continue-on-error"];
       const mayFail = smoke && step?.name === CRITICAL;
       if (lenient !== undefined && lenient !== false && !(mayFail && lenient === MACOS_ONLY))
