@@ -199,7 +199,8 @@ jobs:
       # read-only and ran no build step: there is no target/ or addon from another commit to reuse.
       # The captcha addon, loaded by the machine's own Node: built here on the target (each runner
       # is that architecture) and loaded once, so a package never ships an addon that does not link.
-      # Node runs the build script itself: no package manager has to exist for it.
+      # Node runs the build script itself: no package manager has to exist for it. ci.yml's native
+      # job runs these commands line for line (scripts/native-release-steps.test.mjs).
       - name: Build the captcha addon
         if: steps.scope.outputs.build == 'true'
         shell: bash
@@ -208,8 +209,9 @@ jobs:
           # commands directly, and the glibc gate below stops on any read it cannot make.
           set -euo pipefail
           node scripts/native-build.mjs
+          # require() reads a bare relative path as a package name, so the path is resolved first.
           node -e '
-            const mod = require(process.argv[1]);
+            const mod = require(require("node:path").resolve(process.argv[1]));
             if (typeof mod.planMove !== "function") throw new Error("the addon loaded without its planners");
           ' "node_modules/.cache/turno-native/turno-native.node"
           # The glibc floor these bytes carry, from the script CI reads it with too: the newest

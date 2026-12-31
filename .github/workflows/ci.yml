@@ -627,11 +627,47 @@ jobs:
         run: cargo test --locked -p turno-captcha-core --features vision
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: pnpm native:build
-      # The same floor the release gate holds to, from the same script and the same ceiling,
-      # measured on every pull request and push so a change that lifts it is seen before a release.
-      - name: The captcha addon's glibc floor
-        run: node scripts/glibc-floor.mjs node_modules/.cache/turno-native/turno-native.node
+      # The commands the release's native job runs on each target before it collects the addon
+      # (release.yml, "Build the captcha addon"), the same ones line for line: the build, one load
+      # of the addon with its planners, and the glibc floor held to the one ceiling. A command the
+      # release runs is tried here first, on every pull request and push;
+      # scripts/native-release-steps.test.mjs fails when the two blocks differ.
+      - name: Build the captcha addon
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/native-build.mjs
+          # require() reads a bare relative path as a package name, so the path is resolved first.
+          node -e '
+            const mod = require(require("node:path").resolve(process.argv[1]));
+            if (typeof mod.planMove !== "function") throw new Error("the addon loaded without its planners");
+          ' "node_modules/.cache/turno-native/turno-native.node"
+          node scripts/glibc-floor.mjs node_modules/.cache/turno-native/turno-native.node
+      # The addon's lines of the release's "Collect" step, then the checks its build job makes when
+      # it stages the addon from that folder (native-dist.mjs stage): the digest the folder
+      # records, and a shared object of this machine. Staging itself needs both targets and
+      # turno-input, which this job does not build.
+      - name: Collect the captcha addon as the release does
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$(uname -m)" in
+            x86_64) TARGET=linux-x64 ;;
+            aarch64) TARGET=linux-arm64 ;;
+            *) echo "no release target for $(uname -m)" >&2; exit 1 ;;
+          esac
+          out="$RUNNER_TEMP/turno-input-$TARGET"
+          mkdir -p "$out"
+          cp node_modules/.cache/turno-native/turno-native.node "$out/turno-native.node"
+          (cd "$out" && sha256sum turno-native.node > turno-native.node.sha256)
+          (cd "$out" && sha256sum -c turno-native.node.sha256)
+          node -e '
+            const { addonProblem } = require(require("node:path").resolve("scripts/native-dist.mjs"));
+            const [file, target] = process.argv.slice(1);
+            const why = addonProblem(require("node:fs").readFileSync(file), target);
+            if (why) throw new Error(`${target}: the addon is ${why}`);
+            console.log(`${target}: the addon is a shared object of this machine`);
+          ' "$out/turno-native.node" "$TARGET"
       - run: pnpm bench:native-planners
 
   # Title, changeset and dependency review are about the pull request, and a merge group has
