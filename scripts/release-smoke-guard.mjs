@@ -3,11 +3,12 @@ import { pathToFileURL } from "node:url";
 import { parse } from "yaml";
 
 /**
- * The only condition a smoke step, or a step that starts the local registry, may carry: a match on
- * the runner's os or arch, such as `runner.os == 'Linux' && runner.arch == 'X64'`. Any other
- * expression could read a secret or turn the step off on a release.
+ * The only conditions a smoke step, or a step that starts the local registry, may carry. Both hold
+ * on the Linux x64 runner of the smoke that publish needs, so no step of that smoke is ever skipped,
+ * and neither reads anything but the runner. The only continue-on-error allowed is macOS's.
  */
-const RUNNER_MATCH = /^runner\.(os|arch) == '[A-Za-z0-9]+'( && runner\.(os|arch) == '[A-Za-z0-9]+')*$/;
+const RUNNER_CONDITIONS = new Set(["runner.os == 'Linux'", "runner.os == 'Linux' && runner.arch == 'X64'"]);
+const MACOS_ONLY = "${{ runner.os == 'macOS' }}";
 
 export function checkSmoke(source) {
   const workflow = parse(source, { merge: true, uniqueKeys: true });
@@ -28,8 +29,12 @@ export function checkSmoke(source) {
     for (const [i, step] of (job.steps ?? []).entries()) {
       const registry = typeof step?.run === "string" && /\blocal-registry\.mjs\b/.test(step.run);
       if (!["smoke", "smoke-macos"].includes(id) && !registry) continue;
-      if (step?.if !== undefined && !(typeof step.if === "string" && RUNNER_MATCH.test(step.if.trim())))
-        throw new Error(`${id} step ${i + 1} may only have a runner.os or runner.arch condition, got: ${step.if}`);
+      const name = `${id} step ${i + 1}${step?.name ? ` (${step.name})` : ""}`;
+      if (step?.if !== undefined && !(typeof step.if === "string" && RUNNER_CONDITIONS.has(step.if.trim())))
+        throw new Error(`${name} may only run on the Linux smoke runner's own condition, got if: ${step.if}`);
+      const lenient = step?.["continue-on-error"];
+      if (lenient !== undefined && lenient !== false && lenient !== MACOS_ONLY)
+        throw new Error(`${name} may only continue on error on macOS, got: ${lenient}`);
     }
   }
   if (installers.sort().join(",") !== "smoke,smoke-macos")
