@@ -151,7 +151,15 @@ export function roundAnswer(
 }
 
 /** The caller's model: one probability per tile, for the round's prompt. */
-export type GridScreen = (tiles: readonly Uint8Array[], prompt: string) => Promise<readonly number[]>;
+/**
+ * A screen that cannot read tiles (`reads` false) is not given the loop at all: without it the
+ * loop would reload rounds its model can never decide, which costs the site's own budget.
+ */
+export interface GridScreen {
+  (tiles: readonly Uint8Array[], prompt: string): Promise<readonly number[]>;
+  /** Whether this screen reads tiles; only a screen that does runs the loop. */
+  readonly reads?: boolean;
+}
 
 export interface GridOptions {
   page: Page;

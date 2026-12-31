@@ -195,16 +195,11 @@ class SolverError extends Error {
 type Fetch = typeof fetch;
 
 /**
- * The task protocol many solver services share: `POST <endpoint>/createTask` with the account
- * key and a task, then `POST <endpoint>/getTaskResult` until the task is ready. Errors come back
- * as `errorId` with `errorCode` and `errorDescription`.
- */
-/**
  * One tile grid's probabilities from the configured solver: each tile goes in as a question (its
  * image and the prompt's label) and its distance from `yes` comes back as a probability. A solver
- * that does not answer one value per tile leaves the grid undecided, which the loop reloads.
+ * that does not answer one value per tile leaves the grid undecided.
  */
-/** The tile classifier, for the tests that pin what a solver is asked for a grid. */
+/** For the tests that pin what a solver is asked for a grid; not part of the package's surface. */
 export const classifyTilesForTest = classifyTiles;
 
 async function classifyTiles(
@@ -212,8 +207,8 @@ async function classifyTiles(
   tiles: readonly Uint8Array[],
   prompt: string,
 ): Promise<readonly number[]> {
-  // A solver that does not read tiles is not asked: no task leaves for the grid, and the loop
-  // reads the empty answer as undecided.
+  // A solver that does not read tiles is not asked, and the caller does not reach the loop: a
+  // solver service reads a widget's token, not a question per tile.
   if (solver.tiles !== true) return [];
   const images = tiles.map((t) => Buffer.from(t).toString("base64"));
   const answer = await solver
@@ -229,6 +224,11 @@ async function classifyTiles(
   return scores.map((v) => (typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.5));
 }
 
+/**
+ * The task protocol many solver services share: `POST <endpoint>/createTask` with the account
+ * key and a task, then `POST <endpoint>/getTaskResult` until the task is ready. Errors come back
+ * as `errorId` with `errorCode` and `errorDescription`.
+ */
 export function taskApiSolver(options: {
   endpoint: string;
   key: string;
@@ -965,10 +965,21 @@ export function solveCaptchaTool(): TurnoTool {
             "the widget asked for its image grid, and this browser answers it only when the person turned recaptcha-grid on and configured a solver whose model decides. Hand it to the person with browser_request_human.",
           );
         }
-        // The model is the configured solver's, a tile at a time: no solver, no grid.
+        // The model is the configured solver's, a tile at a time. A solver that does not read
+        // tiles never enters the loop: the grid reloads would only spend the site's budget and
+        // write lines no model made, so the person gets the grid with a reason they can act on.
         const solver = ctx.providers?.solver ?? (await resolveSolver(ctx, source).catch(() => undefined));
         if (!solver) return fail("the solver configured for this identity cannot decide a tile grid");
-        const screen: GridScreen = (tiles, prompt) => classifyTiles(solver, tiles, prompt);
+        if (solver.tiles !== true)
+          return fail(
+            `the widget asked for its image grid, and the solver configured for this identity (${solver.label}) cannot read a grid's tiles, so this browser leaves the grid to the person. Hand it to them with browser_request_human.`,
+          );
+        const screen: GridScreen = Object.assign(
+          (tiles: readonly Uint8Array[], prompt: string) => classifyTiles(solver, tiles, prompt),
+          {
+            reads: true as const,
+          },
+        );
         const logged = logLocalLine(identity, url.host, "recaptcha-grid", "grid");
         if (typeof logged === "string") return fail(logged);
         const outcome = await solveGrid({

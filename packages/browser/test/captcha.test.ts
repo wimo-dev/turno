@@ -131,7 +131,7 @@ describe("taskApiSolver", () => {
   });
 });
 
-describe("a solver that reads the image grid's tiles", () => {
+describe("the image grid and the solver behind it", () => {
   function withFetch(results: Record<string, unknown>[]) {
     const bodies: { path: string; body: Record<string, unknown> }[] = [];
     let poll = 0;
@@ -152,6 +152,20 @@ describe("a solver that reads the image grid's tiles", () => {
     expect(solver.tiles).toBe(false);
     expect(await classifyTilesForTest(solver, [new Uint8Array([1, 2, 3])], "crosswalks")).toEqual([]);
     expect(f.bodies).toEqual([]);
+  });
+
+  it("treats a solver with no `tiles` field as one that cannot read them", async () => {
+    const seen: string[] = [];
+    const solver = {
+      label: "plain",
+      provider: "plain",
+      solve: async () => {
+        seen.push("asked");
+        return { token: "t" };
+      },
+    };
+    expect(await classifyTilesForTest(solver as never, [new Uint8Array([1])], "crosswalks")).toEqual([]);
+    expect(seen).toEqual([]);
   });
 
   it("takes one score per tile from a solver that reads them", async () => {
@@ -585,6 +599,39 @@ describe("a page with two widgets", () => {
     const res = await tool.handle();
     expect(Date.now() - started).toBeLessThan(10_000);
     expect((res.content[0] as { text: string }).text).toMatch(/no captcha widget this tool can answer/);
+  });
+
+  it("hands the grid to the person when the configured solver cannot read tiles", async () => {
+    // The grid's loop reloads rounds its model can never decide: it costs the site's budget and
+    // writes lines no model made. With a solver that cannot read tiles, the call stops before it.
+    const asked: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL) => {
+      asked.push(String(url));
+      throw new Error("no request may be sent");
+    }) as typeof fetch;
+    try {
+      const widget = { kind: "recaptcha", siteKey: "6Lc_aX8fAAAAAGzW3yxp1F0pQdD3lJ0aQ6bG7bVg" };
+      const tool = pageWith(
+        [widget],
+        "",
+        { recaptcha: "on", "recaptcha-grid": "on" },
+        undefined,
+        "keychain:s",
+        "",
+        false,
+        true,
+      );
+      const res = await tool.handle();
+      const text = (res.content[0] as { text: string }).text;
+      expect(asked).toEqual([]);
+      expect(tool.calls).toEqual([]);
+      // Only the click's line: no grid line and no reload line, because no loop ran.
+      expect(tool.lines()).toEqual(["recaptcha"]);
+      expect(text).toMatch(/cannot read a grid's tiles/);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 
   it("names the policy, not the switch, when a policy turns a check off", async () => {
