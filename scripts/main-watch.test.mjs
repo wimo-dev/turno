@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { WINDOWS_PART } from "./ci-green.mjs";
 import {
   backlogReports,
@@ -212,7 +213,7 @@ process.stdout.write(key ? JSON.stringify(answers[key]) : "{}");
     writeFileSync(join(dir, "event.json"), JSON.stringify({ workflow_run: run }));
     const r = spawnSync(
       process.execPath,
-      [new URL("./main-watch.mjs", import.meta.url).pathname, ...(mode ? [mode] : [])],
+      [fileURLToPath(new URL("./main-watch.mjs", import.meta.url)), ...(mode ? [mode] : [])],
       {
         encoding: "utf8",
         cwd: history,

@@ -133,14 +133,16 @@ export function packageSbom(cwd) {
 /**
  * What is wrong with the root component of a CycloneDX SBOM for `pkg` (its package.json), or
  * undefined when the root is that package at that version, with a purl and bom-ref that name it
- * and a dependency graph entry under that bom-ref.
+ * and a dependency graph entry under that bom-ref. CycloneDX writes a scoped package as its scope
+ * in `group` and the rest in `name`, so `@turno/fonts` is group `@turno`, name `fonts`.
  */
 export function sbomRootProblem(sbom, pkg) {
   const doc = JSON.parse(sbom);
   const root = doc.metadata?.component;
   if (!root) return "it has no root component";
   const want = `${pkg.name}@${pkg.version}`;
-  if (`${root.name}@${root.version}` !== want) return `its root component is ${root.name}@${root.version}, not ${want}`;
+  const got = `${root.group ? `${root.group}/` : ""}${root.name}@${root.version}`;
+  if (got !== want) return `its root component is ${got}, not ${want}`;
   const purl = `pkg:npm/${pkg.name.replace(/^@/, "%40")}@${pkg.version}`;
   if (root.purl !== purl) return `its root purl is ${root.purl}, not ${purl}`;
   if (root["bom-ref"] !== purl) return `its root bom-ref is ${root["bom-ref"]}, not ${purl}`;

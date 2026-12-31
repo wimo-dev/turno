@@ -7,9 +7,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { allowed } from "./allowed-licenses.mjs";
 
-const root = new URL("..", import.meta.url).pathname;
+const root = fileURLToPath(new URL("..", import.meta.url));
 const FILE = join(root, "THIRD_PARTY_NOTICES.md");
 const OWN = new Set(["turno", "turno-cli", "turno-browser", "turno-fonts"]);
 

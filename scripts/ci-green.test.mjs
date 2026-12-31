@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   BUILD_JOB,
   look,
@@ -854,7 +855,7 @@ test("release.yml: publish rechecks the exact accepted attempt without retrying"
 
 /** Runs `ci-green.mjs <args>` with FAKE_GH, over `answers`. */
 function runCli(args, { answers = {}, env = {} } = {}) {
-  const script = new URL("./ci-green.mjs", import.meta.url).pathname;
+  const script = fileURLToPath(new URL("./ci-green.mjs", import.meta.url));
   return withFakeGh(process.execPath, [script, ...args], { answers, env: { GITHUB_SHA: sha, ...env } });
 }
 

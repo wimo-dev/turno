@@ -8,6 +8,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { PYTHON_MANIFEST } from "./python-manifests.mjs";
 import {
   FILE,
@@ -20,7 +21,7 @@ import {
   workspaceVersions,
 } from "./shrinkwrap.mjs";
 
-const root = new URL("..", import.meta.url).pathname;
+const root = fileURLToPath(new URL("..", import.meta.url));
 const MAX_BYTES = 20 * 1024 * 1024;
 const FORBIDDEN = [
   /^test\//,

@@ -3,8 +3,9 @@
 // `changeset version` stops on such a file, so no version pull request opens until it is fixed.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = new URL("..", import.meta.url).pathname;
+const root = fileURLToPath(new URL("..", import.meta.url));
 const names = new Set(
   readdirSync(join(root, "packages"), { withFileTypes: true })
     .filter((d) => d.isDirectory())
