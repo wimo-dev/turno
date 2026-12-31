@@ -798,19 +798,45 @@ jobs:
       # plan.json lists each package after the workspace packages it depends on (turno-core
       # first), and the step stops at the first failure. A package published for the
       # first time needs its trusted publisher set up by hand first (RELEASING.md, "A new package").
+      # A version npm already has is skipped, so a rerun after a partial publish publishes only the
+      # rest: npm view prints the version when npm has it and fails with E404 when it does not; any
+      # other answer stops the step. The log and the summary name what was skipped and what went
+      # out. scripts/release-publish-step.test.mjs runs this block with a stand-in npm.
       - name: Publish the tarballs (dependencies first)
         working-directory: release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           . "$RUNNER_TEMP/macos-smoke.sh"
+          published=()
+          skipped=()
           for row in $(jq -c '.[]' plan.json); do
+            name=$(jq -r .name <<<"$row")
+            version=$(jq -r .version <<<"$row")
             tarball=$(jq -r .tarball <<<"$row")
             tag=$(jq -r .tag <<<"$row")
+            if found=$(npm view "$name@$version" version 2>"$RUNNER_TEMP/npm-view.log"); then
+              if [ "$found" != "$version" ]; then
+                cat "$RUNNER_TEMP/npm-view.log" >&2
+                echo "::error::npm view $name@$version answered '$found', not $version: stopping" >&2
+                exit 1
+              fi
+              echo "::warning::$name@$version is already on npm: skipped, not published again"
+              skipped+=("$name@$version")
+              continue
+            fi
+            if ! grep -q 'code E404' "$RUNNER_TEMP/npm-view.log"; then
+              cat "$RUNNER_TEMP/npm-view.log" >&2
+              echo "::error::npm view $name@$version failed with no E404, so npm may have it: stopping" >&2
+              exit 1
+            fi
+            echo "$name@$version is not on npm (E404): publishing $tarball"
             # The macOS smoke again, seconds before this version goes to npm.
             macos_smoke_check
             npm publish "./$tarball" --provenance --access public --tag "$tag"
+            published+=("$name@$version")
           done
+          echo "Published: ${published[*]:-none}. Already on npm, skipped: ${skipped[*]:-none}." | tee -a "$GITHUB_STEP_SUMMARY"
 
   tag:
     name: git tags and releases
