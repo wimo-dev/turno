@@ -43,7 +43,10 @@ export const CAPTCHA_LOCAL_KINDS = [
 
 export type CaptchaLocalKind = (typeof CAPTCHA_LOCAL_KINDS)[number];
 
-/** What a switch says: `fallback` is on only when nothing answered first, which needs a solver. */
+/**
+ * What a switch says: `fallback` acts only when a solver is configured; the three local checks
+ * treat it as off and the interstitial treats it as on.
+ */
 const CAPTCHA_MODES = ["on", "fallback", "off"] as const;
 export type CaptchaMode = (typeof CAPTCHA_MODES)[number];
 
