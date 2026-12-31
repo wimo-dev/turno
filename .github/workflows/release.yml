@@ -215,7 +215,7 @@ jobs:
           # what a machine must have. Above the ceiling declared here, a release would ship an
           # addon most distributions cannot load, and the twins would answer in its place.
           ceiling="GLIBC_2.35"
-          floor=$(objdump -T node_modules/.cache/turno-native/turno-native.node | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1 || true)
+          floor=$(objdump -T node_modules/.cache/turno-native/turno-native.node | { grep -o 'GLIBC_[0-9.]*' || true; } | sort -Vu | tail -1)
           if [ -z "$floor" ]; then
             echo "the captcha addon needs no GLIBC_ symbol, which this gate cannot vouch for" >&2
             exit 1
