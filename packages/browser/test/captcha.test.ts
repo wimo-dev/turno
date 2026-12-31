@@ -404,16 +404,18 @@ describe("a page with two widgets", () => {
               // The solver's key, from memory: no test here reaches the secret store.
               store: { get: async () => KEY },
             },
-            providers: noSolver ? {} : {
-              solver: {
-                label: "f",
-                provider: "f",
-                solve: async (request: { widget: { kind: string; siteKey: string } }) => {
-                  calls.push(request.widget);
-                  return { token: "t" };
+            providers: noSolver
+              ? {}
+              : {
+                  solver: {
+                    label: "f",
+                    provider: "f",
+                    solve: async (request: { widget: { kind: string; siteKey: string } }) => {
+                      calls.push(request.widget);
+                      return { token: "t" };
+                    },
+                  },
                 },
-              },
-            },
           } as never,
           {},
         ),
@@ -569,7 +571,16 @@ describe("a page with two widgets", () => {
   });
 
   it("plays the grid itself when its switch is on and a solver can decide", async () => {
-    const tool = pageWith([recaptcha], "", { recaptcha: "on", "recaptcha-grid": "on" }, undefined, "keychain:s", "", false, true);
+    const tool = pageWith(
+      [recaptcha],
+      "",
+      { recaptcha: "on", "recaptcha-grid": "on" },
+      undefined,
+      "keychain:s",
+      "",
+      false,
+      true,
+    );
     const res = await tool.handle();
     // The grid reads the tiles through the solver's own model, which a token-only fake cannot
     // answer: the call reaches the grid, and its line says so before the first tile.
