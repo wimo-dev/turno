@@ -523,7 +523,7 @@ Then set the trusted publisher and publishing access as in step 2, and check wit
 The package's own `package.json` in `packages/` must name the same repository as turno-browser:
 npm compares `repository.url` with the repository its provenance names and refuses the publish
 when they differ (E422). `scripts/package-repository.test.mjs` fails when a public package names
-another repository, folder or issues page than turno-browser's.
+another repository or issues page than turno-browser's, or a folder other than its own.
 
 ## Supply chain
 

@@ -85,13 +85,21 @@ test("a page's with leaves out the platform packages, from their real package.js
 /**
  * Runs scripts/release-pages.mjs as pnpm version-packages does, in a repository of the packages as
  * they are: one commit, then a version change to 0.2.0 of the packages `moves` names. Returns the
- * page drafted at each path asked for. The repository's git ignores the machine's own config,
- * hooks and signing, and no GIT_DIR or work tree of an outer repository reaches it.
+ * page drafted at each path asked for. The packages `added` names are left out of that commit, as
+ * a package new in the release is; with `repository: false` there is no repository at all. Git
+ * ignores the machine's own config, hooks and signing, and none of the variables that point git at
+ * an outer repository reaches it.
  */
-function draftPages(moves, pages) {
+function draftPages(moves, pages, { repository = true, added = () => false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "release-pages-"));
-  const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
-  for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[name];
+  const env = {
+    ...process.env,
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CEILING_DIRECTORIES: tmpdir(),
+  };
+  for (const name of execFileSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8" }).split("\n"))
+    if (name) delete env[name];
   try {
     const config = ["user.name=t", "user.email=t@example.test", "commit.gpgsign=false", "core.hooksPath=/dev/null"];
     const git = (...args) =>
@@ -107,10 +115,12 @@ function draftPages(moves, pages) {
     const packages = readdirSync(new URL("packages/", root))
       .filter((d) => existsSync(new URL(`packages/${d}/package.json`, root)))
       .map((d) => ({ dir: d, json: JSON.parse(readFileSync(new URL(`packages/${d}/package.json`, root), "utf8")) }));
-    for (const pkg of packages) write(pkg, "0.1.0", `# ${pkg.json.name}\n`);
-    git("init", "-q");
-    git("add", "-A");
-    git("commit", "-q", "-m", "packages");
+    for (const pkg of packages) if (!added(pkg.json)) write(pkg, "0.1.0", `# ${pkg.json.name}\n`);
+    if (repository) {
+      git("init", "-q");
+      git("add", "-A");
+      git("commit", "-q", "-m", "packages");
+    }
     for (const pkg of packages)
       if (moves(pkg.json))
         write(pkg, "0.2.0", `# ${pkg.json.name}\n\n## 0.2.0\n\n### Minor Changes\n\n- aaaaaaa: A change.\n`);
@@ -138,6 +148,20 @@ test("the script drafts both pages of a release of turno-browser and turno-cli, 
   assert.match(browser, /\nwith: \["turno-cli@0\.2\.0"\]\n/);
   assert.match(cli, /^---\ntitle: turno 0\.2\.0\n/);
   assert.match(cli, /\nwith: \["turno-browser@0\.2\.0"\]\n/);
+});
+
+test("a package new in the release has no version before it, and its page is drafted", () => {
+  const [page] = draftPages((pkg) => pkg.name === "turno-cli", ["apps/cli-site/content/releases/cli/0-2-0.mdx"], {
+    added: (pkg) => pkg.name === "turno-cli",
+  });
+  assert.match(page, /^---\ntitle: turno 0\.2\.0\n/);
+});
+
+test("the script stops when git cannot be read, instead of taking every package as moved", () => {
+  assert.throws(
+    () => draftPages((pkg) => pkg.name === "turno-browser", [], { repository: false }),
+    /not a git repository/,
+  );
 });
 
 test("every public package that is not a platform package is one the sites' release pages know", () => {

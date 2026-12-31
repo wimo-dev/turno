@@ -238,20 +238,15 @@ export function withTagsFor(moved, pkg) {
 
 function main() {
   const root = new URL("..", import.meta.url).pathname;
+  // A package new in this release has no package.json at ref, so its version there is undefined.
+  // Any other failure to read git throws: a version taken as missing would mark every package moved.
   const versionAt = (dir, ref) => {
     const path = `packages/${dir}/package.json`;
-    try {
-      const text = ref
-        ? execFileSync("git", ["show", `${ref}:${path}`], {
-            cwd: root,
-            encoding: "utf8",
-            stdio: ["ignore", "pipe", "ignore"],
-          })
-        : readFileSync(join(root, path), "utf8");
-      return JSON.parse(text).version;
-    } catch {
-      return undefined;
-    }
+    if (!ref) return JSON.parse(readFileSync(join(root, path), "utf8")).version;
+    const git = (...args) =>
+      execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    if (!git("ls-tree", "--name-only", ref, "--", path).trim()) return undefined;
+    return JSON.parse(git("show", `${ref}:${path}`)).version;
   };
   // Every public package this checkout moves to a new version, for the `with` of each page.
   const moved = readdirSync(join(root, "packages"))
