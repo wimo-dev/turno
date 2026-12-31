@@ -71,3 +71,40 @@ test("release smoke guard checks resolved aliases and inherited secrets", () => 
   ])
     assert.throws(() => checkSmoke(workflow.replace("jobs:\n", `${inherited}jobs:\n`)), /must not use secrets/);
 });
+
+test("smoke steps and steps that start the local registry have only runner conditions", () => {
+  const harden = "        if: runner.os == 'Linux'\n";
+  assert.ok(workflow.includes(harden));
+  for (const condition of [
+    "${{ secrets.TOKEN != '' }}",
+    "secrets.TOKEN != ''",
+    "github.event_name == 'push'",
+    "inputs.skip != 'true'",
+    "vars.SMOKE == 'off'",
+    "${{ runner.os == 'Linux' }}",
+    "runner.os == 'Linux' || true",
+    "false",
+    "always()",
+  ])
+    assert.throws(
+      () => checkSmoke(workflow.replace(harden, `        if: ${JSON.stringify(condition)}\n`)),
+      /runner\.os or runner\.arch condition/,
+      condition,
+    );
+  assert.doesNotThrow(() =>
+    checkSmoke(workflow.replace(harden, "        if: runner.os == 'Linux' && runner.arch == 'ARM64'\n")),
+  );
+  // A step that starts the local registry, in any job.
+  const start = "      - name: Install the tarballs with npm into a clean prefix\n";
+  assert.ok(workflow.includes(start));
+  assert.throws(
+    () => checkSmoke(workflow.replace(start, `${start}        if: github.event_name == 'push'\n`)),
+    /runner\.os or runner\.arch condition/,
+  );
+  const elsewhere =
+    "  registry-elsewhere:\n    runs-on: ubuntu-latest\n    steps:\n      - if: ${{ secrets.X }}\n        run: node scripts/local-registry.mjs release\n\n";
+  assert.throws(
+    () => checkSmoke(workflow.replace("  publish:\n", `${elsewhere}  publish:\n`)),
+    /registry-elsewhere step 1 may only have a runner\.os or runner\.arch condition/,
+  );
+});
