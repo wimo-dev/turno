@@ -29,6 +29,15 @@ export interface TabRequest {
   body?: () => Promise<string | undefined>;
 }
 
+/** How many puzzles one load answers before the browser gives up (Captain's limit). */
+const MAX_PUZZLES = 12;
+/** How many drags may be refused before the browser gives up. */
+export const MAX_MISSES = 3;
+/** How long the loop waits before reading the fresh lot a refused drag brings. */
+const RETRY_WAIT_MS = 500;
+/** How long a whole answer may take when the caller sets no box: the time its misses would take. */
+const MISSES_END_MS = MAX_MISSES * (RETRY_WAIT_MS + 8_000);
+
 /** What a `/load` body told the page: the challenge it is, and the images it draws. */
 export interface GeetestChallenge {
   /** `slide` and the beta types (`nine`, `icon`, `winlinze`, `canvas`, `ai`...). */
@@ -146,7 +155,10 @@ export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun>
   const allowed = settings.consent === "full" && settings.captchaLocal?.geetest === "on";
   // The size of the round's box, in the plan's terms: it grows with each new lot, up to two minutes.
   const timeoutMs = options.timeoutMs ?? 30_000;
-  const overallMs = options.maxTotalMs ?? 120_000;
+  // One slide answered in a few seconds; the box bounds a page that keeps asking for fresh lots,
+  // and a drag that finds no distance, so a stuck page ends in a verdict and not in the caller's
+  // own timeout.
+  const overallMs = options.maxTotalMs ?? MISSES_END_MS;
   const overallStart = Date.now();
   if (!allowed && !(await solverFor(identity, settings.captcha)))
     return { refusal: "captchaLocal.geetest is off and no solver is configured" };
@@ -311,13 +323,6 @@ export async function pieceOffset(page: Page): Promise<number> {
       .catch(() => 0)) as number) ?? 0
   );
 }
-
-/** How many puzzles one load answers before the browser gives up (Captain's limit). */
-const MAX_PUZZLES = 12;
-/** How many drags may be refused before the browser gives up. */
-export const MAX_MISSES = 3;
-/** How long the loop waits before reading the fresh lot a refused drag brings. */
-const RETRY_WAIT_MS = 500;
 
 /** Reads the newest lot the tab holds, when the page asked for one the reading does not have. */
 async function refreshChallenge(

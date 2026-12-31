@@ -19,6 +19,10 @@
  *   `interstitial`, `full-page`: off until the person turns one on from their own terminal, with
  *   the warning that kind prints. Only the command line writes this group.
  *
+ * The local checks (`datadome`, `geetest`, `perimeterx`) are played only when their switch says
+ * `on`: `fallback` has no solver step after their own gesture. For the `interstitial`, `fallback`
+ * acts as `on`, since waiting out the page's check needs no solver and no pointer.
+ *
  * A policy (`policy.disabled`) can turn kinds off for an identity; it never turns one on.
  */
 
@@ -39,7 +43,7 @@ export const CAPTCHA_LOCAL_KINDS = [
 
 export type CaptchaLocalKind = (typeof CAPTCHA_LOCAL_KINDS)[number];
 
-/** What a switch says: `fallback` is on only when no solver answers first. */
+/** What a switch says: `fallback` is on only when nothing answered first, which needs a solver. */
 const CAPTCHA_MODES = ["on", "fallback", "off"] as const;
 export type CaptchaMode = (typeof CAPTCHA_MODES)[number];
 
@@ -73,7 +77,7 @@ export const CAPTCHA_LOCAL_WARNINGS: Readonly<Partial<Record<CaptchaLocalKind, s
   perimeterx: "experimental: how long the hold asks for and how its progress shows is estimated from pixels",
   datadome: "nobody has measured whether DataDome accepts a drag from this browser; each drag is logged",
   interstitial:
-    "a full-page check is answered by the browser, not by the person, and every attempt is logged with the site's reputation",
+    "a full-page check is waited out by the browser, not by the person, and every attempt is logged with the site's reputation; fallback counts as on here, since waiting needs no solver",
   "full-page": "a full-page block page is answered by the browser, not by the person, and every attempt is logged",
 };
 

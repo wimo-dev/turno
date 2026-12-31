@@ -474,12 +474,12 @@ const en: LandingCopy = {
     moments: {
       signed: {
         label: "signed in",
-        tab: "wimo-dev/turno",
-        url: "github.com/wimo-dev/turno",
+        tab: "wimo-dev/turno-browser",
+        url: "github.com/wimo-dev/turno-browser",
         ask: "Open the turno repo on GitHub",
         say: "Already signed in. The cookies were in this profile.",
         steps: [
-          ["browser_navigate", "github.com/wimo-dev/turno"],
+          ["browser_navigate", "github.com/wimo-dev/turno-browser"],
           ["browser_snapshot", "signed in, no login page"],
           ["browser_read", "README.md"],
         ],
@@ -1273,12 +1273,12 @@ const es: LandingCopy = {
     moments: {
       signed: {
         label: "con sesión",
-        tab: "wimo-dev/turno",
-        url: "github.com/wimo-dev/turno",
+        tab: "wimo-dev/turno-browser",
+        url: "github.com/wimo-dev/turno-browser",
         ask: "Abre el repo de turno en GitHub",
         say: "Ya tenía la sesión iniciada. Las cookies estaban en este perfil.",
         steps: [
-          ["browser_navigate", "github.com/wimo-dev/turno"],
+          ["browser_navigate", "github.com/wimo-dev/turno-browser"],
           ["browser_snapshot", "con sesión iniciada, sin página de login"],
           ["browser_read", "README.md"],
         ],

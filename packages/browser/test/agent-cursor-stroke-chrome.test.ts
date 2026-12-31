@@ -49,6 +49,8 @@ const ARTICLE = `<style>body { margin: 0; font: 15px/1.6 sans-serif } aside { po
 <main><h1>Solar eclipse</h1>${Array.from({ length: 190 }, (_, n) => section(n)).join("")}</main>
 <script>document.addEventListener("click", (e) => e.preventDefault())</script>`;
 
+type Slice = { steps: number; looks: number; via: "idle" | "task" | "timer" };
+
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
 
 /** A target link in the lower half of the view once the article is scrolled to 6000, marked `#t0`. */
@@ -104,15 +106,20 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
    * Counts, for each slice of the search, the elements it steps over (`checkVisibility()`, called
    * for every one it walks) and its looks at a block the line crosses (`checkVisibility(options)`).
    * Counts do not depend on how busy the machine is: a busy one makes a slice longer, never fuller.
+   * A slice runs from an idle callback, a scheduler task, or a timer that a slice set (`via`).
+   * `window.__afterTimer`, when set, runs after each timer slice with how many there were.
    */
   const countSlices = (page: Page) =>
     page.evaluate(() => {
       const w = window as unknown as {
-        __slices: { steps: number; looks: number }[];
+        __slices: Slice[];
+        __afterTimer?: (n: number) => void;
         scheduler?: { postTask: (run: () => void, options: { priority: string }) => Promise<void> };
       };
       w.__slices = [];
       let c = { steps: 0, looks: 0 };
+      let inSlice = false;
+      let timers = 0;
       const own = Element.prototype.checkVisibility;
       Element.prototype.checkVisibility = function (o) {
         if (o) c.looks++;
@@ -120,21 +127,31 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
         return own.call(this, o);
       };
       const count =
-        <Args extends unknown[]>(run: (...args: Args) => void) =>
+        <Args extends unknown[]>(via: Slice["via"], run: (...args: Args) => void) =>
         (...args: Args) => {
           c = { steps: 0, looks: 0 };
+          inSlice = true;
           run(...args);
-          w.__slices.push(c);
+          inSlice = false;
+          w.__slices.push({ ...c, via });
+          if (via === "timer") w.__afterTimer?.(++timers);
         };
       const ask = window.requestIdleCallback.bind(window);
-      window.requestIdleCallback = (run, o) => ask(count(run), o);
+      window.requestIdleCallback = (run, o) => ask(count("idle", run), o);
       if (w.scheduler) {
         const post = w.scheduler.postTask.bind(w.scheduler);
-        w.scheduler.postTask = (run, options) => post(count(run), options);
+        w.scheduler.postTask = (run, options) => post(count("task", run), options);
       }
+      // Only a timer set during a slice is the search's: the page's own timers are not counted.
+      const set = window.setTimeout.bind(window);
+      window.setTimeout = ((run: TimerHandler, ms?: number, ...args: unknown[]) =>
+        set(
+          inSlice && typeof run === "function" && !ms ? count("timer", run as () => void) : run,
+          ms,
+          ...args,
+        )) as typeof setTimeout;
     });
-  const slicesOf = (page: Page) =>
-    page.evaluate(() => (window as unknown as { __slices: { steps: number; looks: number }[] }).__slices);
+  const slicesOf = (page: Page) => page.evaluate(() => (window as unknown as { __slices: Slice[] }).__slices);
 
   it("crosses only blocks on the long diagonal in segment order", async () => {
     const blocks = [
@@ -361,9 +378,10 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
       const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
       await page.setContent(ARTICLE);
       const box = await page.evaluate(ARTICLE_TARGET);
-      // At 1 ms each, the added blocks keep the search busy until the cutoff: on the devbox runner it
-      // had done 143 to 147 ms of work by then, about all the time its slices get in 320 ms. They
-      // overlap the segment so each one incurs the visibility check.
+      // At 1 ms each, the added blocks keep the search busy to the stroke's end, where it is cut off or
+      // finishes in the last slice: on the devbox runner it had done 130 to 150 ms of work by then,
+      // about all the time its slices get in 320 ms. They overlap the segment so each one incurs the
+      // visibility check.
       await slow(page, 1);
       await countSlices(page);
       const hasScheduler = await page.evaluate(
@@ -394,8 +412,8 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
         expect(stroke.drawn).toBe(0);
         expect(stroke.boxes).toHaveLength(0);
       } else expect(stroke.boxes).toHaveLength(stroke.drawn + 1);
-      // Measured on a 16-core devbox, quiet and with one or two cores shared with busy loops: 9 to 12
-      // at 20 ms, 5 at 50 ms, 2 or 3 at 100 ms.
+      // Measured on the 16-core devbox runner, with the scheduler and without: 29 to 37 at 20 ms, 31 to
+      // 37 at 50 ms, 26 to 38 at 100 ms. Past halfway, scheduler tasks or timers give most of them.
       expect(slices).toBeGreaterThanOrEqual(7);
       await page.close();
     }
@@ -423,6 +441,43 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
     await new Promise((r) => setTimeout(r, 600));
     expect(await page.evaluate("window.__held.stroke")).toBeUndefined();
     expect(await slicesOf(page)).toHaveLength(1);
+    await page.close();
+  });
+
+  it("without a scheduler advances the search on timers past halfway, and stops them when the layer is removed", async () => {
+    // 120 blocks on the line, at 5 ms a look, keep the search busy for 600 ms at least: well past
+    // halfway of a 600 ms stroke, and the first timer slices start long before its end.
+    const block = `<blockquote style="position: absolute; margin: 0; left: 230px; top: 396px; width: 60px; height: 20px"></blockquote>`;
+    const { page, box } = await rows(rowsOf(block.repeat(120)));
+    const errors: Error[] = [];
+    page.on("pageerror", (error) => errors.push(error));
+    await slow(page, 5);
+    await page.evaluate(() => Object.defineProperty(window, "scheduler", { value: undefined }));
+    await countSlices(page);
+    // Remove the layer in the third timer slice, after it has set the next timer.
+    await page.evaluate(`new Promise((resolve) => {
+      const apply = (${cursorOverlay});
+      window.__afterTimer = (n) => {
+        if (n !== 3) return;
+        window.__held = ${GLOBAL};
+        apply([{ op: "remove" }]);
+        resolve();
+      };
+      apply(${JSON.stringify([{ op: "stroke", key: "s1", box, ms: 600 }])});
+    })`);
+    const before = await slicesOf(page);
+    await new Promise((r) => setTimeout(r, 300));
+    const after = await slicesOf(page);
+    console.log(
+      `no scheduler: ${after.filter((c) => c.via === "idle").length} idle slices, ${after.filter((c) => c.via === "timer").length} timer slices before the layer went`,
+    );
+    // No slice of any kind runs once the layer is gone, and none is left queued.
+    expect(after).toHaveLength(before.length);
+    expect(after.filter((c) => c.via === "timer")).toHaveLength(3);
+    expect(after.some((c) => c.via === "task")).toBe(false);
+    expect(await page.evaluate("window.__held.strokeScans.size")).toBe(0);
+    expect(await page.evaluate("window.__held.stroke")).toBeUndefined();
+    expect(errors).toEqual([]);
     await page.close();
   });
 
@@ -466,7 +521,8 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
       if (stroke.drawn === 10) {
         const SLICE_EVERY = await page.evaluate<number>(`${GLOBAL}.sliceEvery`);
         // At cutoff the last slice can still use 4 ms plus one last look (5 ms here).
-        // longest includes that overrun. Allow 5 ms more for finish() to filter the blocks.
+        // longest includes that overrun. Allow 5 ms more for finish() to filter the blocks: it took
+        // 0.3 ms at most on the devbox runner. It draws the line after elapsedMs is taken.
         expect(stroke.elapsedMs).toBeLessThanOrEqual(stroke.ms + SLICE_EVERY + stroke.longest + 5);
         expect(Math.max(...(await page.evaluate<number[]>(end)))).toBeGreaterThanOrEqual(70);
       }

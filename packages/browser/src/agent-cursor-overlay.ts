@@ -202,8 +202,9 @@ export interface OverlayReport {
 export function cursorOverlay(commands: OverlayCommand[]): OverlayReport {
   // On a page that is never idle (busy, or on a busy machine) the search asks for a slice at least
   // this often (ms): the timeout is the longest wait before the slice is queued, and it then waits
-  // behind the page's own tasks (10 to 12 slices in a stroke of 320 ms measured on a page that never
-  // idles, some 50 ms of them). So a search of some 20 ms of work still ends within one slice of the stroke's time.
+  // behind the page's own tasks (31 to 37 slices in a stroke of 320 ms measured on a page that never
+  // idles, some 140 ms of them, most of them scheduler tasks past halfway). So a search of some 20 ms
+  // of work still ends within one slice of the stroke's time.
   // Keep this constant local because cursorOverlay runs serialized in the page.
   const SLICE_EVERY = 20;
   const strokeTiming = { minBlock: 70, maxBlock: 200, maxRun: 400, trail: 380, landing: 0.3 };

@@ -73,7 +73,7 @@ export function oauthService(server: string, variant: string): string {
 function clientMetadata(redirectUri: string, scope?: string): OAuthClientMetadata & { application_type: string } {
   return {
     client_name: "turno",
-    client_uri: "https://github.com/wimo-dev/turno",
+    client_uri: "https://github.com/wimo-dev/turno-browser",
     redirect_uris: [redirectUri],
     grant_types: ["authorization_code", "refresh_token"],
     response_types: ["code"],

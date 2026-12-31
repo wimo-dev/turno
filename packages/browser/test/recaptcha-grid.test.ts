@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { isGridTraffic, readGridRound, readGridVerdict, stripXssi } from "../src/recaptcha-grid.js";
+import {
+  MAX_RELOADS,
+  MAX_ROUNDS,
+  isGridTraffic,
+  readGridRound,
+  readGridVerdict,
+  roundAnswer,
+  stripXssi,
+} from "../src/recaptcha-grid.js";
 
 /**
  * The grid's traffic and its policy, read without a browser: the bodies Google sends, and the band
@@ -37,3 +45,16 @@ describe("the grid's own traffic", () => {
 
 // The round policy (the band that reloads) is tested in the native core, as band_policy.
 // One round's answer is tested there too, through round_decision.
+
+describe("the round loop's pieces", () => {
+  it("reloads when a tile lands in the band, and answers the rest", () => {
+    expect(roundAnswer([0.9, 0.5, 0.1], 3)).toEqual({ reload: true });
+    expect(roundAnswer([0.9, 0.66, 0.1], 3)).toEqual({ reload: false, answer: [true, true, false] });
+    expect(roundAnswer([0.9], 3)).toBeUndefined();
+  });
+
+  it("counts a grid against Captain's limits", () => {
+    expect(MAX_ROUNDS).toBe(5);
+    expect(MAX_RELOADS).toBe(3);
+  });
+});

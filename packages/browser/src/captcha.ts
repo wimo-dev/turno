@@ -5,6 +5,7 @@ import {
   type CaptchaLocalSettings,
   captchaLocalAllowed,
   captchaLocalModes,
+  featureKind,
 } from "./captcha-local.js";
 import { placeable } from "./captcha-core/token.js";
 import { solveDatadome } from "./datadome.js";
@@ -14,9 +15,10 @@ import { siteKey } from "./health.js";
 import type { HumanInput } from "./human-input.js";
 import { readCloudflareCheck, waitInterstitial } from "./interstitial.js";
 import { readPerimeterxButton, solvePerimeterx } from "./perimeterx.js";
+import { type GridScreen, solveGrid } from "./recaptcha-grid.js";
 import { readRecaptchaV3, recaptchaV3Note } from "./recaptcha-v3.js";
 import { type CaptchaSettings, allowedEndpoint, captchaTimeoutMs } from "./opt-in-settings.js";
-import { recaptchaTokenParts, turnstileTokenParts } from "./native-core.js";
+import { plannerSource, recaptchaTokenParts, turnstileTokenParts } from "./native-core.js";
 import { readLoggedSites, readSolves, recordSolve } from "./reputation.js";
 import { readIdentitySettings } from "./settings.js";
 import type { TurnoTool } from "./tools.js";
@@ -189,6 +191,30 @@ type Fetch = typeof fetch;
  * key and a task, then `POST <endpoint>/getTaskResult` until the task is ready. Errors come back
  * as `errorId` with `errorCode` and `errorDescription`.
  */
+/**
+ * One tile grid's probabilities from the configured solver: each tile goes in as a question (its
+ * image and the prompt's label) and its distance from `yes` comes back as a probability. A solver
+ * that does not answer one value per tile leaves the grid undecided, which the loop reloads.
+ */
+async function classifyTiles(
+  solver: CaptchaSolver,
+  tiles: readonly Uint8Array[],
+  prompt: string,
+): Promise<readonly number[]> {
+  const images = tiles.map((t) => Buffer.from(t).toString("base64"));
+  const answer = await solver
+    .solve({
+      widget: { kind: "recaptcha", siteKey: "" },
+      pageUrl: "recaptcha-grid",
+      ...{ tiles: images, prompt },
+    } as unknown as Parameters<CaptchaSolver["solve"]>[0])
+    .catch(() => undefined);
+  if (!answer) return [];
+  const scores = (answer as unknown as { scores?: unknown }).scores;
+  if (!Array.isArray(scores) || scores.length !== tiles.length) return [];
+  return scores.map((v) => (typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.5));
+}
+
 export function taskApiSolver(options: {
   endpoint: string;
   key: string;
@@ -355,12 +381,16 @@ async function findWidgets(page: Page): Promise<CaptchaWidget[]> {
 }
 
 /**
+ * The checks this browser answers with its own input (its pointer or a drag), never a solver's
+ * task: DataDome's slider, PerimeterX's hold and GeeTest's slide. A widget of one of these sits
+ * in front of a generic checkbox only while it is a switch the person turned on; switched off, it
+ * is the checkbox the call answers, as it was before these kinds existed.
+ */
+const LOCAL_KINDS = ["datadome", "perimeterx", "geetest"] as const;
+
+/**
  * Where a widget's checkbox is: its frame in the page (none: the page itself), the box, what shows
  * image puzzles, and how long its token may take.
- */
-/**
- * The widgets this browser can click itself, each with the `captchaLocal` switch that turns it on
- * (`captcha-local.ts`).
  */
 const CHECKBOXES: Partial<
   Record<WidgetKind, { frame?: string; box: string; images?: string; waitMs?: number; local: CaptchaLocalKind }>
@@ -375,6 +405,13 @@ const CHECKBOXES: Partial<
     box: "#checkbox",
     images: 'iframe[src*="frame=challenge"]',
     local: "hcaptcha",
+  },
+  // The anchor's checkbox; once it is answered, a visible challenge frame is the image grid.
+  recaptcha: {
+    frame: 'iframe[title="reCAPTCHA"]',
+    box: "#recaptcha-anchor",
+    images: 'iframe[src*="/recaptcha/api2/bframe"], iframe[src*="/recaptcha/enterprise/bframe"]',
+    local: "recaptcha",
   },
   // The first release's start button; its work (a proof of work) can take a slow machine a while.
   friendlycaptcha: { box: ".frc-captcha .frc-button", waitMs: 30_000, local: "friendlycaptcha" },
@@ -421,6 +458,7 @@ function localOutcome(
 }
 const CLICKS_PER_SITE = 2;
 const CLICK_WINDOW_MS = 30 * 60_000;
+/** How long a clicked checkbox has to put its token in the page, unless its kind says otherwise. */
 const CLICK_WAIT_MS = 15_000;
 /**
  * The names of the widget's response fields: its kind's, and a Friendly Captcha widget's own
@@ -489,7 +527,7 @@ async function localClick(
   solver: boolean,
   local: CaptchaLocalSettings | undefined,
   consent: boolean,
-): Promise<ToolResult | string> {
+): Promise<LocalOutcome> {
   const where = CHECKBOXES[widget.kind];
   if (!where) return `${WIDGETS[widget.kind].label} has no checkbox this browser clicks`;
   const modes = captchaLocalModes(local);
@@ -563,6 +601,8 @@ async function localClick(
   const ok = outcome === "token";
   // A token line that cannot be written fails the call: the click's own line is in already.
   if (ok) recordSolve(identity.id, identity.env, { ...line, ok });
+  // A grid that follows the checkbox is the grid solver's turn, not this click's failure.
+  if (outcome === "images" && widget.kind === "recaptcha") return { images: true as const, widget };
   const why = outcome === "images" ? "the widget asked for image puzzles" : `no token came within ${waitMs / 1000} s`;
   const next = solver ? "Call browser_solve_captcha again for the configured solver, or hand it" : "Hand it";
   const text = [
@@ -575,6 +615,9 @@ async function localClick(
   ].join("\n");
   return { content: [{ type: "text", text }], ...(ok ? {} : { isError: true }) };
 }
+
+/** What a checkbox click saw when it did not pass: the widget it was, and whether images came. */
+type LocalOutcome = ToolResult | string | { images: true; widget: CaptchaWidget };
 
 /**
  * Puts a token where the widget's form reads it, and calls the widget's callback. The fields
@@ -737,7 +780,7 @@ export function solveCaptchaTool(): TurnoTool {
       // Cloudflare's interstitial is waited out, never clicked: a Turnstile inside it is the
       // widget the branches below answer, under its own switch and consent.
       const settingsRead = readIdentitySettings(identity.id, identity.env);
-      const interstitialMode = captchaLocalModes(settingsRead?.captchaLocal).interstitial;
+      const interstitialMode = captchaLocalModes(settingsRead?.captchaLocal, vault.policy?.disabled ?? []).interstitial;
       if (settingsRead?.consent === "full" && interstitialMode !== "off") {
         const hazard = await readCloudflareCheck(page);
         if (hazard) {
@@ -755,17 +798,56 @@ export function solveCaptchaTool(): TurnoTool {
               content: [
                 {
                   type: "text",
-                  text: "### Captcha\nThe page's own check cleared with this browser's pointer and nothing else was clicked.",
+                  text: "### Captcha\nThe page's own check went away while this browser waited, and nothing was clicked.",
                 },
               ],
             };
         }
       }
       const widgets = await findWidgets(page);
-      // A widget this browser answers itself comes first: a generic checkbox beside it (a Turnstile
-      // on a Cloudflare page that also carries a slide) is not the check the person is asked about.
-      const localOnlyKinds = ["datadome", "perimeterx", "geetest"];
-      const widget = widgets.find((w) => localOnlyKinds.includes(w.kind)) ?? widgets[0];
+      // Under consent the browser's own click goes first: it sends nothing to anyone.
+      const settingsNow = readIdentitySettings(identity.id, identity.env);
+      const consent = settingsNow?.consent === "full";
+      // The checks this browser answers with its own input, never a solver's task: GeeTest's slide
+      // is a drag (when the person turned that switch on and the addon reads its outline), the
+      // DataDome slide is dragged across its frame and the PerimeterX check is a press and a hold
+      // on its button. None of them sends anything to anyone.
+      // A kind the person's policy disables stays off, whatever the identity's switches say.
+      const modes = captchaLocalModes(settingsNow?.captchaLocal, vault.policy?.disabled ?? []);
+      // The pointer, when this browser answers `kind` itself: consent, its switch, and a pointer.
+      const pointerFor = (kind: CaptchaLocalKind): HumanInput | undefined =>
+        click && captchaLocalAllowed(modes, kind, consent, source.kind !== "none") ? click : undefined;
+      // Why a check of this browser's own is not answered: the switch, the policy, consent, the
+      // pointer, and GeeTest's addon, each only when it is what holds it back.
+      const disabled = vault.policy?.disabled ?? [];
+      const offByPolicy = (kind: CaptchaLocalKind): boolean => disabled.some((f) => featureKind(f) === kind);
+      const whyNot = (kind: CaptchaLocalKind): string =>
+        [
+          `captchaLocal.${kind} is ${offByPolicy(kind) ? "off by policy" : modes[kind]}`,
+          ...(consent ? [] : ["consent is not full"]),
+          ...(click ? [] : ["this session has no pointer to play it with"]),
+          ...(kind === "geetest" && plannerSource() !== "native" ? ["its outline needs the native addon"] : []),
+        ].join(", ");
+      // Kinds this browser answers itself, in the order the page declares them.
+      const localWidgets = widgets.filter((w) => (LOCAL_KINDS as readonly string[]).includes(w.kind));
+      // A check this browser will actually play: its switch says on (fallback has no step after the
+      // slide for these kinds), and GeeTest also needs the addon that reads its outline.
+      const playableKind = (kind: CaptchaLocalKind): boolean =>
+        modes[kind] === "on" && (kind !== "geetest" || plannerSource() === "native");
+      // A widget this browser answers itself and will play comes first: a generic checkbox beside it
+      // (a Turnstile on a Cloudflare page that also carries a slide) is not the check the person is
+      // asked about. One it will not play is no answer at all, so the checkbox gets the call, as it
+      // did before these kinds existed.
+      const playable = localWidgets.find(
+        (w) => playableKind(w.kind as CaptchaLocalKind) && pointerFor(w.kind as CaptchaLocalKind),
+      );
+      // The checks this browser is the answer to and cannot play, for the refusal when no checkbox
+      // took the call either.
+      const unplayable = localWidgets.map((w) => w.kind as CaptchaLocalKind);
+      // The checkboxes the solver and the click can answer: the count names this one among those.
+      const checkboxCount = widgets.filter((w) => !(LOCAL_KINDS as readonly string[]).includes(w.kind)).length;
+      const widget =
+        playable ?? widgets.find((w) => !(LOCAL_KINDS as readonly string[]).includes(w.kind)) ?? widgets[0];
       if (!widget) {
         // A v3 page has nothing to answer: say so instead of looking for a grid that is not there.
         const v3 = await readRecaptchaV3(page);
@@ -774,48 +856,26 @@ export function solveCaptchaTool(): TurnoTool {
           "no captcha widget this tool can answer is on the current page (reCAPTCHA v2, hCaptcha, Turnstile, Friendly Captcha, GeeTest v4, the DataDome slider, the PerimeterX hold). A full-page browser check, a verify-it's-you prompt or a block page is for the person to handle in the window.",
         );
       }
-      // Under consent the browser's own click goes first: it sends nothing to anyone.
-      const settingsNow = readIdentitySettings(identity.id, identity.env);
-      const consent = settingsNow?.consent === "full";
-      // A GeeTest widget has no checkbox: its slide is answered by a drag, when the person turned
-      // that switch on, and the solver takes the other types. The DataDome slide is dragged across
-      // its frame and the PerimeterX check is a press and a hold on its button, both with the
-      // browser's own pointer, which sends nothing to anyone.
-      // A kind the person's policy disables stays off, whatever the identity's switches say.
-      const modes = captchaLocalModes(settingsNow?.captchaLocal, vault.policy?.disabled ?? []);
-      // The pointer, when this browser answers `kind` itself: consent, its switch, and a pointer.
-      const pointerFor = (kind: CaptchaLocalKind): HumanInput | undefined =>
-        click && captchaLocalAllowed(modes, kind, consent, source.kind !== "none") ? click : undefined;
-      const datadome = pointerFor("datadome");
+      // Each local check is played only when its switch says on: fallback promises a solver step
+      // after the gesture, and none of these has one, so it is no play at all, here or alone.
+      const datadome = playableKind("datadome") ? pointerFor("datadome") : undefined;
       if (widget.kind === "datadome" && datadome) {
         const logged = logLocalLine(identity, url.host, "datadome", "drag");
         if (typeof logged === "string") return fail(logged);
         const outcome = await solveDatadome({ page, input: datadome });
         return localOutcome(identity.id, "DataDome (slider)", "drag", outcome.state);
       }
-      const perimeterx = pointerFor("perimeterx");
+      const perimeterx = playableKind("perimeterx") ? pointerFor("perimeterx") : undefined;
       if (widget.kind === "perimeterx" && perimeterx) {
         const logged = logLocalLine(identity, url.host, "perimeterx", "hold");
         if (typeof logged === "string") return fail(logged);
         const outcome = await solvePerimeterx({ page, input: perimeterx, button: await readPerimeterxButton(page) });
         return localOutcome(identity.id, "PerimeterX (press and hold)", "hold", outcome.state);
       }
-      // A widget this browser answers itself takes the call; one whose switch is off, or that has
-      // no pointer to play it, is not a task for the solver: it is no answer at all, as before.
-      const localOnly = (["datadome", "perimeterx", "geetest"] as const).find((kind) => kind === widget.kind);
-      if (localOnly && !pointerFor(localOnly)) {
-        const why = [
-          `captchaLocal.${localOnly} is ${modes[localOnly]}`,
-          ...(consent ? [] : ["consent is not full"]),
-          ...(click ? [] : ["this session has no pointer to play it with"]),
-        ].join(", ");
-        // The call fails here, after the checkbox click has had its turn: a widget with its
-        // switch off is not clicked, so its line is not in the log and the refusal says so.
-        return fail(
-          `a ${localOnly} check is on the page and this browser does not answer it now (${why}). A solver cannot play it either, so it is for the person to handle. Nothing was logged for it.`,
-        );
-      }
-      const geetest = pointerFor("geetest");
+      // GeeTest's fallback has no step after the slide: it is played only when its switch says
+      // on and the addon reads the outline. Anything else is for the person, never a task with an
+      // empty site key.
+      const geetest = playableKind("geetest") ? pointerFor("geetest") : undefined;
       if (widget.kind === "geetest" && geetest) {
         const run = await solveGeetest({
           page,
@@ -870,14 +930,68 @@ export function solveCaptchaTool(): TurnoTool {
         };
       }
 
+      // A widget this browser answers itself with the pointer has already returned above. One it
+      // cannot play now is not a task for the solver, whatever the checkbox of the page did.
+      if (LOCAL_KINDS.includes(widget.kind as (typeof LOCAL_KINDS)[number])) {
+        const kind = widget.kind as CaptchaLocalKind;
+        return fail(
+          `a ${kind} check is on the page and this browser does not answer it now (${whyNot(kind)}). A solver cannot play it either, so it is for the person to handle. Nothing was logged for it.`,
+        );
+      }
       const local = click
         ? await localClick(page, widget, click, identity, source.kind !== "none", settingsNow?.captchaLocal, consent)
         : undefined;
-      if (local && typeof local !== "string") return local;
-      if (source.kind === "none")
+      // The checkbox passed: the call is answered there. It asked for a grid: the grid takes over
+      // when the person turned it on and a model can decide; otherwise the click's reason stands.
+      if (local && typeof local === "object" && "images" in local) {
+        // No solver, no model: the click's reason stands and the grid is the person's.
+        if (source.kind === "none" || !captchaLocalAllowed(modes, "recaptcha-grid", consent, true)) {
+          return fail(
+            "the widget asked for its image grid, and this browser answers it only when the person turned recaptcha-grid on and configured a solver whose model decides. Hand it to the person with browser_request_human.",
+          );
+        }
+        // The model is the configured solver's, a tile at a time: no solver, no grid.
+        const solver = ctx.providers?.solver ?? (await resolveSolver(ctx, source).catch(() => undefined));
+        if (!solver) return fail("the solver configured for this identity cannot decide a tile grid");
+        const screen: GridScreen = (tiles, prompt) => classifyTiles(solver, tiles, prompt);
+        const logged = logLocalLine(identity, url.host, "recaptcha-grid", "grid");
+        if (typeof logged === "string") return fail(logged);
+        const outcome = await solveGrid({
+          page,
+          input: click!,
+          widget,
+          screen,
+          onReload: (reason) =>
+            recordSolve(identity.id, identity.env, {
+              site: url.host,
+              widget: "recaptcha-grid",
+              provider: LOCAL_CLICK,
+              ok: false,
+              ...{ why: reason },
+            }),
+        });
+        return localOutcome(identity.id, "reCAPTCHA v2 (image grid)", "grid", outcome.state);
+      } else if (local && typeof local !== "string") {
+        return local;
+      }
+      if (source.kind === "none") {
+        // The browser handed the call to a check of its own and did not answer it: say which,
+        // and keep the checkbox's own reason so the person sees why it was not clicked either.
+        // The checkboxes the solver and the click answer: the local checks are named below.
+        const options = widgets
+          .filter((w) => !(LOCAL_KINDS as readonly string[]).includes(w.kind))
+          .map((w) => WIDGETS[w.kind].label)
+          .join(", ");
+        if (unplayable.length) {
+          const kind = unplayable[0]!;
+          return fail(
+            `no checkbox click (${local}) among ${options}, and a ${kind} check is on the page and this browser does not answer it now (${whyNot(kind)}). A solver cannot play it either, so it is for the person to handle. Nothing was logged for it.`,
+          );
+        }
         return fail(
-          `no checkbox click (${local}), and no captcha solver is configured. Hand it to the person with browser_request_human.`,
+          `no checkbox click (${local}) among ${options}, and no captcha solver is configured. Hand it to the person with browser_request_human.`,
         );
+      }
       const settings = source.settings;
       const timeoutMs = captchaTimeoutMs(settings);
       const controller = new AbortController();
@@ -920,7 +1034,7 @@ export function solveCaptchaTool(): TurnoTool {
               type: "text",
               text: [
                 "### Captcha",
-                `Widget: ${WIDGETS[widget.kind].label}${widgets.length > 1 ? ` (the first of ${widgets.length} on the page)` : ""}`,
+                `Widget: ${WIDGETS[widget.kind].label}${checkboxCount > 1 ? ` (the first of ${checkboxCount} on the page)` : ""}`,
                 `Solver: ${solver.label}, ${seconds} s (${source.kind === "env" ? `key from ${CAPTCHA_ENV.key} in the environment` : "key from identity.json"})`,
                 placed,
                 `Logged in the reputation log of "${identity.id}".`,

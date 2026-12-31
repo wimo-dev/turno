@@ -262,6 +262,18 @@ jobs:
       - run: pnpm build
         id: build
         if: steps.scope.outputs.docs_only != 'true'
+      # The captcha solvers read a puzzle's answer from the native core, so the first part of
+      # each line builds the addon before the browser suite: the end-to-end cases that need it run
+      # there instead of skipping, and the twin oracle runs against the real addon too.
+      - name: Rust toolchain for the captcha addon
+        if: steps.scope.outputs.docs_only != 'true' && env.CHECK_FAST == 'true' && runner.os == 'Linux'
+        working-directory: native
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal
+      - name: Build the captcha addon
+        if: steps.scope.outputs.docs_only != 'true' && env.CHECK_FAST == 'true' && runner.os == 'Linux'
+        run: pnpm native:build
       - name: Fast test suites
         if: steps.scope.outputs.docs_only != 'true' && env.CHECK_FAST == 'true'
         run: pnpm check:tests
