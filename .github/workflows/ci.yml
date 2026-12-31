@@ -115,7 +115,7 @@ jobs:
           helper=false
           while IFS= read -r -d '' path; do
             case "$path" in
-              native/turno-captcha-core/*|native/turno-native/*|native/Cargo.toml|native/Cargo.lock|native/rust-toolchain.toml|native/deny.toml|packages/browser/src/captcha-core/*|packages/browser/src/native-core.ts|.github/workflows/ci.yml)
+              native/turno-captcha-core/*|native/turno-native/*|native/Cargo.toml|native/Cargo.lock|native/rust-toolchain.toml|native/deny.toml|packages/browser/src/captcha-core/*|packages/browser/src/native-core.ts|scripts/native-build.mjs|scripts/glibc-floor.mjs|scripts/native-dist.mjs|.github/workflows/ci.yml)
                 native=true
                 ;;
             esac
@@ -654,7 +654,6 @@ jobs:
       # records, and a shared object of this machine. Staging itself needs both targets and
       # turno-input, which this job does not build.
       - name: Collect the captcha addon as the release does
-        shell: bash
         run: |
           set -euo pipefail
           case "$(uname -m)" in
@@ -720,7 +719,6 @@ jobs:
           ' "node_modules/.cache/turno-native/turno-native.node"
           node scripts/glibc-floor.mjs node_modules/.cache/turno-native/turno-native.node
       - name: Collect the captcha addon as the release does
-        shell: bash
         run: |
           set -euo pipefail
           case "$(uname -m)" in

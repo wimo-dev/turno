@@ -52,10 +52,16 @@ for (const lane of LANES) {
   test(`CI's ${lane} job collects the addon with the release's own lines`, () => {
     const ours = (run) =>
       commands(run).filter((line) => line.includes("turno-native.node") && !line.startsWith("cat "));
-    const release = ours(step(RELEASE, "native", "Collect").run);
-    assert.equal(release.length, 2, "the release copies the addon and records its digest");
-    const ci = commands(step(CI, lane, "Collect the captcha addon as the release does").run);
-    for (const line of release) assert.ok(ci.includes(line), line);
+    const release = step(RELEASE, "native", "Collect");
+    const lines = ours(release.run);
+    assert.equal(lines.length, 2, "the release copies the addon and records its digest");
+    const ci = step(CI, lane, "Collect the captcha addon as the release does");
+    for (const line of lines) assert.ok(commands(ci.run).includes(line), line);
+    // A shell, working-directory or condition on one copy alone would run the lines elsewhere,
+    // or not at all: the step carries neither, as the release's has neither beyond its gate.
+    const how = (s) => ({ "working-directory": s["working-directory"], shell: s.shell, if: s.if });
+    assert.equal(release.if, "steps.scope.outputs.build == 'true'");
+    assert.deepEqual(how(ci), { ...how(release), if: undefined });
   });
 }
 

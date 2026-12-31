@@ -253,10 +253,10 @@ to `main`, in these jobs:
    the binaries into `packages/browser-native-linux-*`, and it does the same for the captcha
    addon, `turno-native.node`, which the native job builds on the same runner and loads once
    there; the job prints the addon's glibc floor and stops when it is above 2.35, the ceiling the
-   release promises. CI runs the release's own steps on the same runners before the merge: its
-   `native captcha core (linux)` job on x64, and the `native captcha addon (linux arm64)` lane on
-   `ubuntu-24.04-arm`, both when native/ changes or the workflow does, on main and the nightly.
-   It loads on glibc 2.35 or newer, and a distribution whose glibc is older
+   release promises. CI runs the release's own steps: its `native captcha core (linux)` job on
+   x64, and the `native captcha addon (linux arm64)` lane on `ubuntu-24.04-arm`, the runner the
+   release uses for arm64. A pull request runs both when the captcha core, its twins or ci.yml
+   change; main and the nightly always run them. It loads on glibc 2.35 or newer, and a distribution whose glibc is older
    than 2.35, or a musl one such as Alpine, falls back to the TypeScript planners. turno-browser's prepack then records
    their versions and digests in its `dist/native.json`, and `release-plan.mjs` stops when a
    packed native package has no executable binary or turno-browser's record disagrees with the

@@ -213,4 +213,8 @@ test("ci.yml: build scopes both platform checks and runs them when the base is m
     "macos=false\nturno_input=false\nnative=true\n",
   );
   check(["scripts/crate-licenses.mjs", "packages/browser/src/native-core.ts"], "macos=false\nnative=true\n");
+  // The scripts the native jobs run: a change to one alone runs them, as a change to the addon does.
+  for (const script of ["scripts/native-build.mjs", "scripts/glibc-floor.mjs", "scripts/native-dist.mjs"]) {
+    check([script], "macos=false\nturno_input=false\nnative=true\n");
+  }
 });
