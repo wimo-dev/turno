@@ -1072,7 +1072,8 @@ function patched(
     (cdpEnabled(env) && (next.cdp !== undefined || (Array.isArray(disabled) && disabled.includes("cdp"))));
   if ((next.version as number) < 21 && format21) next.version = 21;
   // A policy that names a captcha kind (`captcha:<kind>`) writes 22, a format of its own: an older
-  // build reads 21 and would ignore the entry, which is the one thing this must not allow.
+  // build reads 21, meets the entry as an unknown feature, and refuses the file rather than
+  // ignoring it, which is the safe half of this.
   if (
     Array.isArray(disabled) &&
     disabled.some((f) => typeof f === "string" && f.startsWith("captcha:")) &&

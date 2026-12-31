@@ -155,8 +155,9 @@ function isGeetestTraffic(url: string): boolean {
 export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun> {
   const { page, identity, settings, input } = options;
   // The policy first: a kind it names is neither played nor sent, and the refusal says which.
-  if ((options.policy ?? []).includes("captcha:geetest-beta"))
-    return { refusal: "the identity's policy names captcha:geetest-beta" };
+  // The policy's beta entry governs the beta types alone; the slide is `captcha:geetest`, checked
+  // with the switch below, and its refusal waits until the type the page asked for is known.
+  const betaRefused = (options.policy ?? []).includes("captcha:geetest-beta");
   const allowed = settings.consent === "full" && settings.captchaLocal?.geetest === "on";
   // The size of the round's box, in the plan's terms: it grows with each new lot, up to two minutes.
   const timeoutMs = options.timeoutMs ?? 30_000;
@@ -197,6 +198,13 @@ export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun>
   try {
     const verdict = await answerSlide();
     if (verdict.state === "passed" || verdict.state === "failed") return { verdict };
+    // The policy names the beta types and this challenge is one of them: refused before the
+    // solver, with the entry named; a slide is not one of them and keeps its own path.
+    const arrivedType = (seen.challenge ?? early)?.type;
+    if (betaRefused && arrivedType !== undefined && arrivedType !== "slide")
+      return {
+        refusal: "the identity's policy names captcha:geetest-beta, and this challenge is one of the beta types",
+      };
     const solver = await solverFor(identity, settings.captcha);
     if (!solver) return { verdict };
     const solved = await solver.solve({ widget: { kind: "turnstile", siteKey: "" }, pageUrl: page.url() });
@@ -226,6 +234,8 @@ export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun>
       if (seen.verdict) return seen.verdict;
       // A kind is read from any answer: a drag is for a slide, and only a slide.
       const challenge = challengeReading.value ?? seen.challenge ?? early;
+      // The policy names the beta types, and this challenge is one of them: no puzzle, no solver.
+      if (betaRefused && challenge !== undefined && challenge.type !== "slide") return { state: "asked-again" };
       if (challenge?.type === "slide" && challenge.bg && challenge.slice) {
         const button = page.locator(".geetest_btn").first();
         const box = await button.boundingBox({ timeout: 3_000 }).catch(() => null);

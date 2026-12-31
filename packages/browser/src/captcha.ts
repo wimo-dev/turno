@@ -813,11 +813,18 @@ export function solveCaptchaTool(): TurnoTool {
       const interstitialMode = captchaLocalModes(settingsRead?.captchaLocal, policyNames).interstitial;
       // The policy names the interstitial, so this browser does not wait the check out: the call
       // says so once the page's check is there, and hands the page to the person.
+      // The policy names the interstitial: the page's check is still detected, and refused with
+      // the entry named, before anything of it is waited out, clicked or sent to a solver.
       const interstitialByPolicy = (policyNames as readonly string[]).includes("captcha:interstitial");
+      if (settingsRead?.consent === "full" && interstitialByPolicy) {
+        const hazard = await readCloudflareCheck(page).catch(() => undefined);
+        if (hazard)
+          return fail(
+            `this page shows Cloudflare's check and this identity's policy disables it (captcha:interstitial), so this browser neither waits it out nor answers its Turnstile. Hand it to the person with browser_request_human.`,
+          );
+      }
       if (settingsRead?.consent === "full" && interstitialMode !== "off") {
         const hazard = await readCloudflareCheck(page);
-        if (hazard && interstitialByPolicy)
-          return refusedByPolicy("interstitial") ?? fail("the page's check is for the person");
         if (hazard) {
           const waited = await waitInterstitial({ page, context: page.context() });
           if (waited.state === "hang")
@@ -882,11 +889,15 @@ export function solveCaptchaTool(): TurnoTool {
       // took the call either.
       const unplayable = localWidgets.map((w) => w.kind as CaptchaLocalKind);
       // The checkboxes the solver and the click can answer: the count names this one among those.
-      const checkboxCount = widgets.filter((w) => !(LOCAL_KINDS as readonly string[]).includes(w.kind)).length;
       // A checkbox the policy names is not answered: the next one it allows gets the call, the way
       // #1127 leaves the call to a checkbox when a local check will not play.
       const checkboxAllowed = (w: CaptchaWidget): boolean =>
         !(policyNames as readonly string[]).includes(`captcha:${w.kind}`);
+      // The checkboxes this call may answer, which is what "the first of N" counts: one the
+      // policy names is not one of them.
+      const checkboxCount = widgets.filter(
+        (w) => !(LOCAL_KINDS as readonly string[]).includes(w.kind) && checkboxAllowed(w),
+      ).length;
       const widget =
         playable ??
         widgets.find((w) => !(LOCAL_KINDS as readonly string[]).includes(w.kind) && checkboxAllowed(w)) ??
@@ -967,10 +978,15 @@ export function solveCaptchaTool(): TurnoTool {
           },
           ...(source.kind !== "none" ? { timeoutMs: captchaTimeoutMs(source.settings) } : {}),
         });
-        if (run.refusal)
+        if (run.refusal) {
+          // A refusal the policy caused does not send anyone to a switch that may be on already.
+          const byPolicy = /policy names captcha:geetest-beta/.test(run.refusal);
           return fail(
-            `the captcha was not solved: ${run.refusal}. Hand it to the person with browser_request_human, or turn it on in your own terminal (captchaLocal.geetest, which needs --consent full).`,
+            byPolicy
+              ? `the captcha was not solved: ${run.refusal}. Hand it to the person with browser_request_human, or remove captcha:geetest-beta from the identity's policy.`
+              : `the captcha was not solved: ${run.refusal}. Hand it to the person with browser_request_human, or turn it on in your own terminal (captchaLocal.geetest, which needs --consent full).`,
           );
+        }
         const passed = run.verdict?.state === "passed";
         return {
           content: [

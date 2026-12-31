@@ -402,6 +402,14 @@ describe("a page with two widgets", () => {
     const calls: { kind: string; siteKey: string }[] = [];
     // Each read of the page's Cloudflare check, counted: the interstitial's policy case looks here.
     const cloudflare: string[] = [];
+    let checkFound: undefined | { ctype: string; turnstile: boolean } = undefined;
+    // The page's GeeTest `/load` answers, when a case says the type it asked for.
+    let geetestLoads: {
+      request: { url(): string; existingResponse?(): { body(): Promise<string> } };
+      /** The tool maps each entry to `{ url, body }` before GeeTest reads it. */
+      url?: string;
+      body?: () => Promise<string | undefined>;
+    }[] = [];
     // Set by `tiles` below: a solver that reads tiles answers from this instead of a token task.
     let tilesWith: undefined | ((request: { tiles?: { images: string[] } }) => number[]) = undefined;
     let v3Found: undefined | { kind: string; keys: string[]; executes: boolean; enterprise: boolean } = undefined;
@@ -412,7 +420,7 @@ describe("a page with two widgets", () => {
         // The interstitial's own read comes first: its script also names a Turnstile selector.
         if (source.includes("_cf_chl_opt")) {
           cloudflare.push(source);
-          return undefined;
+          return checkFound;
         }
         if (source.includes("data-sitekey")) return widgets;
         if (source.includes("getBoundingClientRect")) {
@@ -458,6 +466,22 @@ describe("a page with two widgets", () => {
     return {
       calls,
       cloudflare,
+      check: (found: { ctype: string; turnstile: boolean }) => {
+        checkFound = found;
+      },
+      geetestType: (type: string) => {
+        const answer = `geetest_1({"data":{"captcha_type":"${type}"}})`;
+        geetestLoads = [
+          {
+            request: {
+              url: () => "https://gcaptcha4.geetest.com/load?captcha_id=x",
+              existingResponse: () => ({ body: async () => answer }),
+            },
+            url: "https://gcaptcha4.geetest.com/load?captcha_id=x",
+            body: async () => answer,
+          },
+        ];
+      },
       tiles: (decide: (request: { tiles?: { images: string[] } }) => number[]) => {
         tilesWith = decide;
       },
@@ -473,7 +497,15 @@ describe("a page with two widgets", () => {
             clientInfo: { cwd: "/", clientName: "t" },
             stock: {
               currentPage: () => page,
-              tabRequests: async () => [],
+              // What the tool maps: each entry as `{ url, body }`, with the URL and the answer of
+              // the GeeTest load a case set up.
+              tabRequests: async () =>
+                geetestLoads.map(({ url, body }) => ({
+                  request: {
+                    url: () => url ?? "",
+                    existingResponse: () => ({ body: async () => (body ? await body() : "") }),
+                  },
+                })),
               frames: () => [],
             } as unknown as StockAccess,
             vault: {
@@ -622,22 +654,71 @@ describe("a page with two widgets", () => {
     }
   });
 
-  it("does not wait out an interstitial check a policy turns off", async () => {
-    // No check is on this page, so the one thing that must not happen is waiting for one: the
-    // policy turns the interstitial off, and the call answers its widget list at once.
+  it("refuses a beta GeeTest type the policy names, before the solver", async () => {
+    // The page asked for a nine-tile GeeTest: the policy names the beta types, so nothing is
+    // played and nothing goes to the solver, and the refusal points at the policy, not a switch.
+    const asked: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL) => {
+      asked.push(String(url));
+      throw new Error("no request may be sent");
+    }) as typeof fetch;
+    try {
+      const tool = pageWith(
+        [{ kind: "geetest", siteKey: "geetest" }],
+        "",
+        { geetest: "on" },
+        { disabled: ["captcha:geetest-beta"] },
+        "keychain:s",
+      );
+      tool.geetestType("nine");
+      const res = await tool.handle();
+      const text = (res.content[0] as { text: string }).text;
+      expect(asked).toEqual([]);
+      expect(tool.calls).toEqual([]);
+      expect(text).toMatch(/policy names captcha:geetest-beta/);
+      expect(text).toMatch(/remove captcha:geetest-beta from the identity's policy/);
+      expect(text).not.toMatch(/turn it on in your own terminal/);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it("keeps the GeeTest slide when only the beta types are disabled", async () => {
+    // The slide is `captcha:geetest`, governed by its own switch: the beta entry does not touch it.
     const tool = pageWith(
-      [],
+      [{ kind: "geetest", siteKey: "geetest" }],
       "",
+      { geetest: "on" },
+      { disabled: ["captcha:geetest-beta"] },
+      "keychain:s",
+    );
+    tool.geetestType("slide");
+    const res = await tool.handle();
+    const text = (res.content[0] as { text: string }).text;
+    expect(text).not.toMatch(/policy names captcha:geetest-beta/);
+    // The slide path took the call; with no drag on this page it ends as not answered.
+    expect(text).toMatch(/GeeTest v4 \(slide\)/);
+  });
+
+  it("refuses a Cloudflare check a policy turns off, and does not touch the Turnstile in it", async () => {
+    // A check page with a Turnstile inside: the policy names the interstitial, so the page is
+    // detected, refused with the entry named, and nothing of it is clicked or sent.
+    const tool = pageWith(
+      [turnstile],
+      `<div class="cf-turnstile" data-sitekey="${turnstile.siteKey}"></div>`,
       { interstitial: "fallback" },
       { disabled: ["captcha:interstitial"] },
-      "keychain:missing",
-      "",
+      "keychain:s",
     );
-    const started = Date.now();
+    tool.check({ ctype: "managed", turnstile: true });
     const res = await tool.handle();
-    expect(Date.now() - started).toBeLessThan(10_000);
-    expect((res.content[0] as { text: string }).text).toMatch(/policy disables it \(captcha:interstitial\)/);
-    expect(tool.cloudflare).toEqual([]);
+    const text = (res.content[0] as { text: string }).text;
+    expect(tool.cloudflare.length).toBe(1);
+    expect(text).toMatch(/policy disables it \(captcha:interstitial\)/);
+    expect(text).toMatch(/neither waits it out nor answers its Turnstile/);
+    expect(tool.calls).toEqual([]);
+    expect(tool.lines()).toEqual([]);
   });
 
   // A checkbox a policy disables is neither clicked nor sent to a solver, whatever its switch.
@@ -812,14 +893,28 @@ describe("a page with two widgets", () => {
     expect((first.content[0] as { text: string }).text).toMatch(/Widget: hCaptcha/);
     expect((first.content[0] as { text: string }).text).not.toMatch(/policy disables it/);
 
+    // The reverse order: the hCaptcha first and disabled, the Turnstile second and allowed.
+    const reversed = pageWith([second, turnstile], turnstileMarkup, {}, { disabled: ["captcha:hcaptcha"] });
+    const later = await reversed.handle();
+    const laterText = (later.content[0] as { text: string }).text;
+    expect(laterText).toMatch(/Widget: Turnstile/);
+    expect(laterText).not.toMatch(/policy disables it/);
+    expect(laterText).not.toMatch(/the first of 2/);
+
     const both = pageWith(
       [turnstile, second],
       turnstileMarkup,
       {},
       { disabled: ["captcha:turnstile", "captcha:hcaptcha"] },
     );
+    const linesBefore = both.lines().length;
     const none = await both.handle();
+    expect(both.lines().length).toBe(linesBefore);
     expect((none.content[0] as { text: string }).text).toMatch(/policy disables it/);
+    // Every checkbox is disabled: the click wrote nothing and the solver was sent nothing. The
+    // reputation log keeps other cases' lines, so what is added here is what is compared.
+    expect(both.calls).toEqual([]);
+    expect(none.isError).toBe(true);
   });
 
   it("names the policy, not the switch, when a policy turns a check off", async () => {
