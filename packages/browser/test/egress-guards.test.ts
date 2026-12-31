@@ -5,7 +5,14 @@ import { describeShape, applyShape, switchRefusal, writeLaunchRecord, readLaunch
 import { networkEngineClash } from "../src/network.js";
 import { resolveDefaults } from "../src/defaults.js";
 import { effectiveSettings, proxyInUse } from "../src/effective.js";
-import { chooseExit, exitRecordProblems, launchKindOf, readExits, writeExit } from "../src/exits.js";
+import {
+  type LaunchKind,
+  chooseExit,
+  exitRecordProblems,
+  readExits,
+  resolveEgressProxy,
+  writeExit,
+} from "../src/exits.js";
 import { exitsCommand } from "../src/cli/exits.js";
 import { ctx, fakeIo, real } from "./cli/helpers.js";
 import { show } from "../src/cli/identity.js";
@@ -239,12 +246,13 @@ describe("a setting cannot lock an identity", () => {
     const box = sandbox();
     const api = await real();
     try {
-      // The 0.30.0 file, written straight to disk: a clash this build never produced.
+      // The 0.30.0 file, written straight to disk at that release's format (20): a clash this build
+      // never produced.
       mkdirSync(join(box.home, ".local/share/turno/browser/identities/legacy"), { recursive: true });
       box.write(
         ".local/share/turno/browser/identities/legacy.json",
         JSON.stringify({
-          version: 11,
+          version: 20,
           engine: "webkit",
           proxy: { server: "http://192.0.2.10:8080" },
           created: "2026-12-01T00:00:00.000Z",
@@ -275,12 +283,13 @@ describe("a setting cannot lock an identity", () => {
     const box = sandbox();
     try {
       box.write(".local/share/turno/browser/shapes/bench.json", JSON.stringify({ name: "bench" }));
-      // A Camoufox identity carrying a shape, as an older build or a hand edit could leave it.
+      // A Camoufox identity carrying a shape, as an older build or a hand edit could leave it, at
+      // format 21, the first with the shape key.
       mkdirSync(join(box.home, ".local/share/turno/browser/identities/undo"), { recursive: true });
       box.write(
         ".local/share/turno/browser/identities/undo.json",
         JSON.stringify({
-          version: 11,
+          version: 21,
           engine: "camoufox",
           shape: { profile: "bench.json" },
           created: "2026-12-01T00:00:00.000Z",
@@ -301,29 +310,19 @@ describe("a setting cannot lock an identity", () => {
 });
 
 describe("do takes the next exit, on Chrome and on Camoufox", () => {
-  it("counts both `do` client names as a new start", () => {
-    // The names `do` and its background server report (cli/do-background.ts, turno browser do).
-    expect(launchKindOf("turno-browser-do")).toBe("relay");
-    expect(launchKindOf("turno-browser-connect")).toBe("relay");
-    expect(launchKindOf("claude-code")).toBe("server");
-  });
-
-  it("two `do` server starts on a round-robin identity take two different exits", () => {
+  it("two `do` server starts on a round-robin identity take two different exits", async () => {
     const box = sandbox();
     try {
       writeExit("office", { server: "http://192.0.2.10:8080" }, box.env);
       writeExit("peer", { server: "http://192.0.2.11:8080" }, box.env);
       const egress = { rotation: "round-robin" as const, rows: ["office", "peer"] };
-      const catalog = readExits(box.env);
-      // The launch kind both engines pass for `do`: `launchKindOf` of the name it reports.
-      const kind = launchKindOf("turno-browser-do");
-      expect(kind).toBe("relay");
-      // One background server serves several `do` calls and keeps its exit: that is a server
-      // launch (no advance), so only a new start moves the rotation. Two starts, two exits.
-      const callsOnTheFirstServer = chooseExit("do", egress, catalog, box.env, 1, kind !== "server").row;
-      const moreCalls = chooseExit("do", egress, catalog, box.env, 2, false).row;
-      const secondStart = chooseExit("do", egress, catalog, box.env, 3, kind !== "server").row;
-      expect([callsOnTheFirstServer, moreCalls, secondStart]).toEqual(["office", "office", "peer"]);
+      const resolve = (kind: LaunchKind) => resolveEgressProxy("do", undefined, egress, box.env, () => {}, kind);
+      // Both engines pass "start" for the first browser of a background server and "server" for
+      // its later ones (rotation-starts.test.ts): one server keeps its exit, the next one moves.
+      const firstServer = (await resolve("start"))?.row;
+      const moreCalls = (await resolve("server"))?.row;
+      const secondServer = (await resolve("start"))?.row;
+      expect([firstServer, moreCalls, secondServer]).toEqual(["office", "office", "peer"]);
     } finally {
       box.cleanup();
     }

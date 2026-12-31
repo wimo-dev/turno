@@ -71,7 +71,7 @@ export const CAPTCHA_LOCAL_WARNINGS: Readonly<Partial<Record<CaptchaLocalKind, s
     "a click on Google's widget is logged and counted against this site's budget, and it may ask for an image grid this browser does not answer",
   imperva: "the widget sits inside Imperva's frame, a search of its own; each click is logged",
   "recaptcha-grid":
-    "the tiles go to the model tier you configure (local weights, or a hosted model that receives the tile images and the prompt's label, never the page's URL or cookies)",
+    "the tiles go to the configured solver, one question per tile (its image and the prompt's label, never the page's URL or cookies); the task-protocol solvers turno-browser ships do not read tiles, so with them the grid is not played",
   geetest: "the slider is answered by dragging with this browser's own pointer, and each drag is logged",
   "geetest-beta": "this GeeTest type was tried only on demo pages",
   perimeterx: "experimental: how long the hold asks for and how its progress shows is estimated from pixels",
