@@ -32,11 +32,20 @@ turno-browser set work --egress rotation=round-robin --egress row=office --egres
 - `sticky` keeps one exit for `sticky-ttl` (default 30 minutes), then moves on.
 - `on-demand` keeps the exit it had.
 
-A server serving an agent keeps the exit it launched with for its whole lifetime, so one scenario
-stays on one network, and the `turno-browser do` calls it serves keep that exit too. `turno-browser do`
-and a hand login take the next exit on each new start, so a bench walks the exits by starting a
-server again. No environment variable picks a row: what a launch takes comes from the identity's
-rotation alone.
+The rotation moves on each new start. Each of these is one, and takes the next exit:
+
+- the first browser of a background server, whatever started it: `turno-browser do`, an agent
+  through `turno-browser-mcp --connect`, or `turno-browser teach` when no server runs;
+- a hand login (`turno-browser login`);
+- a CDP endpoint (`turno-browser cdp`, experimental).
+
+Nothing else moves it, and the agent's client name never decides. An agent's own server takes the
+exit the rotation is on and keeps it for its whole lifetime, so one scenario stays on one network. A
+background server keeps the exit of its first browser for every `do` call it serves, for an agent
+that joins it, and for a browser it opens again after the idle limit or a crash; teach inside a
+running browser keeps it too. A bench walks the exits by starting a
+server again. No environment variable picks a row: what a launch takes
+comes from the identity's rotation alone.
 
 The exits are Chrome's: on WebKit an `egress` rotation fails at launch, and Camoufox takes its exit
 from the rotation like Chrome.

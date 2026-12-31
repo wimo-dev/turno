@@ -126,8 +126,8 @@ export interface LaunchRequest {
   /** Hides a secret the launch read (proxy credentials) from every tool result. */
   secret?: (value: string, label: string) => void;
   /**
-   * What the launch is for. A `server` serving an agent keeps the exit its `egress` rotation
-   * chose, so a scenario stays on one network; a `relay` is a new start and takes the next exit.
+   * What the launch is for (`LaunchKind`). A `server` launch keeps the exit its `egress` rotation
+   * chose, so a scenario stays on one network; a new start (`start`, `login`, `cdp`) takes the next.
    */
   launchKind?: LaunchKind;
   cdp?: boolean;
