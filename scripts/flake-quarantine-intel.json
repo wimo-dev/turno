@@ -60,5 +60,19 @@
       "got": "Page.captureScreenshot: Unable to capture screenshot",
       "expected": "Screenshot captured"
     }
+  },
+  {
+    "file": "packages/browser/test/agent-cursor-cdp-chrome.test.ts",
+    "name": "the browser-drawn cursor with a real Chrome > with light, adds the edge light alone to the page and hides it with the highlight for the screenshot",
+    "sighting": {
+      "jobIds": [163835160124, 164062393957, 164182388264],
+      "got": "Page.captureScreenshot: Unable to capture screenshot",
+      "expected": "Screenshot captured"
+    }
+  },
+  {
+    "file": "packages/browser/test/sensitive-chrome.test.ts",
+    "name": "sensitive fields on real Chrome > masks a four-character code typed in one call and keeps code values out of flows",
+    "sighting": { "jobIds": [163829219221, 163877608420, 164172002430], "gotMs": 60000, "boundMs": 60000 }
   }
 ]
