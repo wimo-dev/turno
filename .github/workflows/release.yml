@@ -196,7 +196,11 @@ jobs:
           TRIPLE: ${{ matrix.triple }}
         run: cargo build --locked --release --target "$TRIPLE"
       # Loaded by this checkout's own Node, which needs a cache directory before anything else builds.
+      # No pnpm-version here on purpose: action-setup reads the version from package.json's
+      # packageManager, so the runner builds with the same pnpm the other jobs use.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      # The checkout builds on a clean runner of this commit, after the gate above checked it out
+      # read-only and ran no build step: there is no target/ or addon from another commit to reuse.
       # The captcha addon, loaded by the machine's own Node: built here on the target (each runner
       # is that architecture) and loaded once, so a package never ships an addon that does not link.
       - name: Build the captcha addon
@@ -495,6 +499,8 @@ jobs:
           # fits: asked for by name, npm would refuse the one for the other cpu.
           while IFS= read -r package; do packages+=("$package"); done < <(jq -r '.[] | select(.name | startswith("turno-browser-native-") | not) | "\(.name)@\(.version)"' release/plan.json)
           packages+=("turno-browser@$(jq -r .version packages/browser/package.json)")
+          # These versions are the ones this release just packed, served by the local registry below.
+          # zizmor: ignore[adhoc-packages]
           npm install --global --prefix "$RUNNER_TEMP/prefix" --registry "$registry" \
             --cache "$RUNNER_TEMP/npm-cache" --no-audit --no-fund "${packages[@]}"
           kill "$registry_pid"
