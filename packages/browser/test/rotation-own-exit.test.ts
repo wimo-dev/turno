@@ -106,10 +106,10 @@ async function background(engine: Engine, who: { id: string; env: NodeJS.Process
   await shared.connect(serverSide);
   const client = new Client({ name: "an-agent", version: "0.0.0" });
   await client.connect(clientSide);
-  /** One navigate, which fails: every launch in this file fails, except the one test that opens a fake browser. */
+  /** One navigate: it fails unless `fails` is false, for the one test whose browser opens. */
   const navigate = async (fails = true): Promise<string> => {
     const result = await client.callTool({ name: "browser_navigate", arguments: { url: "about:blank" } });
-    if (fails) expect(result.isError).toBe(true);
+    expect(result.isError === true, JSON.stringify(result.content)).toBe(fails);
     return JSON.stringify(result.content);
   };
   const dispose = async () => {
@@ -168,15 +168,21 @@ describe("a server spends its start only on a real choice", () => {
 
 /** A browser that opens and reports itself open while `open()` says so: nothing runs behind it. */
 function fakeBrowser(open: () => boolean): LaunchedBrowser {
+  const paused = { pausedDetails: () => null };
   const context = Object.assign(new EventEmitter(), {
     pages: () => [page],
     newPage: async () => page,
     browser: () => null,
+    debugger: Object.assign(() => paused, paused),
     newCDPSession: async () => {
       throw new Error("no CDP in this test");
     },
   });
   const page = Object.assign(new EventEmitter(), {
+    goto: async () => null,
+    waitForLoadState: async () => undefined,
+    ariaSnapshot: async () => "",
+    title: async () => "",
     url: () => "about:blank",
     isClosed: () => false,
     close: async () => {},
@@ -187,7 +193,14 @@ function fakeBrowser(open: () => boolean): LaunchedBrowser {
     requests: async () => [],
     context: () => context,
   });
-  return { engine: "chrome", context: context as unknown as BrowserContext, isOpen: open, async close() {} };
+  return {
+    engine: "chrome",
+    context: context as unknown as BrowserContext,
+    isOpen: open,
+    async close() {
+      context.emit("close");
+    },
+  };
 }
 
 describe("a server whose identity had no egress", () => {
@@ -198,6 +211,7 @@ describe("a server whose identity had no egress", () => {
     const who = { id: "work", env: sb.env };
     let open = true;
     const launches: Launch[] = [];
+    const opened: LaunchedBrowser[] = [];
     // The chrome engine's own proxy step: with no egress it chooses nothing and the browser opens;
     // with a row chosen the launch fails, as a Chrome that crashes at start would.
     const engine: Engine = {
@@ -221,14 +235,17 @@ describe("a server whose identity had no egress", () => {
           throw error;
         }
         if (launch.row) throw new Error("no browser in this test: it failed after its exit was chosen");
-        return fakeBrowser(() => open);
+        const browser = fakeBrowser(() => open);
+        opened.push(browser);
+        return browser;
       },
     };
     const server = await background(engine, who);
     try {
       await server.navigate(false);
-      // The browser closed (idle limit), and the person gave the identity a rotation meanwhile.
+      // The browser closed (idle limit, a crash), and the person gave the identity a rotation meanwhile.
       open = false;
+      (opened[0]?.context as unknown as EventEmitter).emit("close");
       writeIdentitySettings("work", { egress: roundRobin }, sb.env);
       await server.navigate();
     } finally {

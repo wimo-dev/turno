@@ -151,12 +151,15 @@ describe("egress rotation", () => {
     await expect(kept).rejects.toThrow(/exit "office".*no egress rotation now/);
   });
 
-  it("refuses a pinned row on a new start, which takes the next exit", async () => {
-    const { env } = withCatalog({ office, peer });
-    await expect(
-      resolveEgressProxy("work", undefined, roundRobin, env, () => {}, "start", { pinned: "office" }),
-    ).rejects.toThrow(/a start launch takes the rotation's next exit and cannot keep exit "office"/);
-  });
+  it.each(["start", "login", "cdp"] as const)(
+    "refuses a pinned row on a %s launch, a new start that takes the next exit",
+    async (kind) => {
+      const { env } = withCatalog({ office, peer });
+      await expect(
+        resolveEgressProxy("work", undefined, roundRobin, env, () => {}, kind, { pinned: "office" }),
+      ).rejects.toThrow(`a ${kind} launch takes the rotation's next exit and cannot keep exit "office"`);
+    },
+  );
 
   it("tells the server the chosen row before the proxy is read, so a launch that fails there spent it", async () => {
     // A keychain reference the secret store does not hold: the proxy read fails after the choice.
