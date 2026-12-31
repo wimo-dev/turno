@@ -192,6 +192,9 @@ describe("change waits: open shadow roots of removed hosts", () => {
 
     gone.host.remove();
     await settle();
+    // Before any read (a read looks for shadow roots again): only the removed host's root was let go.
+    expect(observed(gone.shadow)).toBe(false);
+    expect(observed(kept.shadow)).toBe(true);
     let r = read();
     gone.shadow.append(doc.createElement("b"));
     await settle();
@@ -209,6 +212,57 @@ describe("change waits: open shadow roots of removed hosts", () => {
     kept.host.remove();
     await settle();
     expect(read().shadow).toBe(false);
+  });
+
+  it("watches a host again when the page puts it back in a later task", async () => {
+    read();
+    const host = openHost(body);
+    await settle();
+    expect(observed(host.shadow)).toBe(true);
+    host.host.remove();
+    await settle();
+    expect(observed(host.shadow)).toBe(false);
+    body.append(host.host);
+    await settle();
+    // Back in the page: watched from its own record, before any read.
+    expect(observed(host.shadow)).toBe(true);
+    const r = read();
+    expect(r.shadow).toBe(true);
+    host.shadow.append(doc.createElement("b"));
+    await settle();
+    expect(read().version).toBe(r.version! + 1);
+  });
+
+  it("with nested shadow roots, drops the inner root of a removed outer host and keeps those of the others", async () => {
+    read();
+    const nest = () => {
+      const outer = doc.createElement("div");
+      const outerShadow = outer.attachShadow({ mode: "open" });
+      const inner = openHost(outerShadow);
+      body.append(outer);
+      return { outer, outerShadow, inner };
+    };
+    const gone = nest();
+    const kept = nest();
+    await settle();
+    for (const n of [gone, kept]) {
+      expect(observed(n.outerShadow)).toBe(true);
+      expect(observed(n.inner.shadow)).toBe(true);
+    }
+    gone.outer.remove();
+    await settle();
+    expect(observed(gone.outerShadow)).toBe(false);
+    expect(observed(gone.inner.shadow)).toBe(false);
+    expect(observed(kept.outerShadow)).toBe(true);
+    expect(observed(kept.inner.shadow)).toBe(true);
+    let r = read();
+    gone.inner.shadow.append(doc.createElement("b"));
+    await settle();
+    expect(read().version).toBe(r.version);
+    r = read();
+    kept.inner.shadow.append(doc.createElement("b"));
+    await settle();
+    expect(read().version).toBe(r.version! + 1);
   });
 
   it("does not watch a host added and taken out before the records came, nor one in a root replaced at once", async () => {

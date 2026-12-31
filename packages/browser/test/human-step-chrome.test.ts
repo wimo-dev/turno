@@ -273,8 +273,8 @@ describe.skipIf(reason)(`the person step's banner on a real Chrome${reason ? ` (
   });
 
   /**
-   * Counts, in the banner's world, the listeners and observers it adds and takes away, the sets it
-   * builds, and style resets.
+   * Counts, in the banner's world, the listeners and observers it adds and takes away, the sets the
+   * overlay builds, and style resets.
    */
   const instrument = (page: Page) =>
     page.evaluate(() => {
@@ -302,18 +302,27 @@ describe.skipIf(reason)(`the person step's banner on a real Chrome${reason ? ` (
           super.disconnect();
         }
       };
+      // Only the sets the overlay builds count, not the page's or the driver's: a set built while
+      // humanStepOverlay is on the stack (it runs as source, under its own name).
+      const fromOverlay = () => {
+        const limit = Error.stackTraceLimit;
+        Error.stackTraceLimit = 50;
+        const stack = new Error().stack ?? "";
+        Error.stackTraceLimit = limit;
+        return /\bhumanStepOverlay\b/.test(stack);
+      };
       const BaseSet = Set;
       w.Set = class<T> extends BaseSet<T> {
         constructor(values?: Iterable<T> | null) {
           super(values);
-          c.sets++;
+          if (fromOverlay()) c.sets++;
         }
       };
       const BaseWeakSet = WeakSet;
       w.WeakSet = class<T extends WeakKey> extends BaseWeakSet<T> {
         constructor(values?: readonly T[] | null) {
           super(values);
-          c.weakSets++;
+          if (fromOverlay()) c.weakSets++;
         }
       };
       const removeAttribute = Element.prototype.removeAttribute;
