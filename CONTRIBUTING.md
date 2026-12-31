@@ -30,7 +30,7 @@ pnpm build
 pnpm test               # unit and integration tests, with a sandbox HOME
 pnpm format             # format the code with Biome (pnpm check fails on unformatted code)
 pnpm check              # typecheck, lint and format check (Biome, knip), tests, repository text rules, dependency licenses
-pipx run reuse==5.1.1 lint  # check REUSE license and copyright declarations (also runs in CI)
+pipx run reuse==6.3.0 lint  # check REUSE license and copyright declarations (also runs in CI)
 ```
 
 Tests never touch your real setup: they run with a temporary `HOME` (see

@@ -25,8 +25,8 @@ export const DOCTOR_CHECKS = [
     source: BROWSER,
     match: "a setting does not go with this identity's engine:",
     title: "A setting this identity's engine cannot run",
-    why: "identity.json asks for something the identity's engine does not run: a proxy or an exit rotation on WebKit, which takes neither, a shape profile on WebKit or Camoufox, which present their own browser, or `userAgent: coherent` with Camoufox. An older build or a hand edit can leave it; every launch is refused until it goes, so no request goes out through the wrong network.",
-    fix: "Remove the setting: `turno-browser set <id> --no-proxy` (or `--proxy-server off`) drops the proxy, `set <id> --egress off` the rotation and `set <id> --shape off` the profile, or point the identity at `--engine chrome`, which runs all of them.",
+    why: "identity.json asks for something the identity's engine does not run. WebKit takes no proxy and no exit rotation, and WebKit and Camoufox present their own browser, so neither takes a shape profile; Camoufox also takes no `userAgent: coherent`. Attach mode is your own Chrome, whose user agent and network turno does not change, so it takes none of a proxy, an exit rotation, a shape profile or `userAgent: coherent`, and neither does read mode (Lightpanda), which presents its own user agent and was not checked with a proxy. An older build or a hand edit can leave it; every launch is refused until it goes, so no request goes out through the wrong network.",
+    fix: "Remove the setting: `turno-browser set <id> --no-proxy` (or `--proxy-server off`) drops the proxy, `set <id> --egress off` the rotation and `set <id> --shape off` the profile, or point the identity at `--engine chrome --attach \"\"`, which runs all of them.",
   },
   // turno browser doctor
   {

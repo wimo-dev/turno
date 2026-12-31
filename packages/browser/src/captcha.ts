@@ -956,18 +956,12 @@ export function solveCaptchaTool(): TurnoTool {
       const local = click
         ? await localClick(page, widget, click, identity, source.kind !== "none", settingsNow?.captchaLocal, consent)
         : undefined;
-      // The checkbox passed: the call is answered there. It asked for a grid: the grid takes over
-      // when the person turned it on and a model can decide; otherwise the click's reason stands.
-      if (local && typeof local === "object" && "images" in local) {
-        // No solver, no model: the click's reason stands and the grid is the person's.
-        if (source.kind === "none" || !captchaLocalAllowed(modes, "recaptcha-grid", consent, true)) {
-          return fail(
-            "the widget asked for its image grid, and this browser answers it only when the person turned recaptcha-grid on and configured a solver whose model decides. Hand it to the person with browser_request_human.",
-          );
-        }
-        // The model is the configured solver's, a tile at a time. A solver that does not read
-        // tiles never enters the loop: the grid reloads would only spend the site's budget and
-        // write lines no model made, so the person gets the grid with a reason they can act on.
+      // The click did not pass. It asked for a grid, and the grid plays only when the person
+      // turned it on and a model can decide: with it off, the task is the solver's, as it was
+      // before the grid existed, and the click's reason does not stand in its way.
+      const askedGrid = local !== undefined && typeof local === "object" && "images" in local;
+      if (askedGrid && source.kind !== "none" && captchaLocalAllowed(modes, "recaptcha-grid", consent, true)) {
+        // The model is the configured solver's, a tile at a time: no solver, no grid.
         const solver = ctx.providers?.solver ?? (await resolveSolver(ctx, source).catch(() => undefined));
         if (!solver) return fail("the solver configured for this identity cannot decide a tile grid");
         if (solver.tiles !== true)
@@ -997,10 +991,14 @@ export function solveCaptchaTool(): TurnoTool {
             }),
         });
         return localOutcome(identity.id, "reCAPTCHA v2 (image grid)", "grid", outcome.state);
-      } else if (local && typeof local !== "string") {
-        return local;
       }
+      if (local && typeof local !== "string" && !askedGrid) return local;
       if (source.kind === "none") {
+        // A grid with no solver: the refusal that names the grid is the answer, not the click.
+        if (askedGrid)
+          return fail(
+            "the widget asked for its image grid, and this browser answers it only when the person turned recaptcha-grid on and configured a solver whose model decides. Hand it to the person with browser_request_human.",
+          );
         // The browser handed the call to a check of its own and did not answer it: say which,
         // and keep the checkbox's own reason so the person sees why it was not clicked either.
         // The checkboxes the solver and the click answer: the local checks are named below.

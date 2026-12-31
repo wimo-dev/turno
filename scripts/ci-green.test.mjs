@@ -19,6 +19,7 @@ import {
   waitForGreen,
   waitForMacosSmoke,
 } from "./ci-green.mjs";
+import { PYTHON_MANIFEST } from "./python-manifests.mjs";
 
 const repo = "owner/repo";
 const sha = "a".repeat(40);
@@ -1161,11 +1162,32 @@ test("ci.yml: the hosted build job runs the REUSE lint, installs, builds and req
     "pnpm exec knip",
     "pnpm check:guards",
   ]);
-  assert.match(job, /\n {6}- name: REUSE lint\n {8}run: pipx run reuse==\d+\.\d+\.\d+ lint\n/);
+  const reuse = [
+    'python3 -m venv "$RUNNER_TEMP/reuse"',
+    '"$RUNNER_TEMP/reuse/bin/pip" install --quiet --require-hashes --only-binary :all: -r scripts/reuse-requirements.txt',
+    '"$RUNNER_TEMP/reuse/bin/reuse" lint',
+  ];
+  assert.ok(
+    job.includes(
+      `\n      - name: REUSE lint\n        run: |\n${reuse.map((line) => `          ${line}\n`).join("")}      - `,
+    ),
+  );
+  // Every requirement is pinned to one version, with its hashes, and reuse among them.
+  const requirements = readFileSync(new URL("reuse-requirements.txt", import.meta.url), "utf8");
+  const pins = [...requirements.matchAll(/^([a-z0-9-]+)==\S+ \\\n((?: {4}--hash=sha256:[0-9a-f]{64}(?: \\)?\n)+)/gm)];
+  assert.equal(pins.length, requirements.match(/^[a-z0-9-]+==/gm).length);
+  assert.ok(pins.some((m) => m[1] === "reuse"));
+  // Those tools stay CI-only: dependency review allows their licenses by exact name, no other
+  // Python manifest exists in the repository, and pack-check keeps every one out of a tarball.
+  const review = yml.slice(yml.indexOf("actions/dependency-review-action@"));
+  assert.match(review, /\n {10}allow-dependencies-licenses: pkg:pypi\/reuse, pkg:pypi\/python-debian\n/);
+  const python = spawnSync("git", ["ls-files", "-z"], { cwd: new URL("..", import.meta.url), encoding: "utf8" })
+    .stdout.split("\0")
+    .filter((file) => PYTHON_MANIFEST.test(file));
+  assert.deepEqual(python.sort(), ["scripts/reuse-requirements.in", "scripts/reuse-requirements.txt"]);
   // After the scope step, with no condition of its own, so a failing lint keeps the scope outputs.
   assert.ok(job.indexOf("- name: REUSE lint") > job.indexOf("id: scope"));
   assert.ok(job.indexOf("id: scope") > 0);
-  assert.match(job, /\n {6}- name: REUSE lint\n {8}run: [^\n]+\n {6}- /);
 });
 
 test("ci.yml: a run by hand for a commit is named for it, and the commit is checked before checkout", () => {
@@ -1224,4 +1246,29 @@ test("ci.yml: dispatched commit refuses a short, non-hex or off-main sha, and pa
   git("tag", "origin/main", offMain);
   assert.match(check(offMain).err, /is not a commit on main/);
   assert.equal(check("b".repeat(40)).code, 1);
+});
+
+test("PYTHON_MANIFEST names every file the dependency graph reads Python packages from", () => {
+  for (const file of [
+    "requirements.txt",
+    "packages/browser/extension/dev-requirements.txt",
+    "requirements-dev.in",
+    "docs/reuse-requirements.txt",
+    "constraints.txt",
+    "reqs.pip",
+    "pyproject.toml",
+    "setup.py",
+    "setup.cfg",
+    "Pipfile",
+    "Pipfile.lock",
+    "poetry.lock",
+    "uv.lock",
+    "pylock.toml",
+    "pylock.ci.toml",
+    "environment.yml",
+    "a/b/Requirements.TXT",
+  ])
+    assert.ok(PYTHON_MANIFEST.test(file), file);
+  for (const file of ["package.json", "pnpm-lock.yaml", "scripts/requirements.mjs", "docs/requirements.md"])
+    assert.ok(!PYTHON_MANIFEST.test(file), file);
 });

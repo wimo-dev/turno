@@ -80,6 +80,20 @@ describe("egress rotation", () => {
     expect(chooseExit("work", roundRobin, readExits(env), env, 4).row).toBe("office");
   });
 
+  // The launch kind decides: a new start (a background server's first browser, a hand login, a CDP
+  // endpoint) takes the next exit, and a server's later browser keeps the one it had.
+  it.each([
+    ["start", "peer"],
+    ["login", "peer"],
+    ["cdp", "peer"],
+    ["server", "office"],
+  ] as const)("a %s launch after a start goes out through %s", async (kind, expected) => {
+    const { env } = withCatalog({ office, peer });
+    const first = await resolveEgressProxy("work", undefined, roundRobin, env, () => {}, "start");
+    const next = await resolveEgressProxy("work", undefined, roundRobin, env, () => {}, kind);
+    expect([first?.row, next?.row]).toEqual(["office", expected]);
+  });
+
   it("sticky keeps the exit until its TTL passes", () => {
     const { env } = withCatalog({ office, peer });
     const sticky: EgressSettings = { rotation: "sticky", rows: ["office", "peer"], stickyTtl: "10m" };

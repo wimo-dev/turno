@@ -390,18 +390,27 @@ describe("a page with two widgets", () => {
     markup: string,
     captchaLocal: CaptchaLocalSettings,
     policy?: { disabled: string[] },
-    // The solver's contract; with no key it can read, the call has no solver to fall back to.
+    // The solver's contract; with no key it can read, and with noSolver there is none at all.
     key = "keychain:s",
     // What the page's own challenge read sees: the click's marker test is not this test's subject.
     challenge = '<div id="px-captcha"></div>',
+    // No solver configured at all, which is a call with neither a group nor a key to read.
+    noSolver = false,
+    // The widget asks for its image grid once its checkbox is clicked.
+    grid = false,
   ) {
     const calls: { kind: string; siteKey: string }[] = [];
     const page = {
       url: () => "https://shop.example.com/cart",
-      evaluate: async (script: unknown) => {
+      evaluate: async (script: unknown, arg?: unknown) => {
         const source = String(script);
         if (source.includes("data-sitekey")) return widgets;
-        if (source.includes("getBoundingClientRect")) return { x: 10, y: 10, width: 20, height: 20 };
+        if (source.includes("getBoundingClientRect")) {
+          // The click asks about the grid by passing its selector as the script's argument: this
+          // page shows the grid only when the case says so.
+          if (String(arg).includes("bframe")) return grid ? { x: 0, y: 0, width: 300, height: 300 } : null;
+          return { x: 10, y: 10, width: 20, height: 20 };
+        }
         // The field reader's own answer, written as that function writes it: no wait runs, because
         // the click's token is what the reader finds. Inside one call the click comes first.
         if (source.includes("getElementsByName")) return "token" satisfies FieldState;
@@ -430,7 +439,7 @@ describe("a page with two widgets", () => {
       {
         consent: "full",
         captchaLocal,
-        captcha: { provider: "task-api", endpoint: "https://s.example.com", key },
+        ...(noSolver ? {} : { captcha: { provider: "task-api", endpoint: "https://s.example.com", key } }),
       },
       sb.env,
     );
@@ -459,16 +468,18 @@ describe("a page with two widgets", () => {
               // The solver's key, from memory: no test here reaches the secret store.
               store: { get: async () => KEY },
             },
-            providers: {
-              solver: {
-                label: "f",
-                provider: "f",
-                solve: async (request: { widget: { kind: string; siteKey: string } }) => {
-                  calls.push(request.widget);
-                  return { token: "t" };
+            providers: noSolver
+              ? {}
+              : {
+                  solver: {
+                    label: "f",
+                    provider: "f",
+                    solve: async (request: { widget: { kind: string; siteKey: string } }) => {
+                      calls.push(request.widget);
+                      return { token: "t" };
+                    },
+                  },
                 },
-              },
-            },
           } as never,
           {},
         ),
@@ -632,6 +643,47 @@ describe("a page with two widgets", () => {
     } finally {
       globalThis.fetch = realFetch;
     }
+  });
+
+  // reCAPTCHA's site key, as the page serves it: a forty-letter key, as its script makes them.
+  const recaptcha = { kind: "recaptcha", siteKey: "6Lc_aX8fAAAAAGzW3yxp1F0pQdD3lJ0aQ6bG7bVg" };
+
+  it("gives the solver the task when reCAPTCHA's click opens its grid and the grid switch is off", async () => {
+    // The click cannot pass a grid, and the grid plays only when it is on: with it off, the task
+    // is the solver's, as it was before the grid existed, not a refusal.
+    const tool = pageWith([recaptcha], "", { recaptcha: "on" }, undefined, "keychain:s", "", false, true);
+    const res = await tool.handle();
+    // The click wrote its line, then the grid's frame was seen and the task went to the solver.
+    expect(tool.lines()).toEqual(["recaptcha", "recaptcha"]);
+    expect(tool.calls).toEqual([recaptcha]);
+    expect((res.content[0] as { text: string }).text).not.toMatch(/turned recaptcha-grid on/);
+  });
+
+  it("hands the grid to the person when it opens and no solver is configured", async () => {
+    // Without a solver there is no model and no task: the refusal names the grid, as it did.
+    const tool = pageWith([recaptcha], "", { recaptcha: "on" }, undefined, "keychain:s", "", true, true);
+    const res = await tool.handle();
+    expect(tool.calls).toEqual([]);
+    expect((res.content[0] as { text: string }).text).toMatch(/turned recaptcha-grid on/);
+  });
+
+  it("does not enter the grid's loop when its solver cannot read tiles", async () => {
+    const tool = pageWith(
+      [recaptcha],
+      "",
+      { recaptcha: "on", "recaptcha-grid": "on" },
+      undefined,
+      "keychain:s",
+      "",
+      false,
+      true,
+    );
+    const res = await tool.handle();
+    // The grid is on, but its solver reads tokens, not tiles: no grid line, no loop, and the
+    // person gets the grid with a reason.
+    expect(tool.lines()).not.toContain("recaptcha-grid");
+    expect(tool.calls).toEqual([]);
+    expect((res.content[0] as { text: string }).text).toMatch(/cannot read a grid's tiles/);
   });
 
   it("names the policy, not the switch, when a policy turns a check off", async () => {
