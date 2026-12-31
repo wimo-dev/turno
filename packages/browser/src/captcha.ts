@@ -946,7 +946,6 @@ export function solveCaptchaTool(): TurnoTool {
       // before the grid existed, and the click's reason does not stand in its way.
       const askedGrid = local !== undefined && typeof local === "object" && "images" in local;
       if (askedGrid && source.kind !== "none" && captchaLocalAllowed(modes, "recaptcha-grid", consent, true)) {
-        // With a solver and the grid off, the solver below takes the task the click could not.
         // The model is the configured solver's, a tile at a time: no solver, no grid.
         const solver = ctx.providers?.solver ?? (await resolveSolver(ctx, source).catch(() => undefined));
         if (!solver) return fail("the solver configured for this identity cannot decide a tile grid");
