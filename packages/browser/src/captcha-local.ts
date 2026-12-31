@@ -114,8 +114,8 @@ export function featureKind(feature: string): CaptchaLocalKind | undefined {
 
 /**
  * Whether a kind may be answered by this browser's own input now: it is on (or on as a fallback)
- * and the identity's consent is full. `solverFirst` is whether a solver is configured, so its
- * click path runs before this one, which is what makes a `fallback` switch act.
+ * and the identity's consent is full. `solverFirst` is whether a solver is configured, so a
+ * `fallback` switch acts, after the browser's own click has had its turn.
  */
 export function captchaLocalAllowed(
   modes: Readonly<Record<CaptchaLocalKind, CaptchaMode>>,

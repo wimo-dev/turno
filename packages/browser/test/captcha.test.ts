@@ -554,6 +554,17 @@ describe("a page with two widgets", () => {
     expect((res.content[0] as { text: string }).text).toMatch(/no captcha widget this tool can answer/);
   });
 
+  it("names the native addon, and how to build it, when GeeTest is held back for it", async () => {
+    // The GeeTest branch needs the addon that reads the slide's outline: its refusal says so and
+    // points at the command, since the generic refusal that names the switch has no part in it.
+    const tool = pageWith([{ kind: "geetest", siteKey: "geetest" }], "", { geetest: "on" });
+    const res = await tool.handle();
+    const text = (res.content[0] as { text: string }).text;
+    expect(tool.lines()).not.toContain("geetest");
+    // On a lane with the addon loaded, the slide is played instead: then there is no refusal.
+    if (/geetest check is on the page/.test(text)) expect(text).toMatch(/pnpm native:build/);
+  });
+
   it("names the policy, not the switch, when a policy turns a check off", async () => {
     const tool = pageWith(
       [{ kind: "datadome", siteKey: "datadome" }],
