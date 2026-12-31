@@ -1,13 +1,13 @@
 ---
 title: turno 0.15.1
-description: "The Documentation and client links point at github.com/wimo-dev/turno-browser."
+description: "The two repository links that turno-cli writes or sends, in its systemd unit and in turno mcp login, point at github.com/wimo-dev/turno-browser."
 product: cli
 version: 0.15.1
 date: 2026-12-31
 with: ["turno-browser@0.32.0"]
 ---
 
-The Documentation and client links point at github.com/wimo-dev/turno-browser. It goes with [turno-browser 0.32.0](https://turno.wimo.dev/releases/browser/0-32-0).
+The two repository links that turno-cli writes or sends, in its systemd unit and in `turno mcp login`, point at github.com/wimo-dev/turno-browser. It is the one change of turno's own in this version. It goes with [turno-browser 0.32.0](https://turno.wimo.dev/releases/browser/0-32-0), whose page has the captcha policy kinds, the exit rotation fix and the other browser changes.
 
 ## Upgrade
 
@@ -19,8 +19,12 @@ The Documentation and client links point at github.com/wimo-dev/turno-browser. I
 
 ## Changes
 
-- The Documentation and client links point at github.com/wimo-dev/turno-browser.
+- **Repository links**: the Documentation and client links point at github.com/wimo-dev/turno-browser.
+  - The `Documentation=` line of the [`systemd --user` unit](/docs/reference/cli/mcp#turno-mcp-daemon) that turno writes on Linux. `turno mcp daemon start` and `turno upgrade --finish` write the unit again, with the new link.
+  - The same line in the unit of the [rotate watcher](/docs/reference/cli/rotate#turno-rotate-install). `turno upgrade --finish` does not rewrite that one: run `turno rotate install` to write it again.
+  - The `client_uri` that [`turno mcp login`](/docs/reference/cli/mcp#turno-mcp-login) sends when it registers a new client. Logins you already have keep working.
 
 ## Links
 
 - Full changelog: [turno-cli](https://github.com/wimo-dev/turno-browser/blob/turno-cli%400.15.1/packages/turno/CHANGELOG.md).
+- [turno-browser 0.32.0](https://turno.wimo.dev/releases/browser/0-32-0)

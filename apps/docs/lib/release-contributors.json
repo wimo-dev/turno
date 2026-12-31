@@ -381,6 +381,16 @@
         }
       ]
     },
+    "turno-cli@0.15.1": {
+      "pullRequests": 3,
+      "people": [
+        {
+          "login": "william-monroy",
+          "commits": 3,
+          "first": false
+        }
+      ]
+    },
     "turno-browser@0.1.1": {
       "pullRequests": 2,
       "people": [
@@ -872,6 +882,26 @@
         {
           "login": "william-monroy",
           "commits": 25,
+          "first": false
+        }
+      ]
+    },
+    "turno-browser@0.31.1": {
+      "pullRequests": 8,
+      "people": [
+        {
+          "login": "william-monroy",
+          "commits": 8,
+          "first": false
+        }
+      ]
+    },
+    "turno-browser@0.32.0": {
+      "pullRequests": 12,
+      "people": [
+        {
+          "login": "william-monroy",
+          "commits": 12,
           "first": false
         }
       ]
