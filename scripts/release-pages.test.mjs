@@ -90,8 +90,8 @@ test("a page's with leaves out the platform packages, from their real package.js
  * ignores the machine's own config, hooks and signing, and none of the variables that point git at
  * an outer repository reaches it.
  */
-function draftPages(moves, pages, { repository = true, added = () => false } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "release-pages-"));
+function draftPages(moves, pages, { repository = true, added = () => false, prefix = "release-pages-", trace } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
   const env = {
     ...process.env,
     GIT_CONFIG_GLOBAL: "/dev/null",
@@ -100,6 +100,7 @@ function draftPages(moves, pages, { repository = true, added = () => false } = {
   };
   for (const name of execFileSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8" }).split("\n"))
     if (name) delete env[name];
+  delete env.GIT_TRACE;
   try {
     const config = ["user.name=t", "user.email=t@example.test", "commit.gpgsign=false", "core.hooksPath=/dev/null"];
     const git = (...args) =>
@@ -124,7 +125,11 @@ function draftPages(moves, pages, { repository = true, added = () => false } = {
     for (const pkg of packages)
       if (moves(pkg.json))
         write(pkg, "0.2.0", `# ${pkg.json.name}\n\n## 0.2.0\n\n### Minor Changes\n\n- aaaaaaa: A change.\n`);
-    execFileSync("node", ["scripts/release-pages.mjs"], { cwd: dir, env, stdio: "pipe" });
+    execFileSync("node", ["scripts/release-pages.mjs"], {
+      cwd: dir,
+      env: trace ? { ...env, GIT_TRACE: trace } : env,
+      stdio: "pipe",
+    });
     return pages.map((page) => readFileSync(join(dir, page), "utf8"));
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -155,6 +160,42 @@ test("a package new in the release has no version before it, and its page is dra
     added: (pkg) => pkg.name === "turno-cli",
   });
   assert.match(page, /^---\ntitle: turno 0\.2\.0\n/);
+});
+
+test("the script drafts the pages from a checkout whose path has a space", () => {
+  const [page] = draftPages((pkg) => pkg.name === "turno-browser", ["apps/docs/content/releases/browser/0-2-0.mdx"], {
+    prefix: "release pages with space-",
+  });
+  assert.match(page, /^---\ntitle: turno-browser 0\.2\.0\n/);
+});
+
+test("the script reads each package's version at HEAD once", () => {
+  const traceDir = mkdtempSync(join(tmpdir(), "release-pages-trace-"));
+  try {
+    const trace = join(traceDir, "git.log");
+    draftPages(
+      (pkg) => pkg.name === "turno-browser" || pkg.name === "turno-cli",
+      ["apps/docs/content/releases/browser/0-2-0.mdx", "apps/cli-site/content/releases/cli/0-2-0.mdx"],
+      { trace },
+    );
+    // Only the script's git commands: the repository was set up before GIT_TRACE was set.
+    const reads = readFileSync(trace, "utf8")
+      .split("\n")
+      .map((line) => /trace: (?:built-in|exec): git (?:show HEAD:|ls-tree --name-only HEAD -- )(\S+)$/.exec(line)?.[0])
+      .filter(Boolean);
+    const counts = new Map();
+    for (const read of reads) counts.set(read, (counts.get(read) ?? 0) + 1);
+    assert.ok(
+      reads.some((r) => r.includes("packages/browser/package.json")),
+      "the browser version is read at HEAD",
+    );
+    assert.deepEqual(
+      [...counts].filter(([, n]) => n > 1),
+      [],
+    );
+  } finally {
+    rmSync(traceDir, { recursive: true, force: true });
+  }
 });
 
 test("the script stops when git cannot be read, instead of taking every package as moved", () => {

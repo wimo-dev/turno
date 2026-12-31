@@ -557,8 +557,11 @@ alone, and ci-retry already reruns one that got no runner.
    SBOM is what the build job runs in the package's folder:
 
    ```sh
-   (cd packages/<folder> && pnpm sbom --sbom-format cyclonedx --sbom-type application --prod) > "release/<name>-<version>.cdx.json"
+   (cd packages/<folder> && pnpm sbom --filter . --sbom-format cyclonedx --sbom-type application --prod) > "release/<name>-<version>.cdx.json"
    ```
+
+   `--filter .` makes the package the SBOM's subject: without it pnpm describes the whole
+   workspace, with `turno-monorepo 0.0.0` as the root component.
 
    Its serial number and timestamp differ from the ones the original would have had; the
    components are the same when the lockfile is.

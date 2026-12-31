@@ -1,13 +1,33 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   changelogSection,
+  packageSbom,
   publishOrder,
   releaseNotes,
   releasePagePath,
   releaseSlug,
+  SBOM_ARGS,
+  sbomRootProblem,
   strayTarballs,
 } from "./release-plan.mjs";
+
+const here = fileURLToPath(new URL(".", import.meta.url));
+const root = join(here, "..");
 
 const pkg = (dir, name, dependencies = {}, extra = {}) => ({
   dir,
@@ -93,4 +113,91 @@ test("a tarball in the out folder that the plan does not list stops the plan", (
   const files = ["turno-browser-1.0.0.tgz", "turno-core-1.0.0.tgz", "turno-core-1.0.0.cdx.json", "plan.json"];
   assert.deepEqual(strayTarballs(plan, files), []);
   assert.deepEqual(strayTarballs(plan, [...files, "turno-core-0.9.0.tgz", "a.tgz"]), ["a.tgz", "turno-core-0.9.0.tgz"]);
+});
+
+/** The folder and package.json of every public package, as release-plan.mjs reads them. */
+const PUBLIC = readdirSync(join(root, "packages"))
+  .filter((dir) => existsSync(join(root, "packages", dir, "package.json")))
+  .map((dir) => ({ dir, pkg: JSON.parse(readFileSync(join(root, "packages", dir, "package.json"), "utf8")) }))
+  .filter(({ pkg }) => !pkg.private);
+
+// The SBOM the release attaches, from the pnpm this checkout pins and the arguments the release
+// passes: a pnpm whose output names another root fails here before it reaches a release.
+for (const { dir, pkg } of PUBLIC) {
+  test(`the SBOM of ${pkg.name} has the package as its root component`, () => {
+    const sbom = packageSbom(join(root, "packages", dir));
+    const component = JSON.parse(sbom).metadata.component;
+    assert.deepEqual([component.name, component.version], [pkg.name, pkg.version]);
+    assert.equal(sbomRootProblem(sbom, pkg), undefined);
+  });
+}
+
+test("RELEASING.md remakes an SBOM with the arguments the release passes", () => {
+  const doc = readFileSync(join(root, "docs/RELEASING.md"), "utf8");
+  assert.ok(doc.includes(`(cd packages/<folder> && pnpm ${SBOM_ARGS.join(" ")}) >`), SBOM_ARGS.join(" "));
+});
+
+test("the SBOM of a package lists only what that package depends on", () => {
+  const core = PUBLIC.find(({ pkg }) => pkg.name === "turno-core");
+  assert.ok(core, "turno-core is a public package");
+  assert.deepEqual(
+    Object.keys({ ...core.pkg.dependencies, ...core.pkg.optionalDependencies }),
+    [],
+    "turno-core has no dependencies",
+  );
+  const sbom = JSON.parse(packageSbom(join(root, "packages", core.dir)));
+  assert.deepEqual(sbom.components ?? [], []);
+});
+
+test("an SBOM whose root is the workspace, or whose root has no graph entry, is refused", () => {
+  const pkg = { name: "turno-core", version: "1.2.3" };
+  const sbom = (name, version, refs = [`pkg:npm/${name}@${version}`]) =>
+    JSON.stringify({
+      metadata: {
+        component: { name, version, purl: `pkg:npm/${name}@${version}`, "bom-ref": `pkg:npm/${name}@${version}` },
+      },
+      dependencies: refs.map((ref) => ({ ref, dependsOn: [] })),
+    });
+  assert.equal(sbomRootProblem(sbom("turno-core", "1.2.3"), pkg), undefined);
+  assert.equal(
+    sbomRootProblem(sbom("turno-monorepo", "0.0.0"), pkg),
+    "its root component is turno-monorepo@0.0.0, not turno-core@1.2.3",
+  );
+  assert.equal(
+    sbomRootProblem(sbom("turno-core", "1.2.3", ["pkg:npm/turno-monorepo@0.0.0"]), pkg),
+    "its dependency graph has no entry for pkg:npm/turno-core@1.2.3",
+  );
+  const renamed = JSON.parse(sbom("turno-core", "1.2.3"));
+  renamed.metadata.component["bom-ref"] = "pkg:npm/turno-monorepo@0.0.0";
+  assert.equal(
+    sbomRootProblem(JSON.stringify(renamed), pkg),
+    "its root bom-ref is pkg:npm/turno-monorepo@0.0.0, not pkg:npm/turno-core@1.2.3",
+  );
+  assert.equal(sbomRootProblem(JSON.stringify({ metadata: {} }), pkg), "it has no root component");
+});
+
+test("the plan runs from a checkout whose path has a space", () => {
+  // The script finds the packages from its own location, so a copy in a folder with a space is
+  // the one run. A private package is skipped before npm or pnpm is asked anything.
+  const dir = mkdtempSync(join(tmpdir(), "release plan with space-"));
+  try {
+    mkdirSync(join(dir, "scripts"));
+    for (const file of ["release-plan.mjs", "native-dist.mjs"])
+      copyFileSync(join(here, file), join(dir, "scripts", file));
+    mkdirSync(join(dir, "packages", "only"), { recursive: true });
+    writeFileSync(
+      join(dir, "packages", "only", "package.json"),
+      JSON.stringify({ name: "only", version: "1.0.0", private: true }),
+    );
+    const { GITHUB_OUTPUT: _, ...env } = process.env;
+    const log = execFileSync(process.execPath, [join(dir, "scripts", "release-plan.mjs"), join(dir, "out")], {
+      encoding: "utf8",
+      env,
+      stdio: "pipe",
+    });
+    assert.match(log, /skip only: private\n0 package\(s\) to publish/);
+    assert.equal(readFileSync(join(dir, "out", "plan.json"), "utf8"), "[]\n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
