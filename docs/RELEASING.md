@@ -67,10 +67,11 @@ with the runner's setup, not with this repository. A fork can name the label whe
 repository: do not register a self-hosted runner labeled `turno-macos-air` for this repository
 until its job-started hook is live, and keep `MACOS_RUNNER` unset until then too.
 
-One runner takes a run's three macOS jobs one after another. While the Mac is offline its jobs
-wait in the queue, up to 24 hours before GitHub cancels them (no release waits for them);
-unsetting the variable does not move jobs already queued: cancel them
-and run them again.
+One runner takes a run's macOS jobs one after another: the nightly's three parts, or the four
+scoped parts of a pull request's check, so a pull request's scoped check takes four parts' time
+there. While the Mac is offline its jobs wait in the queue, up to 24 hours before GitHub cancels
+them (no release waits for them); unsetting the variable does not move jobs already queued: cancel
+them and run them again.
 
 ## The self-hosted Linux runner
 

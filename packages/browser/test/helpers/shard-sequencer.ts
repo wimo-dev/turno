@@ -5,8 +5,9 @@
  * take from 3 to 8 minutes. This one deals the files out longest first, each to the part with the
  * least time so far, from shard-timings.json (seconds per file on a CI run of main; `node
  * scripts/browser-timings.mjs` refreshes it). macOS reads shard-timings-macos.json instead: there a
- * file takes from 1.1 to 4 times its Linux time, so the Linux timings leave its parts uneven (`node
- * scripts/browser-timings.mjs --macos` refreshes it from the nightly). A file with no timing counts
+ * slow file takes from 1.1 to 4 times its Linux time, and the ratio varies far more across the
+ * rest, so the Linux timings leave its parts uneven (`node scripts/browser-timings.mjs --macos`
+ * refreshes it from several nightlies). A file with no timing counts
  * as the mean file. A stale timing can only make the parts less even: every file still lands in
  * exactly one part.
  */

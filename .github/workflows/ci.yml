@@ -315,7 +315,9 @@ jobs:
   # The scoped macOS check uses the whole browser suite for a matching path or the macos label.
   # The version pull request runs the full macos matrix instead. Four parts, split by the macOS
   # timings: a part takes 20 to 25 minutes, and up to a third longer on a slow Intel runner.
-  # Revert this split when #1018 (back to Apple silicon) closes.
+  # Revert this split when #1018 (back to Apple silicon) closes, and with it refresh
+  # packages/browser/test/shard-timings-macos.json from Apple silicon nightlies, or drop it (and its
+  # branch in shard-plan.ts's timingsFile) so macOS splits by the Linux timings again.
   check-macos:
     name: check (macos-latest, node 24, scoped, ${{ matrix.part }})
     needs: [build, macos-scope]

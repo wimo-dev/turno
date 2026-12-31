@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { assignShards, costOf, timingKey, timingsFile } from "./helpers/shard-plan.js";
 
 const PKG = fileURLToPath(new URL("..", import.meta.url));
@@ -76,6 +76,37 @@ describe("the browser suite's parts", () => {
     expect(timingsFile("darwin")).toBe("shard-timings-macos.json");
     expect(timingsFile("linux")).toBe("shard-timings.json");
     expect(timingsFile("win32")).toBe("shard-timings.json");
+  });
+
+  it("are cut by the sequencer from the timings of the platform it runs on", async () => {
+    // Vitest's own modules load once, on the real platform: they pick native bindings by it.
+    await import("vitest/node");
+    /** The first of four parts, as the sequencer cuts it with `process.platform` set to `platform`. */
+    const cut = async (platform: NodeJS.Platform): Promise<string[]> => {
+      const real = Object.getOwnPropertyDescriptor(process, "platform");
+      if (!real) throw new Error("process.platform has no descriptor");
+      Object.defineProperty(process, "platform", { ...real, value: platform });
+      try {
+        vi.resetModules();
+        const { DurationSequencer } = await import("./helpers/shard-sequencer.js");
+        const ctx = { config: { shard: { index: 1, count: 4 }, root: PKG } };
+        const specs = FILES.map((key) => ({ moduleId: join(PKG, key) }));
+        const part = await new DurationSequencer(ctx as never).shard(specs as never);
+        return part.map((spec) => timingKey(PKG, spec.moduleId)).sort();
+      } finally {
+        Object.defineProperty(process, "platform", real);
+        vi.resetModules();
+      }
+    };
+    const first = (timings: Record<string, number>) =>
+      [...assignShards(FILES, timings, 4)]
+        .filter(([, part]) => part === 0)
+        .map(([key]) => key)
+        .sort();
+    // The two files cut the suite differently, so the part tells which one the sequencer read.
+    expect(first(MACOS)).not.toEqual(first(TIMINGS));
+    expect(await cut("darwin")).toEqual(first(MACOS));
+    expect(await cut("linux")).toEqual(first(TIMINGS));
   });
 
   it("time only test files that exist, in both timings files", () => {
