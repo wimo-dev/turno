@@ -44,6 +44,11 @@ const SHAPED = [
   "env",
 ];
 const INSTALL = "Install the tarballs with npm into a clean prefix";
+const START = "The CLI and the MCP server start";
+// The one step with an env: an env elsewhere (NODE_OPTIONS, BASH_ENV, npm_config_*) could make a step
+// pass without running its check.
+const VERIFY = "The tarballs are the ones the build job packed";
+const VERIFY_ENV = { FILES: "${{ needs.build.outputs.files }}" };
 
 export function checkSmoke(source) {
   const workflow = parse(source, { merge: true, uniqueKeys: true });
@@ -60,8 +65,9 @@ export function checkSmoke(source) {
     if (job.steps.some((step) => typeof step?.run === "string" && /\bnpm\s+install\s+--global\b/.test(step.run)))
       installers.push(id);
   }
-  if (workflow.defaults !== undefined)
-    throw new Error(`release.yml may not set defaults, got ${JSON.stringify(workflow.defaults)}`);
+  for (const key of ["defaults", "env"])
+    if (workflow[key] !== undefined)
+      throw new Error(`release.yml may not set ${key}, got ${JSON.stringify(workflow[key])}`);
   for (const [id, expected] of Object.entries(SHAPES)) {
     const job = workflow.jobs[id];
     if (!job) throw new Error(`release.yml must have the ${id} job`);
@@ -73,7 +79,7 @@ export function checkSmoke(source) {
   }
   for (const id of ["smoke", "smoke-macos"]) {
     const names = (workflow.jobs[id].steps ?? []).map((step) => step?.name);
-    for (const required of [INSTALL, ...STEP_IF.keys(), CRITICAL])
+    for (const required of [VERIFY, INSTALL, START, ...STEP_IF.keys(), CRITICAL])
       if (names.filter((name) => name === required).length !== 1)
         throw new Error(`${id} must have exactly one step named "${required}"`);
   }
@@ -91,6 +97,9 @@ export function checkSmoke(source) {
       if (step?.if !== undefined && !(typeof step.if === "string" && step.if.trim() === allowed))
         throw new Error(`${name} may only carry ${allowed ? `if: ${allowed}` : "no if:"}, got if: ${step.if}`);
       if (step?.shell !== undefined) throw new Error(`${name} may not set shell, got: ${step.shell}`);
+      const env = smoke && step?.name === VERIFY ? VERIFY_ENV : undefined;
+      if (!isDeepStrictEqual(step?.env, env))
+        throw new Error(`${name} must have env: ${JSON.stringify(env) ?? "none"}, got ${JSON.stringify(step?.env)}`);
       const lenient = step?.["continue-on-error"];
       const mayFail = smoke && step?.name === CRITICAL;
       if (lenient !== undefined && lenient !== false && !(mayFail && lenient === MACOS_ONLY))

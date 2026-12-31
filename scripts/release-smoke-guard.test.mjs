@@ -183,7 +183,7 @@ test("the jobs publish waits on, and publish, keep their exact shape", () => {
   );
 });
 
-test("smoke steps keep their shell and their names, and the workflow sets no defaults", () => {
+test("smoke steps keep their shell, env and names, and the workflow sets no defaults or env", () => {
   const install = "      - name: Install the tarballs with npm into a clean prefix\n";
   const critical = "      - name: Navigate, snapshot, read, type, click and log in\n";
   const native = "      - name: turno-input is installed and checks out\n";
@@ -197,12 +197,38 @@ test("smoke steps keep their shell and their names, and the workflow sets no def
     () => checkSmoke(workflow.replace("\njobs:\n", "\ndefaults:\n  run:\n    shell: true {0}\n\njobs:\n")),
     /release.yml may not set defaults/,
   );
+  // An env that could make a check pass without running it: at workflow level, or on a step.
+  const hook = "NODE_OPTIONS: --import=./skip.mjs";
+  assert.throws(
+    () => checkSmoke(workflow.replace("\njobs:\n", `\nenv:\n  ${hook}\n\njobs:\n`)),
+    /release.yml may not set env/,
+  );
+  for (const anchor of [install, critical, native])
+    assert.throws(
+      () => checkSmoke(workflow.replace(anchor, `${anchor}        env:\n          ${hook}\n`)),
+      /must have env: none/,
+    );
+  const files = "          FILES: ${{ needs.build.outputs.files }}\n";
+  assert.equal(workflow.split(files).length, 2, files);
+  assert.throws(() => checkSmoke(workflow.replace(files, `${files}          ${hook}\n`)), /must have env: \{"FILES"/);
+  assert.throws(() => checkSmoke(workflow.replace(files, "          FILES: other.tgz\n")), /must have env: \{"FILES"/);
   // A step renamed to carry another step's condition or continue-on-error leaves a name twice or
   // a required step missing.
   const twice = /must have exactly one step named/;
   assert.throws(() => checkSmoke(workflow.replace(install, native)), twice);
   assert.throws(() => checkSmoke(workflow.replace(install, critical)), twice);
   assert.throws(() => checkSmoke(workflow.replace(critical, "      - name: Something else\n")), twice);
+  // The rule itself, with every other step in place: a step twice, and a step gone.
+  const nativeStep = `${native}        if: runner.os == 'Linux' && runner.arch == 'X64'\n        run: node scripts/release-smoke.mjs "$RUNNER_TEMP/prefix" native\n`;
+  assert.equal(workflow.split(nativeStep).length, 2, nativeStep);
+  assert.throws(() => checkSmoke(workflow.replace(nativeStep, `${nativeStep}${nativeStep}`)), twice);
+  assert.throws(() => checkSmoke(workflow.replace(nativeStep, "")), twice);
+  const start = "      - name: The CLI and the MCP server start\n";
+  assert.equal(workflow.split(start).length, 2, start);
+  assert.throws(() => checkSmoke(workflow.replace(start, native)), twice);
+  const startStep = `${start}        run: node scripts/release-smoke.mjs "$RUNNER_TEMP/prefix" start\n`;
+  assert.equal(workflow.split(startStep).length, 2, startStep);
+  assert.throws(() => checkSmoke(workflow.replace(startStep, "")), twice);
   // A condition that is not a string, on the critical step.
   for (const value of ["false", "null"])
     assert.throws(
