@@ -169,12 +169,18 @@ test("stage refuses a build whose digest is wrong, one for the other machine, an
       () => quiet(() => stage(builds, base, { published: nothingOnNpm })),
       /linux-arm64: turno-native.node does not have the digest its build recorded/,
     );
+    // The addon gone, then its digest gone, are refusals of their own.
     rmSync(addon);
-    writeFileSync(
-      join(builds, "turno-input-linux-arm64", "turno-native.node.sha256"),
-      `${sha256(elf("linux-arm64", " addon", 3))}  turno-native.node\n`,
+    assert.throws(
+      () => quiet(() => stage(builds, base, { published: nothingOnNpm })),
+      /linux-arm64: no turno-native.node in/,
     );
     build(builds, "linux-arm64", elf("linux-arm64"));
+    rmSync(join(builds, "turno-input-linux-arm64", "turno-native.node.sha256"));
+    assert.throws(
+      () => quiet(() => stage(builds, base, { published: nothingOnNpm })),
+      /linux-arm64: no turno-native.node.sha256 in/,
+    );
     rmSync(join(builds, "turno-input-linux-arm64"), { recursive: true });
     assert.throws(() => quiet(() => stage(builds, base, { published: nothingOnNpm })), /linux-arm64: no build in/);
   } finally {

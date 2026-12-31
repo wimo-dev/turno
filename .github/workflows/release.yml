@@ -208,10 +208,16 @@ jobs:
             const mod = require(process.argv[1]);
             if (typeof mod.planMove !== "function") throw new Error("the addon loaded without its planners");
           ' "node_modules/.cache/turno-native/turno-native.node"
-          # The glibc floor these bytes carry. Below it, or on musl, the addon does not load and
-          # the twins answer in its place.
+          # The glibc floor these bytes carry: the newest GLIBC_ symbol they reference, which is
+          # what a machine must have. Above the ceiling declared here, a release would ship an
+          # addon most distributions cannot load, and the twins would answer in its place.
+          ceiling="GLIBC_2.35"
           floor=$(objdump -T node_modules/.cache/turno-native/turno-native.node | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
-          echo "captcha addon glibc floor: ${floor:-none recorded}" >> "$GITHUB_STEP_SUMMARY"
+          echo "captcha addon glibc floor: ${floor:-none recorded} (ceiling $ceiling)" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$floor" ] && [ "$(printf '%s\n%s\n' "$ceiling" "$floor" | sort -V | tail -1)" != "$ceiling" ]; then
+            echo "the captcha addon needs $floor, above the declared ceiling $ceiling" >&2
+            exit 1
+          fi
       # Static (no NEEDED entry, no interpreter), of this architecture, and within npm's limit.
       - name: The binary is static and small
         if: steps.scope.outputs.build == 'true'

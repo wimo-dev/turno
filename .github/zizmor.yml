@@ -1,6 +1,4 @@
-rules:
-  adhoc-packages:
-    ignore:
-      # Mirrors a user's global install on purpose; both jobs have contents: read and no secrets;
-      # Linux egress is allowlisted; publish verifies tarball sha256.
-      # The smoke's own step carries the inline ignore on its run header, so no line is pinned here.
+# Nothing is ignored by line here: the smoke's install step carries its own ignore on the step's
+# `run:` header (release.yml, "Install the tarballs with npm into a clean prefix"), which zizmor
+# reads and which moves with the step. rules: is kept so a future rule can be added in one place.
+rules: {}

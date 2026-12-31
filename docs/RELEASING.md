@@ -252,8 +252,9 @@ to `main`, in these jobs:
    checks that commit, and `scripts/native-dist.mjs stage` checks each digest, before it copies
    the binaries into `packages/browser-native-linux-*`, and it does the same for the captcha
    addon, `turno-native.node`, which the native job builds on the same runner and loads once
-   there; the job prints the addon's glibc floor (the shared library needs a newer one than the
-   static binary, so old distributions and Alpine fall back to the TypeScript planners). turno-browser's prepack then records
+   there; the job prints the addon's glibc floor and stops when it is above 2.35, the ceiling the
+   release promises (a static binary has no such floor, so old distributions and Alpine fall back
+   to the TypeScript planners). turno-browser's prepack then records
    their versions and digests in its `dist/native.json`, and `release-plan.mjs` stops when a
    packed native package has no executable binary or turno-browser's record disagrees with the
    native tarballs of the same plan. turno-browser accepts a binary only when its package has its
