@@ -537,6 +537,15 @@ describe("a page with two widgets", () => {
     expect((res.content[0] as { text: string }).text).toMatch(/no captcha widget this tool can answer/);
   });
 
+  it("gives the solver the task when reCAPTCHA's click opens its grid and the grid switch is off", async () => {
+    // The click cannot pass a grid, and the grid plays only when it is on: with it off, the task
+    // is the solver's, as it was before the grid existed, not a refusal.
+    const tool = pageWith([{ kind: "recaptcha", siteKey: "0x4AAAAAAAtest" }], "", { recaptcha: "on" }, undefined, "keychain:s", "", false, true);
+    const res = await tool.handle();
+    expect(tool.calls).toEqual([{ kind: "recaptcha", siteKey: "0x4AAAAAAAtest" }]);
+    expect((res.content[0] as { text: string }).text).not.toMatch(/turned recaptcha-grid on/);
+  });
+
   it("names the policy, not the switch, when a policy turns a check off", async () => {
     const tool = pageWith(
       [{ kind: "datadome", siteKey: "datadome" }],
