@@ -72,56 +72,108 @@ test("release smoke guard checks resolved aliases and inherited secrets", () => 
     assert.throws(() => checkSmoke(workflow.replace("jobs:\n", `${inherited}jobs:\n`)), /must not use secrets/);
 });
 
-test("smoke steps and steps that start the local registry run on the Linux smoke runner, and fail there", () => {
+test("smoke steps and steps that start the local registry keep the conditions they have, on their own step", () => {
   const harden = "        if: runner.os == 'Linux'\n";
+  const native = "        if: runner.os == 'Linux' && runner.arch == 'X64'\n";
   const critical = "      - name: Navigate, snapshot, read, type, click and log in\n";
   const install = "      - name: Install the tarballs with npm into a clean prefix\n";
-  for (const anchor of [harden, critical, install]) assert.equal(workflow.split(anchor).length, 2, anchor);
-  const refused = /may only run on the Linux smoke runner's own condition/;
-  for (const condition of [
+  const lenientLine = "        continue-on-error: ${{ runner.os == 'macOS' }}\n";
+  for (const anchor of [harden, native, critical, install, lenientLine])
+    assert.equal(workflow.split(anchor).length, 2, anchor);
+  const refused = /may only carry (no if:|if: runner)/;
+  const conditions = [
     "${{ secrets.TOKEN != '' }}",
-    "secrets.TOKEN != ''",
     "github.event_name == 'push'",
-    "inputs.skip != 'true'",
     "vars.SMOKE == 'off'",
     "${{ runner.os == 'Linux' }}",
     "runner.os == 'Linux' || true",
     "runner.os == 'macOS'",
-    "runner.os == 'Windows'",
     "runner.os == 'Linux' && runner.os == 'macOS'",
     "runner.arch == 'Nope'",
-    "false",
     "always()",
-  ]) {
+  ];
+  for (const condition of conditions) {
     const quoted = JSON.stringify(condition);
     assert.throws(() => checkSmoke(workflow.replace(harden, `        if: ${quoted}\n`)), refused, condition);
-    assert.throws(
-      () => checkSmoke(workflow.replace(critical, `${critical}        if: ${quoted}\n`)),
-      refused,
-      condition,
-    );
-    assert.throws(() => checkSmoke(workflow.replace(install, `${install}        if: ${quoted}\n`)), refused, condition);
+    assert.throws(() => checkSmoke(workflow.replace(native, `        if: ${quoted}\n`)), refused, condition);
   }
-  // Conditions that are not strings: a YAML boolean, a number, null.
+  // A step with no condition today may not get one, even a Linux one: on the install or start step
+  // it would leave smoke-macos with nothing that can fail, and its gate would read a pass.
+  for (const condition of [...conditions, "runner.os == 'Linux'", "runner.os == 'Linux' && runner.arch == 'X64'"]) {
+    const quoted = JSON.stringify(condition);
+    for (const anchor of [critical, install])
+      assert.throws(() => checkSmoke(workflow.replace(anchor, `${anchor}        if: ${quoted}\n`)), refused, condition);
+  }
+  // The two conditions do not move between steps.
+  assert.throws(() => checkSmoke(workflow.replace(harden, native)), refused);
+  assert.throws(() => checkSmoke(workflow.replace(native, harden)), refused);
+  // Conditions that are not strings.
   for (const value of ["false", "0", "null", "~"])
-    assert.throws(() => checkSmoke(workflow.replace(harden, `        if: ${value}\n`)), refused, value);
-  assert.doesNotThrow(() =>
-    checkSmoke(workflow.replace(harden, "        if: runner.os == 'Linux' && runner.arch == 'X64'\n")),
-  );
-  // A step that starts the local registry, in another job.
+    for (const anchor of [harden, native])
+      assert.throws(() => checkSmoke(workflow.replace(anchor, `        if: ${value}\n`)), refused, value);
+  // A step that starts the local registry, in another job, may carry no condition.
   const elsewhere =
-    "  registry-elsewhere:\n    runs-on: ubuntu-latest\n    steps:\n      - if: ${{ secrets.X }}\n        run: node scripts/local-registry.mjs release\n\n";
+    "  registry-elsewhere:\n    runs-on: ubuntu-latest\n    steps:\n      - if: runner.os == 'Linux'\n        run: node scripts/local-registry.mjs release\n\n";
   assert.throws(
     () => checkSmoke(workflow.replace("  publish:\n", `${elsewhere}  publish:\n`)),
-    /registry-elsewhere step 1 may only run on the Linux smoke runner's own condition/,
+    /registry-elsewhere step 1 may only carry no if:/,
   );
-  // continue-on-error: only macOS's.
-  const lenient = /may only continue on error on macOS/;
-  for (const value of ["true", "${{ true }}", "${{ vars.X == 'y' }}", "${{ runner.os == 'Linux' }}"])
+  // continue-on-error: only the critical step's, and only macOS's.
+  const lenient = /may not continue on error/;
+  for (const value of ["true", "${{ true }}", "${{ vars.X == 'y' }}", "${{ runner.os == 'Linux' }}"]) {
+    assert.throws(
+      () => checkSmoke(workflow.replace(lenientLine, `        continue-on-error: ${value}\n`)),
+      lenient,
+      value,
+    );
     assert.throws(
       () => checkSmoke(workflow.replace(install, `${install}        continue-on-error: ${value}\n`)),
       lenient,
       value,
     );
-  assert.match(workflow, /\n {8}continue-on-error: \$\{\{ runner\.os == 'macOS' \}\}\n/);
+  }
+  assert.throws(() => checkSmoke(workflow.replace(install, `${install}${lenientLine}`)), lenient);
+});
+
+test("the jobs publish waits on, and publish, keep their exact shape", () => {
+  const jobAt = (id) => {
+    const at = workflow.indexOf(`\n  ${id}:\n`);
+    assert.notEqual(at, -1, id);
+    return at + 1;
+  };
+  // Adds `line` right under the job's key, or replaces the job's own line for `key`.
+  const withKey = (id, key, value) => {
+    const start = jobAt(id);
+    const end = workflow.indexOf("\n    steps:", start);
+    const head = workflow.slice(start, end);
+    const own = new RegExp(`\n {4}${key}:[^\n]*(\n {6}[^\n]*)*`);
+    const line = `\n    ${key}: ${value}`;
+    const changed = own.test(head) ? head.replace(own, line) : head.replace(`${id}:`, `${id}:${line}`);
+    return workflow.slice(0, start) + changed + workflow.slice(end);
+  };
+  assert.doesNotThrow(() => checkSmoke(workflow));
+  for (const id of ["smoke", "smoke-macos", "smoke-macos-gate", "ci-gate", "publish"]) {
+    for (const [key, value] of [
+      ["continue-on-error", "true"],
+      ["continue-on-error", "${{ runner.os == 'Linux' }}"],
+      ["if", "always()"],
+      ["if", "${{ !cancelled() }}"],
+      ["if", "needs.build.outputs.count != '0' || always()"],
+      ["runs-on", "ubuntu-24.04-arm"],
+      ["runs-on", "[self-hosted, linux]"],
+      ["needs", "[]"],
+      ["strategy", "{matrix: {os: [ubuntu-latest]}}"],
+    ])
+      assert.throws(
+        () => checkSmoke(withKey(id, key, value)),
+        new RegExp(`^Error: ${id} must have ${key}:`),
+        `${id} ${key}: ${value}`,
+      );
+    assert.throws(() => checkSmoke(withKey(id, "needs", "[build, smoke]")), new RegExp(`${id} must have needs:`));
+  }
+  assert.throws(() => checkSmoke(withKey("publish", "needs", "[build, smoke, ci-gate]")), /publish must have needs:/);
+  assert.throws(
+    () => checkSmoke(workflow.replace("  ci-gate:\n", "  ci-gate-renamed:\n")),
+    /release.yml must have the ci-gate job|publish must have needs/,
+  );
 });

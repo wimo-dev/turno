@@ -1,14 +1,35 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { parse } from "yaml";
 
 /**
- * The only conditions a smoke step, or a step that starts the local registry, may carry. Both hold
- * on the Linux x64 runner of the smoke that publish needs, so no step of that smoke is ever skipped,
- * and neither reads anything but the runner. The only continue-on-error allowed is macOS's.
+ * Each step of the smoke, and each step that starts the local registry, may only carry the
+ * condition or the continue-on-error the smoke has today, on the step that has it. Both conditions
+ * hold on the Linux x64 runner of the smoke that publish needs, so no step of that smoke is skipped
+ * there; and only the macOS run of the critical step may fail without failing the job. A step that
+ * starts the registry by any means other than local-registry.mjs in its run is out of this check.
  */
-const RUNNER_CONDITIONS = new Set(["runner.os == 'Linux'", "runner.os == 'Linux' && runner.arch == 'X64'"]);
+const HARDEN = "step-security/harden-runner@";
+const STEP_IF = new Map([["turno-input is installed and checks out", "runner.os == 'Linux' && runner.arch == 'X64'"]]);
+const CRITICAL = "Navigate, snapshot, read, type, click and log in";
 const MACOS_ONLY = "${{ runner.os == 'macOS' }}";
+
+/**
+ * The jobs publish waits on, and publish itself, in their exact shape: a job-level continue-on-error,
+ * another runner, a matrix, another condition or other needs could let publish go ahead after a
+ * failed Linux smoke, or a smoke on another platform.
+ */
+const BUILT = "needs.build.outputs.count != '0'";
+const GATE_JOB = (runsOn) => ({ needs: "build", if: BUILT, "runs-on": runsOn });
+const SHAPES = {
+  smoke: GATE_JOB("ubuntu-latest"),
+  "smoke-macos": GATE_JOB("macos-latest"),
+  "smoke-macos-gate": GATE_JOB("ubuntu-latest"),
+  "ci-gate": GATE_JOB("ubuntu-latest"),
+  publish: { needs: ["build", "smoke", "smoke-macos-gate", "ci-gate"], if: BUILT, "runs-on": "ubuntu-latest" },
+};
+const SHAPED = ["needs", "if", "runs-on", "continue-on-error", "strategy", "uses"];
 
 export function checkSmoke(source) {
   const workflow = parse(source, { merge: true, uniqueKeys: true });
@@ -25,16 +46,32 @@ export function checkSmoke(source) {
     if (job.steps.some((step) => typeof step?.run === "string" && /\bnpm\s+install\s+--global\b/.test(step.run)))
       installers.push(id);
   }
+  for (const [id, expected] of Object.entries(SHAPES)) {
+    const job = workflow.jobs[id];
+    if (!job) throw new Error(`release.yml must have the ${id} job`);
+    for (const key of SHAPED)
+      if (!isDeepStrictEqual(job[key], expected[key]))
+        throw new Error(
+          `${id} must have ${key}: ${JSON.stringify(expected[key]) ?? "none"}, got ${JSON.stringify(job[key])}`,
+        );
+  }
   for (const [id, job] of Object.entries(workflow.jobs)) {
     for (const [i, step] of (job.steps ?? []).entries()) {
       const registry = typeof step?.run === "string" && /\blocal-registry\.mjs\b/.test(step.run);
       if (!["smoke", "smoke-macos"].includes(id) && !registry) continue;
       const name = `${id} step ${i + 1}${step?.name ? ` (${step.name})` : ""}`;
-      if (step?.if !== undefined && !(typeof step.if === "string" && RUNNER_CONDITIONS.has(step.if.trim())))
-        throw new Error(`${name} may only run on the Linux smoke runner's own condition, got if: ${step.if}`);
+      const smoke = id === "smoke" || id === "smoke-macos";
+      const allowed = !smoke
+        ? undefined
+        : typeof step?.uses === "string" && step.uses.startsWith(HARDEN)
+          ? "runner.os == 'Linux'"
+          : STEP_IF.get(step?.name);
+      if (step?.if !== undefined && !(typeof step.if === "string" && step.if.trim() === allowed))
+        throw new Error(`${name} may only carry ${allowed ? `if: ${allowed}` : "no if:"}, got if: ${step.if}`);
       const lenient = step?.["continue-on-error"];
-      if (lenient !== undefined && lenient !== false && lenient !== MACOS_ONLY)
-        throw new Error(`${name} may only continue on error on macOS, got: ${lenient}`);
+      const mayFail = smoke && step?.name === CRITICAL;
+      if (lenient !== undefined && lenient !== false && !(mayFail && lenient === MACOS_ONLY))
+        throw new Error(`${name} may not continue on error${mayFail ? " except on macOS" : ""}, got: ${lenient}`);
     }
   }
   if (installers.sort().join(",") !== "smoke,smoke-macos")
