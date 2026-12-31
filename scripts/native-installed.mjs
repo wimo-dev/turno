@@ -76,22 +76,27 @@ export function installedNativeProblems(pkgDir, { platform = process.platform, a
 /**
  * The installed turno-browser's own loader, as a user's install runs it: turno-input checks out at
  * `version`, and the captcha addon loads with its planners from the package, never a working
- * tree's build. The lines to print; throws on the first failure. `addonOptional` accepts a build
- * that records no addon (the release smoke of an older turno-browser).
+ * tree's build. Each line goes to `onLine` as soon as its check passes, so a later failure prints
+ * after what passed; throws on the first failure. `addonOptional` accepts a build that records no
+ * addon (the release smoke of an older turno-browser).
  */
-export async function loadInstalledNative(pkgDir, { version, addonOptional = false }) {
+export async function loadInstalledNative(pkgDir, { version, addonOptional = false, onLine = () => {} }) {
   const lines = [];
+  const ok = (line) => {
+    lines.push(line);
+    onLine(line);
+  };
   const { nativeAddon, nativeHelper } = await import(pathToFileURL(join(pkgDir, "dist", "native.js")).href);
   const helper = nativeHelper();
   if (helper.state !== "ok") throw new Error(`turno-input is ${helper.state}: ${helper.reason}`);
   if (helper.version !== version) throw new Error(`turno-input ${helper.version} is not ${version}`);
-  lines.push(`ok turno-input ${helper.version} (${helper.target}) at ${helper.path}, sha256 ${helper.sha256}`);
+  ok(`ok turno-input ${helper.version} (${helper.target}) at ${helper.path}, sha256 ${helper.sha256}`);
   // The captcha addon this install carries: found where the package manager put the package, and
   // loaded by the same loader the tools use. An addon which does not load, or that the loader
   // cannot find, fails here instead of falling back to the twins.
   const addon = nativeAddon();
   if (addonOptional && addon.state === "absent" && /records no turno-native digest/.test(addon.reason)) {
-    lines.push(`ok this turno-browser build records no captcha addon (${addon.reason})`);
+    ok(`ok this turno-browser build records no captcha addon (${addon.reason})`);
     return { lines, helper, addon };
   }
   if (addon.state !== "ok") throw new Error(`the captcha addon is ${addon.state}: ${addon.reason}`);
@@ -101,44 +106,56 @@ export async function loadInstalledNative(pkgDir, { version, addonOptional = fal
   core.loadPlanners({ packageOnly: true });
   if (core.plannerSource() !== "native")
     throw new Error(`the captcha addon did not load: ${core.plannerReason() ?? "the twins were used"}`);
-  lines.push(`ok captcha addon ${addon.version} (${addon.target}) at ${addon.path}, sha256 ${addon.sha256}, loaded`);
+  ok(`ok captcha addon ${addon.version} (${addon.target}) at ${addon.path}, sha256 ${addon.sha256}, loaded`);
   return { lines, helper, addon };
 }
 
-async function main(argv) {
+/**
+ * The command: 0 when the install picked its native package and loads it, 1 when not, 2 on a usage
+ * error. `platform` and `arch` stand for this machine's, and `log` and `error` for the console.
+ */
+export async function main(
+  argv,
+  { platform = process.platform, arch = process.arch, log = console.log, error = console.error } = {},
+) {
   const [pkgArg, ...rest] = argv;
   const at = rest.indexOf("--within");
   if (!pkgArg || (at !== -1 && !rest[at + 1]) || rest.length !== (at === -1 ? 0 : 2)) {
-    console.error("usage: native-installed.mjs <turno-browser folder> [--within <folder>]");
+    error("usage: native-installed.mjs <turno-browser folder> [--within <folder>]");
     return 2;
   }
-  const pkgDir = realpathSync(resolve(pkgArg));
-  const within = at === -1 ? undefined : resolve(rest[at + 1]);
-  const { version } = readJson(join(pkgDir, "package.json"));
-  const { target, dir, problems } = installedNativeProblems(pkgDir, { within });
-  for (const problem of problems) console.error(`native: ${problem}`);
-  if (problems.length) return 1;
-  if (!target) {
-    console.log(`ok no native package for ${process.platform}-${process.arch}`);
+  try {
+    const pkgDir = realpathSync(resolve(pkgArg));
+    const within = at === -1 ? undefined : resolve(rest[at + 1]);
+    const { version } = readJson(join(pkgDir, "package.json"));
+    const { target, dir, problems } = installedNativeProblems(pkgDir, { platform, arch, within });
+    for (const problem of problems) error(`native: ${problem}`);
+    // A turno-browser packed with nothing staged for this machine: what a run by hand on Linux
+    // does unless it builds and stages first, as install.yml's Linux steps do.
+    if (problems.some((p) => /records no turno-(input|native) for/.test(p)))
+      error(
+        `native: stage this machine's build before packing: build turno-input and the addon (install.yml's Linux steps), then node scripts/native-dist.mjs stage <folder> --target ${target} --from-build`,
+      );
+    if (problems.length) return 1;
+    if (!target) {
+      log(`ok no native package for ${platform}-${arch}`);
+      return 0;
+    }
+    log(`ok ${packageName(target)}@${version} at ${dir}, recorded in dist/native.json`);
+    const { helper, addon } = await loadInstalledNative(pkgDir, { version, onLine: log });
+    // The loader ran the copies in the package checked above, not one found elsewhere.
+    for (const [what, path] of [
+      ["turno-input", helper.path],
+      ["the captcha addon", addon.path],
+    ])
+      if (!inside(realpathSync(path), dir)) throw new Error(`${what} loaded from ${path}, not from ${dir}`);
     return 0;
+  } catch (err) {
+    error(`native: ${err.message}`);
+    return 1;
   }
-  console.log(`ok ${packageName(target)}@${version} at ${dir}, recorded in dist/native.json`);
-  const { lines, helper, addon } = await loadInstalledNative(pkgDir, { version });
-  for (const line of lines) console.log(line);
-  // The loader ran the copies in the package checked above, not one found elsewhere.
-  for (const [what, path] of [
-    ["turno-input", helper.path],
-    ["the captcha addon", addon.path],
-  ])
-    if (!inside(realpathSync(path), dir)) throw new Error(`${what} loaded from ${path}, not from ${dir}`);
-  return 0;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    process.exitCode = await main(process.argv.slice(2));
-  } catch (err) {
-    console.error(`native: ${err.message}`);
-    process.exitCode = 1;
-  }
+  process.exitCode = await main(process.argv.slice(2));
 }

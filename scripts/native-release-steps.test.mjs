@@ -71,7 +71,16 @@ for (const lane of LANES) {
 const INSTALL = ".github/workflows/install.yml";
 const LINUX = "runner.os == 'Linux'";
 const RELEASE_GATE = "steps.scope.outputs.build == 'true'";
-const shape = (s) => ({ "working-directory": s["working-directory"], shell: s.shell, env: s.env });
+// Every field a step can carry that changes how or whether it runs: a copy may differ from the
+// release's only by its condition, and both carry exactly the same keys.
+const shape = (s) => ({
+  "working-directory": s["working-directory"],
+  shell: s.shell,
+  env: s.env,
+  "continue-on-error": s["continue-on-error"],
+  "timeout-minutes": s["timeout-minutes"],
+});
+const keys = (s) => Object.keys(s).sort();
 
 for (const name of ["Rust toolchain", "Build", "Build the captcha addon", "Crate licenses"]) {
   test(`${INSTALL}: "${name}" is the release native job's, line for line`, () => {
@@ -79,42 +88,60 @@ for (const name of ["Rust toolchain", "Build", "Build the captcha addon", "Crate
     const install = step(INSTALL, "install", name);
     assert.deepEqual(commands(install.run), commands(release.run));
     assert.deepEqual(shape(install), shape(release));
+    assert.deepEqual(keys(install), keys(release));
     assert.equal(release.if, RELEASE_GATE);
     assert.equal(install.if, LINUX);
   });
 }
 
-test(`${INSTALL}: "Collect" runs the release's lines for the files it stages`, () => {
+// The release's Collect also stamps the commit (the build job checks it, from SHA) and writes the
+// run summary. The stage reads neither, so those are the only lines and env the copy leaves out.
+const RELEASE_ONLY = {
+  commit: 'echo "$SHA" > "$out/commit"',
+  summary: [
+    "{",
+    'echo "### turno-input $TARGET"',
+    "echo '```'",
+    'cat "$out/turno-input.sha256" "$out/turno-native.node.sha256"',
+    "echo '```'",
+    '} >> "$GITHUB_STEP_SUMMARY"',
+  ],
+  env: "SHA",
+};
+
+test(`${INSTALL}: "Collect" is the release's, less its commit stamp, summary and SHA`, () => {
   const release = step(RELEASE, "native", "Collect");
   const install = step(INSTALL, "install", "Collect");
-  // The commit stamp and the run summary are the release's alone: the stage reads neither.
-  const own = (line) =>
-    line.includes('"$out/commit"') || line.includes("GITHUB_STEP_SUMMARY") || /^(\{|\}|echo)/.test(line);
-  const lines = commands(release.run).filter((line) => !own(line) && !/^(cat|```)/.test(line));
+  const lines = commands(release.run);
+  const commit = lines.indexOf(RELEASE_ONLY.commit);
+  assert.notEqual(commit, -1, "the release stamps the commit");
+  lines.splice(commit, 1);
+  const from = lines.indexOf("{");
+  assert.deepEqual(lines.splice(from, RELEASE_ONLY.summary.length), RELEASE_ONLY.summary);
+  assert.deepEqual(commands(install.run), lines);
   assert.ok(
     lines.some((line) => line.includes("turno-native.node")),
-    "the release collects the addon",
+    "the copy collects the addon",
   );
   assert.ok(
     lines.some((line) => line.includes("release/turno-input")),
-    "the release collects turno-input",
+    "the copy collects turno-input",
   );
-  for (const line of lines) assert.ok(commands(install.run).includes(line), line);
+  const { [RELEASE_ONLY.env]: sha, ...env } = release.env;
+  assert.ok(sha, "the release's Collect reads SHA");
+  assert.deepEqual(shape(install), { ...shape(release), env });
+  assert.deepEqual(keys(install), keys(release));
+  assert.equal(release.if, RELEASE_GATE);
   assert.equal(install.if, LINUX);
-  assert.deepEqual(
-    { ...shape(install), env: { TRIPLE: install.env.TRIPLE, TARGET: install.env.TARGET } },
-    { ...shape(release), env: { TRIPLE: release.env.TRIPLE, TARGET: release.env.TARGET } },
-  );
 });
 
-test(`${INSTALL}: each Linux leg builds the target of its own machine, and stages it before packing`, () => {
+test(`${INSTALL}: each Linux leg builds its target on the release's runner, and stages it before packing`, () => {
   const workflow = parse(readFileSync(join(root, INSTALL), "utf8"));
   const release = parse(readFileSync(join(root, RELEASE), "utf8")).jobs.native.strategy.matrix.include;
   const legs = workflow.jobs.install.strategy.matrix.include.filter((leg) => leg.target);
-  const runner = { "linux-x64": "ubuntu-latest", "linux-arm64": "ubuntu-24.04-arm" };
   assert.deepEqual(
     legs.map(({ os, target, triple }) => ({ os, target, triple })),
-    release.map(({ target, triple }) => ({ os: runner[target], target, triple })),
+    release.map(({ runner, target, triple }) => ({ os: runner, target, triple })),
   );
   const names = workflow.jobs.install.steps.map((s) => s.name ?? s.run ?? s.uses);
   const stage = names.indexOf("Stage turno-input and the captcha addon into the native package");

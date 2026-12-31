@@ -62,10 +62,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Each Linux leg is one native target, built on its own architecture as the release builds
-        # it (release.yml, native job).
+        # Each Linux leg is one native target, built on the runner the release builds it on
+        # (release.yml, native job; scripts/native-release-steps.test.mjs holds them equal).
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             target: linux-x64
             triple: x86_64-unknown-linux-musl
           - os: ubuntu-24.04-arm

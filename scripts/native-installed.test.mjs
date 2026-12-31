@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { installedNativeProblems, loadInstalledNative } from "./native-installed.mjs";
+import { installedNativeProblems, loadInstalledNative, main } from "./native-installed.mjs";
 
 const sha256 = (s) => createHash("sha256").update(s).digest("hex");
 const NATIVE = "turno-browser-native-linux-x64";
@@ -186,19 +186,115 @@ test("the installed loader: turno-input checks out and the addon loads with its 
   );
 });
 
-test("the command fails on a native package problem, before loading anything", () => {
+/** The command, run in process as on `check`'s machine: its exit code and what it printed. */
+async function command(argv, check = LINUX_X64) {
+  const out = [];
+  const err = [];
+  const code = await main(argv, { ...check, log: (l) => out.push(l), error: (l) => err.push(l) });
+  return { code, out, err };
+}
+
+test("the command fails on a native package problem before loading anything, on any machine", async () => {
+  // No dist/native.js in this install: a load would fail with another message.
   const { prefix, browser } = install({ addon: null });
   try {
-    if (process.platform !== "linux" || process.arch !== "x64") return;
-    assert.throws(
-      () => execFileSync(process.execPath, [script, browser, "--within", prefix], { stdio: "pipe" }),
-      (err) => err.status === 1 && /has no turno-native\.node/.test(err.stderr.toString()),
-    );
+    const got = await command([browser, "--within", prefix]);
+    assert.equal(got.code, 1);
+    assert.deepEqual(got.out, []);
+    assert.deepEqual(got.err, [`native: ${NATIVE}@1.2.3 has no turno-native.node`]);
+    assert.deepEqual(await command([browser, "--within", prefix], { platform: "darwin", arch: "arm64" }), {
+      code: 0,
+      out: ["ok no native package for darwin-arm64"],
+      err: [],
+    });
   } finally {
     rmSync(prefix, { recursive: true, force: true });
   }
+  assert.equal((await command([])).code, 2);
   assert.throws(
     () => execFileSync(process.execPath, [script], { stdio: "pipe" }),
-    (err) => err.status === 2,
+    (e) => e.status === 2 && /usage: native-installed\.mjs/.test(e.stderr.toString()),
   );
+});
+
+test("a turno-browser packed with nothing staged says how to stage it", async () => {
+  const { prefix, browser } = install({ manifest: { "turno-input": {}, "turno-native": {} } });
+  try {
+    const { code, err } = await command([browser, "--within", prefix]);
+    assert.equal(code, 1);
+    assert.match(err.at(-1), /native-dist\.mjs stage <folder> --target linux-x64 --from-build/);
+  } finally {
+    rmSync(prefix, { recursive: true, force: true });
+  }
+});
+
+/** The installed loader of `browser`, answering with the given paths for turno-input and the addon. */
+function stubLoader(browser, { helperPath, addonPath, addon = "ok" }) {
+  const helper = { state: "ok", target: "linux-x64", path: helperPath, version: "1.2.3", sha256: "h" };
+  const answer =
+    addon === "ok"
+      ? { state: "ok", target: "linux-x64", path: addonPath, version: "1.2.3", sha256: "a" }
+      : { state: "mismatch", target: "linux-x64", reason: addon };
+  write(
+    join(browser, "dist", "native.js"),
+    `export const nativeHelper = () => (${JSON.stringify(helper)});\nexport const nativeAddon = () => (${JSON.stringify(answer)});\n`,
+  );
+  write(
+    join(browser, "dist", "native-core.js"),
+    'export const loadPlanners = () => {};\nexport const plannerSource = () => "native";\nexport const plannerReason = () => undefined;\n',
+  );
+}
+
+test("the command passes only when the loader ran the copies of the package it checked", async () => {
+  const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), "native-elsewhere-")));
+  write(join(elsewhere, "turno-input"), "turno-input bytes", 0o755);
+  write(join(elsewhere, "turno-native.node"), "addon bytes");
+  try {
+    for (const [name, paths, want] of [
+      ["both from the package", {}, undefined],
+      ["turno-input from elsewhere", { helperPath: join(elsewhere, "turno-input") }, "turno-input"],
+      ["the addon from elsewhere", { addonPath: join(elsewhere, "turno-native.node") }, "the captcha addon"],
+    ]) {
+      const { prefix, browser, dir } = install();
+      try {
+        stubLoader(browser, {
+          helperPath: join(dir, "bin", "turno-input"),
+          addonPath: join(dir, "turno-native.node"),
+          ...paths,
+        });
+        const got = await command([browser, "--within", prefix]);
+        assert.equal(got.code, want ? 1 : 0, name);
+        assert.equal(got.out.length, 3, name);
+        if (want)
+          assert.match(got.err[0], new RegExp(`^native: ${want} loaded from ${elsewhere}/.*, not from ${dir}$`));
+        else assert.deepEqual(got.err, [], name);
+      } finally {
+        rmSync(prefix, { recursive: true, force: true });
+      }
+    }
+  } finally {
+    rmSync(elsewhere, { recursive: true, force: true });
+  }
+});
+
+test("what passed is printed before a later failure", async () => {
+  const { prefix, browser, dir } = install();
+  try {
+    stubLoader(browser, { helperPath: join(dir, "bin", "turno-input"), addon: "has no turno-native.node" });
+    const got = await command([browser, "--within", prefix]);
+    assert.equal(got.code, 1);
+    assert.match(got.out[0], /^ok turno-browser-native-linux-x64@1\.2\.3 at /);
+    assert.match(got.out[1], /^ok turno-input 1\.2\.3 \(linux-x64\) at /);
+    assert.deepEqual(got.err, ["native: the captcha addon is mismatch: has no turno-native.node"]);
+    // The release smoke's call prints the same way, through its own line callback.
+    const seen = [];
+    await assert.rejects(
+      loadInstalledNative(browser, { version: "1.2.3", addonOptional: true, onLine: (l) => seen.push(l) }),
+      /the captcha addon is mismatch/,
+    );
+    assert.equal(seen.length, 1);
+    assert.match(seen[0], /^ok turno-input /);
+  } finally {
+    rmSync(prefix, { recursive: true, force: true });
+  }
 });

@@ -145,8 +145,7 @@ async function native() {
     return;
   }
   // The installed turno-browser's own loader, shared with the install smoke (native-installed.mjs).
-  const { lines } = await loadInstalledNative(pkgDir, { version, addonOptional: true });
-  for (const line of lines) console.log(line);
+  await loadInstalledNative(pkgDir, { version, addonOptional: true, onLine: (line) => console.log(line) });
 }
 
 try {

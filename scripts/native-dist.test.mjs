@@ -3,8 +3,9 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { TARGETS, binaryProblem, checkPacked, manifestFor, packageDir, packageName, stage } from "./native-dist.mjs";
 
 const sha256 = (s) => createHash("sha256").update(s).digest("hex");
@@ -394,5 +395,60 @@ test("checkPacked reports a turno-browser without native.json, a record of a pac
     ]);
   } finally {
     rmSync(out, { recursive: true, force: true });
+  }
+});
+
+/**
+ * The command itself, as the workflows call it, against an empty build folder and an `npm` on PATH
+ * that records what it was asked and answers "not published": it stops at the first target with
+ * no build, before writing anything into the packages.
+ */
+function stageCommand(...args) {
+  const dir = mkdtempSync(join(tmpdir(), "native-dist-cli-"));
+  const calls = join(dir, "npm-calls");
+  mkdirSync(join(dir, "bin"));
+  writeFileSync(join(dir, "bin", "npm"), `#!/bin/sh\necho "$*" >> "${calls}"\nexit 1\n`);
+  chmodSync(join(dir, "bin", "npm"), 0o755);
+  mkdirSync(join(dir, "builds"));
+  const script = fileURLToPath(new URL("./native-dist.mjs", import.meta.url));
+  try {
+    execFileSync(process.execPath, [script, "stage", join(dir, "builds"), ...args], {
+      env: { ...process.env, PATH: `${join(dir, "bin")}${delimiter}${process.env.PATH}` },
+      stdio: "pipe",
+    });
+    return { status: 0, stderr: "", npm: [] };
+  } catch (err) {
+    let npm = [];
+    try {
+      npm = readFileSync(calls, "utf8").trim().split("\n");
+    } catch {}
+    return { status: err.status, stderr: err.stderr.toString().replaceAll(join(dir, "builds"), "<builds>"), npm };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("the release's exact call, stage <folder>: every target, npm asked first, then the build", () => {
+  const { version } = JSON.parse(readFileSync(join(packageDir(TARGETS[0]), "package.json"), "utf8"));
+  const got = stageCommand();
+  assert.equal(got.status, 1);
+  assert.equal(got.stderr.trim(), `native-dist: ${TARGETS[0]}: no build in <builds>/turno-input-${TARGETS[0]}`);
+  assert.deepEqual(got.npm, [`view ${packageName(TARGETS[0])}@${version} version`]);
+});
+
+test("the install smoke's call stages its one target from the build, without asking npm", () => {
+  const got = stageCommand("--target", "linux-arm64", "--from-build");
+  assert.equal(got.stderr.trim(), "native-dist: linux-arm64: no build in <builds>/turno-input-linux-arm64");
+  assert.deepEqual(got.npm, []);
+  for (const [args, message] of [
+    [["--target", "linux-x64", "--target", "linux-arm64"], "--target given more than once"],
+    [["--target"], "--target needs a target"],
+    [["--target", "darwin-arm64"], "darwin-arm64 is not a native target (linux-x64, linux-arm64)"],
+    [["--from-bild"], "unknown arguments: --from-bild"],
+  ]) {
+    const refused = stageCommand(...args);
+    assert.equal(refused.status, 1, args.join(" "));
+    assert.equal(refused.stderr.trim(), `native-dist: ${message}`);
+    assert.deepEqual(refused.npm, [], "refused before asking npm");
   }
 });

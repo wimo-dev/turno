@@ -285,6 +285,7 @@ function main(argv) {
   const [cmd, arg, ...rest] = argv;
   if (cmd === "stage" && arg) {
     const at = rest.indexOf("--target");
+    if (rest.filter((a) => a === "--target").length > 1) throw new Error("--target given more than once");
     if (at !== -1 && !rest[at + 1]) throw new Error("--target needs a target");
     const known = rest.filter((a, i) => a !== "--from-build" && a !== "--target" && rest[i - 1] !== "--target");
     if (known.length) throw new Error(`unknown arguments: ${known.join(" ")}`);
