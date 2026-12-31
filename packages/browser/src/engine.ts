@@ -844,6 +844,16 @@ export function withIdentityBrowser(
   return { ...config, browser: { ...config.browser, launchOptions } };
 }
 
+/** Whether an engine goes out through an `egress` exit: a new engine must say so here. */
+const CARRIES_EXIT: Record<EngineId, boolean> = {
+  chrome: true,
+  camoufox: true,
+  upstream: false,
+  lightpanda: false,
+  attach: false,
+  webkit: false,
+};
+
 /**
  * Throws when a launch that must keep a server's exit (`ExitPlan.pinned`) would run on an engine
  * that carries no exit. Only the chrome and camoufox engines go out through an exit: a server whose
@@ -851,7 +861,7 @@ export function withIdentityBrowser(
  */
 export function refusePinnedOn(engine: EngineId, plan: ExitPlan | undefined, identity: IdentityRef | undefined): void {
   const pinned = plan?.pinned;
-  if (pinned === undefined || engine === "chrome" || engine === "camoufox") return;
+  if (pinned === undefined || CARRIES_EXIT[engine]) return;
   throw new Error(
     `exit "${pinned}", which this server of "${identity?.id ?? "no identity"}" went out through, cannot be carried by engine "${engine}": stop the server and start it again`,
   );

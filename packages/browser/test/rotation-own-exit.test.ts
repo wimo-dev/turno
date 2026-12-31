@@ -1,9 +1,11 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { EventEmitter } from "node:events";
+import type { BrowserContext } from "patchright-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { chmodSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { type Engine, type EngineId, createEngine, refusePinnedOn } from "../src/engine.js";
+import { type Engine, type EngineId, type LaunchedBrowser, createEngine, refusePinnedOn } from "../src/engine.js";
 import { playwrightMinor } from "../src/engine-camoufox.js";
 import { type EgressSettings, type ExitRecord, type LaunchKind, resolveEgressProxy, writeExit } from "../src/exits.js";
 import { createHost, type SharedHost, shareHost } from "../src/host.js";
@@ -104,9 +106,10 @@ async function background(engine: Engine, who: { id: string; env: NodeJS.Process
   await shared.connect(serverSide);
   const client = new Client({ name: "an-agent", version: "0.0.0" });
   await client.connect(clientSide);
-  const navigate = async (): Promise<string> => {
+  /** One navigate, which fails: every launch in this file fails, except the one test that opens a fake browser. */
+  const navigate = async (fails = true): Promise<string> => {
     const result = await client.callTool({ name: "browser_navigate", arguments: { url: "about:blank" } });
-    expect(result.isError).toBe(true);
+    if (fails) expect(result.isError).toBe(true);
     return JSON.stringify(result.content);
   };
   const dispose = async () => {
@@ -159,6 +162,83 @@ describe("a server spends its start only on a real choice", () => {
       ["server", "office", "office"],
     ]);
     // The retry did not move the rotation: one start, so the next new start takes peer.
+    expect(await handLogin(who)).toBe("peer");
+  });
+});
+
+/** A browser that opens and reports itself open while `open()` says so: nothing runs behind it. */
+function fakeBrowser(open: () => boolean): LaunchedBrowser {
+  const context = Object.assign(new EventEmitter(), {
+    pages: () => [page],
+    newPage: async () => page,
+    browser: () => null,
+    newCDPSession: async () => {
+      throw new Error("no CDP in this test");
+    },
+  });
+  const page = Object.assign(new EventEmitter(), {
+    url: () => "about:blank",
+    isClosed: () => false,
+    close: async () => {},
+    frames: () => [],
+    mainFrame: () => undefined,
+    consoleMessages: async () => [],
+    pageErrors: async () => [],
+    requests: async () => [],
+    context: () => context,
+  });
+  return { engine: "chrome", context: context as unknown as BrowserContext, isOpen: open, async close() {} };
+}
+
+describe("a server whose identity had no egress", () => {
+  it("takes its start on the first browser after egress was added", async () => {
+    addIdentity("work", sb.env);
+    writeExit("office", office, sb.env);
+    writeExit("peer", peer, sb.env);
+    const who = { id: "work", env: sb.env };
+    let open = true;
+    const launches: Launch[] = [];
+    // The chrome engine's own proxy step: with no egress it chooses nothing and the browser opens;
+    // with a row chosen the launch fails, as a Chrome that crashes at start would.
+    const engine: Engine = {
+      id: "chrome",
+      async launch(request) {
+        const launch: Launch = { kind: request.launchKind, pinned: request.exitPlan?.pinned };
+        launches.push(launch);
+        try {
+          const network = await chromeProxy(
+            settingsOf(who),
+            request.config,
+            who.env,
+            () => {},
+            who.id,
+            request.launchKind,
+            request.exitPlan,
+          );
+          launch.row = network.exit;
+        } catch (error) {
+          launch.error = (error as Error).message;
+          throw error;
+        }
+        if (launch.row) throw new Error("no browser in this test: it failed after its exit was chosen");
+        return fakeBrowser(() => open);
+      },
+    };
+    const server = await background(engine, who);
+    try {
+      await server.navigate(false);
+      // The browser closed (idle limit), and the person gave the identity a rotation meanwhile.
+      open = false;
+      writeIdentitySettings("work", { egress: roundRobin }, sb.env);
+      await server.navigate();
+    } finally {
+      await server.dispose();
+    }
+    expect(launches.map((l) => [l.kind, l.pinned, l.row, l.error])).toEqual([
+      ["start", undefined, undefined, undefined],
+      ["start", undefined, "office", undefined],
+    ]);
+    // That launch was the start: the next new start takes peer.
     expect(await handLogin(who)).toBe("peer");
   });
 });
@@ -368,7 +448,8 @@ describe.skipIf(process.platform === "win32")("the real engines keep the server'
     const server = await background(engine, who);
     try {
       await server.navigate();
-      // A target with no DevToolsActivePort: nothing would connect even if the launch went on.
+      // Refused at the pinned-engine check, before the attach engine runs; the table test below is
+      // the direct cover. The target is a folder with no DevToolsActivePort, so nothing connects.
       writeIdentitySettings("work", { egress: null, attach: join(sb.home, "no-chrome-here") }, who.env);
       await server.navigate();
     } finally {
