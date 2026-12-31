@@ -3,7 +3,7 @@ import type { SecretStore } from "turno-core/secrets";
 import type { IdentityRef } from "./engine.js";
 import type { HumanInput } from "./human-input.js";
 import type { IdentityPolicy } from "./policy.js";
-import type { Redactor, VaultGuard } from "./redact.js";
+import { type Redactor, SAVED_AUTOCOMPLETE, type VaultGuard } from "./redact.js";
 import { codeFromHelper, codeHelper } from "./code-helper.js";
 import { totp, totpSecondsLeft } from "./totp.js";
 import type { TurnoTool } from "./tools.js";
@@ -105,13 +105,17 @@ const TEXT =
 /**
  * Where `browser_login` looks for each field: the first visible match, main frame first. Teach
  * mode reads the same selectors in the page to know which fields a sign-in it folds will fill.
+ * A selector that reads an autocomplete also reads the one marking kept (`SAVED_AUTOCOMPLETE`):
+ * the fields are found again to be filled after marking turned their autocomplete off.
  */
 export const LOGIN_SELECTORS: Record<Field, string> = {
   password: 'input[type="password"]',
   username: [
     'input[autocomplete~="username" i]',
+    `input[${SAVED_AUTOCOMPLETE}~="username" i]`,
     'input[type="email"]',
     'input[autocomplete~="email" i]',
+    `input[${SAVED_AUTOCOMPLETE}~="email" i]`,
     'input[name*="user" i]',
     'input[id*="user" i]',
     'input[name*="email" i]',
@@ -124,6 +128,7 @@ export const LOGIN_SELECTORS: Record<Field, string> = {
     .join(", "),
   code: [
     'input[autocomplete="one-time-code" i]',
+    `input[${SAVED_AUTOCOMPLETE}="one-time-code" i]`,
     'input[name*="otp" i]',
     'input[id*="otp" i]',
     'input[name*="totp" i]',

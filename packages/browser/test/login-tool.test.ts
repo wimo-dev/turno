@@ -168,6 +168,12 @@ async function site(): Promise<{ url: string; posted: string[]; seen: string[]; 
         <label>Email <input name="email" type="email"></label><label>Password <input name="password" type="password"></label>
         <label>Card PIN <input name="card_pin" type="password"></label><label>Staff PIN <input name="staff_pin" type="password"></label>
         <button>Sign in</button></form>`,
+    // A username and a one-time code that only their autocomplete names: text inputs whose name
+    // says neither, which the tool marks (autocomplete off) before it fills them.
+    "/acct": `<title>Sign in</title><form method="post" action="/session">
+        <label>Account <input name="acct" type="text" autocomplete="username"></label>
+        <label>Password <input name="password" type="password"></label><button>Sign in</button></form>`,
+    "/token": `<title>Two-step</title><form method="post" action="/session"><label>Token <input name="token" autocomplete="one-time-code" inputmode="numeric"></label><button>Verify</button></form>`,
     "/welcome": `<title>Account</title><p>Signed in as ${USERNAME}</p>`,
     // Pages with a cross-site iframe (localhost) whose script never yields once it starts: Chrome
     // runs it in its own process, so the page keeps working, but the frame never answers a script.
@@ -580,6 +586,31 @@ describe.skipIf(reason !== undefined)(
         (await call(client, "browser_console_messages")).text,
       ])
         assertClean(t);
+    }, 120_000);
+
+    it("fills a username and a one-time code that only their autocomplete names", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      await store("acct", web.url, true);
+      const client = await start("acct");
+      await call(client, "browser_navigate", { url: `${web.url}/acct` });
+      const signedIn = await call(client, "browser_login", { site: "local" });
+      expect(signedIn.error, signedIn.text).toBe(false);
+      expect(signedIn.text).toMatch(/Filled the username and password/);
+      assertClean(signedIn.text);
+      expect(web.posted).toHaveLength(1);
+      const sent = new URLSearchParams(web.posted[0]);
+      expect(sent.get("acct") === USERNAME, "the account field holds the username").toBe(true);
+      expect(sent.get("password") === PASSWORD).toBe(true);
+
+      await call(client, "browser_navigate", { url: `${web.url}/token` });
+      const coded = await call(client, "browser_login", { site: "local" });
+      expect(coded.error, coded.text).toBe(false);
+      expect(coded.text).toMatch(/Filled the one-time code/);
+      expect(web.posted).toHaveLength(2);
+      const code = new URLSearchParams(web.posted[1]).get("token") ?? "";
+      expect(/^\d{6}$/.test(code), "the token field holds a code").toBe(true);
+      assertClean(coded.text, [code]);
     }, 120_000);
 
     it("refuses another origin, and browser_run_code_unsafe for an identity with a vault", async () => {
