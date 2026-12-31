@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { devNull, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -19,22 +19,25 @@ after(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-// The fixture's own git calls ignore a global autocrlf and safecrlf, which together refuse to
-// stage a file with LF line ends.
+// The fixture and the check read no global or system git config: a user's could change what is
+// staged or how it is read. `git add` still turns autocrlf and safecrlf off, whatever config is
+// left: together they refuse to stage a file with LF line ends.
+const FIXTURE_ENV = { ...process.env, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1" };
 const FIXTURE_GIT = ["-c", "core.autocrlf=false", "-c", "core.safecrlf=false"];
 
-// Writes the files, stages the tracked ones and runs the check in that repo.
-function check(tracked, untracked = {}) {
+// Writes the files, stages the tracked ones and runs the check in that repo, with `env` on top of
+// the fixture's for the check alone.
+function check(tracked, untracked = {}, env = {}) {
   const root = mkdtempSync(join(tmpdir(), "conflict-markers-"));
   roots.push(root);
-  execFileSync("git", [...FIXTURE_GIT, "init", "-q"], { cwd: root });
+  execFileSync("git", ["init", "-q"], { cwd: root, env: FIXTURE_ENV });
   for (const [name, body] of Object.entries({ ...tracked, ...untracked })) {
     mkdirSync(dirname(join(root, name)), { recursive: true });
     writeFileSync(join(root, name), body);
   }
   const names = Object.keys(tracked);
-  if (names.length) execFileSync("git", [...FIXTURE_GIT, "add", "--", ...names], { cwd: root });
-  const run = spawnSync(process.execPath, [SCRIPT], { cwd: root, encoding: "utf8" });
+  if (names.length) execFileSync("git", [...FIXTURE_GIT, "add", "--", ...names], { cwd: root, env: FIXTURE_ENV });
+  const run = spawnSync(process.execPath, [SCRIPT], { cwd: root, encoding: "utf8", env: { ...FIXTURE_ENV, ...env } });
   return { status: run.status, stderr: run.stderr };
 }
 
@@ -108,4 +111,34 @@ test("passes a clean tree and ignores untracked files", () => {
   const tracked = { "a.md": "# a\n", "src/b.ts": "export const b = 1;\n" };
   const untracked = { "scratch.txt": `${START}\n${END}\n` };
   assert.deepEqual(check(tracked, untracked), { status: 0, stderr: "" });
+});
+
+test("reports a separator with a trailing tab or space inside a block, as git diff --check does", () => {
+  const body = [START, "ours", `${SEPARATOR}\t`, "theirs", END, "", START, "ours", `${SEPARATOR} `, "theirs", END, ""];
+  const { status, stderr } = check({ "a.txt": body.join("\n") });
+  assert.equal(status, 1);
+  assert.match(stderr, /a\.txt:3: conflict separator marker/);
+  assert.match(stderr, /a\.txt:9: conflict separator marker/);
+  // Outside a block it is still a setext underline, trailing blanks or not.
+  assert.deepEqual(check({ "b.md": `Title\n${SEPARATOR} \n` }), { status: 0, stderr: "" });
+});
+
+test("reads only the repository's attributes: a global attributes file cannot hide markers", () => {
+  const home = mkdtempSync(join(tmpdir(), "conflict-markers-home-"));
+  roots.push(home);
+  mkdirSync(join(home, "git"));
+  // Git reads $XDG_CONFIG_HOME/git/attributes with no config at all, and core.attributesFile
+  // from a global or a system config.
+  writeFileSync(join(home, "git", "attributes"), "*.txt -text\n");
+  writeFileSync(join(home, "gitconfig"), `[core]\n\tattributesFile = ${join(home, "git", "attributes")}\n`);
+  const conflict = { "a.txt": `${START}\nours\n${SEPARATOR}\ntheirs\n${END}\n` };
+  for (const env of [
+    { XDG_CONFIG_HOME: home },
+    { GIT_CONFIG_GLOBAL: join(home, "gitconfig") },
+    { GIT_CONFIG_SYSTEM: join(home, "gitconfig"), GIT_CONFIG_NOSYSTEM: "" },
+  ]) {
+    const { status, stderr } = check(conflict, {}, env);
+    assert.equal(status, 1, JSON.stringify(env));
+    assert.match(stderr, /a\.txt:1: conflict start marker/, JSON.stringify(env));
+  }
 });

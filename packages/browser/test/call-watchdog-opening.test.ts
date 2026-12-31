@@ -37,16 +37,31 @@ beforeEach(() => {
   sb.env.TURNO_BROWSER_CALL_TIMEOUT = "2s";
 });
 
+// Every close runs, as the background server closes: the clients, the hosts, then the site
+// server. A close that throws is reported once the rest are closed.
 afterEach(async () => {
   vi.restoreAllMocks();
+  const errors: unknown[] = [];
+  const attempt = async (close: () => unknown) => {
+    try {
+      await close();
+    } catch (error) {
+      errors.push(error);
+    }
+  };
   for (const c of clients.splice(0)) await c.close().catch(() => {});
-  for (const h of hosts.splice(0)) h.close?.();
-  server?.closeAllConnections();
-  await new Promise((r) => (server ? server.close(r) : r(undefined)));
+  for (const h of hosts.splice(0)) await attempt(() => h.close?.());
+  const site = server;
   server = undefined;
+  if (site)
+    await attempt(async () => {
+      site.closeAllConnections();
+      await new Promise<void>((resolve, reject) => site.close((error) => (error ? reject(error) : resolve())));
+    });
   await stopSandboxProcesses(sb.home);
   vi.unstubAllEnvs();
   sb.cleanup();
+  if (errors.length) throw new AggregateError(errors, "closing the test's hosts or site server failed");
 });
 
 /** A site whose /hang never answers; every request it gets is noted in `asked`. */

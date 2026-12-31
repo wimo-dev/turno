@@ -3,23 +3,35 @@
 // The separator (`=======`) and the diff3 base line (`||||||| label`) are reported only after a
 // start line and before its end line: alone, `=======` is a markdown setext underline and
 // `|||||||` an empty table row, and neither is a conflict.
-// A tab after a start, end or base marker counts like a space, as in `git diff --check`. A UTF-8
-// BOM is dropped before the first line is read, so a start marker right after it is still seen.
+// Every marker is seven characters then a space, a tab or the line end, as in `git diff --check`:
+// so a separator with trailing blanks, inside a block, is reported too. A UTF-8 BOM is dropped
+// before the first line is read, so a start marker right after it is still seen.
 // Binary files are skipped: a NUL byte in the first 8000 bytes (the test git uses), or the
-// `binary` or `-text` attribute.
+// `binary` or `-text` attribute, from the repository's own attributes only. Git would also read a
+// global attributes file ($XDG_CONFIG_HOME/git/attributes by default, even with no global config,
+// or core.attributesFile) and the system one, and either could mark a file -text and hide its
+// markers on one machine: git runs here with neither, and with no global or system config.
 // Two cases are reported on purpose, as `git diff --check` reports them: a bare line of exactly
 // seven `<` or `>` (a start or end with no label), and a conflict written as an example inside a
 // fenced block of the docs. Write such an example with a marker of another length.
 import { execFileSync } from "node:child_process";
 import { lstatSync, readFileSync } from "node:fs";
+import { devNull } from "node:os";
 
 const START = /^<{7}(?:[ \t]|$)/;
 const END = /^>{7}(?:[ \t]|$)/;
 const BASE = /^\|{7}(?:[ \t]|$)/;
-const SEPARATOR = /^={7}$/;
+const SEPARATOR = /^={7}(?:[ \t]|$)/;
 const SNIFF_BYTES = 8000;
 
-const git = (args, input) => execFileSync("git", args, { encoding: "utf8", input, maxBuffer: 1 << 28 });
+const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1", GIT_ATTR_NOSYSTEM: "1" };
+const git = (args, input) =>
+  execFileSync("git", ["-c", `core.attributesFile=${devNull}`, ...args], {
+    encoding: "utf8",
+    input,
+    env: GIT_ENV,
+    maxBuffer: 1 << 28,
+  });
 
 const files = git(["ls-files", "-z", "--cached"]).split("\0").filter(Boolean);
 

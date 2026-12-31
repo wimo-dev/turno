@@ -103,9 +103,8 @@ async function config(): Promise<McpConfig> {
 
 /** A background server of the identity, and one client of it that navigates once per call. */
 async function background(engine: Engine, who: { id: string; env: NodeJS.ProcessEnv }) {
-  const shared: SharedHost = shareHost(
-    createHost({ config: await config(), cliOptions: {}, turnoTools: TURNO_TOOLS, engine, identity: who }),
-  );
+  const host = createHost({ config: await config(), cliOptions: {}, turnoTools: TURNO_TOOLS, engine, identity: who });
+  const shared: SharedHost = shareHost(host);
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await shared.connect(serverSide);
   const client = new Client({ name: "an-agent", version: "0.0.0" });
@@ -116,9 +115,12 @@ async function background(engine: Engine, who: { id: string; env: NodeJS.Process
     expect(result.isError === true, JSON.stringify(result.content)).toBe(fails);
     return JSON.stringify(result.content);
   };
+  // In the background server's order: the shared browser, the live view, then the host.
   const dispose = async () => {
     await client.close().catch(() => {});
     await shared.dispose();
+    await host.live?.close();
+    host.close?.();
   };
   return { navigate, dispose };
 }
