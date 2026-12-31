@@ -721,7 +721,8 @@ describe("a page with two widgets", () => {
       "",
     );
     const res = await tool.handle();
-    expect(tool.cloudflare.length, JSON.stringify((res as unknown as { content: unknown }).content)).toBe(0);
+    expect(tool.cloudflare).toEqual([]);
+    expect((res.content[0] as { text: string }).text).toMatch(/no captcha widget this tool can answer/);
   });
 
   it("names the native addon, and how to build it, when GeeTest is held back for it", async () => {

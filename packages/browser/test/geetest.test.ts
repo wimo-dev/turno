@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { MAX_MISSES, type TabRequest, geetestImages, readGeetest, solveGeetest } from "../src/geetest.js";
+import {
+  MAX_MISSES,
+  type TabRequest,
+  geetestImages,
+  lastChallenge,
+  readGeetest,
+  solveGeetest,
+} from "../src/geetest.js";
 import { plannerSource } from "../src/native-core.js";
 import { pngBytes } from "./helpers/captcha-fixture.js";
 
@@ -37,6 +44,19 @@ describe("reading a GeeTest challenge", () => {
     expect(Array.from(images.bg!)).toEqual([1, 2, 3, 250]);
     expect(Array.from(images.slice!)).toEqual([1, 2, 3, 250]);
     expect(geetestImages({ data: {} })).toEqual({});
+  });
+});
+
+describe("the last challenge the page asked for", () => {
+  it("takes what a refresh brought over what the page served while loading", () => {
+    // The loop and the policy's beta refusal read this one function, so a beta type learned on a
+    // refresh is refused there too; a slide keeps its own path.
+    const early = { type: "slide" } as const;
+    const served = { type: "slide" } as const;
+    const refreshed = { type: "nine" } as const;
+    expect(lastChallenge({}, {}, early)?.type).toBe("slide");
+    expect(lastChallenge({}, { challenge: served }, early)?.type).toBe("slide");
+    expect(lastChallenge({ value: refreshed }, { challenge: served }, early)?.type).toBe("nine");
   });
 });
 

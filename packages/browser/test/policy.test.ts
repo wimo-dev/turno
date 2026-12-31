@@ -111,6 +111,10 @@ describe("the policy key of identity.json", () => {
     expect(() => writeIdentitySettings("shop", { policy: { disabled: ["captcha:slider" as never] } }, sb.env)).toThrow(
       /unknown feature "captcha:slider" \(one of .*captcha:datadome/,
     );
+    // The interstitial is not gated by policy yet: the list refuses it, with the entry named.
+    expect(() =>
+      writeIdentitySettings("shop", { policy: { disabled: ["captcha:interstitial" as never] } }, sb.env),
+    ).toThrow(/unknown feature "captcha:interstitial"/);
     expect(() => writeIdentitySettings("shop", { policy: { extra: 1 } as never }, sb.env)).toThrow(
       /unknown key "policy.extra"/,
     );

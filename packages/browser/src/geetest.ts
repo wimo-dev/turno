@@ -180,6 +180,9 @@ export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun>
   const early = options.requests ? await earlyChallenge(options.requests) : undefined;
   // The last challenge and the last verdict the page saw, filled as its answers arrive, in order.
   const seen: { challenge?: GeetestChallenge; verdict?: GeetestVerdict } = {};
+  // The newest lot the page asked for, which a refused drag replaces: read again before a retry.
+  // Shared with the policy's beta refusal, so both decide on the same challenge.
+  const challengeReading: { value?: GeetestChallenge } = {};
   let proof: Promise<void> = Promise.resolve();
   const onResponse = (response: { url(): string; text(): Promise<string> }) => {
     const url = response.url();
@@ -199,8 +202,9 @@ export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun>
     const verdict = await answerSlide();
     if (verdict.state === "passed" || verdict.state === "failed") return { verdict };
     // The policy names the beta types and this challenge is one of them: refused before the
-    // solver, with the entry named; a slide is not one of them and keeps its own path.
-    const arrivedType = (seen.challenge ?? early)?.type;
+    // solver, with the entry named; a slide is not one of them and keeps its own path. It reads
+    // the same last challenge the loop does, so a type learned on a refresh is refused here too.
+    const arrivedType = lastChallenge(challengeReading, seen, early)?.type;
     if (betaRefused && arrivedType !== undefined && arrivedType !== "slide")
       return {
         refusal: "the identity's policy names captcha:geetest-beta, and this challenge is one of the beta types",
@@ -215,8 +219,6 @@ export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun>
 
   /** The slide, when its switch is on, its images arrived and the page shows a button. */
   async function answerSlide(): Promise<GeetestVerdict> {
-    // The newest lot the page asked for, which a refused drag replaces: read again before a retry.
-    const challengeReading: { value?: GeetestChallenge } = {};
     if (!allowed) return { state: "asked-again" };
     let misses = 0;
     let puzzles = 0;
@@ -233,7 +235,7 @@ export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun>
       if (verdict) return verdict;
       if (seen.verdict) return seen.verdict;
       // A kind is read from any answer: a drag is for a slide, and only a slide.
-      const challenge = challengeReading.value ?? seen.challenge ?? early;
+      const challenge = lastChallenge(challengeReading, seen, early);
       // The policy names the beta types, and this challenge is one of them: no puzzle, no solver.
       if (betaRefused && challenge !== undefined && challenge.type !== "slide") return { state: "asked-again" };
       if (challenge?.type === "slide" && challenge.bg && challenge.slice) {
@@ -362,6 +364,18 @@ async function lateVerdict(requests: GeetestOptions["requests"]): Promise<Geetes
   if (!verify || !text) return undefined;
   const parsed = readGeetest(text, verify.url);
   return parsed?.kind === "verify" ? parsed.verdict : undefined;
+}
+
+/**
+ * The last challenge the page asked for: the one a refresh brought, else the last one it served,
+ * else the one it asked for while loading. The loop and the policy's beta refusal both read it.
+ */
+export function lastChallenge(
+  read: { value?: GeetestChallenge },
+  seen: { challenge?: GeetestChallenge },
+  early: GeetestChallenge | undefined,
+): GeetestChallenge | undefined {
+  return read.value ?? seen.challenge ?? early;
 }
 
 /** The last GeeTest `/load` the tab holds, with its images, from its own request list. */
