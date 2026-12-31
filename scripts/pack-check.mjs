@@ -8,6 +8,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { PYTHON_MANIFEST } from "./python-manifests.mjs";
 import {
   FILE,
   collectGraph,
@@ -30,6 +31,8 @@ const FORBIDDEN = [
   /(^|\/)\.DS_Store$/,
   /(^|\/)node_modules\//,
   /\.tmp$/,
+  // No Python manifest: the REUSE lint's tools run in CI only, and their licenses are allowed for that alone.
+  PYTHON_MANIFEST,
 ];
 const home = homedir();
 let failed = 0;

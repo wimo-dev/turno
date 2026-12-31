@@ -133,8 +133,12 @@ jobs:
           if [ "$native" = "true" ]; then echo "native check runs: the captcha core or its addon changed."; fi
           echo "native=$native" >> "$GITHUB_OUTPUT"
       # After the scope step, so a failing lint keeps the scope outputs and starts no extra checks.
+      # reuse and its dependencies come from wheels pinned by hash (scripts/reuse-requirements.txt).
       - name: REUSE lint
-        run: pipx run reuse==5.1.1 lint
+        run: |
+          python3 -m venv "$RUNNER_TEMP/reuse"
+          "$RUNNER_TEMP/reuse/bin/pip" install --quiet --require-hashes --only-binary :all: -r scripts/reuse-requirements.txt
+          "$RUNNER_TEMP/reuse/bin/reuse" lint
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -658,10 +662,14 @@ jobs:
             echo "::error::This pull request changes packages/*/src but adds no changeset. Run pnpm changeset, or label it no-changeset if users will not notice."
             exit 1
           fi
+      # reuse (GPL-3.0-or-later) and python-debian (GPL-2.0-or-later) are the REUSE lint's tools from
+      # scripts/reuse-requirements.txt: they run in CI and are never shipped (scripts/pack-check.mjs
+      # and scripts/ci-green.test.mjs check that). The action matches these by exact name.
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: moderate
           deny-licenses: GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, SSPL-1.0
+          allow-dependencies-licenses: pkg:pypi/reuse, pkg:pypi/python-debian
 
   # Report the browser shards, the helper and the native core together. On a pull request the build
   # outputs are the proof that a skipped helper or native core was out of scope. The scoped macOS
