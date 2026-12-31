@@ -800,8 +800,11 @@ jobs:
       # first time needs its trusted publisher set up by hand first (RELEASING.md, "A new package").
       # A version npm already has is skipped, so a rerun after a partial publish publishes only the
       # rest: npm view prints the version when npm has it and fails with E404 when it does not; any
-      # other answer stops the step. The log and the summary name what was skipped and what went
-      # out. scripts/release-publish-step.test.mjs runs this block with a stand-in npm.
+      # other answer stops the step. npm view can still answer E404 for minutes after a publish, so
+      # npm publish refusing the version as already published (the registry's E403, or npm's own
+      # check, which has no code) is a skip too; any other publish failure stops the step. The log
+      # and the summary name what was skipped and what went out.
+      # scripts/release-publish-step.test.mjs runs this block with a stand-in npm.
       - name: Publish the tarballs (dependencies first)
         working-directory: release
         env:
@@ -833,8 +836,19 @@ jobs:
             echo "$name@$version is not on npm (E404): publishing $tarball"
             # The macOS smoke again, seconds before this version goes to npm.
             macos_smoke_check
-            npm publish "./$tarball" --provenance --access public --tag "$tag"
-            published+=("$name@$version")
+            if npm publish "./$tarball" --provenance --access public --tag "$tag" 2>&1 | tee "$RUNNER_TEMP/npm-publish.log"; then
+              published+=("$name@$version")
+              continue
+            fi
+            code=$(grep -oE 'code E[0-9A-Z]+' "$RUNNER_TEMP/npm-publish.log" | head -n 1 || true)
+            if [[ -z "$code" || "$code" == "code E403" ]] &&
+              grep -qiE 'cannot publish over the previously published versions?' "$RUNNER_TEMP/npm-publish.log"; then
+              echo "::warning::$name@$version is already on npm (npm view did not show it yet): skipped, not published again"
+              skipped+=("$name@$version")
+              continue
+            fi
+            echo "::error::npm publish $name@$version failed: stopping" >&2
+            exit 1
           done
           echo "Published: ${published[*]:-none}. Already on npm, skipped: ${skipped[*]:-none}." | tee -a "$GITHUB_STEP_SUMMARY"
 

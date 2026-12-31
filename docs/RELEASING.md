@@ -357,7 +357,10 @@ to `main`, in these jobs:
    (`npm view <name>@<version> version`) and skips a version npm already has, with a warning in the
    log, so a rerun after a partial publish publishes only the rest. Only E404 means npm does not
    have it; any other failure of `npm view`, or an answer other than the version, stops the job
-   there. The log and the run's summary list what it published and what it skipped.
+   there. Right after a publish `npm view` can answer E404 for some minutes, so an `npm publish`
+   refused with `You cannot publish over the previously published versions` (the registry's E403,
+   or npm's own check, which prints no code) is skipped the same way; any other publish failure
+   stops the job. The log and the run's summary list what it published and what it skipped.
 5. **tag**: creates the `name@version` git tags, on the version commit, and GitHub releases,
    with the SBOM attached.
    Each release's notes are its package's `CHANGELOG.md` section for that version, under a

@@ -23,13 +23,18 @@ function publishStep() {
 }
 
 // The stand-in npm: `view <name>@<version> version` answers from NPM_VIEW (a JSON map from
-// name@version to "found", "missing", "down" or { print }), and `publish` exits NPM_PUBLISH_EXIT.
-// Every call, and every macOS smoke check, goes to the calls file in order.
+// name@version to "found", "missing", "down" or { print }), and `publish ./<tarball>` from
+// NPM_PUBLISH (a JSON map from tarball to { exit, err }; absent, it succeeds). Every call, and
+// every macOS smoke check, goes to the calls file in order.
 const NPM = `#!/usr/bin/env node
 const { appendFileSync } = require("node:fs");
 const [command, spec] = process.argv.slice(2);
 appendFileSync(process.env.CALLS, \`npm \${process.argv.slice(2).join(" ")}\\n\`);
-if (command === "publish") process.exit(Number(process.env.NPM_PUBLISH_EXIT ?? 0));
+if (command === "publish") {
+  const answer = JSON.parse(process.env.NPM_PUBLISH)[spec.replace(/^\\.\\//, "")] ?? { exit: 0, err: "" };
+  process.stderr.write(answer.err);
+  process.exit(answer.exit);
+}
 const answer = JSON.parse(process.env.NPM_VIEW)[spec];
 if (answer === "found") console.log(spec.slice(spec.lastIndexOf("@") + 1));
 else if (answer === "missing") {
@@ -49,7 +54,7 @@ const PLAN = [
 ];
 
 /** Runs the step on PLAN with npm answering `view`; returns its status, output, calls and summary. */
-function runStep(view, { publishExit = 0 } = {}) {
+function runStep(view, publishes = {}) {
   const step = publishStep();
   const dir = mkdtempSync(join(tmpdir(), "release-publish-"));
   try {
@@ -77,7 +82,7 @@ function runStep(view, { publishExit = 0 } = {}) {
         GITHUB_STEP_SUMMARY: summary,
         CALLS: calls,
         NPM_VIEW: JSON.stringify(view),
-        NPM_PUBLISH_EXIT: String(publishExit),
+        NPM_PUBLISH: JSON.stringify(publishes),
       },
     });
     return {
@@ -114,10 +119,10 @@ test("the step keeps its place, its flags and the macOS check right before each 
     uses: undefined,
   });
   const lines = step.run.split("\n").map((line) => line.trim());
-  assert.equal(lines.filter((line) => line.startsWith("npm publish")).length, 1);
-  const at = lines.indexOf(PUBLISH);
-  assert.ok(at > 0, `the step runs exactly: ${PUBLISH}`);
-  assert.equal(lines[at - 1], "macos_smoke_check");
+  const publishing = lines.filter((line) => line.includes('npm publish "'));
+  assert.equal(publishing.length, 1);
+  assert.ok(publishing[0].startsWith(`if ${PUBLISH} 2>&1 | tee `), `the step runs exactly: ${PUBLISH}`);
+  assert.equal(lines[lines.indexOf(publishing[0]) - 1], "macos_smoke_check");
 });
 
 test("(a) every version already on npm: nothing is published, and each skip is a warning", () => {
@@ -181,8 +186,69 @@ test("(d) npm view answers something other than the version: the step fails, not
   }
 });
 
+const missing = { "turno-core@1.2.3": "missing", "turno-browser@4.5.6": "missing" };
+const bothPublished = [
+  view("turno-core@1.2.3"),
+  "macos_smoke_check",
+  publish("turno-core-1.2.3.tgz"),
+  view("turno-browser@4.5.6"),
+  "macos_smoke_check",
+  publish("turno-browser-4.5.6.tgz"),
+];
+// What npm prints when the registry refuses a version it has (npm-registry-fetch's HttpErrorGeneral
+// with the registry's text), and when npm's own check before the upload finds it.
+const registryRefusal = (
+  name,
+  version,
+  text = `You cannot publish over the previously published versions: ${version}.`,
+) => `npm error code E403\nnpm error 403 403 Forbidden - PUT https://registry.npmjs.org/${name} - ${text}\n`;
+const ownRefusal = (version) => `npm error You cannot publish over the previously published versions: ${version}.\n`;
+
 test("a failed npm publish still stops the step at that package", () => {
-  const run = runStep({ "turno-core@1.2.3": "missing", "turno-browser@4.5.6": "missing" }, { publishExit: 1 });
+  const run = runStep(missing, { "turno-core-1.2.3.tgz": { exit: 1, err: "npm error code E500\n" } });
   assert.notEqual(run.status, 0);
   assert.deepEqual(run.calls, [view("turno-core@1.2.3"), "macos_smoke_check", publish("turno-core-1.2.3.tgz")]);
+  assert.match(run.err, /::error::npm publish turno-core@1\.2\.3 failed: stopping/);
+});
+
+test("npm view still says E404 but npm publish refuses the version as already published: skipped", () => {
+  for (const err of [
+    registryRefusal("turno-core", "1.2.3"),
+    registryRefusal("turno-core", "1.2.3", "you Cannot Publish over the previously published version: 1.2.3."),
+    ownRefusal("1.2.3"),
+  ]) {
+    const run = runStep(missing, { "turno-core-1.2.3.tgz": { exit: 1, err } });
+    assert.equal(run.status, 0, `${err}\n${run.err}`);
+    assert.deepEqual(run.calls, bothPublished);
+    assert.match(run.out, /::warning::turno-core@1\.2\.3 is already on npm \(npm view did not show it yet\): skipped/);
+    assert.match(run.summary, /Published: turno-browser@4\.5\.6\. Already on npm, skipped: turno-core@1\.2\.3\./);
+  }
+});
+
+test("any other refusal of npm publish fails the step, an E403 included", () => {
+  for (const err of [
+    registryRefusal(
+      "turno-core",
+      "1.2.3",
+      'You do not have permission to publish "turno-core". Are you logged in as the correct user?',
+    ),
+    // The already-published text under another code is not the registry's refusal.
+    `npm error code E409\nnpm error You cannot publish over the previously published versions: 1.2.3.\n`,
+  ]) {
+    const run = runStep(missing, { "turno-core-1.2.3.tgz": { exit: 1, err } });
+    assert.notEqual(run.status, 0, err);
+    assert.deepEqual(run.calls, [view("turno-core@1.2.3"), "macos_smoke_check", publish("turno-core-1.2.3.tgz")]);
+    assert.match(run.err, /::error::npm publish turno-core@1\.2\.3 failed: stopping/);
+    assert.equal(run.summary, "");
+  }
+});
+
+test("a partial publish: one tarball refused as already published, the next published, both named", () => {
+  const run = runStep(missing, {
+    "turno-core-1.2.3.tgz": { exit: 1, err: registryRefusal("turno-core", "1.2.3") },
+  });
+  assert.equal(run.status, 0, run.err);
+  assert.deepEqual(run.calls, bothPublished);
+  assert.match(run.out, /You cannot publish over the previously published versions: 1\.2\.3\./);
+  assert.match(run.summary, /Published: turno-browser@4\.5\.6\. Already on npm, skipped: turno-core@1\.2\.3\./);
 });
