@@ -131,6 +131,26 @@ async function openView(sb: Sandbox): Promise<{ resume(): Promise<void> }> {
 }
 
 describe.skipIf(reason !== undefined)(reason ? `devtools held (skipped: ${reason})` : "devtools held", () => {
+  it.each(["tracing", "video"])(
+    "allows login after an overlapping start and stop for %s",
+    async (kind) => {
+      const { base, call, reached, go } = await start({ holds: ["start-returned"] });
+      await call("browser_navigate", { url: `${base}/login` });
+      const starting = call(`browser_start_${kind}`);
+      await reached("start-returned");
+      const stop = `browser_stop_${kind}`;
+      const result = await call(stop);
+      go("start-returned");
+      expect(await starting).not.toMatch(/^error/);
+      if (result.startsWith("error:")) {
+        expect(result).toContain(`${stop} cannot stop while browser_start_${kind} is still running`);
+        expect(await call(stop)).not.toMatch(/^error/);
+      }
+      expect(await call("browser_login", { site: "local" })).not.toMatch(/^error/);
+    },
+    180_000,
+  );
+
   // Shared tabs (the default) and a backend per session take two call paths in the server.
   it.each([{}, { sharing: "session" as const }])(
     "refuses browser_start_tracing and browser_start_video while browser_login holds the page (%o)",

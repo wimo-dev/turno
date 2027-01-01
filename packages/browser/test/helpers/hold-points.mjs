@@ -1,6 +1,8 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AgentCode } from "../../dist/agent-code.js";
+import { createHost } from "../../dist/host.js";
+import { upstream } from "../../dist/upstream.js";
 import { Recording } from "../../dist/recordings.js";
 import { VaultGuard } from "../../dist/redact.js";
 
@@ -33,3 +35,13 @@ before(Recording.prototype, "yieldToDevtools", () => "start-after-check");
 before(VaultGuard.prototype, "settled", (_args, stack) =>
   /refuseStartWhileHeld/.test(stack) ? "start-before-check" : undefined,
 );
+
+// Pause a successful start after the driver returns, before the host records it.
+if (points.has("start-returned")) {
+  const config = await upstream().tools.resolveCLIConfigForMCP({ browser: "chrome" }, {});
+  const host = createHost({ config, cliOptions: {}, turnoTools: [] });
+  const backend = await host.factory.create({ cwd: dir, clientName: "hold" });
+  before(Object.getPrototypeOf(backend), "afterStock", (args) =>
+    /^browser_start_(tracing|video)$/.test(args[2]) && !args[5].isError ? "start-returned" : undefined,
+  );
+}
