@@ -1,29 +1,71 @@
 ---
 title: turno-browser 0.33.0
-description: "turno-browser-mcp takes --cbor-pipe on (or TURNO_BROWSER_CBOR_PIPE=on), off by default, to speak to Chrome, Chrome for Testing and Chromium from the first major it was checked with over the launch pipe in Chrome's own CBOR form instead of JSON, where any other browser, an older Chrome or a browser whose name and version cannot be read (on macOS, from its Info.plist) keeps JSON with one line saying why, attach mode keeps JSON, and a browser that does not answer in CBOR stops the launch with a line naming the setting."
+description: "turno-browser-mcp can speak to Chrome over its launch pipe in Chrome's own CBOR form with --cbor-pipe on, off by default, and browser_login, screenshots and the devtools recordings each get fixes."
 product: browser
 version: 0.33.0
 date: 2027-01-01
 with: ["turno-cli@0.15.2"]
 ---
 
-turno-browser-mcp takes --cbor-pipe on (or TURNO_BROWSER_CBOR_PIPE=on), off by default, to speak to Chrome, Chrome for Testing and Chromium from the first major it was checked with over the launch pipe in Chrome's own CBOR form instead of JSON, where any other browser, an older Chrome or a browser whose name and version cannot be read (on macOS, from its Info.plist) keeps JSON with one line saying why, attach mode keeps JSON, and a browser that does not answer in CBOR stops the launch with a line naming the setting.
+**[`--cbor-pipe on`](/docs/browser/engines#driver-patches)** makes turno-browser-mcp speak to Chrome, Chrome for Testing and Chromium over the launch pipe in Chrome's own CBOR form instead of JSON. It is a driver patch, off by default. **[`browser_login`](/docs/browser/vault)** fills the password past a locked username input that already holds the username, and when it stops it empties the inputs its fills went into and names the fields it could not empty. The devtools recordings, screenshots of a tab `browser_login` filled and `browser_solve_captcha`'s widget count change too. turno-cli 0.15.2 comes out with this version. Read [Changed behavior](#changed-behavior) if a script or an agent of yours starts a trace, a video or an action recording, takes screenshots after `browser_login`, or reads the texts of `browser_login`, `browser_solve_captcha` or `turno browser doctor`.
+
+## Upgrade
+
+Update turno-browser with `npm install --global turno-browser`, or with the tool that installed it. If you use turno, `turno upgrade` updates turno-browser too when the same tool (npm, pnpm 10 or yarn) installed both; otherwise update it with the tool that installed it. A background server started before the upgrade picks up the new version with:
+
+```sh
+turno-browser background restart <id> --when-idle
+```
+
+An agent's `turno-browser-mcp` keeps its version until the agent session that started it ends.
+
+## Highlights
+
+<Highlight area="Browser" title="The CBOR pipe" href="/docs/browser/engines#driver-patches" more="Driver patches">
+
+With `--cbor-pipe on`, or `TURNO_BROWSER_CBOR_PIPE=on`, the protocol on Chrome's launch pipe goes in Chrome's own CBOR form, which Chrome otherwise converts every message to and from. It is off until you turn it on. With it off, the pipe stays JSON and the driver runs as shipped.
+
+```sh
+# one server
+turno-browser-mcp --identity work --cbor-pipe on
+```
+
+</Highlight>
 
 ## Changes
 
-- turno-browser-mcp takes `--cbor-pipe on` (or `TURNO_BROWSER_CBOR_PIPE=on`), off by default, to speak to Chrome, Chrome for Testing and Chromium from the first major it was checked with over the launch pipe in Chrome's own CBOR form instead of JSON, where any other browser, an older Chrome or a browser whose name and version cannot be read (on macOS, from its Info.plist) keeps JSON with one line saying why, attach mode keeps JSON, and a browser that does not answer in CBOR stops the launch with a line naming the setting.
+- **[The CBOR pipe](/docs/browser/engines#driver-patches)**: turno-browser-mcp takes `--cbor-pipe on` (or `TURNO_BROWSER_CBOR_PIPE=on`), off by default, to speak to Chrome, Chrome for Testing and Chromium over the launch pipe in Chrome's own CBOR form instead of JSON.
+  - It applies from Chrome 159, the first major it was checked with, which turno-browser reads from the browser before launch. On macOS the app's name and version come from its Info.plist.
+  - Any other browser, an older Chrome, or a browser whose name and version cannot be read keeps JSON, and the server prints one line saying why. [Attach mode](/docs/browser/engines#attach-to-your-chrome) connects over a WebSocket and keeps JSON.
+  - A browser that does not answer in CBOR stops the launch with a line naming the setting to turn off. It does not try again over JSON.
+  - It is a driver patch like `--role-prefilter`: a server with it on says so when it starts, and for the servers in mcp.toml `turno browser doctor` and `turno browser show <id>` list it. `--cbor-pipe off`, or leaving it unset, keeps JSON.
+
+## Changed behavior
+
+- **Devtools recordings beside `browser_login` and person steps** ([Recordings and traces](/docs/browser/flows#recordings-and-traces)):
+  - `browser_start_tracing`, `browser_start_video` and `browser_start_recording` are refused while a page holds values `browser_login` filled, or a password or code the person typed in a step, with `<tool> cannot start while a page holds values browser_login filled (or the person typed in a step): ...`. Start the recording before `browser_login`, or once that page has moved on to another document.
+  - The same three are refused while a person step is open, with `<tool> cannot start while a person step (browser_request_human) is open: ...`. Start the recording once the step has ended.
+  - `browser_request_human` is refused while one of those recordings runs or is starting, and `browser_login` is refused while one is starting, as it is while one runs. Stop it first (`browser_stop_tracing`, `browser_stop_video` or `browser_stop_recording`), then call them again. Do not stop a recording that is still starting: wait for its start call to return, then stop it if it started.
+- **Screenshots of a tab `browser_login` filled** ([Screenshots and secret fields](/docs/browser/actions#screenshots-and-secret-fields)): when the fields it filled cannot be read within 2 s, the screenshot is refused with `turno-browser takes no screenshot of this tab now: it could not find within 2 s where the fields browser_login filled are drawn, so it cannot cover them. ...`. Try again once the page answers, or navigate the tab to another page. Before each screenshot of such a tab, turno-browser reads where those fields are drawn, and each such read waits 2 s at most.
+- **`browser_login` and a locked username input that holds another username**: on a sign-in step whose username input is disabled or read-only and holds another username than the one stored for the site, the call stops with nothing filled. Go back to the first step of the sign-in, or sign out, and call `browser_login` again.
+- **Texts of `browser_login`'s stops**: when a stop could not empty every field it filled, its error names them, as in `the pin field was emptied, the username field could not be emptied; check the page; nothing was submitted.` When it emptied every one, it still says `the filled fields were emptied`. A script that matches the stop texts needs the new form.
+- **Texts of `browser_solve_captcha`**: the line for a solved checkbox says where the widget sits among the checkboxes of the page, as in `widget 2 of 3 on the page`, instead of `the first of 2` (see [Fixes](#fixes)). A script that parses that line needs the new text.
+- **`turno browser doctor` and `--sharing session` in mcp.toml** ([the troubleshooting page](/docs/browser/troubleshooting/sharing-flag-not-exclusive)): when a shared server's args carry `--sharing session`, the warning reads `[server.<name>] in mcp.toml lets several sessions in (exclusive = false), but its args serve one at a time (--sharing session), so those sessions share one current tab`. Its step is in `manual`: change `--sharing session` to `--sharing tabs` in the args of `[server.<name>]` in mcp.toml, or remove it so the identity's own sharing applies, then run `turno mcp sync`. The warning has no `fix`, so a script that reads `fix` finds none.
 
 ## Fixes
 
-- browser_solve_captcha's answer names a solved checkbox by where it sits among the checkboxes of the page, in the order the page shows them, and counts the ones the policy names too: "widget 2 of 3 on the page" where 0.32.1 counted only the checkboxes the call could answer and said "the first of 2". An invisible widget takes no place in the count.
-- When patchright fails to report a service worker (an "Assertion error" raised with no call of turno's on the stack, as when a browser closes while one of Chrome's own extension workers is starting), the server no longer ends or turns the session's next tool result into that error: it drops that one rejection with a line on stderr, and gives every other rejection to Node's own handling as before.
-- `browser_start_tracing`, `browser_start_video` and `browser_start_recording` are refused while `browser_login` or a person step holds the page, and `browser_login` and `browser_request_human` are refused while one of those recordings runs or is starting.
-- A tool call with a file argument (browser_take_screenshot, browser_snapshot or browser_file_upload with a file) no longer fails on every identity when another identity's identity.json is from a newer turno-browser; that identity's extension folders stay out of reach.
-- The vault help names DPAPI-encrypted files on Windows, and doctor's shared-tab warning, when the server's --sharing session in mcp.toml causes it, says so and says to change that flag.
-- Screenshots of a tab `browser_login` filled cover the fields it filled wherever they sit on the page, and a screenshot of that tab is refused with a line saying what to do when those fields cannot be read within 2 s.
-- On a second sign-in step whose username input is disabled or read-only and already holds the vault's username, browser_login leaves it as it is and fills the password, instead of timing out on the username; one that holds another username stops the call with nothing filled.
-- When `browser_login` stops after filling, it empties each filled field through the input its fill went into, not the input now at that field's place, and names as not emptied an input the page replaced, changed as it was filled or gave its value back.
-- When browser_login stops after filling, its error names each field it could not empty instead of saying every filled field was emptied, and when the page removed a field the fill waits its own 5 s again, as it did before 0.32.1.
+- **[`browser_solve_captcha`'s widget count](/docs/browser/natural-language-and-captchas#captcha-solving)**: the answer names a solved checkbox by where it sits among the checkboxes of the page, in the order the page shows them, and counts the ones the policy names too: `widget 2 of 3 on the page`, where 0.32.1 counted only the checkboxes the call could answer and said `the first of 2`. An invisible widget takes no place in the count.
+- **A closing browser's service worker**: when patchright, the driver turno-browser runs, fails to report a service worker (an `Assertion error` raised with no call of turno's on the stack, as when a browser closes while one of Chrome's own extension workers is starting), the server no longer ends or turns the session's next tool result into that error. It drops that one rejection with a line on stderr, and gives every other rejection to Node's own handling as before.
+- **Devtools recordings**: `browser_start_tracing`, `browser_start_video` and `browser_start_recording` are refused while `browser_login` or a person step holds the page, and `browser_login` and `browser_request_human` are refused while one of those recordings runs or is starting. What to do is under [Changed behavior](#changed-behavior).
+- **[File arguments and another identity's identity.json](/docs/browser/policy#disabled-features)**: a tool call with a file argument (`filename`, `paths` or `bodyFile`), such as `browser_take_screenshot`, `browser_snapshot` or `browser_console_messages` with a `filename`, or `browser_file_upload`, no longer fails on every identity when another identity's identity.json is from a newer turno-browser. That identity's extension folders stay out of reach.
+  - Another identity's identity.json that cannot be read, is not a JSON object, or has an `extensions` that is not a list of folder paths still fails every call with a file argument, and the error names the file. A problem with the identity in use's own file fails the call as before.
+- **[The vault help](/docs/browser/vault#on-windows)** names the DPAPI-encrypted files on Windows, and **`turno browser doctor`'s shared-tab warning**, when the server's `--sharing session` in mcp.toml causes it, says so and says to change that flag.
+- **[Screenshots of a tab `browser_login` filled](/docs/browser/actions#screenshots-and-secret-fields)** cover the fields it filled wherever they sit on the page, in viewport, element and full page shots and in the screenshots a recording takes, until the tab shows another document. A field the page removed is skipped. When those fields cannot be read within 2 s, the screenshot is refused with a line saying what to do.
+- **`browser_login` on a second sign-in step**: when the username input is disabled or read-only and already holds the vault's username (compared without case or surrounding spaces), the call leaves it as it is and fills the password, instead of timing out on the username. The result says the username was already on the page. One that holds another username stops the call with nothing filled.
+- **What a `browser_login` stop empties**: when the call stops after filling, it empties each filled field through the input its fill went into, not the input now at that field's place, and names as not emptied an input the page replaced, changed as it was filled, or gave its value back.
+  - A page that puts a value back later, after a round trip to its server, still reads as emptied: the value is read right after the emptying.
+  - At a stop, each step of emptying a field waits 2 s at most.
+- **What a `browser_login` stop says**: its error names each field it could not empty instead of saying every filled field was emptied. When the page removed a field, the fill waits its own 5 s again, as it did before 0.32.1.
 
 ## Links
 
