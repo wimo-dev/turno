@@ -102,16 +102,20 @@ you name takes effect at the next start.
 
 What the model gets and can do is fixed by turno, not by the model:
 
-- The instruction and an accessibility snapshot of the current tab. Vault values are hidden from
-  it, and so are the values of password, one-time code and card fields on the page. An
-  instruction that holds a hidden value is refused: sign-ins go through `browser_login`.
+- The instruction and an accessibility snapshot of the current tab. Vault values of 4 characters
+  or more are hidden from it, and so are the values of password, one-time code and card fields on
+  the page; password and one-time code fields are masked whatever their length. An instruction
+  that holds a hidden value is refused: sign-ins go through `browser_login`.
 - It answers with one call at a time from a short list: `browser_click`, `browser_type`,
   `browser_fill_form`, `browser_select_option`, `browser_press_key`, `browser_hover`,
-  `browser_drag`, `browser_wait_for`, `browser_navigate_back`. It cannot navigate to a URL, open
-  or close tabs, run script, upload files or call turno's tools, so text on a page that tries to
-  steer it can at worst click and type on that page. A call that would type into a password or
+  `browser_drag`, `browser_wait_for`, `browser_navigate_back`. It has no call that goes to a URL
+  it names, opens or closes a tab, runs script, uploads files or calls turno's tools. A click can
+  still follow a link or open a popup, as any click can, so text on a page that tries to steer it
+  can at worst click and type where that page leads. A call that would type into a password or
   one-time code field is refused.
-- The result lists every step, what the model said it was for, how it ended and the budget used.
+- The result lists every step, how it ended and the budget used, with what the model said a step
+  was for when the step ran. `browser_act` stops after 3 failures in a row: a step that failed or
+  was refused, or a reply that was not a usable step.
 - The model cannot answer a dialog. When the tab shows one (an alert, a confirm), or a popup of
   the tab or the page that opened it does, the tab runs no script until it is answered, so the
   page cannot be read: `browser_act`, `browser_extract` and `browser_observe` stop there, and the
@@ -121,8 +125,9 @@ What the model gets and can do is fixed by turno, not by the model:
   batch does, and the step's line says `did not finish once a dialog opened`. What it did stays
   done.
 
-What it costs: every call sends the instruction and the page's content (what the snapshot shows,
-including the text of your signed-in pages) to the model's provider, and a model can misread a
+What it costs: every call sends the instruction, the page's content (what the snapshot shows,
+including the text of your signed-in pages) and, for `browser_act`, the steps taken so far to the
+model's provider, and a model can misread a
 page and click the wrong thing. On the CLI path a call uses your subscription's quota like any
 other prompt. Use it on accounts you are authorized to use, for steps you would check. To keep these tools off for
 an identity, list them in its [policy](/docs/browser/policy) (`"disabled": ["act"]`).

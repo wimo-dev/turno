@@ -64,7 +64,10 @@ waits reads the cap again each time it checks, so a change applies to it too. A 
 does not hold the settings fails each launch with an error that names it; `host set` replaces it
 and says so. A
 launch past the cap waits its turn, first come first served, until a browser closes (its idle limit,
-`background stop`, its server exiting) or the process that held it is gone. While it waits, the
+`background stop`, its server exiting) or the process that held it is gone. Each server measures
+the queue against its own cap, so the order holds among servers with the same cap: under a higher
+`TURNO_BROWSER_MAX_BROWSERS`, a launch can start while an earlier one under a lower cap still waits,
+and a server with no cap at all neither waits nor counts. While it waits, the
 server logs `N of n browsers run (<where the cap comes from>): <identities>; this launch waits for
 one to close`, and an MCP client gets the same line as the call's progress. A server that closes
 while its launch waits gives up its place, and so does one that exits. A process holds a slot while
