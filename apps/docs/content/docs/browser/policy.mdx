@@ -59,6 +59,34 @@ A blocked navigation fails the tool call with an error that names the host and t
 Navigation to accounts.other.example is blocked by the policy of browser identity "shop": it opens only example.com, *.example.com. Stay on those sites. The tab is on https://example.com/cart now.
 ```
 
+<Figure
+  title="With allowed domains, the page a tab opens is checked; what that page loads is not"
+  description="Two browser windows. The first opens example.com/cart, a host on the allowed list, and the page opens. What that page loads is not checked: its scripts, styles, images and fonts, the requests it makes, which load from any host, and the frames inside it. The second opens accounts.other.example, which is not on the list. That request is stopped before it leaves the browser, and the tab is taken back to its last allowed page."
+  note="A redirect from an allowed site to another host is caught when the page commits, so that request reaches the other host. A redirect that passes through another host and ends on an allowed page is not stopped."
+>
+  <Anatomy
+    visits={[
+      {
+        address: "https://example.com/cart",
+        result: { how: "done", says: "Checked: an allowed host" },
+        loads: {
+          name: "What the page loads is not checked",
+          items: [
+            { what: "Scripts, styles, images, fonts", detail: "From any host" },
+            { what: "Requests the page makes", detail: [{ code: "fetch" }, "and XHR, from any host"] },
+            { what: "Frames inside the page", detail: "Not checked either" },
+          ],
+        },
+      },
+      {
+        address: "accounts.other.example",
+        result: { how: "stops", says: "Checked: blocked by the policy" },
+        detail: "The request is stopped before it leaves the browser, and the tab is taken back to its last allowed page.",
+      },
+    ]}
+  />
+</Figure>
+
 How it is enforced, and where it stops:
 
 - **The first request of a navigation** is stopped before it leaves the browser. Chrome pauses page loads for the check through its DevTools interception, and keeps its HTTP cache; with `--allowed-origins` or `--blocked-origins`, and in Camoufox, a route on the whole browser context that runs before any other stops it. Chrome shows its error page for it, and the tab is taken back to its last allowed page. New tabs and popups belong to that context, so they are covered from their first request; a popup opened straight on a refused host is closed.
@@ -122,6 +150,38 @@ turno-browser set <id> --consent full    # --consent off removes it
 ```
 
 With consent on, the agent makes the [last click](/docs/browser/live-view#the-last-click-is-yours) itself (buy, send, publish, delete), types one-time codes, and has [`browser_evaluate_page`](/docs/browser/actions#scripts-in-the-pages-own-context) without `TURNO_BROWSER_PAGE_SCRIPTS`. A key you set yourself wins: `--last-click true` keeps the last click yours. The policy wins too: `type_codes` in `disabled` keeps codes off, and `consent` in `disabled` forbids consent altogether. `turno-browser show <id>` and `doctor` say which values come from consent (`auto: consent full`). The server reads it when it starts.
+
+<Figure
+  title="With consent on, the agent makes the last click and types one-time codes, but not passwords"
+  description="Two sides. With consent on, the agent makes the last click itself, to buy, send, publish or delete, unless you set --last-click true, which keeps it yours. It types one-time codes, unless the policy has type_codes in disabled. It has browser_evaluate_page, a tool for page scripts, unless the policy has evaluate in disabled. The policy can forbid consent altogether. On the other side is what consent never changes. It does not change the masking, in what the agent sees, of values from the vault, the values of password and code fields, cookies, and tokens in URLs and network requests. Scripts stay refused on a page the vault filled, and on another tab of its site. The agent never types a password: browser_login does. The list after the figure has the rest. Consent is a guard, not a sandbox."
+  note={[{ code: "--consent full" }, "is refused inside an agent session (when a coding agent's own environment variable is set)."]}
+>
+  <Boundary
+    edge="Consent is a guard, not a sandbox"
+    sides={[
+      {
+        mark: "agent",
+        name: "With consent on, the agent",
+        items: [
+          { what: "Makes the last click", detail: "Buy, send, publish, delete", asked: [{ code: "--last-click true" }, "keeps it yours"] },
+          { what: "Types codes", detail: ["One-time codes.", { code: "type_codes" }, "in", { code: "disabled" }, "keeps codes off"] },
+          { what: "Has a tool for page scripts", detail: [{ code: "browser_evaluate_page" }, ".", { code: "evaluate" }, "in", { code: "disabled" }, "keeps it off"] },
+        ],
+        foot: [{ code: "consent" }, "in", { code: "disabled" }, "forbids consent altogether."],
+      },
+      {
+        mark: "vault",
+        name: "What consent never changes",
+        items: [
+          { what: "The masking of values in what the agent sees", detail: "From the vault, of password and code fields, cookies, and tokens in URLs and network requests" },
+          { what: "Scripts stay refused on a page the vault filled", detail: "And on another tab of its site" },
+          { what: "The agent never types a password", detail: [{ code: "browser_login" }, "does"] },
+        ],
+        foot: "The list below has the rest.",
+      },
+    ]}
+  />
+</Figure>
 
 What consent never changes. These guard against a page that steers the agent into sending your secrets elsewhere, which your consent does not cover:
 

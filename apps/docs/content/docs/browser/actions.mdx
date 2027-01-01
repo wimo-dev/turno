@@ -53,6 +53,25 @@ a ref kept from an earlier page fails instead of acting on whatever now has the 
 script that picks refs out of a snapshot matches `ref=(f\d+)?e\d+`, not `ref=e\d+`, and passes
 the whole ref.
 
+<Figure
+  title="A ref kept from an earlier page fails instead of acting on something else"
+  description="One tab, two pages. On the first page the tab loads, a button has the ref e12, and the agent keeps it. Then the tab goes on to another page, a new document, where a different button has the ref f3e12: f3 is that page's number. When the agent uses the e12 it kept from the earlier page, the call fails instead of acting on the new button."
+  note="Example pages. The address changing by the page's own script is not another page. The refs of an element in an iframe carry a number too."
+>
+  <Handoff
+    parties={[
+      { id: "page", name: "The page", tone: "site" },
+      { id: "agent", name: "The agent", tone: "agent" },
+    ]}
+    steps={[
+      { who: "page", does: "The first page a tab loads", line: ['button "Sign in" [ref=', { mark: "e12" }, "]"] },
+      { who: "agent", does: ["Keeps", { code: "e12" }] },
+      { who: "page", does: "The tab goes on to another page", detail: "Refs carry that page's number", line: ['button "Pay now" [ref=', { mark: "f3e12" }, "]"] },
+      { who: "agent", does: ["Uses the", { code: "e12" }, "it kept"], detail: ["It does not act on whatever now has the same", { code: "e12" }], result: { how: "stops", says: "It fails" } },
+    ]}
+  />
+</Figure>
+
 A page that is still long once compact (about 15,000 tokens) comes back as a table of contents:
 its landmarks and headings with their refs and sizes, and its text fields. `browser_read` with
 the ref of a heading or landmark reads that part (a heading's part runs to the next heading of
