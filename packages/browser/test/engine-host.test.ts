@@ -1,6 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Engine, type LaunchRequest, createEngine } from "../src/engine.js";
 import { createHost, serve } from "../src/host.js";
 import { writeIdentitySettings } from "../src/settings.js";
@@ -18,7 +18,10 @@ let sb: Sandbox;
 beforeEach(() => {
   sb = sandbox();
 });
-afterEach(() => sb.cleanup());
+afterEach(() => {
+  vi.restoreAllMocks();
+  sb.cleanup();
+});
 
 async function config(): Promise<McpConfig> {
   return await upstream().tools.resolveCLIConfigForMCP({ browser: "chrome", userDataDir: `${sb.home}/profile` }, {});
@@ -77,6 +80,33 @@ describe("engine refusals in the host", () => {
     } finally {
       await client.close();
     }
+  });
+
+  it("says at a WebKit start that keepSessionCookies has no effect there, and starts as before", async () => {
+    const cfg = await config();
+    const lines: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+      lines.push(String(chunk));
+      return true;
+    });
+    const start = (id: string) =>
+      createEngine(cfg, { engine: "webkit" }).launch({
+        config: cfg,
+        title: "test",
+        clientInfo: { cwd: sb.home, clientName: "test" },
+        cliOptions: {},
+        identity: { id, env: sb.env },
+      });
+    writeIdentitySettings("kept", { keepSessionCookies: true }, sb.env);
+    await expect(start("kept")).rejects.toThrow(/WebKit.*persistent profile/);
+    const warned = lines.filter((l) => l.includes("keepSessionCookies"));
+    expect(warned).toEqual([
+      'turno-browser-mcp: keepSessionCookies has no effect with engine "webkit": WebKit does not keep session cookies across restarts, so the setting changes nothing there\n',
+    ]);
+    lines.length = 0;
+    writeIdentitySettings("plain", { keepSessionCookies: false }, sb.env);
+    await expect(start("plain")).rejects.toThrow(/WebKit.*persistent profile/);
+    expect(lines.filter((l) => l.includes("keepSessionCookies"))).toEqual([]);
   });
 
   it("refuses a stock tool before the browser launches", async () => {
