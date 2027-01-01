@@ -1,5 +1,23 @@
 # turno-browser
 
+## 0.33.0
+
+### Minor Changes
+
+- f1e2ea6: turno-browser-mcp takes `--cbor-pipe on` (or `TURNO_BROWSER_CBOR_PIPE=on`), off by default, to speak to Chrome, Chrome for Testing and Chromium from the first major it was checked with over the launch pipe in Chrome's own CBOR form instead of JSON, where any other browser, an older Chrome or a browser whose name and version cannot be read (on macOS, from its Info.plist) keeps JSON with one line saying why, attach mode keeps JSON, and a browser that does not answer in CBOR stops the launch with a line naming the setting.
+
+### Patch Changes
+
+- e3ee3e5: browser_solve_captcha's answer names a solved checkbox by where it sits among the checkboxes of the page, in the order the page shows them, and counts the ones the policy names too: "widget 2 of 3 on the page" where 0.32.1 counted only the checkboxes the call could answer and said "the first of 2". An invisible widget takes no place in the count.
+- 36ef8e1: When patchright fails to report a service worker (an "Assertion error" raised with no call of turno's on the stack, as when a browser closes while one of Chrome's own extension workers is starting), the server no longer ends or turns the session's next tool result into that error: it drops that one rejection with a line on stderr, and gives every other rejection to Node's own handling as before.
+- cf0ed03: `browser_start_tracing`, `browser_start_video` and `browser_start_recording` are refused while `browser_login` or a person step holds the page, and `browser_login` and `browser_request_human` are refused while one of those recordings runs or is starting.
+- f916a19: A tool call with a file argument (browser_take_screenshot, browser_snapshot or browser_file_upload with a file) no longer fails on every identity when another identity's identity.json is from a newer turno-browser; that identity's extension folders stay out of reach.
+- ad05dd7: The vault help names DPAPI-encrypted files on Windows, and doctor's shared-tab warning, when the server's --sharing session in mcp.toml causes it, says so and says to change that flag.
+- 0a3cb90: Screenshots of a tab `browser_login` filled cover the fields it filled wherever they sit on the page, and a screenshot of that tab is refused with a line saying what to do when those fields cannot be read within 2 s.
+- ad98801: On a second sign-in step whose username input is disabled or read-only and already holds the vault's username, browser_login leaves it as it is and fills the password, instead of timing out on the username; one that holds another username stops the call with nothing filled.
+- 5cf6a65: When `browser_login` stops after filling, it empties each filled field through the input its fill went into, not the input now at that field's place, and names as not emptied an input the page replaced, changed as it was filled or gave its value back.
+- 76933aa: When browser_login stops after filling, its error names each field it could not empty instead of saying every filled field was emptied, and when the page removed a field the fill waits its own 5 s again, as it did before 0.32.1.
+
 ## 0.32.1
 
 ### Patch Changes
