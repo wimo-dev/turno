@@ -69,10 +69,12 @@ export function effectiveSettings(id: string, options: EffectiveOptions = {}): E
 }
 
 /**
- * The engines an identity starts on, as a launch picks them: from identity.json and
- * TURNO_BROWSER_WEBKIT in `env`, and for each mcp.toml server of it, from that server's own
- * `--engine` or `--attach` and its environment. A choice that does not resolve is left out:
- * `show` and `doctor` report it.
+ * The engines an identity starts on, as a launch picks them. An identity that mcp.toml serves
+ * starts on its servers: each one from its own `--engine` or `--attach` and its own environment
+ * (mcpd passes a server only a few basic variables of its own, never TURNO_BROWSER_*). One that no
+ * server of mcp.toml runs starts where the command runs: identity.json and TURNO_BROWSER_WEBKIT in
+ * `env`, as `effectiveSettings` reads them. A choice that does not resolve is left out: `show`
+ * and `doctor` report it.
  */
 export function launchEngines(
   settings: IdentitySettings | undefined,
@@ -88,8 +90,8 @@ export function launchEngines(
       /* reported by show and doctor */
     }
   };
-  pick([], env);
-  for (const v of served) pick(v.args ?? [], { ...env, ...v.env });
+  if (!served.length) pick([], env);
+  for (const v of served) pick(v.args ?? [], { ...v.env });
   return [...engines];
 }
 

@@ -117,24 +117,56 @@ describe("session cookies on the command line", () => {
     }
     expect(setWarnings(await run("set", ["shop", "--keep-session-cookies", "true"], webkitEnv))).toHaveLength(1);
 
-    // An mcp.toml server with --engine webkit, or TURNO_BROWSER_WEBKIT in its own environment. A
-    // start from this environment is still Chrome, which keeps them: both are said.
+    // An mcp.toml server with --engine webkit, or TURNO_BROWSER_WEBKIT in its own environment: the
+    // identity starts on its servers, so nothing is kept.
     for (const server of [served("shop", ["--engine", "webkit"]), served("shop", [], { TURNO_BROWSER_WEBKIT: "on" })]) {
       for (const cmd of ["show", "status"]) {
         const out = await run(cmd, ["shop"], sb.env, [server]);
-        expect(out).toContain(`${KEPT} (Chrome's session restore, without the last session's tabs); ${NO_EFFECT}`);
+        expect(out).not.toContain(KEPT);
+        expect(out).toContain(NO_EFFECT);
       }
-      // Only WebKit, from the server and this environment: nothing is kept.
-      const only = await run("show", ["shop"], webkitEnv, [server]);
-      expect(only).not.toContain(KEPT);
-      expect(only).toContain(NO_EFFECT);
       expect(setWarnings(await run("set", ["shop", "--keep-session-cookies", "true"], sb.env, [server]))).toHaveLength(
         1,
       );
     }
+    // One server on Chrome and one on WebKit: both are said.
+    const both = [served("shop"), { ...served("shop", ["--engine", "webkit"]), name: "browser-shop-webkit" }];
+    for (const cmd of ["show", "status"]) {
+      const out = await run(cmd, ["shop"], sb.env, both);
+      expect(out).toContain(`${KEPT} (Chrome's session restore, without the last session's tabs); ${NO_EFFECT}`);
+    }
     // A server of another identity changes nothing here.
     expect(await run("show", ["shop"], sb.env, [served("other", ["--engine", "webkit"])])).toContain(KEPT);
     expect(setWarnings(await run("set", ["shop", "--keep-session-cookies", "true"]))).toEqual([]);
+  });
+
+  it("an mcp.toml server does not take TURNO_BROWSER_WEBKIT from the shell: its Chrome keeps them", async () => {
+    api.addIdentity("shop", sb.env);
+    await run("set", ["shop", "--keep-session-cookies", "true"]);
+    // mcpd starts the server with its own environment, not the shell's.
+    const shell = { ...sb.env, TURNO_BROWSER_WEBKIT: "on" };
+    const servers = [served("shop")];
+    for (const cmd of ["show", "status"]) {
+      const out = await run(cmd, ["shop"], shell, servers);
+      expect(out).toMatch(
+        /session cookies +kept when Chrome closes \(Chrome's session restore, without the last session's tabs\)\n/,
+      );
+      expect(out).not.toContain(NO_EFFECT);
+    }
+    expect(JSON.parse(await run("show", ["shop", "--json"], shell, servers)).sessionCookies).toEqual({
+      kept: true,
+      endWithChrome: [],
+    });
+    expect(
+      JSON.parse(await run("status", ["shop", "--json"], shell, servers)).identities[0].sessionCookies,
+    ).toMatchObject({
+      kept: true,
+      endWithChrome: [],
+    });
+    expect(setWarnings(await run("set", ["shop", "--keep-session-cookies", "true"], shell, servers))).toEqual([]);
+    expect(
+      JSON.parse(await run("set", ["shop", "--keep-session-cookies", "true", "--json"], shell, servers)).warnings,
+    ).toEqual([]);
   });
 
   it("set carries the warning in --json and prints it with --dry-run", async () => {
