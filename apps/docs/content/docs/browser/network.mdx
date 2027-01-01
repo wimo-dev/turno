@@ -72,7 +72,7 @@ None by default. A budget caps the requests to a host and path in any window, an
 sets the time between two requests the agent drives to one site, varied by the share after `~`.
 Each gap varies by up to the share either way, and a request that waits for its slot can wait up to
 the share longer (`3s~30%`: a gap of 2.1 to 3.9 seconds, so it can be shorter than 3 seconds, and a
-wait of up to 4.8 seconds):
+request held right after another waits up to 4.8 seconds):
 
 ```sh
 turno-browser set work --pace 'example.com/search/*=6/1m' --pace-default 3s~30%

@@ -117,22 +117,32 @@ describe("session cookies on the command line", () => {
     }
     expect(setWarnings(await run("set", ["shop", "--keep-session-cookies", "true"], webkitEnv))).toHaveLength(1);
 
-    // An mcp.toml server with --engine webkit, or TURNO_BROWSER_WEBKIT in its own environment: the
-    // identity starts on its servers, so nothing is kept.
-    for (const server of [served("shop", ["--engine", "webkit"]), served("shop", [], { TURNO_BROWSER_WEBKIT: "on" })]) {
+    // An mcp.toml server with --engine webkit, or TURNO_BROWSER_WEBKIT in its own environment, and
+    // --isolated as a WebKit identity needs: nothing is kept there, and the shell's WebKit is refused.
+    for (const server of [
+      served("shop", ["--engine", "webkit", "--isolated"]),
+      served("shop", ["--isolated"], { TURNO_BROWSER_WEBKIT: "on" }),
+    ]) {
       for (const cmd of ["show", "status"]) {
-        const out = await run(cmd, ["shop"], sb.env, [server]);
+        const out = await run(cmd, ["shop"], webkitEnv, [server]);
         expect(out).not.toContain(KEPT);
         expect(out).toContain(NO_EFFECT);
       }
-      expect(setWarnings(await run("set", ["shop", "--keep-session-cookies", "true"], sb.env, [server]))).toHaveLength(
-        1,
+      expect(
+        setWarnings(await run("set", ["shop", "--keep-session-cookies", "true"], webkitEnv, [server])),
+      ).toHaveLength(1);
+      // From the plain shell, `do` starts Chrome next to it: both are said.
+      expect(await run("show", ["shop"], sb.env, [server])).toContain(
+        `${KEPT} (Chrome's session restore, without the last session's tabs); ${NO_EFFECT}`,
       );
     }
     // One server on Chrome and one on WebKit: both are said.
-    const both = [served("shop"), { ...served("shop", ["--engine", "webkit"]), name: "browser-shop-webkit" }];
+    const both = [
+      served("shop"),
+      { ...served("shop", ["--engine", "webkit", "--isolated"]), name: "browser-shop-webkit" },
+    ];
     for (const cmd of ["show", "status"]) {
-      const out = await run(cmd, ["shop"], sb.env, both);
+      const out = await run(cmd, ["shop"], webkitEnv, both);
       expect(out).toContain(`${KEPT} (Chrome's session restore, without the last session's tabs); ${NO_EFFECT}`);
     }
     // A server of another identity changes nothing here.
@@ -167,6 +177,60 @@ describe("session cookies on the command line", () => {
     expect(
       JSON.parse(await run("set", ["shop", "--keep-session-cookies", "true", "--json"], shell, servers)).warnings,
     ).toEqual([]);
+  });
+
+  it("a served WebKit identity is still kept by the Chrome that do, background and login start from the shell", async () => {
+    api.addIdentity("shop", sb.env);
+    await run("set", ["shop", "--keep-session-cookies", "true"]);
+    const servers = [served("shop", ["--engine", "webkit", "--isolated"])];
+    const both = `${KEPT} (Chrome's session restore, without the last session's tabs); ${NO_EFFECT}`;
+    for (const cmd of ["show", "status"]) expect(await run(cmd, ["shop"], sb.env, servers)).toContain(both);
+    expect(JSON.parse(await run("show", ["shop", "--json"], sb.env, servers)).sessionCookies).toEqual({
+      kept: true,
+      endWithChrome: [],
+    });
+    expect(JSON.parse(await run("status", ["shop", "--json"], sb.env, servers)).identities[0].sessionCookies).toEqual({
+      kept: true,
+      endWithChrome: [],
+      text: both,
+    });
+  });
+
+  it("set does not warn for a served WebKit start that the server refuses for its profile", async () => {
+    api.addIdentity("shop", sb.env);
+    await run("set", ["shop", "--keep-session-cookies", "true"]);
+    // Without --isolated, or with --user-data-dir, the server refuses to start WebKit on the identity.
+    for (const args of [
+      ["--engine", "webkit"],
+      ["--engine", "webkit", "--isolated", "--user-data-dir", "/tmp/profile"],
+    ]) {
+      const servers = [served("shop", args)];
+      expect(setWarnings(await run("set", ["shop", "--keep-session-cookies", "true"], sb.env, servers))).toEqual([]);
+      expect(
+        JSON.parse(await run("set", ["shop", "--keep-session-cookies", "true", "--json"], sb.env, servers)).warnings,
+      ).toEqual([]);
+      expect(await run("show", ["shop"], sb.env, servers)).not.toContain(NO_EFFECT);
+    }
+  });
+
+  it("a server's attach mode, read mode or Camoufox is not reported as keeping them", async () => {
+    api.addIdentity("shop", sb.env);
+    await run("set", ["shop", "--keep-session-cookies", "true"]);
+    // The shell's WebKit start is refused next to mcp.toml servers: only the server's engine counts.
+    const shell = { ...sb.env, TURNO_BROWSER_WEBKIT: "on" };
+    for (const [args, line] of [
+      [["--attach", "auto"], "keepSessionCookies has no effect in attach mode"],
+      [["--engine", "lightpanda"], 'keepSessionCookies has no effect with engine "lightpanda"'],
+      [["--engine", "camoufox"], 'keepSessionCookies has no effect with engine "camoufox"'],
+    ] as const) {
+      const servers = [served("shop", [...args])];
+      for (const cmd of ["show", "status"]) {
+        const out = await run(cmd, ["shop"], shell, servers);
+        expect(out).not.toContain(KEPT);
+        expect(out).toContain(`${line}: it applies only to the Chrome turno starts`);
+      }
+      expect(JSON.parse(await run("show", ["shop", "--json"], shell, servers)).sessionCookies.kept).toBe(false);
+    }
   });
 
   it("set carries the warning in --json and prints it with --dry-run", async () => {

@@ -269,10 +269,21 @@ export function signInHosts(
 }
 
 /**
+ * The line for `keepSessionCookies` on an engine that is not the Chrome turno starts (attach mode,
+ * read mode, Camoufox), in the form of `keepSessionCookiesNoEffect`: the setting is Chrome's
+ * session restore, so it applies only there.
+ */
+function keepSessionCookiesNotChrome(engine: string): string {
+  const where = engine === "attach" ? "in attach mode" : `with engine "${engine}"`;
+  return `keepSessionCookies has no effect ${where}: it applies only to the Chrome turno starts`;
+}
+
+/**
  * What `show` and `status` say about session cookies, or undefined when there is nothing to say:
  * that they are kept, or which sign-ins end when Chrome closes and how to keep them. `engines` are
- * the ones the identity starts on (`launchEngines`): on WebKit the setting is on and keeps nothing,
- * which is said with the same line as `set` and the launch.
+ * the ones the identity starts on (`launchEngines`). Only the Chrome turno starts keeps them; on
+ * WebKit the setting changes nothing, said with the same line as `set` and the launch, and on the
+ * other engines it applies only to that Chrome. With no engine that starts, there is nothing to say.
  */
 export function sessionCookieLine(
   keep: boolean,
@@ -281,14 +292,18 @@ export function sessionCookieLine(
   engines: readonly string[],
 ): { kept: boolean; endWithChrome: string[]; text: string } | undefined {
   if (keep) {
-    const kept = "kept when Chrome closes (Chrome's session restore, without the last session's tabs)";
-    const noEffect = engines.includes("webkit")
-      ? keepSessionCookiesNoEffect("webkit", { keepSessionCookies: true })
-      : undefined;
-    if (!noEffect) return { kept: true, endWithChrome: [], text: kept };
-    // Only WebKit: nothing is kept. WebKit next to Chrome: Chrome keeps them, WebKit does not.
-    const onChrome = engines.some((e) => e !== "webkit");
-    return { kept: onChrome, endWithChrome: [], text: onChrome ? `${kept}; ${noEffect}` : noEffect };
+    const onChrome = engines.includes("chrome");
+    const lines = [
+      ...(onChrome ? ["kept when Chrome closes (Chrome's session restore, without the last session's tabs)"] : []),
+      ...engines
+        .filter((e) => e !== "chrome")
+        .map((e) =>
+          e === "webkit"
+            ? (keepSessionCookiesNoEffect("webkit", { keepSessionCookies: true }) as string)
+            : keepSessionCookiesNotChrome(e),
+        ),
+    ];
+    return lines.length ? { kept: onChrome, endWithChrome: [], text: lines.join("; ") } : undefined;
   }
   if (!signIns.length) return undefined;
   const list =
