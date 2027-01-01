@@ -194,9 +194,9 @@ export function maskSnapshotJSON<T>(json: T, refs: ReadonlySet<string>): T {
   return walk(json) as T;
 }
 
-/** The refs of the sensitive fields among `fields`. */
+/** The refs of all classified fields among `fields`. */
 function sensitiveRefs(fields: readonly PageField[]): Set<string> {
-  return new Set(fields.filter((f) => sensitiveKind(f.kind) && f.ref && REF.test(f.ref)).map((f) => f.ref!));
+  return new Set(fields.filter((f) => f.kind && f.ref && REF.test(f.ref)).map((f) => f.ref!));
 }
 
 /**
@@ -212,8 +212,9 @@ export function maskSnapshots(page: Page, onFields: (fields: PageField[]) => voi
   const text = target.ariaSnapshot;
   const json = target.ariaSnapshotJSON;
   const read = async (): Promise<Set<string>> => {
-    const fields = await sensitiveFields(page).catch(() => [] as PageField[]);
-    if (fields.length) onFields(fields);
+    const fields = await pageFields(page).catch(() => [] as PageField[]);
+    const sensitive = fields.filter((f) => sensitiveKind(f.kind));
+    if (sensitive.length) onFields(sensitive);
     return sensitiveRefs(fields);
   };
   target.ariaSnapshot = async (options) => {

@@ -8,6 +8,7 @@ import {
   focusedField,
   maskSnapshot,
   maskSnapshotJSON,
+  maskSnapshots,
   namesTarget,
   secretField,
   secretValues,
@@ -243,6 +244,22 @@ describe("the sensitive field classifier", () => {
 });
 
 describe("snapshot masking", () => {
+  it.each([
+    ["CVC", "cc-csc", "123"],
+    ["PIN", "", "42"],
+  ])("masks a short %s by ref", async (name, autocomplete, value) => {
+    const frame = { evaluate: async () => [{ ...field({ name, autocomplete }), ref: "e1", value }] };
+    const page = {
+      mainFrame: () => frame,
+      frames: () => [frame],
+      ariaSnapshot: async () => `- textbox [ref=e1]: ${value}\n- textbox [ref=e2]: ${value}`,
+    };
+    const onFields = vi.fn();
+    maskSnapshots(page as unknown as Page, onFields);
+    expect(await page.ariaSnapshot()).toBe(`- textbox [ref=e1]: ${SENSITIVE_MARK}\n- textbox [ref=e2]: ${value}`);
+    expect(onFields).not.toHaveBeenCalled();
+  });
+
   const snapshot = [
     "- generic [ref=e2]:",
     '  - textbox "Password" [ref=e6]: hunter22',
