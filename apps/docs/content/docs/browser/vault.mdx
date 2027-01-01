@@ -13,7 +13,7 @@ turno-browser vault list work
 <Figure
   title="The password goes to the site's page; the agent reads a mark"
   description="The password is in your secret store: the OS one, or a helper you name. browser_login fills it in on the site's sign-in page, mail.example.com, only on the origins given with --url, without the agent seeing it. In a snapshot, the agent reads [sensitive field] in the password's field. Elsewhere in a result's text, it reads [vault: mail password]."
-  note="The username and the current one-time code are filled in the same way. A screenshot covers the password's field, not a password the page shows elsewhere."
+  note="The username and the current one-time code are filled in the same way. A screenshot covers the password's field, not a password the page shows elsewhere. Values shorter than 4 characters are not hidden."
 >
   <Boundary
     from={{ name: "Your secret store", is: "The OS one, or a helper", holds: "password" }}
