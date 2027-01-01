@@ -611,7 +611,7 @@ describe.skipIf(reason !== undefined)(
       await call(client, "browser_navigate", { url: `${web.url}/droppass` });
       const stopped = await call(client, "browser_login", { site: "local" });
       expect(stopped.error, stopped.text).toBe(true);
-      expect(stopped.text).toMatch(/the page removed the password field/);
+      expect(stopped.text).toMatch(/the password field now holds a value this call already filled/);
       expect(stopped.text).toMatch(/nothing was submitted/);
       assertClean(stopped.text);
       expect(web.posted).toEqual([]);

@@ -487,7 +487,10 @@ export function loginTool(): TurnoTool {
           code,
         };
         const filled: string[] = [];
-        /** The values this call typed so far (not empty), to tell an input it filled already. */
+        /**
+         * The values this call typed so far, to tell an input it filled already: not empty ones, nor
+         * the choices (a profile), which are no secret.
+         */
         const put: string[] = [];
         const empty = async () => {
           for (const field of secretFields) await field.fill("", { timeout: 5_000 }).catch(() => {});
@@ -512,20 +515,22 @@ export function loginTool(): TurnoTool {
           }
           filled.push(extra.name);
           if (!extra.select) {
-            if (value) put.push(value);
+            if (value && !site.choices.includes(extra.name)) put.push(value);
             last = typed;
             lastField = extra.locator;
           }
         }
-        const holds = (el: Element, values: string[]) => values.includes((el as HTMLInputElement).value);
         for (const [field, found] of fields) {
-          // Each field is found again by its selector here. When the page removed the field, the
-          // selector may find an input this call filled already (a PIN in a password input): it
-          // is not overwritten. The check runs in the page; no value comes back.
-          if (put.length && (await found.evaluate(holds, put, { timeout: 2_000 }).catch(() => false))) {
+          // Each field is found again by its selector here. When the page removed or moved the
+          // field, the selector may find an input this call filled already (a PIN in a password
+          // input): it is not overwritten. The input's value is read and compared here, so no
+          // value goes into the page; one equal to the field's own value is no other field's.
+          // When it cannot be read, the fill goes ahead, as before.
+          const now = put.length ? await found.inputValue({ timeout: 2_000 }).catch(() => undefined) : undefined;
+          if (now !== undefined && now !== values[field] && put.includes(now)) {
             await empty();
             throw new VaultError(
-              `the page removed the ${field} field: the input found in its place holds a value this call filled already. The filled fields were emptied; nothing was submitted. Take a snapshot and call browser_login again.`,
+              `the ${field} field now holds a value this call already filled (the page may have removed or moved it): the filled fields were emptied; nothing was submitted. Take a snapshot and call browser_login again.`,
             );
           }
           const locator = humanized ? humanized.wrapLocator(found, page) : found;

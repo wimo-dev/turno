@@ -688,9 +688,8 @@ describe("a taught sign-in at replay", () => {
     const field = {
       count: async () => 1,
       fill: async () => {},
-      // Runs the page function on an empty input, in a form or not.
-      evaluate: async (fn: (el: unknown, arg: unknown) => unknown, arg?: unknown) =>
-        fn({ value: "", form: inForm ? {} : null }, arg),
+      evaluate: async () => inForm,
+      inputValue: async () => "",
       press: async () => void called.push("Enter (browser_login)"),
     };
     const frame = {
