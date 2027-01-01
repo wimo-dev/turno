@@ -296,11 +296,11 @@ or a text message, a second factor, accepting terms or giving consent. For those
 
 <Figure
   title="Your step can outlast a call: the agent waits for it in pieces"
-  description="Two bars on one scale of 5 minutes, which starts when the step begins. Your step: up to 5 minutes, or until you press Done; the banner stays up. The agent's calls, one after the other: each waits at most 50 seconds. If the step has not ended by then, the call says it is still open, and the agent then calls browser_request_human with continue: true."
-  note="Drawn with the default times and no time between the calls, for a step that goes on to its timeout. The text above also has other ways a step ends, and the longest times you can set."
+  description="Two bars on one scale of 5 minutes, from when the step began. Your step: up to 5 minutes, or until you press Done; the banner stays up. The agent's calls, one after the other: each waits at most 50 seconds. If the step has not ended by then, the call says it is still open, and the agent then calls browser_request_human with continue: true."
+  note="Drawn with the default times and no time between the calls, for a step that goes on to its timeout. The text also has other ways a step ends, and the longest times you can set."
 >
   <TimeScale
-    scale={{ lasts: 300, marks: [{ at: 0, says: "The step begins" }, { at: 300, says: "5 minutes" }] }}
+    scale={{ lasts: 300, marks: [{ at: 0, says: "The step began" }, { at: 300, says: "5 minutes" }] }}
     lanes={[
       {
         name: "Your step",

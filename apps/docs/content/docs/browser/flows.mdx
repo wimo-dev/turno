@@ -19,8 +19,8 @@ again with `from` set to the next step.
 
 <Figure
   title="When no locator fits, the replay stops at that step and the agent does it"
-  description="Four steps. turno stops the replay at a step when no locator finds exactly one visible element; the steps after it did not run. turno reports the step, each locator and why it did not fit, the steps that did not run and a fresh snapshot. The agent does that step itself. The agent calls browser_replay again, with from set to the next step."
-  note="Text typed into a field becomes a parameter, with what was typed as its default. Replay needs the sensitive values again. The text below also has a replay that stops because the element is not the same one."
+  description="Three steps. turno stops the replay at a step when no locator finds exactly one visible element; the steps after it did not run. turno reports the step, each locator and why it did not fit, the steps that did not run and a fresh snapshot. The agent does that step itself."
+  note="The text below also has a replay that stops because the element is not the same one."
 >
   <Handoff
     parties={[
@@ -38,7 +38,6 @@ again with `from` set to the next step.
       },
       { who: "turno", does: "Reports the step, each locator and why it did not fit", detail: "With the steps that did not run and a fresh snapshot" },
       { who: "agent", does: "Does that step itself" },
-      { who: "agent", does: ["Calls", { code: "browser_replay" }, "again"], line: ['"from": ', { stands: "the next step" }] },
     ]}
   />
 </Figure>

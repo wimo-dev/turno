@@ -275,7 +275,7 @@ password fields.
 <Figure
   title="A batch stops at the first action that fails, or whose check does not hold"
   description="Three steps. The agent sends the actions in one call, with browser_batch, up to 20 per call. turno runs them in order: browser_type, whose check holds because the field holds Alice; browser_click, whose check does not hold because the page does not show Saved; the actions after it do not run. turno stops the batch, and the result carries a snapshot of the page at the failure."
-  note="The two actions are the ones of the example above, whose second check also has an address. The text also has the calls that fail before any step runs, and the dialog, which comes back with no snapshot."
+  note={["The first two are the actions of the example above, whose second check also has a", { code: "url" }, ". The text also has the calls that fail before any step runs, and the dialog, which comes back with no snapshot."]}
 >
   <Handoff
     parties={[
