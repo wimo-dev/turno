@@ -1030,13 +1030,16 @@ describe("a page with two widgets", () => {
     });
 
     it("says no position when the widget it answered is the invisible one", async () => {
+      // Two visible checkboxes too, so a label for the invisible one would read "widget 0 of 2".
       const tool = pageWith(
         [
           { kind: "recaptcha", siteKey: "hidden", order: 10, invisible: true },
           { kind: "hcaptcha", siteKey: "seen", order: 20 },
+          { kind: "turnstile", siteKey: "third", order: 30 },
         ],
         turnstileMarkup,
         {},
+        { disabled: ["captcha:hcaptcha", "captcha:turnstile"] },
       );
       tool.noPointer();
       const text = await answer(tool);
@@ -1044,9 +1047,9 @@ describe("a page with two widgets", () => {
       expect(text).not.toMatch(/widget 0/);
     });
 
-    it("counts an answered checkbox, as a pin on both sides", async () => {
-      // There is no answered state in the code: this pins that a page whose first checkbox is
-      // already answered counts what is on the page, which main's "the first of" also did.
+    it("counts two visible checkboxes, a pin on both sides", async () => {
+      // There is no answered state to read in the code: this pins that a page with two visible
+      // checkboxes is counted as two, which main's "the first of" did too.
       const tool = pageWith(
         [
           { kind: "hcaptcha", siteKey: "first", order: 10 },

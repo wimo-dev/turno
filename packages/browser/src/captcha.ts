@@ -343,9 +343,9 @@ export async function findWidgets(page: Page): Promise<CaptchaWidget[]> {
       // no box to read, and goes after every one that has.
       const place = (el: Element | undefined): number => {
         if (el === undefined) return Number.MAX_SAFE_INTEGER;
-        const rect = el.getBoundingClientRect();
-        const shown = getComputedStyle(el).display !== "none";
-        return shown ? rect.top + window.scrollY : Number.MAX_SAFE_INTEGER;
+        // No box of its own, or none to show (a hidden ancestor, a collapsed frame), is no place.
+        const shown = el.getClientRects().length > 0 && el.checkVisibility({ visibilityProperty: true });
+        return shown ? el.getBoundingClientRect().top + window.scrollY : Number.MAX_SAFE_INTEGER;
       };
       const found: {
         kind: string;
@@ -377,16 +377,10 @@ export async function findWidgets(page: Page): Promise<CaptchaWidget[]> {
         }
       }
       // A widget rendered from script has no declaring element: its frame's URL carries the key.
-      // A frame inside a declaring element of its kind and key is that widget's own, and a frame
-      // that only carries a challenge for it, an hCaptcha's, is no widget at all.
-      const isCheckbox = (iframe: Element, kind: string, siteKey: string): boolean =>
-        found.some((f) => f.kind === kind && f.siteKey === siteKey && f.el?.contains(iframe) === true);
-      // A challenge frame and its helpers sit outside any declaring element: on a page that
-      // declares a widget of that kind, they are not widgets of their own. A widget only drawn
-      // from script has no declaring element to pair with, and its frame is the widget.
-      const declaresKind = (kind: string): boolean => found.some((f) => f.kind === kind && f.el !== undefined);
-      const isOwnChallenge = (frame: Element, kind: string): boolean =>
-        declaresKind(kind) && !found.some((f) => f.el?.contains(frame) === true);
+      // hCaptcha names its frames: the checkbox's carries `frame=checkbox` and the challenge's
+      // `frame=challenge`, whether the page declares the widget or draws it from script, and the
+      // challenge frame is part of the widget, never a widget of its own.
+      const isChallenge = (url: URL): boolean => /frame=challenge/.test(url.hash);
       for (const frame of Array.from(document.querySelectorAll("iframe[src]"))) {
         let url: URL;
         try {
@@ -395,15 +389,15 @@ export async function findWidgets(page: Page): Promise<CaptchaWidget[]> {
           continue;
         }
         const add = (kind: string, siteKey: string | null | undefined, invisible?: boolean) => {
-          // A frame inside the declaring element of the same kind and key is that widget's own;
-          // and a challenge frame of a kind the page already declares is that widget's too, not a
-          // second one. A widget the page only draws from script is found here, by its frame.
-          if (siteKey && !isCheckbox(frame, kind, siteKey) && !isOwnChallenge(frame, kind))
+          // A frame is a widget of its own unless a declaring element already counts it, a
+          // `data-sitekey` above its frame: the one pairing main had, kept as it was. Two widgets
+          // that share a key are two, and a challenge frame is no widget at all.
+          if (siteKey && !found.some((f) => f.kind === kind && f.siteKey === siteKey && f.el?.contains(frame) === true))
             found.push({ kind, siteKey, ...(invisible ? { invisible } : {}), order: place(frame) });
         };
         if (/\/recaptcha\/(api2|enterprise)\/anchor/.test(url.pathname))
           add("recaptcha", url.searchParams.get("k"), url.searchParams.get("size") === "invisible");
-        else if (/hcaptcha/.test(url.hostname))
+        else if (/hcaptcha/.test(url.hostname) && !isChallenge(url))
           add("hcaptcha", url.searchParams.get("sitekey") ?? new URLSearchParams(url.hash.slice(1)).get("sitekey"));
         else if (url.hostname === "challenges.cloudflare.com")
           add("turnstile", /\/(0x[0-9A-Za-z_-]{10,})\//.exec(url.pathname)?.[1]);
@@ -924,10 +918,10 @@ export function solveCaptchaTool(): TurnoTool {
       // check will not play. Every other path below checks the policy for itself.
       const checkboxAllowed = (w: CaptchaWidget): boolean =>
         !(policyNames as readonly string[]).includes(`captcha:${w.kind}`);
-      // The visible checkboxes of the page, which is what "widget N of M" counts: every one, the
-      // ones the policy names and the ones already answered included, in the order the page shows
-      // them, so the answer says where the widget is and not what this call could do. Invisible
-      // widgets are not checkboxes. The selection below still reads `widgets`, unchanged.
+      // The checkboxes of the page, which is what "widget N of M" counts: every one the finder
+      // read, the ones the policy names included, in the order the page shows them, so the answer
+      // says where the widget is and not what this call could do. An invisible widget is not a
+      // checkbox and takes no place. The selection below still reads `widgets`, unchanged.
       const checkboxes = widgets
         .filter((w) => !(LOCAL_KINDS as readonly string[]).includes(w.kind))
         .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER));
