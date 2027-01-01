@@ -232,14 +232,19 @@ and prints how to install them:
 
 For an identity, Camoufox keeps its own Firefox profile in the identity's state folder
 (`camoufox-profile`): the Chrome profile and its sign-ins do not carry over, and
-`turno-browser login` (which opens the Chrome profile) is refused; sign in from an agent session,
-with `browser_login` and the vault. The identity's runtime lock holds while it runs. turno passes
+`turno-browser login` (which opens the Chrome profile) is refused when identity.json sets
+`"engine": "camoufox"` with no `attach`; sign in from an agent session, with `browser_login` and
+the vault. `login` reads no server flags, so with only the server's `--engine camoufox` it opens the
+Chrome profile. The identity's runtime lock holds while it runs. turno passes
 it no generated values: it presents what its build reports for this computer, with the identity's
 languages and time zone, and its `proxy` when set. `userAgent` and `"keychain": "system"` are
 refused with it, and so is attach mode.
 
-Every stock tool runs except `browser_run_code_unsafe`, which runs code written for Patchright's
-API; it is refused with the reason. `browser_read` with `text: true` reads the text with
+Every tool runs except five, each refused with the reason before it runs:
+`browser_run_code_unsafe`, which runs code written for Patchright's API; `browser_route_rewrite`,
+which rewrites requests inside Chrome; `browser_passkey_register`, which needs Chrome's virtual
+authenticator; `browser_request_human`, whose banner runs in Patchright's isolated script world;
+and `browser_solve_captcha` (below). `browser_read` with `text: true` reads the text with
 Playwright's `innerText` (an SVG part's `textContent`), which runs in Playwright's utility world: it
 is not a script of the agent, and a getter the page overrides does not change it. Before it reads,
 Playwright dispatches two DOM events on the page and on the element it reads, as it does for any

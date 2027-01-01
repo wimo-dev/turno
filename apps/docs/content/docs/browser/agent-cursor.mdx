@@ -75,7 +75,7 @@ turno-browser show work
 
 The older `cursor` key and `--cursor` flag still work and are deprecated: `on` is `visual`, `off` is `fast`, `auto` is `auto`. `set --cursor` writes the `presence` it stands for and removes `cursor`, and `turno-browser doctor` says which `--presence` replaces a `cursor` left in `identity.json`. When both are in `identity.json`, `presence` wins. On the server, `--presence` comes first, then `--cursor`, then the file.
 
-In a headless Chrome the live view is on by default, but a call that begins while no one has it open draws nothing and measures nothing, so the cursor costs no time there; once someone opens the view, the next call draws it.
+In a headless Chrome the live view is on by default. At `off`, `auto` and `balanced`, a call that begins while no one has the live view or the side panel open draws nothing and measures nothing, so the cursor costs no time there; once someone opens either, the next call draws it. At `visual` every call draws the cursor, watched or not, and at `fast` nothing is drawn.
 
 `turno-browser-mcp --presence <level>` sets it for one server and wins over `identity.json`. It is never drawn in [read mode](/docs/browser/engines#read-mode-lightpanda): Lightpanda lays out no page.
 
