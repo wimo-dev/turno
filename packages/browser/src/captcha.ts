@@ -333,7 +333,6 @@ export function taskApiSolver(options: {
   };
 }
 
-/** The captcha widgets of a page's main frame, first the ones its markup declares. */
 /** The widgets a page declares or draws, main document only: read here for the count and the tool. */
 export async function findWidgets(page: Page): Promise<CaptchaWidget[]> {
   return await page
@@ -380,7 +379,7 @@ export async function findWidgets(page: Page): Promise<CaptchaWidget[]> {
       // hCaptcha names its frames: the checkbox's carries `frame=checkbox` and the challenge's
       // `frame=challenge`, whether the page declares the widget or draws it from script, and the
       // challenge frame is part of the widget, never a widget of its own.
-      const isChallenge = (url: URL): boolean => /frame=challenge/.test(url.hash);
+      const isChallenge = (url: URL): boolean => /(^#|&)frame=challenge(&|$)/.test(url.hash);
       for (const frame of Array.from(document.querySelectorAll("iframe[src]"))) {
         let url: URL;
         try {
@@ -389,10 +388,10 @@ export async function findWidgets(page: Page): Promise<CaptchaWidget[]> {
           continue;
         }
         const add = (kind: string, siteKey: string | null | undefined, invisible?: boolean) => {
-          // A frame is a widget of its own unless a declaring element already counts it, a
-          // `data-sitekey` above its frame: the one pairing main had, kept as it was. Two widgets
-          // that share a key are two, and a challenge frame is no widget at all.
-          if (siteKey && !found.some((f) => f.kind === kind && f.siteKey === siteKey && f.el?.contains(frame) === true))
+          // A frame is a widget of its own unless its kind and key were found already: the rule
+          // main had, so a declaring element and its frame count once, and so does a challenge
+          // frame main had no name for (see `isChallenge` above).
+          if (siteKey && !found.some((f) => f.kind === kind && f.siteKey === siteKey))
             found.push({ kind, siteKey, ...(invisible ? { invisible } : {}), order: place(frame) });
         };
         if (/\/recaptcha\/(api2|enterprise)\/anchor/.test(url.pathname))
