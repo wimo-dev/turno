@@ -453,6 +453,7 @@
   color: var(--ink);
   font: 500 13px/1.35 var(--sans);
   text-align: center;
+  text-wrap: balance;
 }
 .edge::before,
 .edge::after {
