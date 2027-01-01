@@ -768,12 +768,15 @@ describe("descriptions", () => {
 
   it("refreshes through POST /refresh/<server> without a restart", async () => {
     await boot(fixtureToml("fx"));
+    // The daemon and its clients share this process. Stalled past the server's keep-alive window,
+    // a request can go out on a kept socket the server closes in the same turn: ECONNRESET.
+    // Each request here opens its own connection.
     const post = (path: string, auth = true) =>
       fetch(`http://127.0.0.1:${port}${path}`, {
         method: "POST",
-        headers: auth ? { authorization: `Bearer ${TOKEN}` } : {},
+        headers: { connection: "close", ...(auth ? { authorization: `Bearer ${TOKEN}` } : {}) },
       });
-    const a = await connect("fx");
+    const a = await connect("fx", { connection: "close" });
     await manager.stopAll();
     expect(await (await post("/refresh/fx")).json()).toEqual({
       server: "fx",
