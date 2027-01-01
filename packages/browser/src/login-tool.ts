@@ -1,4 +1,4 @@
-import type { Frame, Locator, Page } from "patchright-core";
+import type { ElementHandle, Frame, Locator, Page } from "patchright-core";
 import type { SecretStore } from "turno-core/secrets";
 import type { IdentityRef } from "./engine.js";
 import type { HumanInput } from "./human-input.js";
@@ -19,7 +19,7 @@ import {
 } from "./vault.js";
 import { names as commandNames } from "./names.js";
 import { offersPasskey, passkeyUnavailable, rpMismatch, signInWithPasskey, usablePasskeys } from "./login-passkey.js";
-import { extraFields, fillExtra, nextPassword, pick, refHint, same, stillPicked } from "./login-fields.js";
+import { extraFields, fillExtra, nextPassword, refHint, same } from "./login-fields.js";
 import type { VaultAuthenticators } from "./virtual-authenticator.js";
 
 /**
@@ -239,14 +239,14 @@ async function findField(frames: Frame[], field: Field, skip: Locator[] = []): P
   for (const frame of frames) {
     const visible = frame.locator(LOGIN_SELECTORS[field]).filter({ visible: true });
     if (!skip.length) {
-      const locator = await pick(visible);
+      const locator = visible.first();
       if ((await locator.count().catch(() => 0)) > 0) return locator;
       continue;
     }
     // An extra field found by its name (a PIN in a password input) is not the password.
     const count = await visible.count().catch(() => 0);
     for (let i = 0; i < count; i++) {
-      const locator = await pick(visible, i);
+      const locator = visible.nth(i);
       let taken = false;
       for (const s of skip) if (await same(locator, s)) taken = true;
       if (!taken) return locator;
@@ -271,7 +271,7 @@ async function lockedValue(locator: Locator): Promise<string | undefined> {
 
 /** A field the model named: a snapshot ref or a selector, checked like a found one. */
 async function namedField(page: Page, target: string, field: Field, site: VaultSite): Promise<Locator> {
-  const locator = await pick(/^(f\d+)?e\d+$/.test(target) ? page.getByRef(target) : page.locator(target));
+  const locator = (/^(f\d+)?e\d+$/.test(target) ? page.getByRef(target) : page.locator(target)).first();
   const d = await describeField(locator);
   if (!d) throw new VaultError(`the ${field} field ${target} is not on the page; take a new snapshot`);
   if (!fits(field, d))
@@ -305,6 +305,18 @@ export function loginTool(): TurnoTool {
       // for this tool and a flow's browser_login step alike.
       const fill = ctx.vault?.fillStarts?.();
       const scriptRan = () => fill?.scriptRan() === true;
+      /** Every element handle this call takes, disposed of as it ends. */
+      const handles: ElementHandle[] = [];
+      /** The node `locator` finds now, or undefined when it finds none or cannot be read. */
+      const nodeOf = async (locator: Locator) => {
+        try {
+          const node = await locator.elementHandle({ timeout: 1_000 });
+          if (node) handles.push(node);
+          return node ?? undefined;
+        } catch {
+          return undefined;
+        }
+      };
       try {
         const vault = ctx.vault;
         if (!vault) throw new VaultError("browser_login needs a browser identity: this server runs without --identity");
@@ -528,21 +540,30 @@ export function loginTool(): TurnoTool {
          */
         const put: string[] = [];
         /**
+         * The node each secret field's fill went into, by field name, to empty it on a stop: the one
+         * its locator finds right before and right after the fill. When those are two nodes, the
+         * page changed as it was filled, and none is noted.
+         */
+        const nodes = new Map<string, ElementHandle>();
+        const keep = async (name: string, locator: Locator, before: ElementHandle | undefined) => {
+          const after = before && (await nodeOf(locator));
+          if (after && (await sameNode(before, after))) nodes.set(name, after);
+        };
+        /**
          * Empties the secret fields on a stop, and says which of those this call filled it emptied
-         * and which it could not (the fill failed, or its selector finds no input now). No value.
-         * A field whose input may be another one now (`stillPicked`) is one it could not.
+         * and which it could not. No value. A field this call filled is emptied through the node
+         * its fill went into, not found again by its selector, which may find another input now;
+         * one whose node could not be taken is one it could not. Each field not emptied through
+         * its node is also emptied by its selector, as before: it may hold a value the page moved.
          */
         const empty = async () => {
           const emptied: string[] = [];
           const failed: string[] = [];
           for (const { name, locator } of secretFields) {
-            const still = await stillPicked(locator);
-            const done = await locator.fill("", { timeout: 5_000 }).then(
-              () => true,
-              () => false,
-            );
-            if (filled.includes(name))
-              (done && still ? emptied : failed).push(name === "code" ? "one-time code" : name);
+            const node = nodes.get(name);
+            const done = node !== undefined && (await emptyNode(node));
+            if (!done) await locator.fill("", { timeout: 5_000 }).catch(() => {});
+            if (filled.includes(name)) (done ? emptied : failed).push(name === "code" ? "one-time code" : name);
           }
           if (!failed.length) return "the filled fields were emptied";
           const them = `the ${list(failed)} field${failed.length > 1 ? "s" : ""} could not be emptied; check the page`;
@@ -563,12 +584,15 @@ export function loginTool(): TurnoTool {
               `the secret store item of "${siteKey}" holds no value for its field ${extra.name}; add the site again with ${commandNames().browser} vault add`,
             );
           const typed = humanized ? humanized.wrapLocator(extra.locator, page) : extra.locator;
+          const secret = !extra.select && !site.choices.includes(extra.name);
+          const before = secret ? await nodeOf(extra.locator) : undefined;
           try {
             await fillExtra(extra, value, typed);
           } catch (error) {
             throw new VaultError(`could not fill the ${extra.name} field: ${vault.redactor.text(firstLine(error))}`);
           }
           filled.push(extra.name);
+          if (secret) await keep(extra.name, extra.locator, before);
           if (!extra.select) {
             if (value && !site.choices.includes(extra.name)) put.push(value);
             last = typed;
@@ -591,13 +615,17 @@ export function loginTool(): TurnoTool {
             );
           }
           const locator = humanized ? humanized.wrapLocator(found, page) : found;
-          const wait = now === undefined ? Math.max(1, 5_000 - (Date.now() - began)) : 5_000;
+          // Taking its node waits for a missing input too: then the fill waits what is left.
+          const before = await nodeOf(found);
+          const missed = (put.length > 0 && now === undefined) || !before;
+          const wait = missed ? Math.max(1, 5_000 - (Date.now() - began)) : 5_000;
           try {
             await locator.fill(values[field]!, { timeout: wait });
           } catch (error) {
             throw new VaultError(`could not fill the ${field} field: ${vault.redactor.text(firstLine(error))}`);
           }
           filled.push(field);
+          await keep(field, found, before);
           if (values[field]) put.push(values[field]!);
           last = locator;
           lastField = found;
@@ -638,10 +666,31 @@ export function loginTool(): TurnoTool {
         const text = [`### Result`, ...lines].join("\n");
         return { content: [{ type: "text", text }, ...(snapshot?.content ?? [])] };
       } finally {
+        await Promise.all(handles.map((node) => node.dispose().catch(() => {})));
         fill?.end();
       }
     },
   };
+}
+
+/** Whether two element handles are the same node. */
+async function sameNode(a: ElementHandle, b: ElementHandle): Promise<boolean> {
+  return await a.evaluate((x, y) => x === y, b).catch(() => false);
+}
+
+/**
+ * Empties a node a fill went into, and whether it is in the page and empty now. Its value is read
+ * in Node, so no value goes into the page. A node the page removed cannot be submitted, but it
+ * counts as not emptied: the page may have kept its value elsewhere.
+ */
+async function emptyNode(node: ElementHandle): Promise<boolean> {
+  try {
+    await node.fill("", { timeout: 5_000 });
+    if (!(await node.evaluate((n) => n.isConnected))) return false;
+    return (await node.inputValue({ timeout: 2_000 })) === "";
+  } catch {
+    return false;
+  }
 }
 
 /**

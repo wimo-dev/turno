@@ -2,29 +2,6 @@ import type { Frame, JSHandle, Locator, Page } from "patchright-core";
 import { VaultError, type VaultSite } from "./vault.js";
 
 /**
- * The locator each field was picked from with `.first()` or `.nth()`, and how many inputs it
- * found then. No element handle is kept.
- */
-const picks = new WeakMap<Locator, { all: Locator; count: number | undefined }>();
-
-/** `all.first()`, or `all.nth(i)`: one input of `all`, noted for `stillPicked`. */
-export async function pick(all: Locator, i?: number): Promise<Locator> {
-  const one = i === undefined ? all.first() : all.nth(i);
-  picks.set(one, { all, count: await all.count().catch(() => undefined) });
-  return one;
-}
-
-/**
- * Whether `one` still finds the input it was picked as: the locator it was picked from finds as
- * many inputs as then. With another count, `.first()` or `.nth()` may find another input now.
- */
-export async function stillPicked(one: Locator): Promise<boolean> {
-  const picked = picks.get(one);
-  const now = await (picked?.all ?? one).count().catch(() => undefined);
-  return now !== undefined && now === (picked ? picked.count : 1);
-}
-
-/**
  * The extra named fields of a vault site (a PIN, an account code, a profile to choose), as
  * `browser_login` finds, checks and fills them. Like the username, a value goes only into a field
  * of the site's own origins. A secret field (the default) goes only into a password input or a
@@ -166,7 +143,7 @@ async function findExtra(
     const arg = { name, anchored: !!scope, form: scope?.form ?? null };
     const indexes = await all.evaluateAll(matching, arg).catch(() => [] as number[]);
     for (const i of indexes) {
-      const locator = await pick(all, i);
+      const locator = all.nth(i);
       if (!(await locator.isVisible().catch(() => false))) continue;
       const d = await describe(locator);
       if (!d || misfit(d, choice)) continue;
@@ -209,7 +186,7 @@ async function namedExtra(
   choice: boolean,
   scope: Scope | undefined,
 ): Promise<Locator> {
-  const locator = await pick(/^(f\d+)?e\d+$/.test(target) ? page.getByRef(target) : page.locator(target));
+  const locator = (/^(f\d+)?e\d+$/.test(target) ? page.getByRef(target) : page.locator(target)).first();
   const d = await describe(locator);
   if (!d) throw new VaultError(`the ${name} field ${target} is not on the page; take a new snapshot`);
   const why = misfit(d, choice);
@@ -273,7 +250,7 @@ export async function nextPassword(anchor: Locator, frames: Frame[], skip: Locat
       )
       .catch(() => [] as number[]);
     for (const i of indexes) {
-      const locator = await pick(all, i);
+      const locator = all.nth(i);
       if (!(await locator.isVisible().catch(() => false))) continue;
       let skipped = false;
       for (const t of skip) if (await same(locator, t)) skipped = true;
