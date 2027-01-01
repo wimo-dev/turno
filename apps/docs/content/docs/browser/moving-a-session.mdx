@@ -10,7 +10,7 @@ turno-browser import work.session --as work-laptop
 
 <Figure
   title="The file carries the session and its settings; the vault stays unless you ask"
-  description="What goes in the file work.session, and what stays behind. The file holds the identity's cookies, localStorage and IndexedDB, and its settings. It is encrypted with a passphrase, and refused after its expiry, 7 days by default. The vault goes in only with --with-vault."
+  description="What goes in the file work.session, and what stays behind. The file holds the identity's cookies, localStorage and IndexedDB, and its settings. It is encrypted with a passphrase, and refused after its expiry, 7 days by default. The vault goes in only with --with-vault. What only you set on each machine is never exported or imported: typeCodes, consent, extensions, geolocation, windowColor and cdp."
   note={["Import leaves out what belongs to the machine, such as", { code: "attach" }, ", and a setting that uses secret store items. The identity keeps its own", { code: "policy" }, "unless you pass", { code: "--take-policy" }, ". With the vault in it, the file and its passphrase together sign in to every site in the vault."]}
 >
   <Boundary
@@ -33,6 +33,23 @@ turno-browser import work.session --as work-laptop
             mark: "vault",
             detail: "Each site's username, password, TOTP secret and passkeys",
             asked: ["Goes in only with", { code: "--with-vault" }],
+          },
+          {
+            what: "What only you set, on each machine",
+            detail: [
+              { code: "typeCodes" },
+              ",",
+              { code: "consent" },
+              ",",
+              { code: "extensions" },
+              ",",
+              { code: "geolocation" },
+              ",",
+              { code: "windowColor" },
+              "and",
+              { code: "cdp" },
+              "are never exported or imported",
+            ],
           },
         ],
       },

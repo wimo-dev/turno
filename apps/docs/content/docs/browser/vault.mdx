@@ -13,7 +13,7 @@ turno-browser vault list work
 <Figure
   title="The password goes to the site's page; the agent reads a mark"
   description="The password is in your secret store: the OS one, or a helper you name. browser_login fills it in on the site's sign-in page, mail.example.com, only on the origins given with --url, without the agent seeing it. In a snapshot, the agent reads [sensitive field] in the password's field. Elsewhere in a result's text, it reads [vault: mail password]."
-  note="The username and the current one-time code are filled in the same way. A screenshot covers the password's field, not a password the page shows elsewhere. Values shorter than 4 characters are not hidden."
+  note="The username and the current one-time code are filled in the same way. A screenshot covers the password's field, not a password the page shows elsewhere. A value shorter than four characters is not matched by value anywhere: a sensitive field still hides it by its kind, and so does a request field named like a credential, but anywhere else it shows as it is, in a snapshot too."
 >
   <Boundary
     from={{ name: "Your secret store", is: "The OS one, or a helper", holds: "password" }}
@@ -55,6 +55,41 @@ While `browser_login` fills, a flow's `browser_login` step included, the script 
 Once `browser_run_code_unsafe` ran, `browser_login` refuses every page, since the init scripts and routes added from there cannot be listed. Then `browser_request_human` starts no step either (the refusal says to restart the server or use another identity), and `browser_run_code_unsafe` does not run while a step is open. This lasts while the server runs: closing the browser or reloading the page does not end it, because such code can outlive both.
 
 Something a script left installed for a site, such as a service worker, can also stay active after the browser restarts, so an identity whose Chrome runs on its own profile keeps the origins it refuses for a script or a route in its state folder, and its later servers refuse them too. `turno-browser clear-site <id>` lists them, and `turno-browser clear-site <id> <origin>`, with the identity's servers stopped, clears that origin's site storage (service workers, Cache Storage, IndexedDB, local storage, file systems and the rest) and removes the mark, so `browser_login` fills there again. Its cookies stay, so a sign-in kept in them stays, and so do its HTTP cache and the names of its storage buckets, emptied. Only http(s) origins are kept. When they cannot be written, the server says so on stderr and in each of its refusals, since a later server would not know them. What makes every page count (`browser_run_code_unsafe`, or an origin that could not be read) is not kept.
+
+<Figure
+  title="Where the agent ran a script, browser_login does not fill until you clear that origin"
+  description="The agent runs a script, such as browser_evaluate, on a page. From then on, browser_login refuses a page of that origin, and the identity's later servers refuse that origin too. You clear the origin with turno-browser clear-site, with the identity's servers stopped: its site storage and the mark go, its cookies stay. Then browser_login fills there again."
+  note={[
+    "For an identity whose Chrome runs on its own profile. This refusal is a second defense: what protects the vault's values from an agent that runs scripts is an identity policy that turns",
+    { code: "evaluate" },
+    "and",
+    { code: "run_code" },
+    "off.",
+  ]}
+>
+  <Handoff
+    parties={[
+      { id: "agent", name: "The agent", tone: "agent" },
+      { id: "you", name: "You", tone: "you" },
+    ]}
+    steps={[
+      { who: "agent", does: "Runs a script on a page", detail: ["With a script tool, such as", { code: "browser_evaluate" }] },
+      {
+        who: "agent",
+        does: ["Calls", { code: "browser_login" }, "on a page of that origin"],
+        detail: "The identity's later servers refuse that origin too",
+        result: { how: "stops", says: "Refused" },
+      },
+      {
+        who: "you",
+        does: "Clear that origin, with the identity's servers stopped",
+        line: ["turno-browser clear-site work https://mail.example.com"],
+        detail: "Its site storage and the mark go. Its cookies stay.",
+      },
+      { who: "agent", does: ["Calls", { code: "browser_login" }, "there again"], result: { how: "done", says: "Filled in" } },
+    ]}
+  />
+</Figure>
 
 A tool's file arguments (`filename`, `paths`) never reach inside turno's own folders, with or without a policy. An identity in attach mode, read mode or on Camoufox keeps no origin. In attach mode, the person also closes the site's tabs or restarts Chrome. A frame that does not answer counts with its URL's origin. With routes, `browser_unroute` removes the routes of the session that added them.
 
@@ -179,7 +214,13 @@ Values are matched as typed and in the usual encodings. A value shorter than fou
 <Figure
   title="Where a value was hidden, the agent reads a mark"
   description="Each mark in a line of an example result. [sensitive field] is the value of a password or code field. [vault: mail username] is a value from the vault, here the username of the site mail. [masked:k3Xq9ZpL2w] is a token, a session or a code in a URL; the mark is random. [masked] is a cookie or a stored value that keeps the identity signed in. [redacted] is the value of a credential in a network request."
-  note="Values are matched as typed and in the usual encodings. A value the page hashes or encodes some other way is not covered. A screenshot covers the fields that hold a vault value or a secret, not a value the page shows elsewhere."
+  note={[
+    "Values are matched as typed and in the usual encodings. A value shorter than four characters is not matched by value anywhere. A sensitive field still hides it by its kind (its snapshot line reads",
+    { code: "[sensitive field]" },
+    ", and a screenshot covers the field), and so does a request field named like a credential",
+    { code: "([redacted])" },
+    ", but a short vault value anywhere else (a username of three characters in the page's text, say) shows as it is, in a snapshot too. A value the page hashes or encodes some other way is not covered. A screenshot covers the fields that hold a vault value or a secret, not a value the page shows elsewhere.",
+  ]}
 >
   <Anatomy
     lines={[
@@ -207,6 +248,26 @@ The agent can still open a link it read: a masked URL passed back as a call's `u
 
 - on the same site (scheme, host and port) the URL it was shown in names;
 - in the same place of the URL: the same parameter (and, for a URL nested in a parameter, inside the same parameter) or the same path segment.
+
+<Figure
+  title="The agent passes the mark; the site receives the real token"
+  description="The agent reads a link of mail.example.com whose session reads [masked:k3Xq9ZpL2w]. It passes that link back as a call's url. Before the browser sees it, turno puts the value back, on the same site and in the same place of the URL. The site receives the real token, and the model never does."
+  note="Everything else is an error, and the browser does not open the URL: a mark on another site, in another parameter or segment, inside another value, or one the server never gave. A link without a host is clicked by its ref instead."
+>
+  <Handoff
+    parties={[
+      { id: "agent", name: "The agent", tone: "agent" },
+      { id: "turno", name: "turno", tone: "turno" },
+      { id: "site", name: "The site", tone: "site" },
+    ]}
+    steps={[
+      { who: "agent", does: "Reads a link with a mark in it", line: ["https://mail.example.com/app?session=", { mark: "[masked:k3Xq9ZpL2w]" }] },
+      { who: "agent", does: ["Passes it back as a call's", { code: "url" }], detail: ["With", { code: "browser_navigate" }, ", a new tab or a batch step"] },
+      { who: "turno", does: "Puts the value back before the browser sees it", detail: "Only on the same site, and in the same place of the URL" },
+      { who: "site", does: "Receives the real token", detail: "The model never does", line: ["https://mail.example.com/app?session=", { stands: "the real token" }] },
+    ]}
+  />
+</Figure>
 
 A user info is never put back: a URL passed as a call's `url` whose user info reads `[masked]` is an error, and the agent clicks such a link by its ref instead.
 
