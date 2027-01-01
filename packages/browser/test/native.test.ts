@@ -87,6 +87,14 @@ describe("nativeHelper", () => {
       state: "absent",
       target: "linux-x64",
       reason: "turno-browser-native-linux-x64 is not installed",
+      missing: "package",
+    });
+    // The other absence is told apart by data, not by its wording: a build with no recorded digest.
+    expect(run(dir, { manifest: null })).toMatchObject({ missing: "digest" });
+    expect(
+      run(dir, { manifest: { "turno-input": { "linux-arm64": { version: "1.2.3", sha256: SHA } } } }),
+    ).toMatchObject({
+      missing: "digest",
     });
     expect(run(dir, { manifest: null })).toMatchObject({ state: "absent", target: "linux-x64" });
     expect(

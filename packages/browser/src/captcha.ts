@@ -18,7 +18,14 @@ import { readPerimeterxButton, solvePerimeterx } from "./perimeterx.js";
 import { type GridScreen, solveGrid } from "./recaptcha-grid.js";
 import { readRecaptchaV3, recaptchaV3Note } from "./recaptcha-v3.js";
 import { type CaptchaSettings, allowedEndpoint, captchaTimeoutMs } from "./opt-in-settings.js";
-import { plannerSource, recaptchaTokenParts, turnstileTokenParts } from "./native-core.js";
+import {
+  type AddonOutline,
+  addonOutline,
+  outlineReason,
+  plannerSource,
+  recaptchaTokenParts,
+  turnstileTokenParts,
+} from "./native-core.js";
 import { readLoggedSites, readSolves, recordSolve } from "./reputation.js";
 import { readIdentitySettings } from "./settings.js";
 import type { TurnoTool } from "./tools.js";
@@ -797,7 +804,15 @@ function solveSchema(): ToolSchema {
   };
 }
 
-export function solveCaptchaTool(): TurnoTool {
+export interface CaptchaToolOptions {
+  /**
+   * The outline's state for a check that needs it, for a test that pins the sentences: the state
+   * itself, or null for "the addon is in use". Leaving it out asks the addon's own state.
+   */
+  captchaOutline?: (kind: CaptchaLocalKind) => AddonOutline | null;
+}
+
+export function solveCaptchaTool(options: CaptchaToolOptions = {}): TurnoTool {
   let schema: ToolSchema | undefined;
   return {
     get schema() {
@@ -886,15 +901,20 @@ export function solveCaptchaTool(): TurnoTool {
       // The kind's own entry, or the older names the captcha-local module maps onto it.
       const offByPolicy = (kind: CaptchaLocalKind): boolean =>
         disabled.some((f) => f === `captcha:${kind}` || featureKind(f) === kind);
+      // The outline's state for a GeeTest check: a test's seam when it gave one (null meaning the
+      // addon is in use, so no clause), else the addon's own state.
+      const geetestOutline = (kind: CaptchaLocalKind): AddonOutline | undefined => {
+        if (!("captchaOutline" in options)) return addonOutline();
+        const given = options.captchaOutline?.(kind);
+        return given === null || given === undefined ? undefined : given;
+      };
       const whyNot = (kind: CaptchaLocalKind): string =>
         [
           // A policy names the entry it used, so the person edits the right place.
           `captchaLocal.${kind} is ${offByPolicy(kind) ? `off by policy (captcha:${kind})` : modes[kind]}`,
           ...(consent ? [] : ["consent is not full"]),
           ...(click ? [] : ["this session has no pointer to play it with"]),
-          ...(kind === "geetest" && plannerSource() !== "native"
-            ? ["its outline needs the native addon (pnpm native:build)"]
-            : []),
+          ...(kind === "geetest" ? outlineReason(geetestOutline(kind)) : []),
         ].join(", ");
       // Kinds this browser answers itself, in the order the page declares them.
       const localWidgets = widgets.filter((w) => (LOCAL_KINDS as readonly string[]).includes(w.kind));

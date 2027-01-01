@@ -19,7 +19,7 @@
 
 import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
-import { nativeAddon } from "./native.js";
+import { type NativeManifest, nativeAddon, nativePackageName, nativeTarget } from "./native.js";
 import { homedir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,6 +35,11 @@ export interface LoadOptions {
   root?: string;
   file?: string;
   require?: (file: string) => unknown;
+  /** The platform pair to read, instead of this process's: a test seam, never set in production. */
+  platform?: NodeJS.Platform;
+  arch?: string;
+  /** The addon package's folder answer, instead of npm's resolution: a test seam. */
+  packageDir?: (name: string) => string | undefined;
   /** Load only the addon npm installed with turno-browser, never a working tree's build. */
   packageOnly?: boolean;
 }
@@ -152,18 +157,29 @@ type State =
   | { kind: "ts"; reason: string };
 
 let state: State | undefined;
+/** What a load found: the seam `addonOutlineIn` takes, so a test never reads the host's state. */
+export type PlannersState = State;
 
 function flag(): string {
   return process.env.TURNO_BROWSER_NATIVE ?? "on";
 }
 
+/** The last root a load read, so the outline helper asks about the same tree the loader did. */
+let loadedRoot: string | undefined;
+
 function load(opts: LoadOptions = {}): State {
   const env = flag();
+  const root = opts.root ?? packageRoot();
+  loadedRoot = root;
   if (env === "off") return { kind: "ts", reason: "TURNO_BROWSER_NATIVE=off" };
-  const root = opts.root ?? join(HERE, "..", "..", "..");
+  const where = {
+    platform: opts.platform,
+    arch: opts.arch,
+    ...(opts.packageDir ? { packageDir: opts.packageDir } : {}),
+  };
   // The installed package goes first: `nativeAddon` resolves it the way every npm install lays it
   // out, and answers with the path of the bytes it checked (a copy, under the standalone).
-  const checked = nativeAddon();
+  const checked = nativeAddon(where);
   if (checked.state === "ok") {
     if (opts.packageOnly === true && !checked.path.includes(`${sep}turno-browser-native-`))
       return { kind: "ts", reason: `the addon at ${checked.path} is not the package's` };
@@ -180,7 +196,7 @@ function load(opts: LoadOptions = {}): State {
     return { kind: "ts", reason: `${found.file} is a shared library Node cannot load; run pnpm native:build` };
   if (found.nativePackage) {
     // The native package's copy is used only with the digest this release recorded, as turno-input is.
-    const inPackage = nativeAddon({ packageDir: () => dirname(found.file) });
+    const inPackage = nativeAddon({ ...where, packageDir: () => dirname(found.file) });
     if (inPackage.state !== "ok") return { kind: "ts", reason: `the captcha addon: ${inPackage.reason}` };
     return open(inPackage.path, opts.require);
   }
@@ -510,6 +526,82 @@ export function plannerSource(): PlannerSource {
   return current().kind === "native" ? "native" : "TS";
 }
 
+/**
+ * Why the addon cannot be used, as data rather than a sentence, so each caller says the right
+ * thing: no package for this platform; the package for it is not installed; one is installed but
+ * cannot be loaded, with the loader's own reason; or this checkout could build one.
+ */
+export type AddonOutline =
+  | { kind: "no-package" }
+  | { kind: "install"; target: string }
+  | { kind: "not-loaded"; reason: string }
+  | { kind: "build" };
+
+/** Where this module's build sits, the way `load` finds the root: three folders above `dist`. */
+function packageRoot(): string {
+  return join(HERE, "..", "..", "..");
+}
+
+/** Whether `root` is the source tree: `pnpm native:build` lives beside `native/turno-native`. */
+function checkout(root: string): boolean {
+  return existsSync(join(root, "native", "turno-native", "Cargo.toml"));
+}
+
+/**
+ * Why the slide's outline scan cannot run here, or undefined when it can: from the platform pair,
+ * the package's presence and the loader's own state, never from the text of a reason alone.
+ */
+export function addonOutline(root?: string): AddonOutline | undefined {
+  const state = current();
+  return addonOutlineIn(root ?? loadedRoot ?? packageRoot(), process.platform, process.arch, state);
+}
+
+/** `addonOutline` against a platform pair and a root a test gives, with the same order of cases. */
+export function addonOutlineIn(
+  root: string,
+  platform: NodeJS.Platform,
+  arch: string,
+  loaded: PlannersState,
+  packageDir?: (name: string) => string | undefined,
+  manifest?: NativeManifest,
+): AddonOutline | undefined {
+  // The loader's own state first: an addon in use is the whole answer, and a switch or a failed
+  // planner call is the reason whatever the platform has, built addon or not.
+  if (loaded.kind === "native") return undefined;
+  if (loaded.kind === "fallback") return { kind: "not-loaded", reason: loaded.reason };
+  if (loaded.kind === "ts" && loaded.reason.startsWith("TURNO_BROWSER_NATIVE="))
+    return { kind: "not-loaded", reason: `the planners are held off by ${loaded.reason}` };
+  const target = nativeTarget(platform, arch);
+  if (target === undefined) return { kind: "no-package" };
+  const checked = nativeAddon({ platform, arch, packageDir, manifest });
+  if (checked.state === "mismatch") return { kind: "not-loaded", reason: checked.reason };
+  if (checked.state === "ok") return { kind: "not-loaded", reason: "the addon did not load" };
+  // The two absences by their data: a build with no recorded digest is a source tree, which builds;
+  // a missing package of a build that records one is an install that left the optional package out.
+  if (checked.missing === "digest")
+    return checkout(root) ? { kind: "build" } : { kind: "not-loaded", reason: checked.reason };
+  if (checked.missing === "package") return { kind: "install", target: nativePackageName(target) };
+  return { kind: "not-loaded", reason: checked.reason };
+}
+
+/**
+ * Why a check that needs the outline cannot run, or nothing when it can: one sentence per case of
+ * `addonOutline`, in the same words for every caller, so a slide and the captcha tool never differ.
+ */
+export function outlineReason(outline: AddonOutline | undefined): string[] {
+  if (outline === undefined) return [];
+  switch (outline.kind) {
+    case "no-package":
+      return ["its outline needs the native addon, and this platform has none to load"];
+    case "install":
+      return [`its outline needs the native addon; install ${outline.target}`];
+    case "build":
+      return ["its outline needs the native addon (not built); build it with pnpm native:build"];
+    case "not-loaded":
+      return [`its outline needs the native addon (${outline.reason})`];
+  }
+}
+
 /** Why the twins, for `doctor`; undefined when the addon is in use. */
 export function plannerReason(): string | undefined {
   const now = current();
@@ -519,6 +611,7 @@ export function plannerReason(): string | undefined {
 /** For tests: forget the loaded addon, so the next call reads the environment again. */
 export function resetPlanners(): void {
   state = undefined;
+  loadedRoot = undefined;
 }
 
 /** For tests: load the addon from `opts` (a folder, a file, or a module reader) and keep it. */

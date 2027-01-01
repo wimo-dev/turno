@@ -19,7 +19,7 @@ import { taskApiSolver } from "./captcha.js";
 import { bestX, slideDistance } from "./captcha-core/image.js";
 import type { HumanInput } from "./human-input.js";
 import { personaFor } from "./humanize.js";
-import { decodeGray, drag, outlineAnswer, plannerSource, plannerReason } from "./native-core.js";
+import { addonOutline, decodeGray, drag, outlineAnswer, outlineReason, plannerSource } from "./native-core.js";
 import { type CaptchaSettings, allowedEndpoint } from "./opt-in-settings.js";
 
 /** One request of the tab, as upstream's tab keeps it (`upstream.ts`, `browser_network_requests`). */
@@ -243,11 +243,17 @@ export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun>
     const reasons = [
       ...(switchOn ? [] : [`captchaLocal.geetest is ${state.captchaLocal?.geetest ?? "off"}`]),
       ...(switchOn || state.consent === "full" ? [] : ["consent is not full"]),
-      ...(plannerSource() === "native"
-        ? []
-        : [`its outline needs the native addon (${plannerReason() ?? "not loaded"}); build it with pnpm native:build`]),
+      ...slideOutlineReason(),
     ];
     return `the slide was not answered: ${reasons.join(", ")}. Hand it to the person`;
+  }
+
+  /**
+   * Why the slide's outline cannot be read, from the same data `captcha.ts` reads: one sentence per
+   * case, and a platform with no package is never told to build one that does not exist for it.
+   */
+  function slideOutlineReason(): string[] {
+    return outlineReason(addonOutline());
   }
 
   // The last challenge and the last verdict the page saw, filled as its answers arrive, in order.

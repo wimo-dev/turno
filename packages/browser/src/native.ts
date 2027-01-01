@@ -40,7 +40,7 @@ export interface NativeManifest {
 export type NativeHelper =
   | { state: "ok"; target: NativeTarget; path: string; version: string; sha256: string }
   /** No package for this platform, none installed, or a build that recorded no digest. */
-  | { state: "absent"; target?: NativeTarget; reason: string }
+  | { state: "absent"; target?: NativeTarget; reason: string; missing?: "package" | "digest" }
   /** A binary is there but must not run: wrong version, wrong digest, or not a file. */
   | { state: "mismatch"; target: NativeTarget; path?: string; reason: string };
 
@@ -125,10 +125,16 @@ function checkedBinary(key: keyof NativeManifest, opts: NativeOptions): NativeHe
       ? readJson<NativeManifest>(join(HERE, "..", "dist", "native.json"))
       : (opts.manifest ?? undefined);
   const want = manifest?.[key]?.[target];
-  if (!want) return { state: "absent", target, reason: `this turno-browser build records no ${key} digest` };
+  if (!want)
+    return {
+      state: "absent",
+      target,
+      reason: `this turno-browser build records no ${key} digest`,
+      missing: "digest",
+    };
   const name = nativePackageName(target);
   const dir = (opts.packageDir ?? defaultPackageDir)(name);
-  if (!dir) return { state: "absent", target, reason: `${name} is not installed` };
+  if (!dir) return { state: "absent", target, reason: `${name} is not installed`, missing: "package" };
   const version = opts.version ?? readJson<{ version: string }>(join(HERE, "..", "package.json"))?.version;
   const pkg = readJson<{ name?: string; version?: string }>(join(dir, "package.json"));
   if (pkg?.name !== name || !pkg.version || pkg.version !== version || want.version !== version)
