@@ -40,12 +40,15 @@ export function say(words: Words, display = false): ReactNode {
           word
         )
       ) : (
-        <span className={k.code} translate="no">
+        <span
+          className={Array.isArray(word.code) ? `${k.code} ${k.pieces}` : k.code}
+          translate="no"
+        >
           {Array.isArray(word.code)
             ? word.code.map((piece, j) => (
                 <Fragment key={j}>
                   {j > 0 ? <wbr /> : null}
-                  {piece}
+                  <span className={k.piece}>{piece}</span>
                 </Fragment>
               ))
             : word.code}

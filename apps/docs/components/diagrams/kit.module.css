@@ -66,6 +66,13 @@
   font-size: 0.94em;
   white-space: nowrap;
 }
+/* A name given in pieces may break between them: each piece stays whole. */
+.pieces {
+  white-space: normal;
+}
+.piece {
+  white-space: nowrap;
+}
 .words {
   display: grid;
   gap: 3px;
@@ -1707,8 +1714,8 @@
   background: color-mix(in srgb, var(--sun-deep) 62%, var(--card));
 }
 
-/* The drawn tabs say nothing that the words do not: on a small screen the words come first. */
-@media (max-width: 767.98px) {
+/* The drawn tabs say nothing that the words do not: where the sides stack, the words come first. */
+@container (max-width: 499.98px) {
   .marked > .tabs {
     display: none;
   }
