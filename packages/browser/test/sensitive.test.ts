@@ -245,9 +245,26 @@ describe("the sensitive field classifier", () => {
 
 describe("snapshot masking", () => {
   it.each([
-    ["CVC", "cc-csc", "123"],
-    ["PIN", "", "42"],
-  ])("masks a short %s by ref", async (name, autocomplete, value) => {
+    ["CVC", "cc-csc", "123", true],
+    ["PIN", "", "42", true],
+    ["cardNumber", "", "123", true],
+    ["api_token", "", "xy", true],
+    ["pin_code", "", "7", true],
+    ["holder", "section-pay cc-name", "A", true],
+    ["passengerName", "", "Alice", false],
+    ["passport", "", "123", false],
+    ["secretary", "", "Alice", false],
+    ["compass", "", "N", false],
+    ["classname", "", "A", false],
+    ["tokenizer", "", "100", false],
+    ["tokenAmount", "", "100", true],
+    ["cardnumber", "", "123", true],
+    ["cvcCode", "", "123", true],
+    ["pinCode", "", "12", true],
+    ["cardCvc", "", "123", true],
+    ["CVCCode", "", "123", true],
+    ["APIToken", "", "xy", true],
+  ] as const)("checks snapshot masking for %s", async (name, autocomplete, value, masked) => {
     const frame = { evaluate: async () => [{ ...field({ name, autocomplete }), ref: "e1", value }] };
     const page = {
       mainFrame: () => frame,
@@ -256,7 +273,9 @@ describe("snapshot masking", () => {
     };
     const onFields = vi.fn();
     maskSnapshots(page as unknown as Page, onFields);
-    expect(await page.ariaSnapshot()).toBe(`- textbox [ref=e1]: ${SENSITIVE_MARK}\n- textbox [ref=e2]: ${value}`);
+    expect(await page.ariaSnapshot()).toBe(
+      `- textbox [ref=e1]: ${masked ? SENSITIVE_MARK : value}\n- textbox [ref=e2]: ${value}`,
+    );
     expect(onFields).not.toHaveBeenCalled();
   });
 

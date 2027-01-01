@@ -23,12 +23,12 @@ import { names } from "./names.js";
  *
  * - The instruction and the current tab's accessibility snapshot, after the host's redactor:
  *   vault values never reach it, and before each snapshot the values of password, one-time
- *   code and card fields on the page join the redactor, so a sensitive field reads
- *   `[vault: sensitive value]`. An instruction that holds a redacted value is refused.
+ *   code, card and secret fields join the redactor. Snapshot masking also covers short
+ *   values by field ref. An instruction that holds a redacted value is refused.
  * - It answers with one stock call at a time, from `ACT_TOOLS` only: input on the current tab.
  *   It cannot navigate to a URL, open or close tabs, run script, upload files or call turno
  *   tools, so text on a page that tries to steer it can at worst click and type on that page.
- *   A call that would type into a password or one-time code field is refused.
+ *   Typing into password, one-time code, card or secret fields is refused, including text keys.
  * - Every call goes through the same path as the agent's own (`StockAccess.call`): the tab
  *   governor, human-like input, tab locks with `"sharing": "tabs"`, recordings. A recorded flow
  *   therefore holds the stock steps the model chose, never the instruction or the prompt.

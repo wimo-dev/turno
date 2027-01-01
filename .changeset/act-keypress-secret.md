@@ -3,4 +3,4 @@
 ---
 
 browser_act refuses a key press into a card or secret-named field, as it already does for typing.
-The snapshot masks card and secret-named fields whatever their length.
+The snapshot masks card fields and fields named like a card code, PIN, secret, token or SSN at any length.

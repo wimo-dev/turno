@@ -13,7 +13,8 @@ import { type Deadline, TargetReads, cutByNavigation, firstLine, notAnswered, wi
  *   host masks their values in every snapshot, hides them in every result, and refuses an agent
  *   that types into them by default.
  * - `card` and `secret` (a card number, a PIN, a field named like a token or a secret) are
- *   never kept in a flow and never sent to a natural language model, but the agent may fill them.
+ *   kept out of flows. Snapshots mask card fields, cc-* autocomplete fields and whole
+ *   words listed in SNAPSHOT_NAME. Flows use the broader SECRET_NAME rule.
  *   A card field is one with a `cc-` `autocomplete`, or one named like it (`cardnumber`,
  *   `card_number`, `ccNum`, `card-expiry`): either way it counts the same.
  *
@@ -194,9 +195,28 @@ export function maskSnapshotJSON<T>(json: T, refs: ReadonlySet<string>): T {
   return walk(json) as T;
 }
 
-/** The refs of all classified fields among `fields`. */
+// Mask pin_code and tokenAmount as a precaution. Split acronym runs such as APIToken
+// before wordsOf handles camelCase and separators.
+const SNAPSHOT_NAME = new Set(["card", "cc", "cvc", "cvv", "csc", "pin", "secret", "token", "ssn"]);
+
+function snapshotName(name: string): boolean {
+  return wordsOf(name.replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")).some((word) => SNAPSHOT_NAME.has(word));
+}
+
 function sensitiveRefs(fields: readonly PageField[]): Set<string> {
-  return new Set(fields.filter((f) => f.kind && f.ref && REF.test(f.ref)).map((f) => f.ref!));
+  const refs = new Set<string>();
+  for (const f of fields) {
+    if (!f.ref || !REF.test(f.ref)) continue;
+    if (
+      sensitiveKind(f.kind) ||
+      f.kind === "card" ||
+      /(?:^|\s)cc-\S+/i.test(f.autocomplete) ||
+      snapshotName(f.name) ||
+      snapshotName(f.id)
+    )
+      refs.add(f.ref);
+  }
+  return refs;
 }
 
 /**
