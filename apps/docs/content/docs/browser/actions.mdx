@@ -951,9 +951,11 @@ flag, start the server ahead with it (`turno-browser background start <id> <flag
     "Give the agent",
     { code: "turno-browser-mcp" },
     { code: "--connect work" },
-    "as its stdio server. Each bridge is one session, with the identity's sharing rules; it ends when the bridge exits. With",
+    "as its stdio server. Each bridge is one session, with the identity's sharing rules: one session at a time with",
     { code: '"sharing": "session"' },
-    ", it is one session at a time.",
+    ". It ends when the bridge exits. The background server also exits on",
+    { code: ["turno-browser ", "background stop <id>"] },
+    ". When that server has exited, the bridge's next call starts a new one, in a new session whose tabs start empty.",
   ]}
 >
   <Sessions
