@@ -166,32 +166,42 @@ export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun>
   // own timeout.
   const overallMs = options.maxTotalMs ?? MISSES_END_MS;
   const overallStart = Date.now();
-  // The policy first, and with it a kind that is off: a beta challenge the policy names is
-  // refused before anything is played or asked, whether or not a solver is there.
   const betaRefusal = "the identity's policy names captcha:geetest-beta, and this challenge is one of the beta types";
   if (options.budgetExhausted) return { refusal: options.budgetExhausted };
   // The slide's answer is the core's outline scan: without the addon there is no answer to play,
   // and a drag with no distance is refused before it starts rather than tried and dropped.
-  if (allowed && plannerSource() !== "native")
-    return {
-      refusal: `the slide needs the native addon for its outline scan (${plannerReason() ?? "not loaded"}); build it with pnpm native:build, or hand the slide to the person`,
-    };
+  if (allowed && plannerSource() !== "native") return { refusal: slideRefusal(settings) };
 
   // What the page asked for while it loaded, from the tab's own requests, before new listeners.
-  const early = options.requests ? await earlyChallenge(options.requests) : undefined;
-  // With a kind that is off and no solver, the page is still read first: a challenge whose type
+  // A body that cannot be read here leaves nothing known, which is the refusal this branch had.
+  const early = options.requests ? await earlyChallenge(options.requests).catch(() => undefined) : undefined;
+  // With the switch not on and no solver, the page is still read first: a challenge whose type
   // the answers name is refused for what it is, and only a type never read leaves the policy's
   // beta entry as the reason. Saying the beta entry for a slide sends the person to remove an
   // entry that does not govern it.
   if (!allowed && !(await solverFor(identity, settings.captcha))) {
     const known = early?.type;
     if (betaRefused && known !== undefined && known !== "slide") return { refusal: betaRefusal };
-    if (known === "slide")
-      return {
-        refusal: `the slide needs the native addon for its outline scan (${plannerReason() ?? "not loaded"}); build it with pnpm native:build, or hand the slide to the person`,
-      };
+    if (known === "slide") return { refusal: slideRefusal(settings) };
     return { refusal: betaRefused ? betaRefusal : "captchaLocal.geetest is off and no solver is configured" };
   }
+  /**
+   * Why the slide is not played, from the state that keeps it, and only from what keeps it: a
+   * switch that says on is no reason, and a consent that is full is none either.
+   */
+  function slideRefusal(state: GeetestSettings): string {
+    let switchOn = false;
+    if (state.captchaLocal?.geetest === "on") switchOn = true;
+    const reasons = [
+      ...(switchOn ? [] : [`captchaLocal.geetest is ${state.captchaLocal?.geetest ?? "off"}`]),
+      ...(switchOn || state.consent === "full" ? [] : ["consent is not full"]),
+      ...(plannerSource() === "native"
+        ? []
+        : [`its outline needs the native addon (${plannerReason() ?? "not loaded"}); build it with pnpm native:build`]),
+    ];
+    return `the slide was not answered: ${reasons.join(", ")}. Hand it to the person`;
+  }
+
   // The last challenge and the last verdict the page saw, filled as its answers arrive, in order.
   const seen: { challenge?: GeetestChallenge; verdict?: GeetestVerdict } = {};
   // The newest lot the page asked for, which a refused drag replaces: read again before a retry.

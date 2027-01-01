@@ -7,7 +7,7 @@ import {
   readGeetest,
   solveGeetest,
 } from "../src/geetest.js";
-import { plannerSource } from "../src/native-core.js";
+import { plannerSource, resetPlanners } from "../src/native-core.js";
 import { pngBytes } from "./helpers/captcha-fixture.js";
 
 /**
@@ -320,10 +320,10 @@ describe("a GeeTest with the switch off and the beta entry named", () => {
     url: "https://gcaptcha4.geetest.com/load?callback=cb",
     body: async () => `cb({"status":"success","data":{"captcha_type":"${type}","lot_number":"l"}})`,
   });
-  const ask = (type: string) =>
+  const ask = (type: string | undefined) =>
     solveGeetest({
       page: { on: () => undefined, off: () => undefined, evaluate: async () => 0 } as never,
-      requests: async () => [load(type)],
+      requests: async () => (type === undefined ? [] : [load(type)]),
       context: {} as never,
       input: { remember: () => undefined } as never,
       identity: { id: "slide", env: {} },
@@ -333,12 +333,66 @@ describe("a GeeTest with the switch off and the beta entry named", () => {
       maxTotalMs: 1_000,
     });
 
-  it("refuses a slide for its own reason, not the beta entry's", async () => {
-    // The slide is captcha:geetest's, and its switch is off: sending the person to remove
-    // captcha:geetest-beta would be an instruction about an entry that does not govern it.
+  it("refuses a slide for its switch, not the beta entry's", async () => {
+    // The slide is captcha:geetest's, and its switch is off: the exact sentence says the switch,
+    // never the beta entry, which does not govern it.
     const run = await ask("slide");
-    expect(run.refusal).toContain("the native addon");
-    expect(run.refusal ?? "").not.toContain("captcha:geetest-beta");
+    expect(run.refusal).toBe("the slide was not answered: captchaLocal.geetest is off. Hand it to the person");
+  });
+
+  it("says only the addon when the switch is on and the outline is what is missing", async () => {
+    // The switch-on path's own refusal, with the twins in use: "captchaLocal.geetest is on" is not
+    // a reason it was not answered, so the sentence carries only the addon.
+    const before = process.env.TURNO_BROWSER_NATIVE;
+    process.env.TURNO_BROWSER_NATIVE = "off";
+    resetPlanners();
+    try {
+      const run = await solveGeetest({
+        page: { on: () => undefined, off: () => undefined, evaluate: async () => 0 } as never,
+        requests: async () => [],
+        context: {} as never,
+        input: { remember: () => undefined } as never,
+        identity: { id: "slide", env: {} },
+        settings: { consent: "full", captchaLocal: { geetest: "on" } },
+        timeoutMs: 300,
+        maxTotalMs: 1_000,
+      });
+      expect(run.refusal).toBe(
+        "the slide was not answered: its outline needs the native addon (TURNO_BROWSER_NATIVE=off); build it with pnpm native:build. Hand it to the person",
+      );
+    } finally {
+      if (before === undefined) delete process.env.TURNO_BROWSER_NATIVE;
+      else process.env.TURNO_BROWSER_NATIVE = before;
+      resetPlanners();
+    }
+  });
+
+  it("says the switch, and the addon only when the outline needs it", async () => {
+    // The sentence is built from the state that holds the slide: the switch is always said, the
+    // addon clause only with the twins in use, and the text never asks to build what is loaded.
+    const before = process.env.TURNO_BROWSER_NATIVE;
+    const restores = () => {
+      if (before === undefined) delete process.env.TURNO_BROWSER_NATIVE;
+      else process.env.TURNO_BROWSER_NATIVE = before;
+      resetPlanners();
+    };
+    try {
+      process.env.TURNO_BROWSER_NATIVE = "off";
+      resetPlanners();
+      const without = await ask("slide");
+      expect(without.refusal).toContain("captchaLocal.geetest is off");
+      expect(without.refusal).toContain("pnpm native:build");
+
+      process.env.TURNO_BROWSER_NATIVE = "on";
+      resetPlanners();
+      const withAddon = await ask("slide");
+      expect(withAddon.refusal).toContain("captchaLocal.geetest is off");
+      expect(withAddon.refusal ?? "").not.toContain("not loaded");
+      expect(withAddon.refusal ?? "").not.toContain("pnpm native:build");
+      expect(plannerSource()).toBe("native");
+    } finally {
+      restores();
+    }
   });
 
   it("keeps naming the beta entry for a beta type", async () => {
@@ -346,10 +400,29 @@ describe("a GeeTest with the switch off and the beta entry named", () => {
     expect(run.refusal).toContain("captcha:geetest-beta");
   });
 
-  it("keeps the switch's own reason when no type was read", async () => {
+  it("keeps the beta entry's reason when no type was read", async () => {
+    const run = await ask(undefined);
+    expect(run.refusal).toContain("captcha:geetest-beta");
+  });
+
+  it("reads the page once and nothing else: no listener, no wait, no click", async () => {
+    const calls = { on: 0, off: 0, evaluate: 0, requests: 0 };
     const run = await solveGeetest({
-      page: { on: () => undefined, off: () => undefined, evaluate: async () => 0 } as never,
-      requests: async () => [],
+      page: {
+        on: () => {
+          calls.on += 1;
+        },
+        off: () => {
+          calls.off += 1;
+        },
+        evaluate: async () => {
+          calls.evaluate += 1;
+        },
+      } as never,
+      requests: async () => {
+        calls.requests += 1;
+        return [load("slide")];
+      },
       context: {} as never,
       input: { remember: () => undefined } as never,
       identity: { id: "slide", env: {} },
@@ -358,7 +431,8 @@ describe("a GeeTest with the switch off and the beta entry named", () => {
       timeoutMs: 300,
       maxTotalMs: 1_000,
     });
-    expect(run.refusal).toContain("captcha:geetest-beta");
+    expect(run.refusal).toContain("captchaLocal.geetest is off");
+    expect(calls).toEqual({ on: 0, off: 0, evaluate: 0, requests: 1 });
   });
 });
 
