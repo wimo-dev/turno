@@ -165,6 +165,34 @@ helper set, the `Challenge` section of a code page for a site the vault keeps wi
 secret and a password tells the agent to call `browser_login`, and the person gets no
 notification for it.
 
+<Figure
+  title="A program of your own can fetch the code, and browser_login fills it in"
+  description="The agent calls browser_login on the password page, and once more on the code page. There turno runs your helper with the word code and the site. The helper waits for the code itself, up to 2 minutes, and prints it on the first line of stdout. turno fills the code like a TOTP code."
+  note={[
+    "For a page with a one-time code field, when the vault holds no TOTP secret for the site. Nothing on stdout means no code came. An identity whose policy turns",
+    { code: "totp" },
+    "off fills no one-time code.",
+  ]}
+>
+  <Handoff
+    parties={[
+      { id: "agent", name: "The agent", tone: "agent" },
+      { id: "turno", name: "turno", tone: "turno" },
+      { id: "helper", name: "Your helper", tone: "program" },
+    ]}
+    steps={[
+      {
+        who: "agent",
+        does: ["Calls", { code: "browser_login" }, "once on the password page and once on the code page"],
+        detail: "The second call waits for the helper",
+      },
+      { who: "turno", does: "Runs your helper for the code", line: [{ stands: "helper" }, " code ", { stands: "site" }] },
+      { who: "helper", does: "Waits for the code itself, up to 2 minutes", detail: "It prints the code on the first line of stdout" },
+      { who: "turno", does: "Fills the code like a TOTP code", result: { how: "done", says: "Filled" } },
+    ]}
+  />
+</Figure>
+
 ## Passkeys
 
 A site in the vault can also hold passkeys, in the same secret store item as its password, or alone on a site with no password. They are ECDSA P-256 (ES256) keys, the kind Chrome's virtual authenticator takes, and a site keeps up to 8 (one for a parent domain and one for a subdomain, say). `browser_login` signs in with one on Chrome, and in attach mode:

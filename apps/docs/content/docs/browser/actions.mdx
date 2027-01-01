@@ -944,6 +944,31 @@ new session whose tabs start empty. `--connect` takes `--headless` and `--backgr
 for a server it starts; a server that already runs keeps the flags it started with. For any other
 flag, start the server ahead with it (`turno-browser background start <id> <flags>`).
 
+<Figure
+  title="With --connect, the agent works in the same browser turno-browser do uses"
+  description="Two sessions reach the identity's background server: turno-browser do, and the agent, through the bridge turno-browser-mcp --connect, which relays every call. Behind the server is one browser, of the identity work. With tabs sharing, each session has its own tabs. When the bridge exits, its session ends, and the background server keeps running until its idle timeout."
+  note={[
+    "Give the agent",
+    { code: "turno-browser-mcp" },
+    { code: "--connect work" },
+    "as its stdio server. Each bridge is one session, with the identity's sharing rules; it ends when the bridge exits. With",
+    { code: '"sharing": "session"' },
+    ", it is one session at a time.",
+  ]}
+>
+  <Sessions
+    on={{
+      label: "work",
+      identity: "work",
+      name: "The same browser",
+      sessions: [{ code: ["turno-", "browser do"] }, ["The agent, with", { code: "--connect" }]],
+      tabs: ["With", { code: '"sharing": "tabs"' }, ", each session has its own tabs."],
+    }}
+    through={{ name: "The identity's background server", detail: "The agent's bridge relays every call to it" }}
+    stays={{ ends: "When the bridge exits", lasts: "The background server keeps running until its idle timeout" }}
+  />
+</Figure>
+
 ```sh
 claude mcp add work -- turno-browser-mcp --connect work --headless
 ```

@@ -100,6 +100,32 @@ turno-browser show work   # the budgets, and what they cover
 - **What the agent sees.** A `### Pace` section below the result tells what was held or stopped,
   `Before this call:` when it happened between calls; the same stop again is one line with a count.
 
+<Figure
+  title="A navigation waits for its slot; a fetch/XHR request from the agent's script does not"
+  description="With a pace, a navigation or a page's request waits for its slot, up to 60 s; past that it is stopped with PACE_LIMIT. A fetch/XHR request the agent's script starts is stopped at once past its slot."
+  note="None by default. Images, scripts and other requests are not paced. The text also has the requests of the agent's script that count as the page's own."
+>
+  <Matrix
+    label="What a pace does with each request"
+    columns={["The request", "With a pace"]}
+    rows={[
+      {
+        name: "A navigation or a page's request",
+        mark: "waits",
+        who: "Held",
+        does: "It waits for its slot, up to 60 s",
+        through: ["Past that it is stopped with", { code: "PACE_LIMIT" }],
+      },
+      {
+        name: "A fetch/XHR request the agent's script starts",
+        mark: "stops",
+        who: "Stopped",
+        does: "Past its slot it is stopped at once",
+      },
+    ]}
+  />
+</Figure>
+
 turno-browser tells the agent's requests from the page's own by the code that called `fetch` or
 XHR, the top of the stack Chrome reports for the request: the agent's code runs under a URL of the
 server's own. The report can come just after the request, so turno-browser waits up to 1.5 s for
