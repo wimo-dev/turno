@@ -473,10 +473,10 @@ export function loginTool(): TurnoTool {
         // The exact fields filled are emptied as their document is hidden or unloaded, the extra
         // fields that hold a secret included (a PIN in a tel input is no password-like field).
         const secretFields = [
-          ...fields.values(),
-          ...extras.found.filter((e) => !e.select && !site.choices.includes(e.name)).map((e) => e.locator),
+          ...[...fields].map(([name, locator]) => ({ name, locator })),
+          ...extras.found.filter((e) => !e.select && !site.choices.includes(e.name)),
         ];
-        await vault.guard.markFields(secretFields);
+        await vault.guard.markFields(secretFields.map((f) => f.locator));
         // The page is held now: what ran on it since the first check refuses the fill here.
         const late = (await vault.refuseFill?.(page)) ?? (scriptRan() ? scriptDuringFill : undefined);
         if (late) throw new VaultError(late);
@@ -492,8 +492,25 @@ export function loginTool(): TurnoTool {
          * the choices (a profile), which are no secret.
          */
         const put: string[] = [];
+        /**
+         * Empties the secret fields on a stop, and says which of those this call filled it emptied
+         * and which it could not (the fill failed, or its selector finds no input now). No value.
+         */
         const empty = async () => {
-          for (const field of secretFields) await field.fill("", { timeout: 5_000 }).catch(() => {});
+          const emptied: string[] = [];
+          const failed: string[] = [];
+          for (const { name, locator } of secretFields) {
+            const done = await locator.fill("", { timeout: 5_000 }).then(
+              () => true,
+              () => false,
+            );
+            if (filled.includes(name)) (done ? emptied : failed).push(name === "code" ? "one-time code" : name);
+          }
+          if (!failed.length) return "the filled fields were emptied";
+          const them = `the ${list(failed)} field${failed.length > 1 ? "s" : ""} could not be emptied; check the page`;
+          return emptied.length
+            ? `the ${list(emptied)} field${emptied.length > 1 ? "s were" : " was"} emptied, ${them}`
+            : them;
         };
         let last: Locator | undefined;
         let lastField: Locator | undefined;
@@ -526,16 +543,19 @@ export function loginTool(): TurnoTool {
           // input): it is not overwritten. The input's value is read and compared here, so no
           // value goes into the page; one equal to the field's own value is no other field's.
           // When it cannot be read, the fill goes ahead, as before.
+          // A read that failed waited for the field: the fill waits what is left of its 5 s.
+          const began = Date.now();
           const now = put.length ? await found.inputValue({ timeout: 2_000 }).catch(() => undefined) : undefined;
           if (now !== undefined && now !== values[field] && put.includes(now)) {
-            await empty();
+            const emptied = await empty();
             throw new VaultError(
-              `the ${field} field now holds a value this call already filled (the page may have removed or moved it): the filled fields were emptied; nothing was submitted. Take a snapshot and call browser_login again.`,
+              `the ${field} field now holds a value this call already filled (the page may have removed or moved it): ${emptied}; nothing was submitted. Take a snapshot and call browser_login again.`,
             );
           }
           const locator = humanized ? humanized.wrapLocator(found, page) : found;
+          const wait = now === undefined ? Math.max(1, 5_000 - (Date.now() - began)) : 5_000;
           try {
-            await locator.fill(values[field]!, { timeout: 5_000 });
+            await locator.fill(values[field]!, { timeout: wait });
           } catch (error) {
             throw new VaultError(`could not fill the ${field} field: ${vault.redactor.text(firstLine(error))}`);
           }
@@ -546,8 +566,10 @@ export function loginTool(): TurnoTool {
         }
 
         if (scriptRan()) {
-          await empty();
-          throw new VaultError(`${scriptDuringFill} The filled fields were emptied; nothing was submitted.`);
+          const emptied = await empty();
+          throw new VaultError(
+            `${scriptDuringFill} ${emptied[0]!.toUpperCase()}${emptied.slice(1)}; nothing was submitted.`,
+          );
         }
         // A code sent before this fill is an old one, the code just typed included.
         if (filled.includes("username") || filled.includes("password") || filled.includes("code"))
