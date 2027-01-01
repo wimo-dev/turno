@@ -244,7 +244,8 @@ Every tool runs except five, each refused with the reason before it runs:
 `browser_run_code_unsafe`, which runs code written for Patchright's API; `browser_route_rewrite`,
 which rewrites requests inside Chrome; `browser_passkey_register`, which needs Chrome's virtual
 authenticator; `browser_request_human`, whose banner runs in Patchright's isolated script world;
-and `browser_solve_captcha` (below). `browser_read` with `text: true` reads the text with
+and `browser_solve_captcha` (below). `browser_pdf_save` is not refused, but it fails when it runs:
+it makes a PDF only in a Chromium browser. `browser_read` with `text: true` reads the text with
 Playwright's `innerText` (an SVG part's `textContent`), which runs in Playwright's utility world: it
 is not a script of the agent, and a getter the page overrides does not change it. Before it reads,
 Playwright dispatches two DOM events on the page and on the element it reads, as it does for any

@@ -112,8 +112,8 @@ What the model gets and can do is fixed by turno, not by the model:
   `browser_drag`, `browser_wait_for`, `browser_navigate_back`. It has no call that goes to a URL
   it names, opens or closes a tab, runs script, uploads files or calls turno's tools. A click can
   still follow a link or open a popup, as any click can, so text on a page that tries to steer it
-  can at worst click and type where that page leads. A call that would type into a password,
-  one-time code or card field, or another field named like a secret, is refused.
+  can at worst click and type where that page leads. A call that would type into a password or
+  one-time code field is refused.
 - The result lists every step, how it ended and the budget used, with what the model said a step
   was for when the step ran. `browser_act` stops after 3 failures in a row: a step that failed or
   was refused, or a reply that was not a usable step.
