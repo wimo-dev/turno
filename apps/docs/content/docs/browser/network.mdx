@@ -80,17 +80,17 @@ turno-browser show work   # the budgets, and what they cover
 ```
 
 <Figure
-  title="With a pace, a navigation waits for its slot, or is stopped when the slot is more than 60 s away"
-  description="What a pace does with a navigation or a page's request, by its slot. When the slot is at most 60 s away, the request is held: it waits for its slot. When the slot is further away, the request is stopped at once with PACE_LIMIT. When the slot moves past that while the request waits, it is stopped."
+  title="With a pace, a navigation waits for its slot for at most 60 s in all, or is stopped"
+  description="What a pace does with a navigation or a page's request, by its slot. When the slot is at most 60 s away, it is held: it waits for its slot, for at most 60 s in all. When the slot is further away, it is stopped at once with PACE_LIMIT. When the slot moves past that limit during a wait, it is stopped when that wait ends."
   note="No pace is set by default. A page's fetch/XHR requests are paced when their URL matches a budget. Images, scripts and other requests are not paced. The text also has the requests the agent's script starts."
 >
   <Matrix
     label="What a pace does, by the slot of the request"
     columns={["When", "A navigation or a page's request"]}
     rows={[
-      { name: "The slot is at most 60 s away", mark: "waits", who: "Held", does: "It waits for its slot" },
+      { name: "The slot is at most 60 s away", mark: "waits", who: "Held", does: "It waits for its slot, for at most 60 s in all" },
       { name: "The slot is further away", mark: "stops", who: "Stopped", does: ["It is stopped at once with", { code: "PACE_LIMIT" }] },
-      { name: "The slot moves past that while the request waits", mark: "stops", who: "Stopped", does: "It is stopped" },
+      { name: "The slot moves past that limit during a wait", mark: "stops", who: "Stopped", does: "It is stopped when that wait ends" },
     ]}
   />
 </Figure>
@@ -318,7 +318,7 @@ warning: the proxy exits in DE (Europe/Berlin), but the identity's time zone is 
   note={[
     "Zones with the same offset (Europe/Berlin and Europe/Paris) agree. A PAC file or auto discovery is not resolved, so those proxies are not checked.",
     { code: ["TURNO_BROWSER_", "EXIT_CHECK=0"] },
-    "turns the lookup off. The text also has what is kept of the answer.",
+    "turns the lookup off. The answer for the last proxy and its user name is kept for a day, so another proxy or user name asks again, and a proxy with a user name asks at every start when the salt that keys the name's hash cannot be written.",
   ]}
 >
   <Handoff

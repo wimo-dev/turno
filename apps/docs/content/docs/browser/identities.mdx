@@ -338,7 +338,7 @@ Some sites sign in with a session cookie, one without an expiry. Chrome drops th
 <Figure
   title="A session cookie ends when Chrome closes, unless the identity keeps it"
   description="A site signs in with a session cookie, and then Chrome closes. Two paths. By default, Chrome drops the cookie when it exits, and the identity is signed out at the next start. With --keep-session-cookies true, Chrome writes it to the profile's cookie store and loads it at the next start; the sign-in lasts until the site expires it, or until you sign out."
-  note="For the Chrome turno starts and the login window. identity.json refuses it with attach mode, read mode and Camoufox; with the WebKit engine it is accepted and changes nothing. The tabs of the last session do not come back. A Chrome killed less than 30 seconds after a sign-in can still lose it. The text below also has what it costs."
+  note="For the Chrome turno starts and the login window. identity.json refuses it with attach mode, read mode and Camoufox; with the WebKit engine it is accepted and changes nothing, and turno says so. The tabs of the last session do not come back. A Chrome killed less than 30 seconds after a sign-in can still lose it. The text below also has what it costs."
 >
   <Choice
     asks="A site signs in with a session cookie, and then Chrome closes"

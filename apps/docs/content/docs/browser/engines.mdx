@@ -246,7 +246,13 @@ refused with it, and so is attach mode.
   note={[
     "This is for an identity; without one, read mode keeps nothing. In read mode",
     { code: "browser_login" },
-    "is refused. With Camoufox, sign in from an agent session, with",
+    "is refused.",
+    { code: "turno-browser login" },
+    "is refused when identity.json sets",
+    { code: '"engine": "camoufox"' },
+    "with no",
+    { code: "attach" },
+    "; sign in from an agent session, with",
     { code: "browser_login" },
     "and the vault. The text also has attach mode and WebKit.",
   ]}
