@@ -19,7 +19,7 @@ import {
 } from "./vault.js";
 import { names as commandNames } from "./names.js";
 import { offersPasskey, passkeyUnavailable, rpMismatch, signInWithPasskey, usablePasskeys } from "./login-passkey.js";
-import { extraFields, fillExtra, nextPassword, refHint, same } from "./login-fields.js";
+import { extraFields, fillExtra, nextPassword, pick, pickedFromOf, refHint, same } from "./login-fields.js";
 import type { VaultAuthenticators } from "./virtual-authenticator.js";
 
 /**
@@ -239,14 +239,14 @@ async function findField(frames: Frame[], field: Field, skip: Locator[] = []): P
   for (const frame of frames) {
     const visible = frame.locator(LOGIN_SELECTORS[field]).filter({ visible: true });
     if (!skip.length) {
-      const locator = visible.first();
+      const locator = pick(visible);
       if ((await locator.count().catch(() => 0)) > 0) return locator;
       continue;
     }
     // An extra field found by its name (a PIN in a password input) is not the password.
     const count = await visible.count().catch(() => 0);
     for (let i = 0; i < count; i++) {
-      const locator = visible.nth(i);
+      const locator = pick(visible, i);
       let taken = false;
       for (const s of skip) if (await same(locator, s)) taken = true;
       if (!taken) return locator;
@@ -257,7 +257,7 @@ async function findField(frames: Frame[], field: Field, skip: Locator[] = []): P
 
 /** A field the model named: a snapshot ref or a selector, checked like a found one. */
 async function namedField(page: Page, target: string, field: Field, site: VaultSite): Promise<Locator> {
-  const locator = (/^(f\d+)?e\d+$/.test(target) ? page.getByRef(target) : page.locator(target)).first();
+  const locator = pick(/^(f\d+)?e\d+$/.test(target) ? page.getByRef(target) : page.locator(target));
   const d = await describeField(locator);
   if (!d) throw new VaultError(`the ${field} field ${target} is not on the page; take a new snapshot`);
   if (!fits(field, d))
@@ -495,16 +495,22 @@ export function loginTool(): TurnoTool {
         /**
          * Empties the secret fields on a stop, and says which of those this call filled it emptied
          * and which it could not (the fill failed, or its selector finds no input now). No value.
+         * A field whose locator, before its input was picked, finds other than 1 input now is one
+         * it could not: the input it emptied may be another one.
          */
         const empty = async () => {
           const emptied: string[] = [];
           const failed: string[] = [];
           for (const { name, locator } of secretFields) {
+            const one =
+              (await pickedFromOf(locator)
+                .count()
+                .catch(() => 0)) === 1;
             const done = await locator.fill("", { timeout: 5_000 }).then(
               () => true,
               () => false,
             );
-            if (filled.includes(name)) (done ? emptied : failed).push(name === "code" ? "one-time code" : name);
+            if (filled.includes(name)) (done && one ? emptied : failed).push(name === "code" ? "one-time code" : name);
           }
           if (!failed.length) return "the filled fields were emptied";
           const them = `the ${list(failed)} field${failed.length > 1 ? "s" : ""} could not be emptied; check the page`;

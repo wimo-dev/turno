@@ -402,6 +402,23 @@ describe("browser_login when the page removes the password input", () => {
     for (const value of [PIN, USERNAME, PASSWORD]) expect(text).not.toContain(value);
   });
 
+  it("names a field whose selector finds 2 inputs when it empties them", async () => {
+    const { user, pass, pin, page, extras } = pinPage();
+    // As the username is typed, the page drops its password input and adds a second account
+    // input before the first: the username's selector finds 2 inputs when it is emptied.
+    user.onFill = () => {
+      if (page.includes(pass)) page.splice(page.indexOf(pass), 1);
+      page.unshift(account());
+    };
+    const { text, error } = await login(page, { extras, submit: true });
+    expect(error, text).toBe(true);
+    expect(text).toContain("the pin field was emptied, the username field could not be emptied; check the page");
+    expect(text).not.toContain("the filled fields were emptied");
+    expect(pin.value).toBe("");
+    // What the username's selector emptied is the new input: the filled one still holds it.
+    expect(user.value).toBe(USERNAME);
+  });
+
   it("waits for a removed field no longer than the fill alone did", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const user = account();
@@ -446,5 +463,24 @@ describe("browser_login when a script of the agent ran during the fill", () => {
     expect(text).toContain("The filled fields were emptied; nothing was submitted.");
     expect(user.value).toBe("");
     expect(pass.value).toBe("");
+  });
+
+  it("names the one-time code as such", async () => {
+    const user = account();
+    const pass = password();
+    const code = new Input({ name: "token", autocomplete: "one-time-code", inputmode: "numeric" });
+    const { text, error } = await login([user, pass, code], {
+      totp: true,
+      submit: true,
+      // Fills 4 to 6 empty the username, the password and the code; the code's fails.
+      beforeFill: (call) => {
+        if (call === 6) throw new Error("locator.fill: Element is not attached to the DOM");
+      },
+      scriptDuringFill: true,
+    });
+    expect(error, text).toBe(true);
+    expect(text).toContain(
+      "The username and password fields were emptied, the one-time code field could not be emptied; check the page",
+    );
   });
 });
