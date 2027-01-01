@@ -1753,7 +1753,9 @@
   background: color-mix(in srgb, var(--a) 9%, var(--card));
 }
 .entry[data-mark="stops"] .leads,
-.entry[data-mark="waits"] .leads {
+.entry[data-mark="waits"] .leads,
+.entry[data-mark="allows"] .leads,
+.entry[data-mark="leaves"] .leads {
   background: color-mix(in srgb, var(--ink) 11%, var(--card));
 }
 .entry[data-mark="you"] .leads {
@@ -1796,6 +1798,9 @@
 }
 .halt circle {
   fill: var(--warn);
+}
+.allow circle {
+  fill: var(--ok);
 }
 .sign path {
   stroke: var(--card);
@@ -2158,6 +2163,30 @@
 .length[data-tone="you"] {
   background: var(--sun) padding-box;
   color: var(--sun-ink);
+}
+/* A bar on the same scale, with room kept after the longest one for the words of its length. */
+.measure {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 22px;
+}
+.measure i {
+  flex: none;
+  width: calc((100% - 88px) * var(--part));
+  height: 22px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--ink) 30%, var(--card));
+}
+.measure[data-tone="agent"] i {
+  background: var(--a);
+}
+.measure b {
+  color: var(--ink);
+  font: 600 15px/1.25 var(--display);
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .pages {
   display: flex;
