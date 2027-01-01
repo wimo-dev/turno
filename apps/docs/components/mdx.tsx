@@ -6,9 +6,12 @@ import type { ComponentProps } from "react";
 import { Callout, Card, Cards } from "@/components/docs/cards";
 import { DocsPre } from "@/components/docs/docs-pre";
 import { FindingFilter } from "@/components/docs/finding-filter";
+import { Boundary } from "@/components/diagrams/boundary";
 import { BrowserLayers } from "@/components/diagrams/browser-layers";
 import { EngineCards } from "@/components/diagrams/engine-cards";
 import { FlowReplay } from "@/components/diagrams/flow-replay";
+import { Figure } from "@/components/diagrams/frame";
+import { Handoff } from "@/components/diagrams/handoff";
 import { IdentityProfiles } from "@/components/diagrams/identity-profiles";
 import { MachineBoundary } from "@/components/diagrams/machine-boundary";
 import { PolicyEffect } from "@/components/diagrams/policy-effect";
@@ -16,6 +19,7 @@ import { SharedTabs } from "@/components/diagrams/shared-tabs";
 import { SnapshotTokens } from "@/components/diagrams/snapshot-tokens";
 import { TabLifecycle } from "@/components/diagrams/tab-lifecycle";
 import { TabMemory } from "@/components/diagrams/tab-memory";
+import { TimeScale } from "@/components/diagrams/time-scale";
 import { VaultSignIn } from "@/components/diagrams/vault-sign-in";
 import { PostList } from "@/components/blog/post-list";
 import { Install } from "@/components/install";
@@ -49,7 +53,13 @@ export function getMDXComponents(components?: MDXComponents) {
     Step,
     Steps,
     Install,
-    // Figures of the browser pages (content/docs/browser).
+    // The kit of the docs figures: the frame and the forms that go inside it. Their words come
+    // from the page. The blog has a Figure of its own, which wins on its pages.
+    Figure,
+    Handoff,
+    Boundary,
+    TimeScale,
+    // Figures of the browser pages that carry their own words (content/docs/browser).
     IdentityProfiles,
     TabLifecycle,
     TabMemory,
@@ -65,8 +75,8 @@ export function getMDXComponents(components?: MDXComponents) {
     ReleaseList,
     Highlight,
     Upgrade,
-    // The blog (content/blog; docs/BLOG.md). Its figures and data (Figure, Compare, Bench,
-    // Aside) are registered by the blog's own pages only (components/blog/prose.tsx), since
+    // The blog (content/blog; docs/BLOG.md). Its figures and data (its own Figure, Compare,
+    // Bench, Aside) are registered by the blog's own pages only (components/blog/prose.tsx), since
     // their styles load with the blog's layout.
     PostList,
     ...components,
