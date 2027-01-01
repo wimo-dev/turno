@@ -58,13 +58,17 @@ Something a script left installed for a site, such as a service worker, can also
 
 <Figure
   title="Where the agent ran a script, browser_login does not fill until you clear that origin"
-  description="The agent runs a script, such as browser_evaluate, on a page. From then on, browser_login refuses a page of that origin, and the identity's later servers refuse that origin too. You clear the origin with turno-browser clear-site, with the identity's servers stopped: its site storage and the mark go, its cookies stay. Then browser_login fills there again."
+  description="The agent runs a script, such as browser_evaluate, on a page. From then on, browser_login refuses a page of that origin, and the identity's later servers refuse that origin too. You clear the origin with turno-browser clear-site, with the identity's servers stopped: its site storage and the mark go, its cookies stay. Then browser_login fills there again. Once browser_run_code_unsafe ran, browser_login refuses every page while the server runs."
   note={[
     "For an identity whose Chrome runs on its own profile. This refusal is a second defense: what protects the vault's values from an agent that runs scripts is an identity policy that turns",
     { code: "evaluate" },
     "and",
     { code: "run_code" },
-    "off.",
+    "off. Once",
+    { code: "browser_run_code_unsafe" },
+    "ran,",
+    { code: "browser_login" },
+    "refuses every page while the server runs.",
   ]}
 >
   <Handoff
@@ -246,7 +250,7 @@ The agent can still open a link it read: a masked URL passed back as a call's `u
 <Figure
   title="The agent passes the mark; the site receives the real token"
   description="The agent reads a link of mail.example.com whose session reads [masked:k3Xq9ZpL2w]. It passes that link back as a call's url. Before the browser sees it, turno puts the value back, on the same site and in the same place of the URL. The site receives the real token, and the model never does."
-  note="Everything else is an error, and the browser does not open the URL: a mark on another site, in another parameter or segment, inside another value, or one the server never gave. A link without a host is clicked by its ref instead."
+  note="A mark on another site, in another parameter or segment, inside another value, or one the server never gave is an error, and the browser does not open the URL. A link without a host is clicked by its ref instead."
 >
   <Handoff
     parties={[

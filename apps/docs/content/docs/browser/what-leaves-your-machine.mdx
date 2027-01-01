@@ -6,9 +6,9 @@ description: "Every way data goes from turno-browser to somewhere else: what is 
 turno-browser runs on your machine, as your user. It has no account, no server of its own and no telemetry: no part of it reports usage, errors or anything else to the turno project or to anyone. Besides the sites you open in the browser, data leaves your machine only through what this page lists: some features turn on by themselves when something is there to answer them, the rest stay off until you turn them on or run them, and code the agent runs in the server, or a browser you point the server at, sends what it is told to.
 
 <Figure
-  title="Nothing is reported to the turno project; what goes out has its own destination"
-  description="Your machine, with an edge around it. Inside is turno-browser, with no account, no server of its own and no telemetry, and what never leaves: recordings, the reputation log, session exports, passkey exports and the live view. Besides the sites you open, data leaves only through what this page lists, and each way out is named with where it goes: the sites you browse, what answers on its own, what is off until you turn it on, the proxy exit check, code the agent runs, commands you run, Chrome's own traffic and the turno CLI."
-  note="Attach mode and the other engines have their own settings and defaults. An extension you install in an identity's profile may make requests of its own."
+  title="Where data goes when it leaves your machine"
+  description="Your machine, with an edge around it. Inside is turno-browser, with no account, no server of its own and no telemetry, and three things that never leave: recordings, the reputation log and the live view, served on 127.0.0.1 only. Lines leave the machine and branch to each place. The sites you browse: each site you open. When something is there to answer: the model that answers, and the solver service you name. Off until you turn it on: the proxy you name, the ntfy server you configured, and the address you name for a browser turno does not launch. The proxy exit check: get.geojs.io. Code the agent runs: up to that code. Commands you run: the public test pages, Playwright's download servers and your configured ntfy relay. Chrome's own traffic: Chrome's own services. The turno CLI: the npm registry. An export of a session or of passkeys is a file on your disk."
+  note="A session export is an encrypted file on your disk; it goes wherever you copy it. A passkey export is a file you name; whoever holds the file (and its password) can sign in with its passkeys. An extension you install may make requests of its own, and a few turno commands go online when you run them."
 >
   <Boundary
     within={{
@@ -17,79 +17,46 @@ turno-browser runs on your machine, as your user. It has no account, no server o
       keeps: {
         name: "What never leaves",
         items: [
-          { what: "Recordings", detail: "Flows, traces and screenshots" },
-          { what: "The reputation log", detail: "Written locally, never with a token or a key" },
-          { what: "Session exports", detail: "An encrypted file on your disk. It goes wherever you copy it." },
-          { what: "Passkey exports", detail: "A file you name. Whoever holds the file (and its password) can sign in with them." },
-          { what: "The live view", detail: ["Served on", { code: "127.0.0.1" }, "only"] },
+          { what: "Recordings", detail: "Flows, screenshots" },
+          { what: "The reputation log", detail: "Never a token or a key" },
+          { what: "The live view", detail: ["On", { code: "127.0.0.1" }, "only"] },
         ],
       },
     }}
-    edge="Besides the sites you open, data leaves only through what this page lists"
+    edge="Leaves your machine"
     ways={[
-      {
-        of: "The sites you browse",
-        out: [{ to: "Each site you open", what: "Your IP address (or your proxy's), the cookies of that identity, and what you type or submit there" }],
-      },
-      {
-        of: "When something is there to answer",
-        out: [
-          {
-            to: "The first model that answers",
-            what: "Natural language actions: your instruction, the steps taken so far, and a snapshot of the current tab. The model is your client's, one you name, one with a key in the environment, or your own CLI's.",
-          },
-          {
-            to: "The solver service you name",
-            what: "Captcha solving: the page URL, the widget kind and its site key, whether the widget is invisible, and your solver account key",
-          },
-        ],
-      },
-      {
-        of: "Off until you turn it on",
-        out: [
-          { to: "The proxy you name", what: "All of that identity's browser traffic" },
-          {
-            to: "The ntfy server you configured",
-            what: "For each person step, a notice, and another when it ends; the relay account's token. Every device subscribed to the announcement topic gets the notices.",
-          },
-          {
-            to: "The address you name, for a browser turno does not launch",
-            what: [
-              { code: "--cdp-endpoint" },
-              "or",
-              { code: "--endpoint" },
-              ": every command the tools send that browser, and the pages, snapshots and screenshots it sends back",
-            ],
-          },
-        ],
-      },
-      {
-        of: "The proxy exit check",
-        out: [{ to: { code: "get.geojs.io" }, what: "With a proxy, one HTTPS request through it when the browser starts and no answer is kept" }],
-      },
-      {
-        of: "Code the agent runs",
-        out: [{ to: "Up to that code", what: ["What", { code: "browser_run_code_unsafe" }, "sends, and where. Any identity policy turns it off."] }],
-      },
-      {
-        of: "Commands you run",
-        out: [
-          { to: ["The public test pages, plus any", { code: "--url" }, "you give"], what: { code: "turno-browser bench" } },
-          {
-            to: "Playwright's download servers",
-            what: [{ code: "turno-browser install-browser" }, ", for a Chrome for Testing build and its FFmpeg build, about 190 MB"],
-          },
-          { to: "Your configured ntfy relay", what: [{ code: "turno-browser relay test" }, ": one test notice"] },
-        ],
-      },
-      {
-        of: "Chrome's own traffic",
-        out: [{ to: "Chrome's own services", what: "Updates, Safe Browsing and others, under Chrome's settings and Google's privacy policy" }],
-      },
-      {
-        of: "The turno CLI",
-        out: [{ to: "The npm registry", what: "A check for a newer version at most once a day. A few commands also go online when you run them." }],
-      },
+      [
+        { of: "The sites you browse", out: [{ to: "Each site you open", what: "Your IP address (or your proxy's), cookies, what you type" }] },
+        {
+          of: "When something is there to answer",
+          out: [
+            { to: "The model that answers", what: "Your instruction, the steps so far, a snapshot of the tab" },
+            { to: "The solver service you name", what: "The page URL, the widget, your solver account key" },
+          ],
+        },
+        {
+          of: "Off until you turn it on",
+          out: [
+            { to: "The proxy you name", what: "All of that identity's browser traffic" },
+            { to: "The ntfy server you configured", what: "Notices with your relay label and one-time reply codes" },
+            { to: "The address you name", what: "Commands to a browser turno does not launch" },
+          ],
+        },
+      ],
+      [
+        { of: "The proxy exit check", out: [{ to: { code: "get.geojs.io" }, what: "One request through the proxy; its answer is kept for a day" }] },
+        { of: "Code the agent runs", out: [{ to: "Up to that code" }] },
+        {
+          of: "Commands you run",
+          out: [
+            { to: "The public test pages", what: [{ code: "bench" }, ", plus any", { code: "--url" }, "you give"] },
+            { to: "Playwright's download servers", what: { code: "install-browser" } },
+            { to: "Your configured ntfy relay", what: [{ code: "relay test" }, ": one test notice"] },
+          ],
+        },
+        { of: "Chrome's own traffic", out: [{ to: "Chrome's own services", what: "Updates, Safe Browsing and others" }] },
+        { of: "The turno CLI", out: [{ to: "The npm registry", what: "A version check at most once a day" }] },
+      ],
     ]}
   />
 </Figure>

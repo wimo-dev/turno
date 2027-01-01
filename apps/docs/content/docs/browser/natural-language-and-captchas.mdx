@@ -31,8 +31,8 @@ When identity.json names no provider, the server takes the first of these that w
 4. **Nothing**: the three tools are not listed.
 
 <Figure
-  title="The first that works answers: your client's model, a key in the environment, or your own CLI"
-  description="When identity.json names no provider, the server goes down a list and takes the first that works. First, MCP sampling, when the agent's client offers it. If not, an API key in the environment. If not, your subscription CLI, when it is on the PATH. If none works, the three tools are not listed."
+  title="Your client's model answers; without one, a key in the environment; without that, your own CLI"
+  description="When identity.json names no provider, the server goes down a list and takes the first that is there. First, MCP sampling, when the agent's client offers it. If that is not there, an API key in the environment: OPENAI_API_KEY, else ANTHROPIC_API_KEY. If no key is there, your subscription CLI, when it is on the PATH. If none is there, the three tools are not listed."
   note={[
     "This is the order when identity.json names no provider. Every call sends the instruction and the page's content to the model's provider.",
     { code: "TURNO_BROWSER_ACT_CLI=off" },
@@ -49,7 +49,7 @@ When identity.json names no provider, the server takes the first of these that w
       },
       { name: "Your subscription CLI", when: "When it is on the PATH", detail: "Run headless with the login you already have" },
     ]}
-    next="If not"
+    next="If it is not there"
     otherwise={{ name: "Nothing", detail: "The three tools are not listed" }}
   />
 </Figure>
@@ -182,11 +182,11 @@ identity goes.
 
 <Figure
   title="With a solver key the captcha goes to the solver; without one it comes to you"
-  description="A captcha is on the page, and there are two ways on. With a solver key, for reCAPTCHA v2, hCaptcha, Turnstile and Friendly Captcha: the agent calls browser_solve_captcha, the solver service you configure gets the page address and the widget, the token it returns goes into the page's response field, and the agent submits the form itself. Without a key, the result says that no solver key is configured, and the agent hands the step to you with browser_request_human."
+  description="A captcha is on the page, and there are two ways on. With a solver key, for the widgets that hand back a token (reCAPTCHA v2, hCaptcha, Turnstile and Friendly Captcha): the agent calls browser_solve_captcha, the solver service you configure gets the page address and the widget and usually loads the page on its own machines (or has people answer it), the token it returns goes into the page's response field, and the agent submits the form itself. Without a key, the result says that no solver key is configured, and the agent hands the step to you with browser_request_human."
   note={[
     "With",
     { code: "--consent full" },
-    "on Chrome, the browser first clicks the checkbox of a Turnstile or hCaptcha widget itself, or the start button of a Friendly Captcha one. Image puzzles or no token go to the solver, if there is one, or to you. A \"verify it's you\" prompt or a block page is left to you in the window. Solving a site's captchas by machine may break its terms of service.",
+    "on Chrome, the browser first clicks the checkbox of a Turnstile or hCaptcha widget itself, or the start button of a Friendly Captcha one. Image puzzles or no token go to the solver, if there is one, or to you. The solver only answers widgets that hand back a token. A \"verify it's you\" prompt or a block page is left to you in the window. Solving a site's captchas by machine may break its terms of service.",
   ]}
 >
   <Choice
@@ -196,8 +196,8 @@ identity goes.
         tone: "agent",
         when: "With a solver key",
         steps: [
-          { does: "The agent calls the captcha tool", detail: [{ code: "browser_solve_captcha" }, "for reCAPTCHA v2, hCaptcha, Turnstile and Friendly Captcha"] },
-          { does: "The solver service you configure answers", detail: "It gets the page address and the widget" },
+          { does: "The agent calls the captcha tool", detail: [{ code: "browser_solve_captcha" }, "for the widgets that hand back a token: reCAPTCHA v2, hCaptcha, Turnstile and Friendly Captcha"] },
+          { does: "The solver service you configure answers", detail: "It gets the page address and the widget, and usually loads the page on its own machines (or has people answer it)" },
           { does: "Its token goes into the page's response field" },
         ],
         ends: "The agent submits the form itself",

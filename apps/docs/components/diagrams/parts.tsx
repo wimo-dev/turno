@@ -98,7 +98,13 @@ export function Written({ pieces }: { pieces: WrittenPiece[] }) {
           </mark>
         ) : (
           <span key={i} translate="no">
-            {piece}
+            {/* An address breaks after its scheme and its path, before it breaks inside a name. */}
+            {piece.split(/(?<=\/\/|[?&])/).map((part, j) => (
+              <Fragment key={j}>
+                {j > 0 ? <wbr /> : null}
+                {part}
+              </Fragment>
+            ))}
           </span>
         ),
       )}

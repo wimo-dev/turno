@@ -300,9 +300,9 @@ If the proof is missing, the identity is `NEEDS_AUTH`: tool calls fail with a me
 Every other tool except `browser_close` keeps failing until the check passes: after a sign-in that sent the form, or on a call made once the `NEEDS_AUTH` is a minute old. `browser_close` ends that browser, so `turno-browser login <id>` can run. A new server checks again instead of trusting a `NEEDS_AUTH` an earlier one left.
 
 <Figure
-  title="When the sign-in is gone, tool calls fail until the check passes again"
-  description="When Chrome starts, turno checks a page, here mail.example.com, for what it shows only when signed in, here the text Inbox. While the check passes, tool calls go on. If the proof is missing, the identity is NEEDS_AUTH and tool calls fail. browser_login still runs, and the message asks you to run turno-browser login work. Once you are signed in and the check passes, tool calls go on."
-  note="For a check of your own. A check turno-browser login found is a guess: when it fails, it is reported but does not stop tool calls."
+  title="When the health check fails, tool calls fail until it passes again"
+  description="When Chrome starts, at most every 30 minutes while it passes, turno checks a page, here mail.example.com, for what it shows only when signed in, here the text Inbox. When the check passes, tool calls go on. If the proof is missing, the identity is NEEDS_AUTH and tool calls fail, except browser_login, since signing in is the fix, and browser_close, which ends that browser so turno-browser login work can run. Once you are signed in and the check passes, tool calls go on."
+  note={["For a check of your own. A check", { code: "turno-browser login" }, "found is a guess: when it fails, it is reported but does not stop tool calls."]}
 >
   <States
     states={[
@@ -317,8 +317,8 @@ Every other tool except `browser_close` keeps failing until the check passes: af
         shows: "sign-in",
         name: { code: "NEEDS_AUTH" },
         holds: { how: "stops", says: "Tool calls fail" },
-        detail: [{ code: "browser_login" }, "still runs, since signing in is the fix"],
-        asked: ["Or you run", { code: "turno-browser" }, { code: "login work" }],
+        detail: [{ code: "browser_login" }, "still runs, since signing in is the fix. So does", { code: "browser_close" }, ": it ends that browser, so you can run"],
+        asked: [{ code: "turno-browser" }, { code: "login work" }],
         moves: "Signed in again, and the check passes",
       },
     ]}

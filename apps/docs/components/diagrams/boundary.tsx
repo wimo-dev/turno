@@ -51,10 +51,16 @@ export interface Crossing {
   outside: Outside;
 }
 
-/** One way out: where it goes, and what goes there. */
+/** One way out: where it goes, and a few words on what goes there. */
 export interface WayOut {
   to: Words;
-  what: Words;
+  what?: Words;
+}
+
+/** The ways out that belong together, under their name. */
+export interface WaysOf {
+  of: Words;
+  out: WayOut[];
 }
 
 /** What stays on the inside, and the ways out, each under what it belongs to. */
@@ -66,14 +72,15 @@ export interface Ways {
     keeps: { name: Words; items: { what: Words; detail?: Words }[] };
   };
   edge: Words;
-  ways: { of: Words; out: WayOut[] }[];
+  /** In two columns, side by side when they fit and one under the other when they do not. */
+  ways: [WaysOf[], WaysOf[]];
 }
 
 /**
  * An edge, the one dashed line of the kit, with its words on it. With `from` and `to`, a value
  * goes from the first place to the second, once, when the figure is seen, and on the other side
  * there is only its mark. With `sides`, it parts what is on one side from what is on the other.
- * With `within` and `ways`, one line leaves what is inside and branches to each place it reaches.
+ * With `within` and `ways`, a line leaves what is inside and branches to each place it reaches.
  */
 export function Boundary(props: Crossing | Ways | { sides: [Side, Side]; edge: Words }) {
   if ("ways" in props) return <Out {...props} />;
@@ -101,7 +108,7 @@ function Sides({ sides: [first, second], edge }: { sides: [Side, Side]; edge: Wo
 
 function OneSide({ side }: { side: Side }) {
   return (
-    <div className={`${k.side} ${side.file ? k.file : k.open}`}>
+    <div className={side.file ? `${k.side} ${k.file}` : k.side}>
       <div className={k.words}>
         <span className={k.big}>{say(side.name, true)}</span>
         {side.file ? (
@@ -156,21 +163,25 @@ function Out({ within, edge, ways }: Ways) {
         <div className={k.edge}>
           <span>{say(edge)}</span>
         </div>
-        <ul role="list" className={k.ways}>
-          {ways.map((group, i) => (
-            <li key={i} className={k.group}>
-              <span className={k.of}>{say(group.of, true)}</span>
-              <ul role="list" className={k.reaches}>
-                {group.out.map((way, j) => (
-                  <li key={j} className={k.reach}>
-                    <span className={k.does}>{say(way.to)}</span>
-                    <span className={k.detail}>{say(way.what)}</span>
-                  </li>
-                ))}
-              </ul>
-            </li>
+        <div className={k.ways}>
+          {ways.map((column, c) => (
+            <ul key={c} role="list" className={k.lane}>
+              {column.map((group, i) => (
+                <li key={i} className={k.group}>
+                  <span className={k.of}>{say(group.of, true)}</span>
+                  <ul role="list" className={k.reaches}>
+                    {group.out.map((way, j) => (
+                      <li key={j} className={k.reach}>
+                        <span className={k.does}>{say(way.to)}</span>
+                        {way.what ? <span className={k.detail}>{say(way.what)}</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
           ))}
-        </ul>
+        </div>
       </div>
     </div>
   );

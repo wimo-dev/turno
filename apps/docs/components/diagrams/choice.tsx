@@ -1,10 +1,10 @@
 import k from "./kit.module.css";
 import { Outcome, say, Who, type Words } from "./parts";
 
-/** One of a list where the first that works is taken. */
+/** One of a list where the first that is there is taken. */
 export interface Option {
   name: Words;
-  /** When it works. */
+  /** When it is there. */
   when?: Words;
   detail?: Words;
 }
@@ -19,9 +19,9 @@ export interface Path {
 }
 
 /**
- * A question with a few answers. With `first`, a list where the first that works is taken: the
- * line falls from one to the next, `next` is said on the way, and `otherwise` is what is left when
- * none works. With `paths`, what is on the page (`asks`) goes one of two ways, and the person's
+ * A question with a few answers. With `first`, a list where the first that is there is taken:
+ * the line falls from one to the next, `next` is said on the way, and `otherwise` is what is left
+ * when none is there. With `paths`, what is on the page (`asks`) goes one of two ways, and the person's
  * is in amber.
  */
 export function Choice(props: { first: Option[]; next: Words; otherwise: Option } | { asks: Words; paths: [Path, Path] }) {
