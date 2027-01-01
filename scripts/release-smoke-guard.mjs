@@ -219,6 +219,90 @@ export function checkSmoke(source) {
   }
 }
 
+/**
+ * release-smoke-macos.yml, which runs a release run's macOS smoke again when GitHub gave it no
+ * runner (scripts/standalone-retry.mjs dispatches it). It exists to keep that late run out of
+ * release.yml's concurrency group: a rerun inside the release run holds release-refs/heads/main
+ * while it waits for a macOS runner. So it is only dispatched, never called (a job of release.yml
+ * that `uses` it runs inside the release run and its group), its group is its own, one per release
+ * run, and it holds no write token. Its steps are the release's macOS smoke steps, with the
+ * differences a run outside the release needs and nothing else: the dispatch's inputs checked
+ * first, the version commit and the release run's artifact from those inputs, the digests the
+ * build job outputs read from the artifact's plan.json by the build job's own step (so the step
+ * that checks the tarballs against them is the release's), and no Harden-Runner, which the smoke
+ * only runs on Linux.
+ */
+export const LATE_SMOKE_GROUP = "release-smoke-macos-${{ inputs.run-id }}";
+const LATE_INPUTS = {
+  name: "A release run and a commit",
+  env: { RUN: "${{ inputs.run-id }}", SHA: "${{ inputs.sha }}" },
+};
+
+export function checkLateSmoke(releaseSource, lateSource) {
+  const release = parse(releaseSource, { merge: true, uniqueKeys: true });
+  const late = parse(lateSource, { merge: true, uniqueKeys: true });
+  const where = "release-smoke-macos.yml";
+  const triggers = Object.keys(late?.on ?? {});
+  if (!isDeepStrictEqual(triggers, ["workflow_dispatch"]))
+    throw new Error(`${where} must run on workflow_dispatch only, got ${JSON.stringify(triggers)}`);
+  for (const [id, job] of Object.entries(release.jobs))
+    if (typeof job?.uses === "string" && job.uses.includes(where))
+      throw new Error(`release.yml job ${id} calls ${where}: it would run inside the release concurrency group`);
+  const group = { group: LATE_SMOKE_GROUP, "cancel-in-progress": false };
+  if (!isDeepStrictEqual(late.concurrency, group) || late.concurrency.group === release.concurrency?.group)
+    throw new Error(
+      `${where} must have concurrency: ${JSON.stringify(group)}, got ${JSON.stringify(late.concurrency)}`,
+    );
+  for (const key of ["defaults", "env"])
+    if (late[key] !== undefined) throw new Error(`${where} may not set ${key}, got ${JSON.stringify(late[key])}`);
+  if (!isDeepStrictEqual(late.permissions, {}))
+    throw new Error(`${where} must have permissions: {} at the top, got ${JSON.stringify(late.permissions)}`);
+  const ids = Object.keys(late.jobs ?? {});
+  if (!isDeepStrictEqual(ids, ["smoke-macos"])) throw new Error(`${where} must have one job, smoke-macos, got ${ids}`);
+  const job = late.jobs["smoke-macos"];
+  const smoke = release.jobs["smoke-macos"];
+  if (job.name !== SMOKE_MACOS_JOB || job["runs-on"] !== smoke["runs-on"])
+    throw new Error(`${where} smoke-macos must be "${SMOKE_MACOS_JOB}" on ${smoke["runs-on"]}`);
+  for (const key of SHAPED)
+    if (key !== "runs-on" && job[key] !== undefined) throw new Error(`${where} smoke-macos may not set ${key}`);
+  if (
+    !isDeepStrictEqual(job.permissions, { actions: "read", contents: "read" }) ||
+    /secrets|id-token/i.test(JSON.stringify(job))
+  )
+    throw new Error(`${where} smoke-macos must have only actions: read and contents: read, no secrets or id-token`);
+  if (job["timeout-minutes"] !== smoke["timeout-minutes"])
+    throw new Error(
+      `${where} smoke-macos must time out as the release's does, after ${smoke["timeout-minutes"]} minutes`,
+    );
+  const [inputs, ...rest] = job.steps ?? [];
+  if (!isDeepStrictEqual(Object.keys(inputs ?? {}), ["name", "env", "run"]) || inputs.name !== LATE_INPUTS.name)
+    throw new Error(`${where} must start with the step "${LATE_INPUTS.name}", with only name, env and run`);
+  if (!isDeepStrictEqual(inputs.env, LATE_INPUTS.env))
+    throw new Error(`${where} step "${LATE_INPUTS.name}" must have env: ${JSON.stringify(LATE_INPUTS.env)}`);
+  const { if: _, ...files } = release.jobs.build.steps.find((step) => step?.id === "files");
+  const expected = smoke.steps
+    .filter((step) => !(typeof step?.uses === "string" && step.uses.startsWith(HARDEN)))
+    .flatMap((step) => {
+      const uses = typeof step?.uses === "string" ? step.uses : "";
+      if (uses.startsWith("actions/checkout@")) return [{ ...step, with: { ...step.with, ref: "${{ inputs.sha }}" } }];
+      if (uses.startsWith("actions/download-artifact@")) {
+        const artifact = { "run-id": "${{ inputs.run-id }}", "github-token": "${{ github.token }}" };
+        return [{ ...step, with: { ...step.with, ...artifact } }, files];
+      }
+      if (step?.name === VERIFY) return [{ ...step, env: { FILES: "${{ steps.files.outputs.files }}" } }];
+      return [step];
+    });
+  if (!isDeepStrictEqual(rest, expected)) {
+    const at = expected.findIndex((step, i) => !isDeepStrictEqual(rest[i], step));
+    const index = at === -1 ? expected.length : at;
+    throw new Error(
+      `${where} step ${index + 2} must be the release smoke's ${JSON.stringify(expected[index] ?? "end")}, got ${JSON.stringify(rest[index] ?? "none")}`,
+    );
+  }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  checkSmoke(readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8"));
+  const read = (file) => readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8");
+  checkSmoke(read("release.yml"));
+  checkLateSmoke(read("release.yml"), read("release-smoke-macos.yml"));
 }

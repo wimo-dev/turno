@@ -504,8 +504,40 @@ gh run rerun <run> --failed --repo wimo-dev/turno-browser
 ```
 
 which requeues the jobs that failed, were cancelled or timed out, and every job that needs them.
-No job needs `smoke (macos-latest)`, so a macOS smoke that fails or never got a runner reruns
-alone, and ci-retry already reruns one that got no runner.
+No job needs `smoke (macos-latest)`, so a macOS smoke that fails reruns alone. One that never got
+a runner is not rerun in the release run: ci-retry runs it again in `release-smoke-macos.yml`
+(below).
+
+**The macOS smoke that got no runner.** A rerun stays in its run, and so in the
+`release-refs/heads/main` group: a late macOS smoke rerun there would hold back the next release
+while it waits for a macOS runner, and could replace a newer release run that waits in the group.
+So when the only jobs GitHub gave no runner are the release run's `smoke (macos-latest)`, ci-retry
+dispatches `release-smoke-macos.yml` instead, once per release run: the same smoke steps
+(`scripts/release-smoke-guard.mjs` holds them equal), on that run's `release` artifact and on the
+commit its tags point at, in a group of its own, `release-smoke-macos-<run>`. It publishes nothing
+and holds no write token; publish already went on without it, and its run says whether the
+published tarballs install and start on macOS. Its run is titled
+`release smoke on macOS for run <run>`, and ci-retry reruns it, up to the third attempt, when it
+gets no runner in turn, as it does a release run: at most two reruns, three attempts in all (the
+`run_attempt < 3` condition of its `standalone-retry` job, and `MAX_ATTEMPTS` in the script). A
+failure there comes after the version is on npm, and is handled as a broken release: revert the
+change and ship a patch. It is dispatched only for a run whose tag job tagged the release: a run
+that stopped or was cancelled before it published has no tags, and ci-retry neither dispatches
+the smoke nor reruns it there, and says why.
+
+When a standalone job got no runner in the same attempt as the macOS smoke, ci-retry reruns the
+failed jobs in the release run, as before, and the macOS smoke reruns there with them, inside the
+`release-refs/heads/main` group. That rerun holds the group for the standalone job whatever
+becomes of the smoke; the smoke can only make it hold longer, while it waits for its own macOS
+runner. It never publishes twice: a rerun of failed jobs runs them and the jobs that need them,
+and no job needs `smoke (macos-latest)`, so publish and tag are not run again.
+
+To run the late smoke by hand, with the run id and the commit its `git tags and releases` job
+tagged:
+
+```sh
+gh workflow run release-smoke-macos.yml --repo wimo-dev/turno-browser --ref main -f run-id=<run> -f sha=<commit>
+```
 
 1. **Some packages reached npm, not all.** Within the 7 days, rerun the failed jobs:
    `gh run rerun <run> --failed --repo wimo-dev/turno-browser`. Publish runs again with the same
@@ -574,7 +606,8 @@ alone, and ci-retry already reruns one that got no runner.
 3. **Standalone executables.** When a standalone job got no runner, ci-retry reruns it in the
    release run, up to the third attempt. It does so only when every failed job of the attempt is
    a standalone job or `smoke (macos-latest)` that never started; with any other failure in the
-   run it skips. For a real failure, or once the `release` artifact is gone, dispatch the
+   run it skips. A `smoke (macos-latest)` cut alone is dispatched to `release-smoke-macos.yml`
+   instead (above). For a real failure, or once the `release` artifact is gone, dispatch the
    workflow on the tag:
 
    ```sh
@@ -733,7 +766,7 @@ version: turno-browser installs the native package of its own version and refuse
     firewall blocks egress instead), and the Linux jobs of `install.yml`, `bench.yml`,
     `short-bench.yml`, `docs.yml`, `scorecard.yml` and `zizmor.yml`.
   - None: the macOS jobs of `ci.yml`, `install.yml`, `bench.yml` and `release.yml` (its macOS
-    smoke), the Windows job of
+    smoke), the job of `release-smoke-macos.yml` (the same smoke, later), the Windows job of
     `ci.yml`, and the three `check (ubuntu-latest, node N)` gates and the `macos passed` gate of
     `ci.yml`, which only test the browser or macos job's result and reach no host.
 - Dependencies: pnpm waits three days before installing a newly published version

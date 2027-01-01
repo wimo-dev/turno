@@ -4,7 +4,8 @@ import { ghApi, MAX_ATTEMPTS, runnerCuts } from "./ci-green.mjs";
 
 /**
  * The jobs a missing runner may cancel and that run again: the standalone build and its smokes,
- * under release.yml's caller name too, and the release's own macOS smoke.
+ * under release.yml's caller name too, and the release's own macOS smoke, which LATE_SMOKE runs
+ * under the same name.
  */
 const RETRIED =
   /^((standalone executables \/ )?(standalone build|smoke \((darwin-arm64|darwin-x64|linux-x64|win-x64)\))|smoke \(macos-latest\))$/;
@@ -12,16 +13,26 @@ const RETRIED =
 /** The prefix release.yml's call gives the standalone jobs, and the release job that tags. */
 const CALLED = "standalone executables / ";
 const TAG_JOB = "git tags and releases";
+const RELEASE = ".github/workflows/release.yml";
+const MACOS_SMOKE = "smoke (macos-latest)";
+
+/**
+ * The workflow that runs a release run's macOS smoke again outside the release concurrency group,
+ * and the title its run-name gives a dispatch for the release run `id`.
+ */
+export const LATE_SMOKE = ".github/workflows/release-smoke-macos.yml";
+const LATE_SMOKE_FILE = "release-smoke-macos.yml";
+export const lateSmokeTitle = (id) => `release smoke on macOS for run ${id}`;
 
 /**
  * The newest of `runs`, as the log names it, with where it stands: queued or in_progress, or how it
  * ended. A dispatch that ended in success uploaded unless it was a dry run, which the run does not
  * say; any other end uploaded nothing complete, so the maintainer dispatches again.
  */
-function newest(runs) {
+function newest(runs, kind = "standalone") {
   const run = runs.reduce((a, b) => (b.id > a.id ? b : a));
   const state = run.status === "completed" ? `ended ${run.conclusion}` : run.status;
-  return `standalone run ${run.id} (${run.html_url}, ${state})`;
+  return `${kind} run ${run.id} (${run.html_url}, ${state})`;
 }
 
 /**
@@ -41,6 +52,14 @@ function dispatches({ repo, tag, api, not }) {
  * while the job ran. `{ tag }`, or `{ skip }` when that is not exactly one release.
  */
 function releasedTag({ repo, run, api }) {
+  const tags = taggedDuringRun({ repo, run, api }).filter((tag) => tag.startsWith("turno-browser@"));
+  if (tags.length !== 1)
+    return { skip: `cannot tell which turno-browser release this run created (found ${tags.join(", ") || "none"})` };
+  return { tag: tags[0] };
+}
+
+/** The tags of every release published while one of the run's tag jobs that succeeded ran. */
+function taggedDuringRun({ repo, run, api }) {
   const tagJobs = api(`repos/${repo}/actions/runs/${run.id}/jobs?filter=all&per_page=100`, true)
     .flatMap((page) => page.jobs)
     .filter((job) => job.name === TAG_JOB && job.conclusion === "success");
@@ -50,15 +69,29 @@ function releasedTag({ repo, run, api }) {
     );
   // One page: the list is newest first (by the tagged commit's date), and the retry runs minutes
   // after the run, which creates a handful of releases. Its release cannot be 100 releases down.
-  const tags = api(`repos/${repo}/releases?per_page=100`)
-    .filter(
-      (release) =>
-        release.tag_name.startsWith("turno-browser@") && release.published_at && during(release.published_at),
-    )
+  return api(`repos/${repo}/releases?per_page=100`)
+    .filter((release) => release.published_at && during(release.published_at))
     .map((release) => release.tag_name);
-  if (tags.length !== 1)
-    return { skip: `cannot tell which turno-browser release this run created (found ${tags.join(", ") || "none"})` };
-  return { tag: tags[0] };
+}
+
+/**
+ * The version commit a release run packed: its tag job points every tag it creates at that commit.
+ * `{ sha }`, or `{ skip }` when the run's tags do not name exactly one commit.
+ */
+function releasedCommit({ repo, run, api }) {
+  const tags = taggedDuringRun({ repo, run, api });
+  const commits = new Set(
+    tags.map((tag) => {
+      const ref = api(`repos/${repo}/git/ref/tags/${tag}`).object;
+      return ref?.type === "commit" && /^[0-9a-f]{40}$/.test(ref.sha ?? "") ? ref.sha : `${tag} (not a commit)`;
+    }),
+  );
+  const [sha] = commits;
+  if (commits.size !== 1 || !/^[0-9a-f]{40}$/.test(sha))
+    return {
+      skip: `cannot tell which commit this run released (tags ${tags.join(", ") || "none"}: ${[...commits].join(", ") || "none"})`,
+    };
+  return { sha };
 }
 
 /**
@@ -69,11 +102,18 @@ function releasedTag({ repo, run, api }) {
  * so a dispatch made by hand wins: no rerun of a release run's standalone jobs when a standalone
  * dispatch of the version it released exists, nor of a dispatch when a newer one of its tag
  * exists. `why` and `skip` name the run that wins, and how far it got.
+ *
+ * A release run whose only cut is its own macOS smoke is not run again: a rerun stays in the run,
+ * and so in release.yml's concurrency group, where it would hold back the next release while it
+ * waits for a macOS runner. `{ dispatch: { runId, sha }, why }` instead: LATE_SMOKE runs the same
+ * smoke on that run's artifact and version commit, in a group of its own, once per release run.
+ * Cut beside a standalone job, the macOS smoke reruns with it, in the run: that rerun holds the
+ * group for the standalone job whatever becomes of the smoke.
  */
 export function decideStandalone({ repo, run, attempt, api }) {
   if (
     run.head_repository?.full_name !== repo ||
-    ![".github/workflows/release.yml", ".github/workflows/standalone.yml"].includes(run.path)
+    ![RELEASE, ".github/workflows/standalone.yml", LATE_SMOKE].includes(run.path)
   )
     return { skip: "another repository or workflow" };
   if (run.run_attempt !== attempt || run.status !== "completed" || !["failure", "cancelled"].includes(run.conclusion))
@@ -102,7 +142,21 @@ export function decideStandalone({ repo, run, attempt, api }) {
     if (newer.length) return { skip: `${newest(newer)}, a newer dispatch of ${run.head_branch}, wins: no rerun here` };
     return { rerun: cuts, why: `no newer dispatch of ${run.head_branch}: this run uploads` };
   }
-  if (run.path === ".github/workflows/release.yml" && cuts.some((name) => name.startsWith(CALLED))) {
+  if (run.path === RELEASE && cuts.every((name) => name === MACOS_SMOKE)) {
+    const title = lateSmokeTitle(run.id);
+    const query = "event=workflow_dispatch&per_page=100";
+    const earlier = api(`repos/${repo}/actions/workflows/${LATE_SMOKE_FILE}/runs?${query}`).workflow_runs.filter(
+      (other) => other.display_title === title && other.path === LATE_SMOKE,
+    );
+    if (earlier.length) return { skip: `${newest(earlier, "macOS smoke")} already smokes this run's tarballs` };
+    const released = releasedCommit({ repo, run, api });
+    if (released.skip) return released;
+    return {
+      dispatch: { runId: run.id, sha: released.sha },
+      why: `its macOS smoke runs outside the release concurrency group, on ${released.sha}`,
+    };
+  }
+  if (run.path === RELEASE && cuts.some((name) => name.startsWith(CALLED))) {
     const released = releasedTag({ repo, run, api });
     if (released.skip) return released;
     const dispatched = dispatches({ repo, tag: released.tag, api });
@@ -121,7 +175,27 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const run = ghApi(`repos/${repo}/actions/runs/${id}`);
     const result = decideStandalone({ repo, run, attempt: Number(attempt), api: ghApi });
     if (result.skip) console.log(`run ${id}: ${result.skip}`);
-    else {
+    else if (result.dispatch) {
+      const { runId, sha } = result.dispatch;
+      const workflow = `repos/${repo}/actions/workflows/${LATE_SMOKE_FILE}/dispatches`;
+      execFileSync(
+        "gh",
+        [
+          "api",
+          "--method",
+          "POST",
+          workflow,
+          "-f",
+          "ref=main",
+          "-f",
+          `inputs[run-id]=${runId}`,
+          "-f",
+          `inputs[sha]=${sha}`,
+        ],
+        { stdio: "inherit" },
+      );
+      console.log(`run ${id}: dispatched ${LATE_SMOKE}, no rerun here (${result.why})`);
+    } else {
       execFileSync("gh", ["api", "--method", "POST", `repos/${repo}/actions/runs/${id}/rerun-failed-jobs`], {
         stdio: "inherit",
       });

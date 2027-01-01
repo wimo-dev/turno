@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { checkSmoke } from "./release-smoke-guard.mjs";
+import { parse } from "yaml";
+import { checkLateSmoke, checkSmoke } from "./release-smoke-guard.mjs";
 
 const workflow = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
+const late = readFileSync(new URL("../.github/workflows/release-smoke-macos.yml", import.meta.url), "utf8");
 
 test("release smoke jobs have no secrets, write permissions or id-token", () => {
   assert.doesNotThrow(() => checkSmoke(workflow));
@@ -465,4 +468,68 @@ test("a key written in capitals is refused on the workflow, a job or a step", ()
       new RegExp(`smoke step \\d+ has the key "${key.split(":")[0]}"`),
       key,
     );
+});
+
+// #1142: the macOS smoke that GitHub gave no runner runs again in release-smoke-macos.yml, outside
+// release.yml's concurrency group, with the release smoke's own steps.
+test("the late macOS smoke stays outside the release concurrency group", () => {
+  assert.doesNotThrow(() => checkLateSmoke(workflow, late));
+  const group = "  group: release-smoke-macos-${{ inputs.run-id }}\n";
+  assert.ok(late.includes(group));
+  for (const moved of ["  group: release-${{ github.ref }}\n", "  group: release-refs/heads/main\n"])
+    assert.throws(() => checkLateSmoke(workflow, late.replace(group, moved)), /concurrency/, moved);
+  assert.throws(
+    () => checkLateSmoke(workflow, late.replace("on:\n", "on:\n  workflow_call:\n")),
+    /workflow_dispatch only/,
+  );
+  const called =
+    "  late:\n    uses: ./.github/workflows/release-smoke-macos.yml\n    with:\n      run-id: x\n\n  publish:\n";
+  assert.throws(() => checkLateSmoke(workflow.replace("  publish:\n", called), late), /inside the release concurrency/);
+  for (const [from, to] of [
+    ["      actions: read # download", "      actions: write # download"],
+    ["      contents: read # check out", "      contents: read # check out\n      id-token: write #"],
+    ["          SHA: ${{ inputs.sha }}\n", "          SHA: ${{ inputs.sha }}\n          T: ${{ secrets.T }}\n"],
+    ["    runs-on: macos-latest\n", "    runs-on: macos-latest\n    continue-on-error: true\n"],
+    ["    runs-on: macos-latest\n", "    runs-on: ubuntu-latest\n"],
+  ])
+    assert.throws(() => checkLateSmoke(workflow, late.replace(from, to)), undefined, to);
+});
+
+test("the late macOS smoke runs the release smoke's steps, and drifts with them or not at all", () => {
+  // A change to the release smoke alone, to the late copy alone, or to the build's files step.
+  const critical = 'node scripts/release-smoke.mjs "$RUNNER_TEMP/prefix" critical';
+  assert.throws(() => checkLateSmoke(workflow.replace(critical, `${critical} --fast`), late), /step 10/);
+  assert.throws(() => checkLateSmoke(workflow, late.replace(critical, `${critical} --fast`)), /step 10/);
+  const both = (text) => text.replace(critical, `${critical} --fast`);
+  assert.doesNotThrow(() => checkLateSmoke(both(workflow), both(late)));
+  const files = "jq -c 'map({tarball, sha256})' release/plan.json";
+  assert.throws(() => checkLateSmoke(workflow, late.replace(files, `${files} | head -1`)), /step 5/);
+  assert.throws(() =>
+    checkLateSmoke(
+      workflow,
+      late.replace("          path: release\n          run-id", "          path: x\n          run-id"),
+    ),
+  );
+  assert.throws(() => checkLateSmoke(workflow, late.replace("          ref: ${{ inputs.sha }}\n", "")));
+  assert.throws(() =>
+    checkLateSmoke(workflow, late.replace("      - name: A release run and a commit\n", "      - name: Inputs\n")),
+  );
+  const verify = "FILES: ${{ steps.files.outputs.files }}";
+  assert.throws(() => checkLateSmoke(workflow, late.replace(verify, "FILES: '[]'")), /step 6/);
+});
+
+test("the late macOS smoke takes a run id and a full commit sha, and nothing else", () => {
+  const job = parse(late).jobs["smoke-macos"];
+  const step = job.steps[0];
+  // As the runner runs a step on macOS: bash -e, with no pipefail.
+  const run = (RUN, SHA) =>
+    spawnSync("bash", ["--noprofile", "--norc", "-e", "-c", step.run], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, RUN, SHA },
+    });
+  assert.equal(run("52245671013", "a".repeat(40)).status, 0);
+  for (const id of ["", "12a", "-1", "1 2", "$(id)"])
+    assert.match(run(id, "a".repeat(40)).stdout, /run-id must be a run id/, JSON.stringify(id));
+  for (const sha of ["", "a".repeat(39), "A".repeat(40), "main", `${"a".repeat(40)} `, "refs/heads/main"])
+    assert.match(run("1", sha).stdout, /sha must be a full commit sha/, JSON.stringify(sha));
 });

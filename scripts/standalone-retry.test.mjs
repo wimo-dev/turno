@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parse } from "yaml";
 import { MAX_ATTEMPTS } from "./ci-green.mjs";
-import { decideStandalone } from "./standalone-retry.mjs";
+import { decideStandalone, LATE_SMOKE, lateSmokeTitle } from "./standalone-retry.mjs";
 
 const repo = "example/project";
 const run = {
@@ -46,10 +46,14 @@ const dispatch = (id, tag = "turno-browser@1.2.3", fields = {}) => ({
  * run comes back whatever the query's branch, so the retry's own check of the tag is what keeps a
  * dispatch of another version out.
  */
+const COMMIT = "c".repeat(40);
 const routes =
-  ({ jobs, runs = [run], notes = cut, tagJobs = [tagJob], releases = RELEASES }) =>
+  ({ jobs, runs = [run], notes = cut, tagJobs = [tagJob], releases = RELEASES, lateRuns = [], tags = {} }) =>
   (path) => {
     if (path.includes("/annotations")) return notes;
+    if (path.includes("/workflows/release-smoke-macos.yml/runs?")) return { workflow_runs: lateRuns };
+    if (path.includes("/git/ref/tags/"))
+      return { object: tags[path.split("/git/ref/tags/")[1]] ?? { type: "commit", sha: COMMIT } };
     if (path.includes("/workflows/standalone.yml/runs?")) return { workflow_runs: runs };
     if (path.includes("/jobs?filter=all")) return [{ jobs: [...jobs, ...tagJobs] }];
     if (path.includes("/releases?")) return releases;
@@ -98,10 +102,13 @@ test("the build cut for want of a runner reruns, in standalone.yml and under rel
   assert.deepEqual(rerun(decide(called, { path: ".github/workflows/release.yml", event: "push" })), [called.name]);
 });
 
-test("the release's own macOS smoke reruns; its Linux smoke and other jobs do not", () => {
+test("the release's own macOS smoke is dispatched, not rerun; its Linux smoke and other jobs are neither", () => {
   const release = { path: ".github/workflows/release.yml", event: "push" };
   const macos = { ...smoke, name: "smoke (macos-latest)" };
-  assert.deepEqual(decide(macos, release), { rerun: [macos.name], why: "nothing it runs again uploads to a release" });
+  assert.deepEqual(decide(macos, release), {
+    dispatch: { runId: 1, sha: COMMIT },
+    why: `its macOS smoke runs outside the release concurrency group, on ${COMMIT}`,
+  });
   for (const name of ["smoke (ubuntu-latest)", "publish to npm", "standalone executables / upload to the release"])
     assert.ok(decide({ ...smoke, name }, release).skip, name);
 });
@@ -179,10 +186,100 @@ test("no single turno-browser release in the tag job's window: no rerun, and the
   assert.match(decideRelease({ releases: two }).skip, /found turno-browser@1\.2\.4, turno-browser@1\.2\.3\)/);
 });
 
-test("a release run whose only cut is its macOS smoke reads no dispatch", () => {
-  const macos = { ...smoke, name: "smoke (macos-latest)" };
-  const api = routes({ jobs: [macos], runs: [dispatch(11)] });
-  assert.deepEqual(rerun(decideStandalone({ repo, run: releaseRun, attempt: 1, api })), [macos.name]);
+// #1142: a rerun of failed jobs stays in its run, so a release run's macOS smoke run again there
+// holds release.yml's concurrency group, release-refs/heads/main, while it waits for a runner.
+const macos = { ...smoke, name: "smoke (macos-latest)" };
+const decideMacos = (options = {}, changes = {}) =>
+  decideStandalone({
+    repo,
+    run: { ...releaseRun, ...changes },
+    attempt: 1,
+    api: routes({ jobs: [macos], ...options }),
+  });
+
+test("a release run whose only cut is its macOS smoke is never rerun: the smoke is dispatched outside its group", () => {
+  for (const changes of [{}, { run_attempt: 2 }, { conclusion: "cancelled" }]) {
+    const attempt = changes.run_attempt ?? 1;
+    const api = routes({ jobs: [macos], runs: [dispatch(11)] });
+    const result = decideStandalone({ repo, run: { ...releaseRun, ...changes }, attempt, api });
+    assert.equal(result.rerun, undefined, JSON.stringify(changes));
+    assert.deepEqual(result.dispatch, { runId: releaseRun.id, sha: COMMIT }, JSON.stringify(changes));
+  }
+  // Every tag the run's tag job created names the version commit; a release run that created no
+  // tag, or tags on different commits, dispatches nothing and says why.
+  assert.match(decideMacos({ tagJobs: [] }).skip, /cannot tell which commit this run released \(tags none/);
+  const tags = { "turno-browser@1.2.3": { type: "commit", sha: "d".repeat(40) } };
+  assert.match(decideMacos({ tags }).skip, /cannot tell which commit/);
+  const annotated = { "turno-browser@1.2.3": { type: "tag", sha: COMMIT } };
+  assert.match(decideMacos({ tags: annotated }).skip, /turno-browser@1\.2\.3 \(not a commit\)/);
+});
+
+test("the macOS smoke of a release run is dispatched once", () => {
+  const late = (id, fields = {}) => ({
+    id,
+    path: LATE_SMOKE,
+    display_title: lateSmokeTitle(releaseRun.id),
+    html_url: `https://example.test/${id}`,
+    status: "queued",
+    ...fields,
+  });
+  assert.deepEqual(decideMacos({ lateRuns: [late(20), late(21, { status: "completed", conclusion: "success" })] }), {
+    skip: "macOS smoke run 21 (https://example.test/21, ended success) already smokes this run's tarballs",
+  });
+  // Another release run's dispatch, or another workflow's run with the same title, does not count.
+  const others = [late(22, { display_title: lateSmokeTitle(99) }), late(23, { path: ".github/workflows/x.yml" })];
+  assert.ok(decideMacos({ lateRuns: others }).dispatch);
+});
+
+test("the dispatched macOS smoke reruns in its own run when it gets no runner", () => {
+  const lateRun = { ...run, id: 30, event: "workflow_dispatch", path: LATE_SMOKE };
+  const api = routes({ jobs: [macos] });
+  assert.deepEqual(decideStandalone({ repo, run: lateRun, attempt: 1, api }), {
+    rerun: [macos.name],
+    why: "nothing it runs again uploads to a release",
+  });
+});
+
+test("a release run cancelled before its tag job: no tags, so no dispatch and no rerun of its smoke", () => {
+  // Cancelled (by hand, or replaced in its group) with publish and tag never run: the only cut left
+  // is the macOS smoke, and the run published nothing.
+  const jobs = [
+    macos,
+    { id: 50, name: "publish to npm", conclusion: "skipped", steps: [] },
+    { id: 51, name: "git tags and releases", conclusion: "skipped", steps: [] },
+  ];
+  const cancelled = { ...releaseRun, conclusion: "cancelled" };
+  for (const tagJobs of [[], [{ ...tagJob, conclusion: "cancelled" }], [{ ...tagJob, conclusion: "skipped" }]]) {
+    const result = decideStandalone({ repo, run: cancelled, attempt: 1, api: routes({ jobs, tagJobs }) });
+    assert.equal(result.dispatch, undefined, JSON.stringify(tagJobs));
+    assert.equal(result.rerun, undefined, JSON.stringify(tagJobs));
+    assert.match(result.skip, /cannot tell which commit this run released \(tags none/);
+  }
+});
+
+test("the dispatched macOS smoke reruns at most twice: three attempts in all", () => {
+  const lateRun = { ...run, id: 30, event: "workflow_dispatch", path: LATE_SMOKE };
+  const decideAt = (attempt) =>
+    decideStandalone({ repo, run: { ...lateRun, run_attempt: attempt }, attempt, api: routes({ jobs: [macos] }) });
+  assert.equal(MAX_ATTEMPTS, 3);
+  assert.deepEqual(decideAt(1).rerun, [macos.name]);
+  assert.deepEqual(decideAt(2).rerun, [macos.name]);
+  assert.deepEqual(decideAt(3), { skip: "the last attempt ended" });
+  // A rerun of the late run never dispatches another one.
+  for (const attempt of [1, 2, 3]) assert.equal(decideAt(attempt).dispatch, undefined);
+  // ci-retry.yml starts the script for an attempt below MAX_ATTEMPTS only.
+  const retry = parse(readFileSync(new URL("../.github/workflows/ci-retry.yml", import.meta.url), "utf8"));
+  assert.ok(retry.jobs["standalone-retry"].if.endsWith(`github.event.workflow_run.run_attempt < ${MAX_ATTEMPTS}`));
+});
+
+test("ci-retry reads the dispatched macOS smoke's runs, by the names its workflow gives", () => {
+  const read = (file) => parse(readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8"));
+  const late = read("release-smoke-macos.yml");
+  const retry = read("ci-retry.yml");
+  assert.ok(retry.on.workflow_run.workflows.includes(late.name));
+  assert.ok(retry.jobs["standalone-retry"].if.includes(`github.event.workflow_run.name == '${late.name}'`));
+  assert.equal(late["run-name"], lateSmokeTitle("${{ inputs.run-id }}"));
+  assert.equal(late.jobs["smoke-macos"].name, macos.name);
 });
 
 test("a dispatch runs on the tag of its version, a prerelease one included", () => {
