@@ -9,11 +9,12 @@ export type Identity = "work" | "personal" | "client";
 /** Whose part it is: the agent's, in the identity's colors, or the person's, in amber. */
 export type Tone = "agent" | "you";
 
-type Word = string | { code: string };
+type Word = string | { code: string | string[] };
 
 /**
  * Words of a figure, as the page writes them. `{ code: "--last-click" }` is what a machine writes:
- * it is set in mono and never translated. A list mixes both, and its parts are joined with a
+ * it is set in mono and never translated; a long name in pieces, `{ code: ["browser_", "tabs"] }`,
+ * is one name that may break between them. A list mixes both, and its parts are joined with a
  * space, except before a mark such as a period or a comma: no part needs a space at its ends.
  */
 export type Words = Word | Word[];
@@ -40,7 +41,14 @@ export function say(words: Words, display = false): ReactNode {
         )
       ) : (
         <span className={k.code} translate="no">
-          {word.code}
+          {Array.isArray(word.code)
+            ? word.code.map((piece, j) => (
+                <Fragment key={j}>
+                  {j > 0 ? <wbr /> : null}
+                  {piece}
+                </Fragment>
+              ))
+            : word.code}
         </span>
       )}
     </Fragment>

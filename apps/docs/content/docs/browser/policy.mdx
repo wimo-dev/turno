@@ -61,13 +61,13 @@ Navigation to accounts.other.example is blocked by the policy of browser identit
 
 <Figure
   title="With allowed domains, the page a tab opens is checked; what that page loads is not"
-  description="Two browser windows. The first opens example.com/cart, a host on the allowed list, and the page opens. What that page loads is not checked: its scripts, styles, images and fonts, the requests it makes, which load from any host, and the frames inside it. The second opens accounts.other.example, which is not on the list. That request is stopped before it leaves the browser, and the tab is taken back to its last allowed page."
+  description="Two browser windows. The first opens example.com, a host on the allowed list, and the page opens. What that page loads is not checked: its scripts, styles, images and fonts, the requests it makes, which load from any host, and the frames inside it. The second opens accounts.other.example, which is not on the list. That request is stopped before it leaves the browser, and the tab is taken back to its last allowed page."
   note="A redirect from an allowed site to another host is caught when the page commits, so that request reaches the other host. A redirect that passes through another host and ends on an allowed page is not stopped."
 >
   <Anatomy
     visits={[
       {
-        address: "https://example.com/cart",
+        address: "example.com",
         result: { how: "done", says: "Checked: an allowed host" },
         loads: {
           name: "What the page loads is not checked",
@@ -152,8 +152,8 @@ turno-browser set <id> --consent full    # --consent off removes it
 With consent on, the agent makes the [last click](/docs/browser/live-view#the-last-click-is-yours) itself (buy, send, publish, delete), types one-time codes, and has [`browser_evaluate_page`](/docs/browser/actions#scripts-in-the-pages-own-context) without `TURNO_BROWSER_PAGE_SCRIPTS`. A key you set yourself wins: `--last-click true` keeps the last click yours. The policy wins too: `type_codes` in `disabled` keeps codes off, and `consent` in `disabled` forbids consent altogether. `turno-browser show <id>` and `doctor` say which values come from consent (`auto: consent full`). The server reads it when it starts.
 
 <Figure
-  title="With consent on, the agent makes the last click and types one-time codes, but not passwords"
-  description="Two sides. With consent on, the agent makes the last click itself, to buy, send, publish or delete, unless you set --last-click true, which keeps it yours. It types one-time codes, unless the policy has type_codes in disabled. It has browser_evaluate_page, a tool for page scripts, unless the policy has evaluate in disabled. The policy can forbid consent altogether. On the other side is what consent never changes. It does not change the masking, in what the agent sees, of values from the vault, the values of password and code fields, cookies, and tokens in URLs and network requests. Scripts stay refused on a page the vault filled, and on another tab of its site. The agent never types a password: browser_login does. The list after the figure has the rest. Consent is a guard, not a sandbox."
+  title="With consent on, the agent makes the last click and types one-time codes"
+  description="Two sides. With consent on, the agent makes the last click itself, to buy, send, publish or delete, unless you set --last-click true, which keeps it yours. It types one-time codes, unless the policy has type_codes in disabled. It has browser_evaluate_page, a tool for page scripts, unless the policy has evaluate in disabled. The policy can forbid consent altogether. On the other side is what consent never changes. It does not change the masking, in what the agent sees, of values from the vault, the values of password and code fields, cookies, and tokens in URLs and network requests. Scripts stay refused on a page the vault filled, and on another tab of its site. browser_run_code_unsafe stays off for an identity with vault credentials and in attach mode. The list after the figure has the rest. Consent is a guard, not a sandbox."
   note={[{ code: "--consent full" }, "is refused inside an agent session (when a coding agent's own environment variable is set)."]}
 >
   <Boundary
@@ -175,7 +175,7 @@ With consent on, the agent makes the [last click](/docs/browser/live-view#the-la
         items: [
           { what: "The masking of values in what the agent sees", detail: "From the vault, of password and code fields, cookies, and tokens in URLs and network requests" },
           { what: "Scripts stay refused on a page the vault filled", detail: "And on another tab of its site" },
-          { what: "The agent never types a password", detail: [{ code: "browser_login" }, "does"] },
+          { what: [{ code: ["browser_run_", "code_unsafe"] }, "stays off"], detail: "For an identity with vault credentials and in attach mode" },
         ],
         foot: "The list below has the rest.",
       },

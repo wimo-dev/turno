@@ -9,6 +9,8 @@ export interface MatrixRow {
   mark: Tone | "either" | "stops" | "waits";
   who: Words;
   does: Words;
+  /** What it goes through, under what they do. */
+  through?: Words;
 }
 
 /**
@@ -41,6 +43,7 @@ export function Matrix({ label, columns, rows }: { label: string; columns: [Word
               <span className={k.words}>
                 <span className={k.who}>{say(row.who)}</span>
                 <span className={k.does}>{say(row.does)}</span>
+                {row.through ? <span className={k.detail}>{say(row.through)}</span> : null}
               </span>
             </div>
           </div>

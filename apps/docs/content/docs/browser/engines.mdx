@@ -277,7 +277,7 @@ another machine.
 
 <Figure
   title="In attach mode the agent can see and act on every window of your Chrome profile; turno closes only the agent's tabs"
-  description="Your Chrome, with two kinds of tabs. The agent's tabs are the tab it opens when it connects, a tab its call created, and a popup that one of its own tabs opened during a tool call or in the 2 seconds after it. They close at browser_close, at the end of the session and at the idle limit, and Chrome keeps running. Every other tab is yours. The agent can list your tabs, and it can navigate or act in one only after selecting it, and that tab stays yours. Closing one of them with browser_tabs is refused, and the agent is told to ask you to close it."
+  description="Your Chrome, with two kinds of tabs. The agent's tabs are the tab it opens when it connects, a tab its call created, and a popup that one of its own tabs opened during a tool call or in the 2 seconds after it. They close at browser_close, at the end of the session and at the idle limit, and Chrome keeps running. Every other tab is yours, and so is any tab that opens while you have the browser. The agent can list your tabs, and it can navigate or act in one only after selecting it, and that tab stays yours. Closing one of them with browser_tabs is refused, and the agent is told to ask you to close it."
   note={["Attach mode is off until you set it. One limit: in a tab it selected, the agent can still run a page script with", { code: "browser_evaluate" }, ", and a script that calls", { code: "window.close()" }, "closes the tab where Chrome allows that; turno does not stop it."]}
 >
   <Boundary
@@ -299,11 +299,10 @@ another machine.
         tabs: 2,
         name: "Your tabs",
         items: [
-          { what: "Every other tab", detail: "The agent can list them" },
-          { what: "It can navigate or act in one only after selecting it", detail: [{ code: "browser_tabs" }, "select"] },
+          { what: "Every other tab", detail: "Also any that opens while you have the browser. The agent can list them" },
+          { what: "It can navigate or act in one only after selecting it", detail: [{ code: "browser_tabs" }, "select. The tab stays yours"] },
           { what: [{ code: "browser_tabs" }, "close is refused"], detail: "The agent is told to ask you to close it" },
         ],
-        foot: "A tab the agent selects stays yours.",
       },
     ]}
   />

@@ -67,7 +67,7 @@ the whole ref.
       { who: "page", does: "The first page a tab loads", line: ['button "Sign in" [ref=', { mark: "e12" }, "]"] },
       { who: "agent", does: ["Keeps", { code: "e12" }] },
       { who: "page", does: "The tab goes on to another page", detail: "Refs carry that page's number", line: ['button "Pay now" [ref=', { mark: "f3e12" }, "]"] },
-      { who: "agent", does: ["Uses the", { code: "e12" }, "it kept"], detail: ["It does not act on whatever now has the same", { code: "e12" }], result: { how: "stops", says: "It fails" } },
+      { who: "agent", does: ["Uses the", { code: "e12" }, "it kept"], detail: "It does not act on the new button", result: { how: "stops", says: "It fails" } },
     ]}
   />
 </Figure>

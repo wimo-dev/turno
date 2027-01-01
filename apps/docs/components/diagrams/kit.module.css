@@ -1707,6 +1707,13 @@
   background: color-mix(in srgb, var(--sun-deep) 62%, var(--card));
 }
 
+/* The drawn tabs say nothing that the words do not: on a small screen the words come first. */
+@media (max-width: 767.98px) {
+  .marked > .tabs {
+    display: none;
+  }
+}
+
 /* Matrix -------------------------------------------------------------------------------------- */
 
 .matrix,
@@ -1763,7 +1770,8 @@
     font-size: 13.5px;
   }
 }
-.leads .who {
+.leads .who,
+.leads .detail {
   color: color-mix(in srgb, var(--ink) 78%, var(--card));
 }
 .both {
@@ -1969,7 +1977,7 @@
   background: var(--card);
 }
 .run .miniBar {
-  margin-bottom: 7px;
+  margin: 0 0 7px;
 }
 .closes {
   color: var(--muted);
