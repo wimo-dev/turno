@@ -77,6 +77,22 @@ turno-browser set work --pace 'example.com/search/*=6/1m' --pace-default 3s~30%
 turno-browser show work   # the budgets, and what they cover
 ```
 
+<Figure
+  title="With a pace, a navigation waits for its slot, or is stopped when the slot is more than 60 s away"
+  description="What a pace does with a navigation or a page's request, by its slot. When the slot is at most 60 s away, the request is held: it waits for its slot, for at most 60 s. When the slot is further away, the request is stopped at once with PACE_LIMIT. When the slot moves past that while the request waits, it is stopped then."
+  note="None by default. A page's fetch/XHR requests are paced when their URL matches a budget. Images, scripts and other requests are not paced. The text also has the requests the agent's script starts."
+>
+  <Matrix
+    label="What a pace does, by the slot of the request"
+    columns={["When", "A navigation or a page's request"]}
+    rows={[
+      { name: "The slot is at most 60 s away", mark: "waits", who: "Held", does: "It waits for its slot, for at most 60 s" },
+      { name: "The slot is further away", mark: "stops", who: "Stopped", does: ["It is stopped at once with", { code: "PACE_LIMIT" }] },
+      { name: "The slot moves past that while the request waits", mark: "stops", who: "Stopped", does: "It is stopped then" },
+    ]}
+  />
+</Figure>
+
 - **What counts.** Top-level navigations (a tool's, a click's, a script's, the page's own) and
   fetch/XHR requests whose URL matches a budget, without the query. A redirect counts once.
   Images, scripts and other requests are not paced.
