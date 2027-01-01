@@ -118,6 +118,39 @@ tabs, and `TURNO_BROWSER_IDLE`, `--idle-timeout`, `--background-idle` and
 `TURNO_BROWSER_BACKGROUND_IDLE` keep the limits you set. `--resources normal` (or an empty
 value, which removes the key, back to `auto`) sets the limits back to the defaults.
 
+<Figure
+  title="With resources set to low, these limits are lower"
+  description="Three limits, each by default and with resources set to low. Pages open at once: 8 by default, 2 with low. Chrome closes without a tool call: after 15 minutes by default, after 5 minutes with low. The background server exits without a request: after 15 minutes by default, after 5 minutes with low."
+  note="A key set on its own still wins over the preset. The table above also has parking, the back/forward cache and the note in tool results."
+>
+  <TimeScale
+    scale={{ lasts: 15 }}
+    lanes={[
+      {
+        name: "Pages open at once",
+        bars: [
+          { name: "Default", pages: 8 },
+          { name: { code: "low" }, pages: 2, tone: "agent" },
+        ],
+      },
+      {
+        name: "Chrome closes without a tool call",
+        bars: [
+          { name: "Default", stretches: [{ lasts: 15, says: "After 15 minutes" }] },
+          { name: { code: "low" }, stretches: [{ lasts: 5, tone: "agent", says: "After 5 minutes" }] },
+        ],
+      },
+      {
+        name: "The background server exits without a request",
+        bars: [
+          { name: "Default", stretches: [{ lasts: 15, says: "After 15 minutes" }] },
+          { name: { code: "low" }, stretches: [{ lasts: 5, tone: "agent", says: "After 5 minutes" }] },
+        ],
+      },
+    ]}
+  />
+</Figure>
+
 While the system reports memory pressure (the same reading mcpd uses to stop idle servers
 sooner: the kernel's level on macOS, pressure stall information on Linux), the preset adds a
 short line under `### Memory` at the end of a tool result (`turno.memory` in JSON) when the level

@@ -17,6 +17,32 @@ element, the replay stops and reports the step, each locator and why it did not 
 that did not run and a fresh snapshot: the agent does that step itself and calls `browser_replay`
 again with `from` set to the next step.
 
+<Figure
+  title="No locator fits: the agent does the step and replays from the next one"
+  description="Four steps. turno stops the replay at a step when no locator finds exactly one visible element; the steps after it did not run. turno reports the step, each locator and why it did not fit, the steps that did not run and a fresh snapshot. The agent does that step itself. The agent calls browser_replay again, with from set to the next step."
+  note="Replay needs the sensitive values again. The text below also has a replay that stops because the element is not the same one."
+>
+  <Handoff
+    parties={[
+      { id: "turno", name: "turno", tone: "turno" },
+      { id: "agent", name: "The agent", tone: "agent" },
+    ]}
+    steps={[
+      {
+        who: "turno",
+        does: "Stops the replay",
+        goes: [
+          { what: "A step of the flow", how: "stops", says: "No locator finds exactly one visible element" },
+          { what: "The steps after it", how: "not-run", says: "Did not run" },
+        ],
+      },
+      { who: "turno", does: "Reports the step, each locator and why it did not fit", detail: "With the steps that did not run and a fresh snapshot" },
+      { who: "agent", does: "Does that step itself" },
+      { who: "agent", does: ["Calls", { code: "browser_replay" }, "again"], line: ['"from": ', { stands: "the next step" }] },
+    ]}
+  />
+</Figure>
+
 ### Export a Playwright test
 
 Enable flow export with `--flow-export on` or `TURNO_BROWSER_FLOW_EXPORT=on`. It is off

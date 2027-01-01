@@ -344,6 +344,33 @@ Some sites sign in with a session cookie, one without an expiry. Chrome drops th
 
 It applies to the Chrome turno starts and to the `login` window, not to [attach mode](/docs/browser/engines#attach-to-your-chrome) (your own Chrome keeps its cookies as you set it) or another engine. Off by default, as in a fresh Chrome; `--keep-session-cookies ""` goes back to it.
 
+<Figure
+  title="A session cookie ends when Chrome closes, unless the identity keeps it"
+  description="A site signs in with a session cookie, and then Chrome closes. Two paths. By default, Chrome drops the cookie when it exits, and the identity is signed out at the next start. With --keep-session-cookies true, Chrome writes it to the profile's cookie store and loads it at the next start; the sign-in lasts until the site expires it, or until you sign out."
+  note="For the Chrome turno starts and the login window, not attach mode or another engine. The tabs of the last session do not come back. A Chrome killed less than 30 seconds after a sign-in can still lose it."
+>
+  <Choice
+    asks="A site signs in with a session cookie, and then Chrome closes"
+    paths={[
+      {
+        when: "By default",
+        steps: [{ does: "Chrome drops the cookie when it exits" }],
+        shows: "sign-in",
+        ends: { how: "stops", says: "Signed out at the next start" },
+      },
+      {
+        when: { code: ["--keep-session-", "cookies true"] },
+        steps: [
+          { does: "Chrome writes it to the profile's cookie store" },
+          { does: "Chrome loads it at the next start" },
+        ],
+        shows: { proof: "Inbox" },
+        ends: { how: "done", says: "The sign-in lasts until the site expires it, or until you sign out" },
+      },
+    ]}
+  />
+</Figure>
+
 ## Reputation log
 
 Each captcha, "verify it's you", block or locked-account page the identity meets is one line in its state folder, with the site's host name and the phrases that matched only: no path, no page content. With [captcha solving](/docs/browser/natural-language-and-captchas#captcha-solving) on, each solve attempt is a line too. The tool result that ends on such a page says so in a `Challenge` section (`turno.challenge` in JSON) and says which way it goes: to `browser_solve_captcha` for a captcha when a solver key is configured, otherwise to the person (`browser_request_human`); for a locked account, to stop signing in; nothing is paused. A page that says the session ended gets a `Challenge` section too, pointing to `browser_login`, but no line in the log and no notification: that is not the site stopping the browser, and the agent signs in again itself. A page that says the site cannot serve it right now (its server is down, a gateway timed out, maintenance) is of kind `unavailable`: its `Challenge` section tells the agent to try again later, with no line in the log, no notification and no person step, since the site does not refuse the browser and another browser or address does not help.

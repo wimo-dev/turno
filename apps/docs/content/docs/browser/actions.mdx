@@ -272,6 +272,32 @@ password fields.
 }
 ```
 
+<Figure
+  title="A batch stops at the first action that fails, or whose check does not hold"
+  description="Three steps. The agent sends the actions in one call, with browser_batch, up to 20 per call. turno runs them in order: browser_type, whose check holds because the field holds Alice; browser_click, whose check does not hold because the page does not show Saved; the actions after it do not run. turno stops the batch, and the result carries a snapshot of the page at the failure, so the agent needs no extra call to see it."
+  note="The two actions are the ones of the example above. The text also has the calls that fail before any step runs, and the dialog, which comes back with no snapshot."
+>
+  <Handoff
+    parties={[
+      { id: "agent", name: "The agent", tone: "agent" },
+      { id: "turno", name: "turno", tone: "turno" },
+    ]}
+    steps={[
+      { who: "agent", does: "Sends the actions in one call", detail: [{ code: "browser_batch" }, ", up to 20 per call"] },
+      {
+        who: "turno",
+        does: "Runs them in order",
+        goes: [
+          { what: { code: "browser_type" }, how: "ran", says: "Its check holds: the field holds “Alice”" },
+          { what: { code: "browser_click" }, how: "stops", says: "Its check does not hold: the page does not show “Saved”" },
+          { what: "The actions after it", how: "not-run", says: "Do not run" },
+        ],
+      },
+      { who: "turno", does: "Stops the batch", detail: "The result carries a snapshot of the page at the failure, so the agent needs no extra call to see it" },
+    ]}
+  />
+</Figure>
+
 When a click or a type fails because of the page, the error says why: the element that covers
 the target (a cookie banner, a dialog) with its buttons, or that the target is hidden or
 disabled, and the next step. The message starts with a code that stays the same from release to
@@ -294,6 +320,29 @@ the target or its label, the click is refused as `ELEMENT_COVERED`.
 Another click, a hover or a drag under the target's own label is refused at once.
 `ELEMENT_READONLY` is for typing only: a click on a read-only field (a date
 field that opens its picker) runs, and when it fails, the error says what kept it, as for any element.
+
+<Figure
+  title="When another element covers the target, the error names it"
+  description="A page with a Save button and a cookie banner over it. Beside it, the error: its code is ELEMENT_COVERED, and it says the element that covers the target, such as a cookie banner or a dialog, and the next step. The call does not run when the element covers a target in view before the call and still covers it 300 ms later."
+  note="The button is an example. The text also has an element pinned to the view, the target's own label, and a click already being sent when its time runs out."
+>
+  <Anatomy
+    covered={{
+      button: "Save",
+      cover: "A cookie banner",
+      error: {
+        label: "The error",
+        name: { code: "ELEMENT_COVERED" },
+        parts: [
+          { what: "The element that covers the target", detail: "A cookie banner, a dialog" },
+          { what: "The next step" },
+        ],
+      },
+      result: "The call does not run",
+      detail: "When the element covers a target in view before the call, and still covers it 300\u00a0ms later",
+    }}
+  />
+</Figure>
 
 A click, a hover or a drag whose time runs out while Playwright is already sending it, on a target
 that had passed its checks (visible and stable, and enabled for a click), is not an element failure.
