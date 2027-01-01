@@ -313,11 +313,11 @@ warning: the proxy exits in DE (Europe/Berlin), but the identity's time zone is 
 
 <Figure
   title="When the browser starts, turno compares the proxy's exit with the identity's time zone and locale"
-  description="turno asks GeoJS for the exit's country and time zone, through the proxy in use. The answer for the last proxy is kept for a day. turno compares them with the identity's time zone and locale. In the example, the proxy exits in DE, Europe/Berlin, and the identity's time zone is America/New_York: the time zones do not agree."
+  description="turno asks GeoJS for the exit's country and time zone, through the proxy in use. turno compares them with the identity's time zone and locale. In the example, the proxy exits in DE, Europe/Berlin, and the identity's time zone is America/New_York: the time zones do not agree."
   note={[
     "Zones with the same offset (Europe/Berlin and Europe/Paris) agree. A PAC file or auto discovery is not resolved, so those proxies are not checked.",
     { code: ["TURNO_BROWSER_", "EXIT_CHECK=0"] },
-    "turns the lookup off.",
+    "turns the lookup off. The text also has what is kept of the answer.",
   ]}
 >
   <Handoff
@@ -326,16 +326,12 @@ warning: the proxy exits in DE (Europe/Berlin), but the identity's time zone is 
       { id: "example", name: "The example", tone: "program" },
     ]}
     steps={[
-      {
-        who: "turno",
-        does: "Asks GeoJS for the exit's country and time zone",
-        detail: "Through the proxy in use. The answer for the last proxy is kept for a day",
-      },
+      { who: "turno", does: "Asks GeoJS for the exit's country and time zone", detail: "Through the proxy in use" },
       { who: "turno", does: "Compares them with the identity's time zone and locale" },
       {
         who: "example",
         does: "The proxy exits in DE (Europe/Berlin), and the identity's time zone is America/New_York",
-        result: { how: "stops", says: "Time zones do not agree" },
+        detail: "The time zones do not agree",
       },
     ]}
   />
