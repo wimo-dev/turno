@@ -1,4 +1,5 @@
 import { defineConfig } from "vitest/config";
+import { isWorkerReportRace } from "./src/worker-report-race.js";
 import { DurationSequencer } from "./test/helpers/shard-sequencer.js";
 
 // CI on main sets this to keep each file's duration (scripts/browser-timings.mjs reads it). Vitest
@@ -26,6 +27,10 @@ export default defineConfig({
     // every file, which is slower and misses nothing.
     ...(process.env.TURNO_BROWSER_SHARD && { shard: process.env.TURNO_BROWSER_SHARD, passWithNoTests: true }),
     sequence: { sequencer: DurationSequencer },
+    // Patchright's failed report of a service worker (`worker-report-race.ts`), as when a browser closes:
+    // any file whose Chrome closes while one of Chrome's own extension workers starts can raise it.
+    // The server drops it too; every other unhandled error still fails the run.
+    onUnhandledError: (error) => !isWorkerReportRace(error),
     ...(timings && {
       reporters: [
         "default",

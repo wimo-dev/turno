@@ -278,20 +278,22 @@ describe.skipIf(reason !== undefined)(reason ? `tab sharing (skipped: ${reason})
   }, 60_000);
 
   it("keeps one unhandledRejection listener however many sessions it serves", async () => {
+    // The relay's one listener stays once an earlier test put it on, so it may already be here.
     const before = process.listenerCount("unhandledRejection");
     const client = await start();
     const sessions = Array.from({ length: 12 }, (_, i) => `${A.slice(0, -2)}${String(i).padStart(2, "0")}`);
     const counts: number[] = [];
     for (const session of sessions) {
       await ok(client, session, "browser_navigate", { url: `${web.url}/a` });
-      counts.push(process.listenerCount("unhandledRejection") - before);
+      counts.push(process.listenerCount("unhandledRejection"));
     }
     // Upstream's per-session Context puts one on the process each: past ten, Node warns.
-    expect(counts).toEqual(sessions.map(() => 1));
+    expect(counts).toEqual(sessions.map(() => counts[0]));
+    expect(counts[0]).toBeLessThanOrEqual(before + 1);
     for (const session of sessions)
       await client.notification({ method: SESSION_ENDED_METHOD, params: { session } } as never);
     await ok(client, B, "browser_tabs", { action: "list" });
-    expect(process.listenerCount("unhandledRejection") - before).toBe(1);
+    expect(process.listenerCount("unhandledRejection")).toBe(counts[0]);
   }, 90_000);
 
   it("ends a session whose tab a dialog holds without waiting on it: a session already waiting gets it", async () => {
