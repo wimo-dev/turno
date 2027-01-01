@@ -120,8 +120,8 @@ value, which removes the key, back to `auto`) sets the limits back to the defaul
 
 <Figure
   title="With resources set to low, these limits are lower"
-  description="Three limits, each by default and with resources set to low. Pages open at once: 8 by default, 2 with low. Chrome closes without a tool call: after 15 minutes by default, after 5 minutes with low. The background server exits without a request: after 15 minutes by default, after 5 minutes with low."
-  note="Default is with the preset off. A key set on its own still wins over the preset. The table above also has parking, the back/forward cache and the note in tool results."
+  description="Three limits, each by default and with resources set to low. Pages open at once: 8 by default, 2 with low. Chrome closes without a tool call: after 15 minutes by default, after 5 minutes with low. The background server exits without a request: after 15 minutes by default, after 5 minutes only when set to low."
+  note={["Default is with the preset off. With", { code: '"resources": "auto"' }, "the preset turns on by itself when the system reports memory pressure as Chrome starts, all but the background server's limit, which only", { code: '"low"' }, "changes. A key set on its own still wins over the preset. The table above also has parking, the back/forward cache and the note in tool results."]}
 >
   <TimeScale
     scale={{ lasts: 15 }}
@@ -142,6 +142,7 @@ value, which removes the key, back to `auto`) sets the limits back to the defaul
       },
       {
         name: "The background server exits without a request",
+        detail: ["After 5 minutes only when set to", { code: "low" }],
         bars: [
           { name: "Default", stretches: [{ lasts: 15, says: "After 15 minutes" }] },
           { name: { code: "low" }, stretches: [{ lasts: 5, tone: "agent", says: "After 5 minutes" }] },

@@ -8,7 +8,7 @@ turno-browser runs on your machine, as your user. It has no account, no server o
 <Figure
   title="Where data goes when it leaves your machine"
   description="Your machine, with an edge around it. Inside is turno-browser, with no account, no server of its own and no telemetry, and three things that never leave: recordings, the reputation log and the live view, served on 127.0.0.1 only. Lines leave the machine and branch to each place. The sites you browse: each site you open. When something is there to answer: the model that answers, and the solver service you name. Off until you turn it on: the proxy you name, the ntfy server you configured, and the address you name for a browser turno does not launch. The proxy exit check: get.geojs.io. Code the agent runs: up to that code. Commands you run: the public test pages, Playwright's download servers and your configured ntfy relay. Chrome's own traffic: Chrome's own services. The turno CLI: the npm registry. An export of a session or of passkeys is a file on your disk."
-  note="A session export is an encrypted file on your disk; it goes wherever you copy it. A passkey export is a file you name; whoever holds the file (and its password) can sign in with its passkeys. An extension you install may make requests of its own, and a few commands of the turno CLI go online when you run them."
+  note={["Tool results (snapshots, page text, screenshots) go back to your agent's client, which passes them to its model. The text above also has a server without an identity that you start with", { code: "--port" }, "and a", { code: "--host" }, "other than a loopback address. A session export is an encrypted file on your disk; it goes wherever you copy it. A passkey export is a file you name; whoever holds the file (and its password) can sign in with its passkeys. An extension you install may make requests of its own, and a few commands of the turno CLI go online when you run them."]}
 >
   <Boundary
     within={{
@@ -17,7 +17,7 @@ turno-browser runs on your machine, as your user. It has no account, no server o
       keeps: {
         name: "What never leaves",
         items: [
-          { what: "Recordings", detail: "Flows, traces and screenshots" },
+          { what: "Recordings", detail: "Flows in turno's data folder, traces and screenshots in the identity's state folder" },
           { what: "The reputation log", detail: "Never a token or a key" },
           { what: "The live view", detail: ["On", { code: "127.0.0.1" }, "only"] },
         ],

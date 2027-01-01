@@ -279,7 +279,7 @@ password fields.
 <Figure
   title="A batch stops at the first action that fails, or whose check does not hold"
   description="Three steps. The agent sends the actions in one call, with browser_batch, up to 20 per call. turno runs them in order: browser_type, whose check holds because the field holds Alice; browser_click, whose check does not hold because the page does not show Saved; the actions after it do not run. turno stops the batch, and the result carries a snapshot of the page at the failure."
-  note={["The first two are the actions of the example above, whose second check also has a", { code: "url" }, ". The text also has the calls that fail before any step runs, and the dialog, which comes back with no snapshot."]}
+  note={["The first two are the actions of the example above, whose second check also has a", { code: "url" }, ". The text also has the calls that fail before any step runs, and what a batch returns when a dialog opens."]}
 >
   <Handoff
     parties={[
@@ -965,9 +965,9 @@ flag, start the server ahead with it (`turno-browser background start <id> <flag
     "Give the agent",
     { code: "turno-browser-mcp" },
     { code: "--connect work" },
-    "as its stdio server. Each bridge is one session, with the identity's sharing rules: one session at a time with",
+    "as its stdio server. Each bridge is one session at a time on the background server, with the identity's sharing rules. The session ends when the bridge exits. With",
     { code: '"sharing": "session"' },
-    ". It ends when the bridge exits. The background server also exits on",
+    ", one session holds the browser at a time. The background server also exits on",
     { code: ["turno-browser ", "background stop <id>"] },
     ". When that server has exited, the bridge's next call starts a new one, in a new session whose tabs start empty.",
   ]}

@@ -53,7 +53,7 @@ comes from the identity's rotation alone.
 
 <Figure
   title="With round-robin, a background server keeps its exit; a new start takes the next one"
-  description="Two lives of a background server, for an identity that rotates over the exits office and peer. When the server starts, its first browser takes the exit office. After its browser's idle limit or a crash, the same server opens a browser again, which goes out through office too. Stop the server and start it again, and its first browser takes the next exit, peer."
+  description="Two lives of a background server, for an identity that rotates over the exits office and peer. When the server starts, its first browser takes the exit office. Once that browser has closed at its idle limit or crashed, the same server opens a browser again, which goes out through office too. Stop the server and start it again, and its first browser takes the next exit, peer."
   note={["When the server itself exits at its idle limit,", { code: "turno-browser-mcp --connect" }, "starts it again, so one agent session can span two starts and two exits. When the server's exit can no longer be used, its next browser fails and names the exit; it never moves to another row."]}
 >
   <TimeScale
@@ -64,7 +64,7 @@ comes from the identity's rotation alone.
         keeps: { name: "Exit", value: "office" },
         runs: [
           { opens: "Its first browser", detail: "Takes the next exit" },
-          { closes: "Its browser closes, after the idle limit or a crash" },
+          { closes: "Its browser closes at its idle limit or crashes" },
           { opens: "A browser it opens again", detail: "The server keeps its exit" },
         ],
       },
