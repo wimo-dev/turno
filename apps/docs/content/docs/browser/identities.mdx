@@ -377,8 +377,8 @@ Each captcha, "verify it's you", block or locked-account page the identity meets
 
 <Figure
   title="When a call ends on one of these pages, its result says which way to go"
-  description="A table of pages a tool call can end on, and where its result points. A captcha, with a solver key configured, or without one for the checkbox click under consent on Chrome: the agent calls browser_solve_captcha. A page that asks for a one-time code: the result says who types it, browser_login or you. A page that says verify it's you, or a block: it goes to you, with browser_request_human. A locked account: the agent stops signing in and tells you, and you also get a notification. A page that says the session ended: browser_login when the vault has the site, and you otherwise. A site that cannot serve the page right now: the agent tries again later."
-  note={["The result says it in its", { code: "Challenge" }, "section. Nothing is paused. Any other captcha goes to you, with", { code: "browser_request_human" }, "."]}
+  description="A table of pages a tool call can end on, and where its result points. A captcha, with a solver key configured, or without one for the checkbox click under consent on Chrome: the agent calls browser_solve_captcha. A page that asks for a one-time code: the result says who types it, browser_login or you. A page that says verify it's you, or a block: it goes to you, with browser_request_human. A locked account: the agent stops signing in and tells you. A page that says the session ended: browser_login when the vault has the site, and you otherwise. A site that cannot serve the page right now: the agent tries again later."
+  note={["The result says it in its", { code: "Challenge" }, "section. Nothing is paused. Otherwise a captcha goes to you, with", { code: "browser_request_human" }, "."]}
 >
   <Matrix
     label="Pages a call can end on, and where its result points"
@@ -387,7 +387,7 @@ Each captcha, "verify it's you", block or locked-account page the identity meets
       { name: "A captcha", detail: "With a solver key configured, or without one for the checkbox click under consent on Chrome", mark: "agent", who: "The agent", does: { code: "browser_solve_captcha" } },
       { name: "It asks for a one-time code", mark: "either", who: "The result says who types it", does: [{ code: "browser_login" }, "or you"] },
       { name: "“Verify it's you”, or a block", mark: "you", who: "You", does: "It goes to you", through: { code: "browser_request_human" } },
-      { name: "A locked account", mark: "stops", who: "The agent", does: "It stops signing in and tells you", through: "You also get a notification" },
+      { name: "A locked account", mark: "stops", who: "The agent", does: "It stops signing in and tells you" },
       { name: "It says the session ended", mark: "either", who: "The agent or you", does: [{ code: "browser_login" }, "when the vault has the site, and you otherwise"] },
       { name: "The site cannot serve it right now", detail: "Its server is down, a gateway timed out, maintenance", mark: "waits", who: "The agent", does: "Try again later" },
     ]}
