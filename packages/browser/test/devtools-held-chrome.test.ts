@@ -7,6 +7,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { describe, expect, it, onTestFinished } from "vitest";
 import { addIdentity } from "../src/identities.js";
 import { liveLink, liveStatus } from "../src/live-client.js";
+import { SESSION_META_KEY } from "../src/session.js";
 import { vaultAdd, vaultSetSubmit } from "../src/vault.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
 import { fakeSecretStore } from "./helpers/fake-secret-store.js";
@@ -41,7 +42,7 @@ async function until<T>(get: () => Promise<T> | T, ok: (v: T) => boolean, ms = 1
   }
 }
 
-async function start(o: { sharing?: "session"; holds?: string[]; timeout?: string; live?: boolean } = {}) {
+async function start(o: { sharing?: "session" | "tabs"; holds?: string[]; timeout?: string; live?: boolean } = {}) {
   const sb = sandbox();
   fakeSecretStore(sb);
   const server = createServer((req, res) => {
@@ -70,8 +71,9 @@ async function start(o: { sharing?: "session"; holds?: string[]; timeout?: strin
     sb.cleanup();
   });
   await client.connect(new StdioClientTransport({ command: process.execPath, args, env, cwd: sb.home }));
-  const call = async (name: string, a: Record<string, unknown> = {}) => {
-    const res = await client.callTool({ name, arguments: a }, undefined, { timeout: 120_000 });
+  const call = async (name: string, a: Record<string, unknown> = {}, session?: string) => {
+    const _meta = session ? { [SESSION_META_KEY]: session } : undefined;
+    const res = await client.callTool({ name, arguments: a, _meta }, undefined, { timeout: 120_000 });
     const text = `${res.isError ? "error: " : ""}${(res.content as { text?: string }[]).map((c) => c.text ?? "").join("\n")}`;
     expect(text, "a vault value in a tool result").not.toMatch(/fixture-pass-1234/);
     return text;
@@ -132,6 +134,30 @@ async function openView(sb: Sandbox): Promise<{ resume(): Promise<void> }> {
 }
 
 describe.skipIf(reason !== undefined)(reason ? `devtools held (skipped: ${reason})` : "devtools held", () => {
+  it.each([
+    ["video", "No videos were recorded."],
+    ["tracing", "Tracing is not started"],
+    ["recording", "No recording in progress"],
+  ])(
+    "keeps login and person steps off when another tabs session stops %s",
+    async (kind, inactive) => {
+      const { base, call } = await start({ sharing: "tabs" });
+      const a = "aaaaaaaa-1111-4111-8111-111111111111";
+      const b = "bbbbbbbb-2222-4222-8222-222222222222";
+      for (const session of [a, b])
+        expect(await call("browser_navigate", { url: `${base}/login` }, session)).not.toMatch(/^error/);
+      expect(await call(`browser_start_${kind}`, {}, a)).not.toMatch(/^error/);
+      expect(await call(`browser_stop_${kind}`, {}, b)).toContain(inactive);
+      expect(await call("browser_login", { site: "local" }, a)).toMatch(/browser_login is off while you record/);
+      expect(await call("browser_request_human", { instruction: "Check the page", waitMs: 1000 }, a)).toMatch(
+        /browser_request_human starts no step while you record/,
+      );
+      expect(await call(`browser_stop_${kind}`, {}, a)).not.toMatch(/^error/);
+      expect(await call("browser_login", { site: "local" }, a)).not.toMatch(/^error/);
+    },
+    180_000,
+  );
+
   it.each(["tracing", "recording"])(
     "refuses a stop during the start checks for %s",
     async (kind) => {
