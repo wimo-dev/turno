@@ -1,6 +1,6 @@
 /*
  * The kit of the docs figures: the card, the words, the marks and the forms (Handoff, Boundary,
- * Choice, States, TimeScale, Sessions and Anatomy) that go inside a Figure. Nothing here leans on
+ * Choice, States, TimeScale, Sessions, Matrix and Anatomy) that go inside a Figure. Nothing here leans on
  * diagram.module.css, whose card is the one of the diagrams that carry their own words. A box is a
  * fill, never a line; the one line that parts two things is the edge of a boundary. The identity's
  * colors belong to the agent, amber to the person, always under dark ink. Each form answers to the
@@ -1673,5 +1673,328 @@
     right: auto;
     top: 0;
     border-width: 0 0 3px 3px;
+  }
+}
+
+/* Boundary, a side with a mark ---------------------------------------------------------------- */
+
+.marked {
+  display: flex;
+  flex-direction: column;
+}
+/* What holds for the whole side stays at its foot. */
+.marked > .detail {
+  margin-top: auto;
+}
+.marked .item {
+  padding-inline: 12px;
+}
+/* The person's side, and its tabs in amber; the agent's tabs are in the identity's color. */
+.marked[data-mark="agent"] {
+  --s: var(--a);
+}
+.marked[data-mark="you"] {
+  --s: var(--sun);
+  background: var(--sun-wash);
+}
+.marked[data-mark="you"] > .detail {
+  color: color-mix(in srgb, var(--ink) 78%, var(--sun-wash));
+}
+.marked[data-mark="you"] .tabTop {
+  background: color-mix(in srgb, var(--s) 48%, var(--card));
+}
+.marked[data-mark="you"] .tabTop > i {
+  background: color-mix(in srgb, var(--sun-deep) 62%, var(--card));
+}
+
+/* Matrix -------------------------------------------------------------------------------------- */
+
+.matrix,
+.entries {
+  display: grid;
+  gap: 8px;
+}
+/* Narrow: each row folds, and where it leads goes under it. The heads are read, not seen. */
+.columns {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.entry {
+  display: grid;
+  border-radius: 18px;
+  background: var(--soft);
+  overflow: hidden;
+}
+.entry > * {
+  padding: 13px 16px;
+}
+.leads {
+  display: grid;
+  grid-template-columns: 50px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  background: color-mix(in srgb, var(--a) 9%, var(--card));
+}
+.entry[data-mark="stops"] .leads,
+.entry[data-mark="waits"] .leads {
+  background: color-mix(in srgb, var(--ink) 11%, var(--card));
+}
+.entry[data-mark="you"] .leads {
+  background: var(--sun-wash);
+}
+/* One or the other: from the agent's color to the person's. */
+.entry[data-mark="either"] .leads {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--a) 9%, var(--card)) 10%, var(--sun-wash) 90%);
+}
+/* Narrow: the long name of a tool stays on one line. */
+@container (max-width: 499.98px) {
+  .entry > * {
+    min-width: 0;
+  }
+  .leads {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 10px;
+    padding-inline: 14px;
+  }
+  .leads .does {
+    font-size: 13.5px;
+  }
+}
+.leads .who {
+  color: color-mix(in srgb, var(--ink) 78%, var(--card));
+}
+.both {
+  display: flex;
+}
+.both > :last-child {
+  margin-left: -14px;
+}
+.sign {
+  width: 32px;
+  height: 32px;
+}
+.sign circle {
+  fill: color-mix(in srgb, var(--ink) 66%, var(--card));
+}
+.halt circle {
+  fill: var(--warn);
+}
+.sign path {
+  stroke: var(--card);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@container (min-width: 500px) {
+  .columns,
+  .entry {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .columns {
+    position: static;
+    display: grid;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .columns > * {
+    padding: 0 16px;
+  }
+  .entry > :first-child {
+    align-content: center;
+  }
+}
+
+/* Anatomy, browser windows -------------------------------------------------------------------- */
+
+.visits {
+  display: grid;
+  gap: 14px;
+}
+.visit {
+  display: grid;
+  gap: 14px;
+  padding: 16px 18px 18px;
+  border-radius: 20px;
+  background: var(--soft);
+}
+.visit > .words {
+  gap: 6px;
+}
+.addressBar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+}
+.addressBar .miniBar {
+  margin: 0;
+}
+.address {
+  padding: 9px 14px;
+  border-radius: 18px;
+  background: var(--card);
+  color: var(--ink);
+  font: 400 13px/1.4 var(--mono);
+  overflow-wrap: anywhere;
+}
+/* On a phone the address has the line for itself, so that it does not break inside a name. */
+@container (max-width: 299.98px) {
+  .addressBar {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .address {
+    padding-inline: 10px;
+  }
+}
+/* The page under its address. */
+.loads {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--card);
+}
+.loaded {
+  display: grid;
+  gap: 8px;
+}
+.loaded li {
+  align-content: start;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--soft);
+}
+.loaded .does {
+  font-size: 14px;
+}
+@container (min-width: 500px) {
+  .loaded {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* TimeScale, lives ---------------------------------------------------------------------------- */
+
+.lives,
+.lasting {
+  display: grid;
+}
+/* What ends one life and starts the next: an arrow from one to the other. */
+.between {
+  position: relative;
+  display: grid;
+  align-items: center;
+  min-height: 56px;
+  padding-left: 50px;
+  color: var(--ink);
+  font: 500 13px/1.4 var(--sans);
+  text-wrap: balance;
+}
+.between::before {
+  content: "";
+  position: absolute;
+  left: 30px;
+  top: 8px;
+  bottom: 10px;
+  width: 3px;
+  background: linear-gradient(180deg, var(--a), var(--a2));
+}
+.between::after {
+  content: "";
+  position: absolute;
+  left: 26px;
+  bottom: 9px;
+  width: 11px;
+  height: 11px;
+  border-right: 3px solid var(--a2);
+  border-bottom: 3px solid var(--a2);
+  transform: rotate(45deg);
+}
+.life {
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+  border-radius: 20px;
+  background: var(--soft);
+}
+/* What the server keeps, and a line from it that goes on over the browsers that come and go. */
+.stays {
+  position: relative;
+  display: grid;
+}
+.stays > span {
+  position: relative;
+  justify-self: start;
+  padding: 6px 15px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--card);
+  font: 500 13px/1.4 var(--sans);
+}
+.stays b {
+  margin-left: 4px;
+  font: 500 13px/1.4 var(--mono);
+}
+.runs {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  padding-left: 30px;
+}
+/* Narrow: the line runs down beside them. */
+.runs::before {
+  content: "";
+  position: absolute;
+  left: 10px;
+  top: -12px;
+  bottom: 0;
+  width: 8px;
+  border-radius: 0 0 4px 4px;
+  background: linear-gradient(180deg, var(--a), var(--a2));
+}
+.run {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  padding: 13px 14px;
+  border-radius: var(--r-field);
+  background: var(--card);
+}
+.run .miniBar {
+  margin-bottom: 7px;
+}
+.closes {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+  text-wrap: balance;
+}
+@container (min-width: 500px) {
+  .stays::before {
+    content: "";
+    position: absolute;
+    inset: calc(50% - 4px) 0 auto 20px;
+    height: 8px;
+    border-radius: 4px;
+    background: linear-gradient(90deg, var(--a), var(--a2));
+  }
+  .runs {
+    grid-template-columns: var(--runs);
+    padding: 0;
+  }
+  .runs::before {
+    content: none;
+  }
+  .closes {
+    align-self: center;
+    text-align: center;
   }
 }

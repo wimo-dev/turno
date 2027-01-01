@@ -1,5 +1,5 @@
 import k from "./kit.module.css";
-import { Outcome, say, type Words } from "./parts";
+import { Outcome, say, type Tone, Who, type Words } from "./parts";
 import { Orb } from "@/components/brand/orb";
 
 /** A place the value may be in. */
@@ -33,10 +33,16 @@ export interface SideItem {
   mark?: "vault";
 }
 
-/** One side of an edge: what it is, and what is on it. With `file` it is drawn as a file, with its name. */
+/**
+ * One side of an edge: what it is, and what is on it. With `file` it is drawn as a file, with its
+ * name. With `mark` a drawing stands by its name: whose side it is, the agent's or the person's, or
+ * the door of a vault. `tabs` draws that many browser tabs of the one whose side it is.
+ */
 export interface Side {
   name: Words;
   file?: string;
+  mark?: Tone | "vault";
+  tabs?: number;
   items: SideItem[];
   /** What holds for the whole side, under its items. */
   foot?: Words;
@@ -108,17 +114,25 @@ function Sides({ sides: [first, second], edge }: { sides: [Side, Side]; edge: Wo
 
 function OneSide({ side }: { side: Side }) {
   return (
-    <div className={side.file ? `${k.side} ${k.file}` : k.side}>
-      <div className={k.words}>
-        <span className={k.big}>{say(side.name, true)}</span>
-        {side.file ? (
-          <span className={k.detail}>
-            <span className={k.code} translate="no">
-              {side.file}
+    <div className={side.file ? `${k.side} ${k.file}` : side.mark ? `${k.side} ${k.marked}` : k.side} data-mark={side.mark}>
+      {side.mark ? (
+        <div className={k.head}>
+          {side.mark === "vault" ? <VaultDoor /> : <Who tone={side.mark} size={40} />}
+          <span className={k.big}>{say(side.name, true)}</span>
+        </div>
+      ) : (
+        <div className={k.words}>
+          <span className={k.big}>{say(side.name, true)}</span>
+          {side.file ? (
+            <span className={k.detail}>
+              <span className={k.code} translate="no">
+                {side.file}
+              </span>
             </span>
-          </span>
-        ) : null}
-      </div>
+          ) : null}
+        </div>
+      )}
+      {side.tabs && side.mark && side.mark !== "vault" ? <SideTabs who={side.mark} count={side.tabs} /> : null}
       <ul role="list" className={k.items}>
         {side.items.map((item, i) => (
           // The items of a figure never change order, so the index is a stable key.
@@ -131,6 +145,26 @@ function OneSide({ side }: { side: Side }) {
         ))}
       </ul>
       {side.foot ? <span className={k.detail}>{say(side.foot)}</span> : null}
+    </div>
+  );
+}
+
+/** The tabs of a side, each with the mark of whose they are. The words of the side say the same. */
+function SideTabs({ who, count }: { who: Tone; count: number }) {
+  return (
+    <div className={k.tabs} aria-hidden="true">
+      {Array.from({ length: count }, (_, i) => (
+        <span key={i} className={k.tab}>
+          <span className={k.tabTop}>
+            <Who tone={who} size={20} />
+            <i />
+          </span>
+          <span className={k.tabPage}>
+            <i />
+            <i />
+          </span>
+        </span>
+      ))}
     </div>
   );
 }

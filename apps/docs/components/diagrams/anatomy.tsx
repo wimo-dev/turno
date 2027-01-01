@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import k from "./kit.module.css";
-import { say, type Words } from "./parts";
+import { Outcome, say, type Words } from "./parts";
 
 /** A stretch of a line: as it stands, left out of the result, or a mark that takes a value's place. */
 export type Piece = string | { out: string } | { mark: string };
@@ -16,11 +16,63 @@ export interface SampleLine {
   detail?: Words;
 }
 
+/** A browser window: its address, how that went, and what the page in it loads. */
+export interface Visit {
+  address: string;
+  result: { how: "done" | "stops"; says: Words };
+  detail?: Words;
+  loads?: { name: Words; items: { what: Words; detail?: Words }[] };
+}
+
 /**
- * Text that a machine writes, each line beside what it says to the reader. `legend` names the two
- * states of a line when some are left out.
+ * A real thing with its parts told apart. With `lines`, text that a machine writes, each line
+ * beside what it says to the reader; `legend` names the two states of a line when some are left
+ * out. With `visits`, browser windows: what goes for the address, and what goes for the page.
  */
-export function Anatomy({ lines, legend }: { lines: SampleLine[]; legend?: { kept: string; out: string } }) {
+export function Anatomy(props: { lines: SampleLine[]; legend?: { kept: string; out: string } } | { visits: Visit[] }) {
+  return "visits" in props ? <Visits visits={props.visits} /> : <Lines lines={props.lines} legend={props.legend} />;
+}
+
+function Visits({ visits }: { visits: Visit[] }) {
+  return (
+    <ul role="list" className={k.visits}>
+      {visits.map((visit) => (
+        <li key={visit.address} className={k.visit}>
+          <div className={k.addressBar}>
+            <span className={k.miniBar} aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+            <span className={k.address} translate="no">
+              {visit.address}
+            </span>
+          </div>
+          <div className={k.words}>
+            <Outcome how={visit.result.how}>{say(visit.result.says)}</Outcome>
+            {visit.detail ? <span className={k.detail}>{say(visit.detail)}</span> : null}
+          </div>
+          {visit.loads ? (
+            <div className={k.loads}>
+              <span className={k.does}>{say(visit.loads.name)}</span>
+              <ul role="list" className={k.loaded}>
+                {visit.loads.items.map((item, i) => (
+                  // The items of a figure never change order, so the index is a stable key.
+                  <li key={i} className={k.words}>
+                    <span className={k.does}>{say(item.what)}</span>
+                    {item.detail ? <span className={k.detail}>{say(item.detail)}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Lines({ lines, legend }: { lines: SampleLine[]; legend?: { kept: string; out: string } }) {
   return (
     <div className={legend ? `${k.sample} ${k.sifted}` : k.sample}>
       {legend ? (

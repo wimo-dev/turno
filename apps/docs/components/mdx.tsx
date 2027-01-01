@@ -16,6 +16,7 @@ import { Figure } from "@/components/diagrams/frame";
 import { Handoff } from "@/components/diagrams/handoff";
 import { IdentityProfiles } from "@/components/diagrams/identity-profiles";
 import { MachineBoundary } from "@/components/diagrams/machine-boundary";
+import { Matrix } from "@/components/diagrams/matrix";
 import { PolicyEffect } from "@/components/diagrams/policy-effect";
 import { Sessions } from "@/components/diagrams/sessions";
 import { SharedTabs } from "@/components/diagrams/shared-tabs";
@@ -66,6 +67,7 @@ export function getMDXComponents(components?: MDXComponents) {
     States,
     TimeScale,
     Sessions,
+    Matrix,
     Anatomy,
     // Figures of the browser pages that carry their own words (content/docs/browser).
     IdentityProfiles,

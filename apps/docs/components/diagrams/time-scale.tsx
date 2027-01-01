@@ -15,8 +15,27 @@ export interface Span {
   length?: string;
 }
 
-/** Whose turn it is as time goes by: one track, left to right, downward in a narrow column. */
-export function TimeScale({ spans }: { spans: Span[] }) {
+/** A browser of a server, or what closes one before the next. */
+export type Run = { opens: Words; detail?: Words } | { closes: Words };
+
+/** The life of a server: what it keeps from its start to its end, over the browsers it opens. */
+export interface Life {
+  starts: Words;
+  /** What it is, and its name as a machine writes it. */
+  keeps: { name: Words; value: string };
+  runs: Run[];
+}
+
+/**
+ * How long things last. With `spans`, whose turn it is as time goes by: one track, left to right,
+ * downward in a narrow column. With `lives`, what each server keeps while its browsers come and
+ * go, one life after the other, and `between` is what ends one and starts the next.
+ */
+export function TimeScale(props: { spans: Span[] } | { lives: Life[]; between: Words }) {
+  return "lives" in props ? <Lives lives={props.lives} between={props.between} /> : <Spans spans={props.spans} />;
+}
+
+function Spans({ spans }: { spans: Span[] }) {
   const columns = spans.map((span) => `minmax(0, ${span.lasts}fr)`).join(" ");
   return (
     <ol role="list" className={k.time} style={{ "--spans": columns } as CSSProperties}>
@@ -29,6 +48,46 @@ export function TimeScale({ spans }: { spans: Span[] }) {
             <span className={k.does}>{say(span.name)}</span>
             {span.detail ? <span className={k.detail}>{say(span.detail)}</span> : null}
           </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Lives({ lives, between }: { lives: Life[]; between: Words }) {
+  return (
+    <ol role="list" className={k.lives}>
+      {lives.map((life, i) => (
+        // The lives of a figure never change order, so the index is a stable key.
+        <li key={i} className={k.lasting}>
+          {i > 0 ? <span className={k.between}>{say(between)}</span> : null}
+          <div className={k.life}>
+            <span className={k.does}>{say(life.starts)}</span>
+            <div className={k.stays}>
+              <span>
+                {say(life.keeps.name)} <b translate="no">{life.keeps.value}</b>
+              </span>
+            </div>
+            <ol role="list" className={k.runs} style={{ "--runs": life.runs.map((run) => ("opens" in run ? "minmax(0, 1fr)" : "104px")).join(" ") } as CSSProperties}>
+              {life.runs.map((run, j) =>
+                "opens" in run ? (
+                  <li key={j} className={k.run}>
+                    <span className={k.miniBar} aria-hidden="true">
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                    <span className={k.does}>{say(run.opens)}</span>
+                    {run.detail ? <span className={k.detail}>{say(run.detail)}</span> : null}
+                  </li>
+                ) : (
+                  <li key={j} className={k.closes}>
+                    {say(run.closes)}
+                  </li>
+                ),
+              )}
+            </ol>
+          </div>
         </li>
       ))}
     </ol>
