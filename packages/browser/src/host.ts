@@ -1066,6 +1066,8 @@ interface Running {
   authenticators?: VaultAuthenticators;
   /** The devtools recordings the agent runs in this browser now ("a trace", "a video"). */
   devtools: Set<string>;
+  /** The devtools recordings a start call checked and has not finished, with how many such calls (`refuseStartWhileHeld`). */
+  devtoolsStarting: Map<string, number>;
   /** The person's own input in this Chrome's window, when it has one (`page-activity.ts`). */
   activity?: PageActivity;
   /** A click that buys, sends, publishes or deletes is the person's (`last-click.ts`). */
@@ -1126,8 +1128,27 @@ export function refuseWhileHeld(
   if (guard.holdsAny())
     return `${name} cannot start while a page holds values browser_login filled (or the person typed in a step): start ${what} before browser_login, or once that page has moved on to another document`;
   if (stepHolds())
-    return `${name} cannot start while a person step (${HUMAN_STEP_TOOL}) is open: start ${what} before the step, or once it has ended`;
+    return `${name} cannot start while a person step (${HUMAN_STEP_TOOL}) is open: start ${what} once it has ended`;
   return undefined;
+}
+
+/** The devtools recording the agent runs in this browser now, or one a start call checked and has not finished. */
+export function devtoolsNow(running: Pick<Running, "devtools" | "devtoolsStarting">): string | undefined {
+  return [...running.devtools][0] ?? [...running.devtoolsStarting.keys()][0];
+}
+
+/** A person step asked for while the agent records with the devtools capability (`devtoolsNow`): refused. */
+export function refuseStepWhileRecording(devtools: string | undefined): string | undefined {
+  if (!devtools) return undefined;
+  const stop = [...DEVTOOLS_START].find(([, what]) => what === devtools)?.[0].replace("_start_", "_stop_");
+  return `${HUMAN_STEP_TOOL} starts no step while you record ${devtools} with the devtools capability: stop it first${stop ? ` (${stop})` : ""}`;
+}
+
+/** A start call that passed its checks (`refuseStartWhileHeld`) ended: it no longer counts as starting. */
+function devtoolsStartEnded(running: Pick<Running, "devtoolsStarting">, what: string): void {
+  const left = (running.devtoolsStarting.get(what) ?? 0) - 1;
+  if (left > 0) running.devtoolsStarting.set(what, left);
+  else running.devtoolsStarting.delete(what);
 }
 
 const DEVTOOLS_STOP: ReadonlyMap<string, string> = new Map([
@@ -2100,6 +2121,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         ...(watched ? { passkeys: watched.watch, passkeyProbe: watched.probe } : {}),
         ...(authenticators ? { authenticators } : {}),
         devtools: new Set<string>(),
+        devtoolsStarting: new Map<string, number>(),
         // A person can only type over the agent in a Chrome window: headless, they use the live
         // view, which pauses the agent itself. Camoufox has no utility world to listen from.
         ...(seenWindow && (launched.engine === "chrome" || launched.engine === "attach")
@@ -3912,7 +3934,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         ? refuseUnchosenUserTab(name, running.backend, running.governor, this.chosenUserTabs)
         : undefined;
       if (unchosen) return errorResult(unchosen, json);
-      devtools = () => [...running.devtools][0];
+      devtools = () => devtoolsNow(running);
       authenticators = running.authenticators;
       runningNow = running;
       engine = running.launched.engine;
@@ -4316,6 +4338,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // Only the downloads this call starts are reported in its result.
     running.attachTabs?.takeDownloads();
     let result: ToolResult;
+    let started: string | undefined;
     try {
       await governor.quiet();
       const front = tuning.backgroundThrottling && !launched.userBrowser && name !== "browser_tabs";
@@ -4331,7 +4354,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const refusedField =
         over ??
         refuseDuringCeremony(running, name) ??
-        (await this.refuseStartWhileHeld(name)) ??
+        (await this.refuseStartWhileHeld(running, name, (what) => (started = what))) ??
         (await timed("guard", () =>
           this.refuseSensitive(name, args, acting(), options, session ?? DIRECT_SESSION, reads, running.lastClick),
         ));
@@ -4400,6 +4423,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         } else this.notedUserTab = undefined;
       }
     } finally {
+      if (started) devtoolsStartEnded(running, started);
       this.endScripts(script);
       running.recording?.callEnded();
       endCall?.();
@@ -4431,6 +4455,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     let view: SessionView | undefined;
     let result: ToolResult;
     let restore: (() => void) | undefined;
+    let started: string | undefined;
     const script: ScriptScope = { calls: [] };
     try {
       await governor.quiet();
@@ -4492,7 +4517,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           const refusedField =
             over ??
             refuseDuringCeremony(running, name) ??
-            (await this.refuseStartWhileHeld(name)) ??
+            (await this.refuseStartWhileHeld(running, name, (what) => (started = what))) ??
             (await timed("guard", () =>
               this.refuseSensitive(name, args, acting(), options, key, reads, running.lastClick),
             ));
@@ -4557,6 +4582,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         }
       }
     } finally {
+      if (started) devtoolsStartEnded(running, started);
       this.endScripts(script);
       running.recording?.callEnded();
       if (view && name !== "browser_close") sharing.after(key, view);
@@ -4941,6 +4967,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         typeof baseURL === "string" ? baseURL : undefined,
       );
     if (routed) return errorResult(routed, json);
+    const recording = refuseStepWhileRecording(devtoolsNow(running));
+    if (recording) return errorResult(recording, json);
     const banner = click
       ? { title: said.title, hint: [said[click.kind], ...click.consequence.map((c) => `${c}.`), said.hint].join(" ") }
       : undefined;
@@ -5118,11 +5146,25 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     return undefined;
   }
 
-  /** A devtools start while a page is held or a person step is open (`refuseWhileHeld`), once the guard's checks are current. */
-  private async refuseStartWhileHeld(name: string): Promise<string | undefined> {
-    if (!DEVTOOLS_START.has(name)) return undefined;
+  /**
+   * A devtools start while a page is held or a person step is open (`refuseWhileHeld`), once the
+   * guard's checks are current. A start that passes counts as starting from the same turn, with no
+   * await since the check (`devtoolsStarting`, read by browser_login and browser_request_human),
+   * until its call ends (`started`, then `devtoolsStartEnded`); one that started is in `devtools` by then.
+   */
+  private async refuseStartWhileHeld(
+    running: Running,
+    name: string,
+    started: (what: string) => void,
+  ): Promise<string | undefined> {
+    const what = DEVTOOLS_START.get(name);
+    if (!what) return undefined;
     await this.host.guard.settled();
-    return refuseWhileHeld(name, this.host.guard, () => this.stepHolds());
+    const refused = refuseWhileHeld(name, this.host.guard, () => this.stepHolds());
+    if (refused) return refused;
+    running.devtoolsStarting.set(what, (running.devtoolsStarting.get(what) ?? 0) + 1);
+    started(what);
+    return undefined;
   }
 
   /**

@@ -1,70 +1,204 @@
-import { createServer } from "node:http";
+import { existsSync, writeFileSync } from "node:fs";
+import { createServer, request } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { addIdentity } from "../src/identities.js";
+import { liveLink, liveStatus } from "../src/live-client.js";
 import { vaultAdd, vaultSetSubmit } from "../src/vault.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
 import { fakeSecretStore } from "./helpers/fake-secret-store.js";
-import { sandbox } from "./helpers/sandbox.js";
+import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 /**
- * The devtools start tools after browser_login on a real Google Chrome, through the server dist/:
- * refused while the sign-in page keeps its filled fields, allowed once another document loads.
+ * The devtools start tools next to browser_login and browser_request_human on a real Google
+ * Chrome, through the server dist/: refused while the sign-in page keeps its filled fields or a
+ * person step is open, allowed once another document loads. Calls sent together are held at
+ * fixed points in the server (`helpers/hold-points.mjs`) to order them.
  */
 const bin = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "bin", "mcp.js");
+const holdPoints = new URL("./helpers/hold-points.mjs", import.meta.url).href;
 const reason = chromeUnavailable();
 const PAGES: Record<string, string> = {
   // A sign-in that stays on the same document and keeps its fields after submit.
   "/login": `<form onsubmit="event.preventDefault(); document.title = 'sent'"><input name="username" autocomplete="username"><input name="password" type="password" autocomplete="current-password"><button>Sign in</button></form>`,
   "/next": "<p>next</p>",
 };
+const HELD =
+  /^error: ### Error\nbrowser_start_(tracing|video) cannot start while a page holds values browser_login filled/;
+const STEP_OPEN =
+  /^error: [\s\S]*### Error\nbrowser_start_tracing cannot start while a person step \(browser_request_human\) is open: start a trace once it has ended$/;
+const LOGIN_OFF = /^error: .*browser_login is off while you record a trace with the devtools capability/s;
+
+async function until<T>(get: () => Promise<T> | T, ok: (v: T) => boolean, ms = 15_000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await get();
+    if (ok(v) || Date.now() > end) return v;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+async function start(o: { sharing?: "session"; holds?: string[]; live?: boolean } = {}) {
+  const sb = sandbox();
+  fakeSecretStore(sb);
+  const server = createServer((req, res) => {
+    const path = new URL(req.url ?? "/", "http://x").pathname;
+    res.writeHead(200, { "content-type": "text/html" }).end(PAGES[path] ?? "ok");
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  addIdentity("dh", sb.env);
+  const entry = { urls: [`${base}/login`], username: "fixture-user@example.com", password: "fixture-pass-1234" };
+  await vaultAdd("dh", "local", entry, { env: sb.env });
+  vaultSetSubmit("dh", "confirm", { env: sb.env });
+  const flags = [...(o.sharing ? ["--sharing", o.sharing] : []), ...(o.live ? ["--live"] : [])];
+  const args = [...(o.holds ? ["--import", holdPoints] : []), bin, "--identity", "dh", "--headless", ...flags];
+  const env = {
+    ...(sb.env as Record<string, string>),
+    ...(o.holds ? { TURNO_TEST_HOLDS: sb.home, TURNO_TEST_HOLD_POINTS: o.holds.join(",") } : {}),
+  };
+  const client = new Client({ name: "devtools-held-chrome", version: "0.0.0" });
+  onTestFinished(async () => {
+    for (const point of o.holds ?? []) writeFileSync(join(sb.home, `${point}.go`), "");
+    await client.close();
+    await stopSandboxProcesses(sb.home);
+    await new Promise((resolve) => server.close(resolve));
+    sb.cleanup();
+  });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args, env, cwd: sb.home }));
+  const call = async (name: string, a: Record<string, unknown> = {}) => {
+    const res = await client.callTool({ name, arguments: a }, undefined, { timeout: 120_000 });
+    const text = `${res.isError ? "error: " : ""}${(res.content as { text?: string }[]).map((c) => c.text ?? "").join("\n")}`;
+    expect(text, "a vault value in a tool result").not.toMatch(/fixture-pass-1234/);
+    return text;
+  };
+  /** Waits until the server holds a call at `point`; `go` lets it on. */
+  const reached = async (point: string) =>
+    expect(
+      await until(
+        () => existsSync(join(sb.home, point)),
+        (v) => v,
+      ),
+    ).toBe(true);
+  const go = (point: string) => writeFileSync(join(sb.home, `${point}.go`), "");
+  return { sb, base, call, reached, go };
+}
+
+/** Opens the live view as the person does (a headless Chrome opens a person step only while it is open). */
+async function openView(sb: Sandbox): Promise<{ resume(): Promise<void> }> {
+  const link = new URL(await liveLink("dh", sb.env));
+  const port = Number(link.port);
+  const cookie = await new Promise<string>((resolve, reject) => {
+    request({ host: "127.0.0.1", port, path: `/${link.search}`, headers: { host: link.host } }, (res) => {
+      res.resume();
+      resolve(String(res.headers["set-cookie"]).split(";")[0]!);
+    })
+      .on("error", reject)
+      .end();
+  });
+  const stream = request({ host: "127.0.0.1", port, path: "/events", headers: { host: `127.0.0.1:${port}`, cookie } });
+  stream.on("response", (res) => res.resume());
+  stream.on("error", () => {});
+  stream.end();
+  onTestFinished(() => {
+    stream.destroy();
+  });
+  await until(
+    () => liveStatus("dh", sb.env),
+    (s) => (s?.viewers ?? 0) > 0,
+  );
+  const headers = {
+    host: `127.0.0.1:${port}`,
+    cookie,
+    origin: `http://127.0.0.1:${port}`,
+    "x-turno-live": "1",
+    "content-type": "application/json",
+  };
+  return {
+    resume: () =>
+      new Promise<void>((resolve, reject) => {
+        request({ host: "127.0.0.1", port, method: "POST", path: "/resume", headers }, (res) => {
+          res.resume();
+          res.on("end", () => (res.statusCode === 200 ? resolve() : reject(new Error(`resume: ${res.statusCode}`))));
+        })
+          .on("error", reject)
+          .end("{}");
+      }),
+  };
+}
 
 describe.skipIf(reason !== undefined)(reason ? `devtools held (skipped: ${reason})` : "devtools held", () => {
-  it("refuses browser_start_tracing and browser_start_video while browser_login holds the page", async () => {
-    const sb = sandbox();
-    fakeSecretStore(sb);
-    const server = createServer((req, res) => {
-      const path = new URL(req.url ?? "/", "http://x").pathname;
-      res.writeHead(200, { "content-type": "text/html" }).end(PAGES[path] ?? "ok");
-    });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-    addIdentity("dh", sb.env);
-    const entry = { urls: [`${base}/login`], username: "fixture-user@example.com", password: "fixture-pass-1234" };
-    await vaultAdd("dh", "local", entry, { env: sb.env });
-    vaultSetSubmit("dh", "confirm", { env: sb.env });
-    const [args, env] = [[bin, "--identity", "dh", "--headless"], sb.env as Record<string, string>];
-    const client = new Client({ name: "devtools-held-chrome", version: "0.0.0" });
-    onTestFinished(async () => {
-      await client.close();
-      await stopSandboxProcesses(sb.home);
-      await new Promise((resolve) => server.close(resolve));
-      sb.cleanup();
-    });
-    await client.connect(new StdioClientTransport({ command: process.execPath, args, env, cwd: sb.home }));
-    const call = async (name: string, a: Record<string, unknown> = {}) => {
-      const res = await client.callTool({ name, arguments: a }, undefined, { timeout: 120_000 });
-      return `${res.isError ? "error: " : ""}${(res.content as { text?: string }[]).map((c) => c.text ?? "").join("\n")}`;
-    };
-    const held =
-      /^error: ### Error\nbrowser_start_(tracing|video) cannot start while a page holds values browser_login filled/;
+  // Shared tabs (the default) and a backend per session take two call paths in the server.
+  it.each([{}, { sharing: "session" as const }])(
+    "refuses browser_start_tracing and browser_start_video while browser_login holds the page (%o)",
+    async (o) => {
+      const { base, call } = await start(o);
+      await call("browser_navigate", { url: `${base}/login` });
+      expect(await call("browser_login", { site: "local" })).not.toMatch(/^error/);
+      expect(await call("browser_start_tracing")).toMatch(HELD);
+      expect(await call("browser_start_video")).toMatch(HELD);
+      // Submitted, the page keeps its fields on the same document: still held.
+      const button = /button "Sign in"[^\n]*\[ref=(\w+)\]/.exec(await call("browser_snapshot"))?.[1];
+      expect(button).toBeDefined();
+      expect(await call("browser_click", { element: "Sign in", target: button })).not.toMatch(/^error/);
+      expect(await call("browser_start_tracing")).toMatch(HELD);
+      expect(await call("browser_start_video")).toMatch(HELD);
+      // Another document: the page is no longer held, so a trace starts and stops.
+      await call("browser_navigate", { url: `${base}/next` });
+      expect(await call("browser_start_tracing")).not.toMatch(/^error/);
+      expect(await call("browser_stop_tracing")).not.toMatch(/^error/);
+    },
+    180_000,
+  );
 
+  it("refuses browser_login when a trace starts while browser_login reads the page", async () => {
+    const { base, call, reached, go } = await start({ holds: ["login-before-mark"] });
     await call("browser_navigate", { url: `${base}/login` });
-    expect(await call("browser_login", { site: "local" })).not.toMatch(/^error/);
-    expect(await call("browser_start_tracing")).toMatch(held);
-    expect(await call("browser_start_video")).toMatch(held);
-    // Submitted, the page keeps its fields on the same document: still held.
-    const button = /button "Sign in"[^\n]*\[ref=(\w+)\]/.exec(await call("browser_snapshot"))?.[1];
-    expect(button).toBeDefined();
-    expect(await call("browser_click", { element: "Sign in", target: button })).not.toMatch(/^error/);
-    expect(await call("browser_start_tracing")).toMatch(held);
-    expect(await call("browser_start_video")).toMatch(held);
-    // Another document: the page is no longer held, so a trace starts and stops.
-    await call("browser_navigate", { url: `${base}/next` });
+    const login = call("browser_login", { site: "local" });
+    await reached("login-before-mark");
+    // Nothing holds the page yet: the trace starts.
     expect(await call("browser_start_tracing")).not.toMatch(/^error/);
+    go("login-before-mark");
+    expect(await login).toMatch(LOGIN_OFF);
+    expect(await call("browser_stop_tracing")).not.toMatch(/^error/);
+  }, 180_000);
+
+  it("refuses browser_login while a trace that passed its checks is starting", async () => {
+    const { base, call, reached, go } = await start({ holds: ["start-after-check"] });
+    await call("browser_navigate", { url: `${base}/login` });
+    const trace = call("browser_start_tracing");
+    await reached("start-after-check");
+    expect(await call("browser_login", { site: "local" })).toMatch(LOGIN_OFF);
+    go("start-after-check");
+    expect(await trace).not.toMatch(/^error/);
+    expect(await call("browser_stop_tracing")).not.toMatch(/^error/);
+  }, 180_000);
+
+  it("refuses a trace that reaches its checks while a person step is open, and a step while a trace runs", async () => {
+    const { sb, base, call, reached, go } = await start({ holds: ["start-before-check"], live: true });
+    const view = await openView(sb);
+    await call("browser_navigate", { url: `${base}/next` });
+    const trace = call("browser_start_tracing");
+    await reached("start-before-check");
+    // The step opens while the trace call is in flight, and waits for it.
+    const step = call("browser_request_human", { instruction: "Look at the page", waitMs: 1_000 });
+    await until(
+      () => liveStatus("dh", sb.env),
+      (s) => s?.paused?.by === "browser_request_human",
+    );
+    go("start-before-check");
+    expect(await trace).toMatch(STEP_OPEN);
+    expect(await step).toMatch(/Person step still open/);
+    await view.resume();
+    expect(await call("browser_request_human", { continue: true })).toMatch(/The step ended after/);
+    // A trace that runs: no step starts until it stops.
+    expect(await call("browser_start_tracing")).not.toMatch(/^error/);
+    expect(await call("browser_request_human", { instruction: "Look at the page", waitMs: 1_000 })).toMatch(
+      /^error: .*browser_request_human starts no step while you record a trace with the devtools capability: stop it first \(browser_stop_tracing\)/s,
+    );
     expect(await call("browser_stop_tracing")).not.toMatch(/^error/);
   }, 180_000);
 });

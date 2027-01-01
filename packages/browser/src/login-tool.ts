@@ -79,7 +79,7 @@ export interface VaultAccess {
   input?: HumanInput;
   /** The identity's consent lets `browser_solve_captcha` click a widget's checkbox itself (`captcha.ts`). */
   captchaClick?: boolean;
-  /** The devtools recording the agent runs now ("a trace", "a video"), or undefined. */
+  /** The devtools recording the agent runs now ("a trace", "a video"), or is starting, or undefined. */
   devtools?: () => string | undefined;
   /** The identity's policy as the server started: TOTP off, or never submitting (`policy.ts`). */
   policy?: IdentityPolicy;
@@ -320,11 +320,8 @@ export function loginTool(): TurnoTool {
       try {
         const vault = ctx.vault;
         if (!vault) throw new VaultError("browser_login needs a browser identity: this server runs without --identity");
-        const devtools = vault.devtools?.();
-        if (devtools)
-          throw new VaultError(
-            `browser_login is off while you record ${devtools} with the devtools capability (it would keep the filled values); stop it first`,
-          );
+        const devtools = devtoolsRefusal(vault.devtools?.());
+        if (devtools) throw new VaultError(devtools);
         const recording = recordingReason(ctx.config);
         if (recording)
           throw new VaultError(
@@ -525,7 +522,11 @@ export function loginTool(): TurnoTool {
         ];
         await vault.guard.markFields(secretFields.map((f) => f.locator));
         // The page is held now: what ran on it since the first check refuses the fill here.
-        const late = (await vault.refuseFill?.(page)) ?? (scriptRan() ? scriptDuringFill : undefined);
+        // A devtools recording that started since the first check, as this page came to be held.
+        const late =
+          (await vault.refuseFill?.(page)) ??
+          (scriptRan() ? scriptDuringFill : undefined) ??
+          devtoolsRefusal(vault.devtools?.());
         if (late) throw new VaultError(late);
 
         const values: Record<Field, string | undefined> = {
@@ -704,6 +705,13 @@ async function emptyNode(node: ElementHandle): Promise<boolean> {
   }
 }
 
+/** browser_login refused while the agent records `devtools` ("a trace") with the devtools capability. */
+function devtoolsRefusal(devtools: string | undefined): string | undefined {
+  return devtools
+    ? `browser_login is off while you record ${devtools} with the devtools capability (it would keep the filled values); stop it first`
+    : undefined;
+}
+
 /**
  * What of the server's config records page content a filled value would end up in. The devtools
  * capability alone records nothing (a trace or video starts only when the agent asks), so it is
@@ -716,8 +724,8 @@ export function recordingReason(config: unknown): string | undefined {
     browser?: { contextOptions?: { recordHar?: unknown; recordVideo?: unknown } };
   };
   if (c.saveSession) return "the session (--save-session)";
-  if (c.saveVideo || c.browser?.contextOptions?.recordVideo) return "video (--save-video)";
-  if (c.browser?.contextOptions?.recordHar) return "a HAR file (recordHar)";
+  if (c.saveVideo || c.browser?.contextOptions?.recordVideo) return "video (browser.contextOptions.recordVideo)";
+  if (c.browser?.contextOptions?.recordHar) return "a HAR file (browser.contextOptions.recordHar)";
   return undefined;
 }
 
