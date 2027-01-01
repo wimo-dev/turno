@@ -1,0 +1,21 @@
+---
+title: turno-browser 0.32.1
+description: "browser_solve_captcha says two refusals more plainly."
+product: browser
+version: 0.32.1
+date: 2027-01-01
+---
+
+browser_solve_captcha says two refusals more plainly.
+
+## Fixes
+
+- browser_solve_captcha says two refusals more plainly. A solver that cannot be built, because its key is not in the store, now says so and points at browser_request_human, where before the reason was the same and the sentence around it was not. A local check held back by the identity's policy names the entry that did it, captcha:\<kind>, instead of only the switch whose name sits beside it.
+- With `--change-waits on`, a person step with `until.selector` stops watching the shadow root of an element the page took out.
+- The note `turno-browser set --egress` prints marks the CDP endpoint among the new starts as experimental.
+- browser_login stops, empties what it filled and submits nothing when the page removes the password input and the input found in its place already holds a value the call filled, such as a PIN, instead of filling the password over it.
+- browser_login fills a username or one-time code input that only its autocomplete names, where before it timed out because marking the field turned its autocomplete off before the fill.
+
+## Links
+
+- Full changelog: [turno-browser](https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.32.1/packages/browser/CHANGELOG.md).

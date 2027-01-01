@@ -1,5 +1,15 @@
 # turno-browser
 
+## 0.32.1
+
+### Patch Changes
+
+- 3279100: browser_solve_captcha says two refusals more plainly. A solver that cannot be built, because its key is not in the store, now says so and points at browser_request_human, where before the reason was the same and the sentence around it was not. A local check held back by the identity's policy names the entry that did it, captcha:<kind>, instead of only the switch whose name sits beside it.
+- d5ee7ec: With `--change-waits on`, a person step with `until.selector` stops watching the shadow root of an element the page took out.
+- 7113b20: The note `turno-browser set --egress` prints marks the CDP endpoint among the new starts as experimental.
+- 7ee53f1: browser_login stops, empties what it filled and submits nothing when the page removes the password input and the input found in its place already holds a value the call filled, such as a PIN, instead of filling the password over it.
+- bb8e8e0: browser_login fills a username or one-time code input that only its autocomplete names, where before it timed out because marking the field turned its autocomplete off before the fill.
+
 ## 0.32.0
 
 ### Minor Changes

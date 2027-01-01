@@ -1,5 +1,9 @@
 # turno-browser-native-linux-x64
 
+## 0.32.1
+
+No changes in this release.
+
 ## 0.32.0
 
 ### Patch Changes
