@@ -1,6 +1,6 @@
 /*
  * The kit of the docs figures: the card, the words, the marks and the forms (Handoff, Boundary,
- * Choice, States, TimeScale, Sessions, Matrix and Anatomy) that go inside a Figure. Nothing here leans on
+ * Choice, States, TimeScale, Sessions, Matrix, Anatomy and Presence) that go inside a Figure. Nothing here leans on
  * diagram.module.css, whose card is the one of the diagrams that carry their own words. A box is a
  * fill, never a line; the one line that parts two things is the edge of a boundary. The identity's
  * colors belong to the agent, amber to the person, always under dark ink. Each form answers to the
@@ -2350,4 +2350,169 @@
 
 .step[data-line="you-you"]::before {
   background: linear-gradient(180deg, var(--sun), var(--sun-deep));
+}
+
+/* Presence ---------------------------------------------------------------------------------- */
+
+.levels {
+  display: grid;
+  gap: 28px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* In a narrow column the value stands beside its window, and its words run under both. */
+.level {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  align-items: center;
+  align-content: start;
+  gap: 12px 16px;
+  min-width: 0;
+}
+.level > .words {
+  grid-column: 1 / -1;
+}
+.seenWindow {
+  display: block;
+  padding: 10px 8px 8px;
+  border-radius: 16px;
+  background: var(--soft);
+}
+.seenWindow .miniBar {
+  margin: 0 0 8px 6px;
+}
+.seenPage {
+  position: relative;
+  display: grid;
+  align-content: end;
+  gap: 6px;
+  height: 84px;
+  padding: 0 12px 14px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--card);
+}
+.seenPage > i {
+  width: 58%;
+  height: 7px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--ink) 14%, transparent);
+}
+.seenPage > i:first-child {
+  width: 34%;
+}
+/* The button the agent acts on, the same in every window. */
+.target {
+  position: relative;
+  width: 48px;
+  height: 18px;
+  margin-top: 3px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ink) 26%, transparent);
+}
+/* A box over the element, painted as Chrome paints its own: a fill, seen through. */
+.chromeBox {
+  position: absolute;
+  inset: -5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--a) 48%, transparent);
+}
+/* The light around the edge, in the identity's colors. */
+.edgeLit::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 4px;
+  border-radius: inherit;
+  background: conic-gradient(from 210deg, var(--a), var(--a2), var(--a3), var(--a2), var(--a));
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+.notch {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px 7px;
+  border-radius: 0 0 13px 13px;
+  background: #17141f;
+  transform: translateX(-50%);
+}
+/* On a dark page the notch keeps its shape with a hairline. */
+:global(.dark) .notch {
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.26);
+}
+.notch b {
+  width: 30px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 0.72);
+}
+.pointer {
+  position: absolute;
+  left: 30px;
+  top: 6px;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+.pointer svg {
+  flex: none;
+  width: 16px;
+  height: 18px;
+  fill: var(--a);
+  stroke: var(--card);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+.pointer b {
+  width: 32px;
+  height: 11px;
+  margin-bottom: -4px;
+  border-radius: 8px;
+  background: var(--a);
+}
+@container (min-width: 500px) {
+  .levels {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 30px 24px;
+  }
+  .level {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .seenWindow {
+    margin-bottom: 8px;
+    padding: 12px 10px 10px;
+    border-radius: 18px;
+  }
+  .seenPage {
+    gap: 9px;
+    height: 112px;
+    padding: 0 18px 20px;
+  }
+  .seenPage > i {
+    height: 9px;
+  }
+  .target {
+    width: 76px;
+    height: 22px;
+    margin-top: 4px;
+  }
+  .notch b {
+    width: 46px;
+  }
+  .pointer {
+    left: 50px;
+    top: 7px;
+  }
+  .pointer b {
+    width: 44px;
+    height: 14px;
+  }
 }
