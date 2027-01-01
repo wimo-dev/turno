@@ -407,6 +407,14 @@ describe("upstream contract (patchright-core 1.66.1)", () => {
     expect(context).toMatch(
       /async dispose\(\) \{\n {8}process\.off\("unhandledRejection", this\._onUnhandledRejection\);/,
     );
+    // The rejection worker-report-race.ts names: the frames it matches, and the path that raises it.
+    expect(bundleSource).toContain(
+      "registerDispatcher(dispatcher) {\n        assert(!this._dispatcherByGuid.has(dispatcher._guid));",
+    );
+    expect(bundleSource).toContain("const reportServiceWorker = () => {");
+    expect(bundleSource).toContain(
+      '(serviceWorker) => this._dispatchEvent("serviceWorker", { worker: new WorkerDispatcher(this, serviceWorker) })',
+    );
     // Disposing a session's backend leaves the pages of the shared browser context open.
     expect(context).toMatch(
       /async dispose\(\) \{[\s\S]*?for \(const tab2 of this\._tabs\)\n {10}await tab2\.dispose\(\);/,

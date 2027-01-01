@@ -1,0 +1,124 @@
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createEngine } from "../src/engine.js";
+import { createHost, shareHost } from "../src/host.js";
+import { TURNO_TOOLS } from "../src/tools.js";
+import { upstream } from "../src/upstream.js";
+import { isWorkerReportRace } from "../src/worker-report-race.js";
+import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
+import { type Sandbox, sandbox, stubHomeEnv } from "./helpers/sandbox.js";
+
+/**
+ * Patchright's failed report of a service worker on a closing browser is raised with none of our
+ * calls on the stack, as CI saw it. The server drops that one rejection and no other: it neither
+ * turns a session's next result into an error nor ends a process whose last session is gone.
+ */
+
+/** The rejection as patchright raises it: its message and the frames of its path. */
+const RACE_STACK = `Error: Assertion error
+    at assert (patchright-core/lib/coreBundle.js:967:11)
+    at DispatcherConnection.registerDispatcher (patchright-core/lib/coreBundle.js:28513:9)
+    at new Dispatcher (patchright-core/lib/coreBundle.js:28351:25)
+    at new _WorkerDispatcher (patchright-core/lib/coreBundle.js:58738:9)
+    at CRBrowserContext.<anonymous> (patchright-core/lib/coreBundle.js:59077:79)
+    at CRBrowserContext.emit (node:events:519:28)
+    at reportServiceWorker (patchright-core/lib/coreBundle.js:42944:21)
+    at patchright-core/lib/coreBundle.js:42949:18`;
+
+function raceError(): Error {
+  return Object.assign(new Error("Assertion error"), { stack: RACE_STACK });
+}
+
+describe("patchright's failed report of a closing browser's service worker", () => {
+  it("is told apart from any other assert or error", () => {
+    expect(isWorkerReportRace(raceError())).toBe(true);
+    // As Vitest hands it over: a plain object with the message and the stack.
+    expect(isWorkerReportRace({ message: "Assertion error", stack: RACE_STACK })).toBe(true);
+    expect(isWorkerReportRace(Object.assign(new Error("Assertion error"), { stack: "at assert (x.js:1:1)" }))).toBe(
+      false,
+    );
+    expect(isWorkerReportRace(Object.assign(new Error("Duplicate target"), { stack: RACE_STACK }))).toBe(false);
+    expect(isWorkerReportRace("Assertion error")).toBe(false);
+    expect(isWorkerReportRace(undefined)).toBe(false);
+  });
+
+  // A process of its own each: Node's default for a rejection nobody handles is what is measured.
+  const relay = pathToFileURL(fileURLToPath(new URL("../dist/rejection-relay.js", import.meta.url))).href;
+  const run = (how: string) => {
+    const code = `import { relayRejections } from ${JSON.stringify(relay)};
+      const seen = [];
+      // As upstream's Context does: its own listener on the process, taken off in dispose.
+      const context = { _onUnhandledRejection: (reason) => seen.push(reason.message), dispose: async () => {} };
+      process.on("unhandledRejection", context._onUnhandledRejection);
+      relayRejections(context);
+      const race = Object.assign(new Error("Assertion error"), { stack: ${JSON.stringify(RACE_STACK)} });
+      const how = process.argv[1];
+      if (how !== "live") await context.dispose();
+      Promise.reject(how === "other" ? new Error("boom") : race);
+      if (how === "live") Promise.reject(new Error("boom"));
+      setImmediate(() => console.log(JSON.stringify(seen)));`;
+    return spawnSync(process.execPath, ["--input-type=module", "-e", code, how], { encoding: "utf8" });
+  };
+
+  it("does not end a process whose last session is gone, and any other rejection still does", () => {
+    const race = run("race");
+    expect(race.status, race.stderr).toBe(0);
+    expect(race.stderr).toContain("dropped patchright's failed report of a service worker on a closing browser");
+    const other = run("other");
+    expect(other.status).toBe(1);
+    expect(other.stderr).toContain("boom");
+  });
+
+  it("reaches no session, where every other rejection still does", () => {
+    const live = run("live");
+    expect(live.status, live.stderr).toBe(0);
+    expect(JSON.parse(live.stdout.trim())).toEqual(["boom"]);
+  });
+});
+
+const reason = chromeUnavailable();
+
+let sb: Sandbox;
+beforeEach(() => {
+  sb = sandbox();
+  stubHomeEnv(sb);
+});
+afterEach(async () => {
+  await stopSandboxProcesses(sb.home);
+  vi.unstubAllEnvs();
+  sb.cleanup();
+});
+
+describe.skipIf(reason)("a session's next result after the race", () => {
+  it("is the tool's own result, not an error", async () => {
+    const config = await upstream().tools.resolveCLIConfigForMCP(
+      { browser: "chrome", userDataDir: join(sb.home, "profile"), headless: true, outputDir: join(sb.home, "output") },
+      {},
+    );
+    const shared = shareHost(
+      createHost({ config, cliOptions: {}, turnoTools: TURNO_TOOLS, engine: createEngine(config) }),
+    );
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await shared.connect(serverSide);
+    const client = new Client({ name: "an-agent", version: "0.0.0" });
+    await client.connect(clientSide);
+    try {
+      const first = await client.callTool({ name: "browser_navigate", arguments: { url: "about:blank" } });
+      expect(first.isError).not.toBe(true);
+      Promise.reject(raceError());
+      // Node hands an unhandled rejection to its listeners once the microtasks run out.
+      await new Promise((resolve) => setImmediate(resolve));
+      const next = await client.callTool({ name: "browser_tabs", arguments: { action: "list" } });
+      const text = JSON.stringify(next.content);
+      expect(next.isError, text).not.toBe(true);
+      expect(text).not.toContain("Assertion error");
+    } finally {
+      await client.close().catch(() => {});
+      await shared.dispose();
+    }
+  }, 90_000);
+});
