@@ -1,11 +1,13 @@
+import type { Page } from "patchright-core";
 import { type ActKey, chainModel, resolveAct } from "./act-chain.js";
 import { type ActModel, ModelError, estimateTokens, resolveModel } from "./act-model.js";
 import { clip, runAction, sections, textOf } from "./batch.js";
 import type { OpenDialog } from "./call-watchdog.js";
 import { type ActBudget, actBudget } from "./opt-in-settings.js";
 import type { Redactor } from "./redact.js";
-import { pageFields, secretValues } from "./sensitive.js";
+import { focusedField, pageFields, secretField, secretValues, writesText } from "./sensitive.js";
 import { readIdentitySettings } from "./settings.js";
+import { DEFAULT_ACTION_TIMEOUT_MS, deadlineIn } from "./target-read.js";
 import type { StockAccess, TurnoTool } from "./tools.js";
 import { type ToolResult, type ToolSchema, type ZodObject, upstream } from "./upstream.js";
 import { names } from "./names.js";
@@ -160,6 +162,15 @@ export function parseJsonReply(text: string): Record<string, unknown> | undefine
   } catch {
     return undefined;
   }
+}
+
+async function writesSecret(page: Page, tool: string, args: Record<string, unknown>): Promise<boolean> {
+  if (tool === "browser_press_key") {
+    if (!writesText(args.key)) return false;
+    const field = await focusedField(page, deadlineIn(DEFAULT_ACTION_TIMEOUT_MS));
+    return typeof field === "object" && secretField(field);
+  }
+  return (await secretValues(page, tool, args).catch(() => [])).length > 0;
 }
 
 /** A proposed call, checked against the allowed tools and the tool's own schema. */
@@ -503,8 +514,7 @@ export function actTool(): TurnoTool {
             run.lines.push(`${steps}. ${String(reply.tool ?? "?")}: refused, ${call.error}`);
           } else {
             const current = run.stock.currentPage();
-            const secret = current ? await secretValues(current, call.tool, call.arguments).catch(() => []) : [];
-            if (secret.length) {
+            if (current && (await writesSecret(current, call.tool, call.arguments))) {
               failures++;
               const why2 =
                 "that field takes a password, one-time code or card number; the person signs in with browser_login";
