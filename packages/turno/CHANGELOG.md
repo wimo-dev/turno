@@ -1,5 +1,11 @@
 # turno-cli
 
+## 0.15.1
+
+### Patch Changes
+
+- f59f9ed: The Documentation and client links point at github.com/wimo-dev/turno-browser.
+
 ## 0.15.0
 
 ### Minor Changes

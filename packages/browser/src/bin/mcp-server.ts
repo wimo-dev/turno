@@ -231,6 +231,13 @@ Driver patches (each off by default; doctor and show list the ones on):
                            element. Only this server's
                            driver is patched; a program that imports turno-browser runs it
                            as shipped
+  --cbor-pipe <on|off>     the protocol on Chrome's launch pipe in Chrome's own CBOR form
+                           instead of JSON, which Chrome converts every message to and from;
+                           also TURNO_BROWSER_CBOR_PIPE=on. Google Chrome, Chrome for Testing
+                           and Chromium only, from the first major it was checked with; any
+                           other browser or an older one keeps JSON, with one line saying
+                           why, and attach mode keeps JSON. A browser that does not answer in
+                           CBOR stops the launch, with a line naming this setting
 
 Background server (for shell use without turno; turno-browser do starts it):
   --background             serve the identity over MCP streamable HTTP on a Unix socket in a

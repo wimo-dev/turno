@@ -8,6 +8,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { PYTHON_MANIFEST } from "./python-manifests.mjs";
 import {
   FILE,
   collectGraph,
@@ -19,7 +21,7 @@ import {
   workspaceVersions,
 } from "./shrinkwrap.mjs";
 
-const root = new URL("..", import.meta.url).pathname;
+const root = fileURLToPath(new URL("..", import.meta.url));
 const MAX_BYTES = 20 * 1024 * 1024;
 const FORBIDDEN = [
   /^test\//,
@@ -30,6 +32,8 @@ const FORBIDDEN = [
   /(^|\/)\.DS_Store$/,
   /(^|\/)node_modules\//,
   /\.tmp$/,
+  // No Python manifest: the REUSE lint's tools run in CI only, and their licenses are allowed for that alone.
+  PYTHON_MANIFEST,
 ];
 const home = homedir();
 let failed = 0;
@@ -49,6 +53,8 @@ for (const dir of readdirSync(join(root, "packages"))) {
   const report = JSON.parse(out.slice(out.indexOf("{")));
   const files = report.files.map((f) => f.path);
   const has = new Set(files);
+  if (pkg.name.startsWith("turno-browser-native-") && existsSync(join(cwd, "turno-input")) && !has.has("turno-input"))
+    fail(pkg.name, "staged turno-input missing from tarball");
   const need = [
     ...Object.values(typeof pkg.bin === "string" ? { x: pkg.bin } : (pkg.bin ?? {})),
     pkg.main,
@@ -113,7 +119,12 @@ function checkTree(cwd, source, packed) {
   try {
     writeFileSync(
       join(tmp, "package.json"),
-      JSON.stringify({ name: pkg.name, version: pkg.version, dependencies: pkg.dependencies ?? {} }),
+      JSON.stringify({
+        name: pkg.name,
+        version: pkg.version,
+        dependencies: pkg.dependencies ?? {},
+        optionalDependencies: pkg.optionalDependencies ?? {},
+      }),
     );
     writeFileSync(join(tmp, FILE), text);
     execFileSync("npm", ["ls", "--package-lock-only", "--all", "--offline", "--json"], {

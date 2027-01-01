@@ -48,17 +48,6 @@
 .fn.mono {
   font-size: 12px;
 }
-.sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
-}
 
 /* The shared pieces in a diagram keep 12 px text on a phone. */
 .fig :global(.tb-pill-m),
@@ -672,7 +661,7 @@
   display: block;
 }
 
-/* The four engines ------------------------------------------------------------------------ */
+/* The engines ----------------------------------------------------------------------------- */
 
 .engines {
   display: grid;
@@ -681,6 +670,14 @@
 @container (min-width: 400px) {
   .engines {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* The default, over the others: its picture beside its words. The gap is the one between two
+     cards plus their paddings, so both line up with the cards below. */
+  .engine:first-child {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+    column-gap: 42px;
   }
 }
 @container (min-width: 720px) {
@@ -693,6 +690,10 @@
   gap: 10px;
   align-content: start;
   padding: 14px;
+}
+.about {
+  display: grid;
+  gap: 10px;
 }
 .flag {
   color: var(--at);
@@ -708,6 +709,20 @@
 }
 .mw.round {
   border-radius: 18px;
+}
+/* A window that is not kept: a dashed edge, and lines that fade out. */
+.mw.brief {
+  background: none;
+  box-shadow: none;
+  outline: 1.5px dashed color-mix(in srgb, var(--muted) 60%, transparent);
+  outline-offset: -1.5px;
+}
+.brief .mwb {
+  border-bottom-style: dashed;
+}
+.brief .mwc {
+  grid-template-columns: minmax(0, 1fr);
+  mask-image: linear-gradient(90deg, #000 20%, transparent 92%);
 }
 .mwb {
   display: flex;

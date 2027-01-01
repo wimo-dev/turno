@@ -133,8 +133,10 @@ function locate(dir, name, isRoot) {
 export function collectGraph(pkgDir, versions = workspaceVersions(pkgDir)) {
   const root = publishedManifest(readJson(join(pkgDir, "package.json")), versions);
   const nodes = new Map();
+  // Each edge map carries the names of its optional edges as edges.optional (a Set).
   const resolveEdges = (dir, manifest, isRoot, who) => {
     const edges = new Map();
+    edges.optional = new Set();
     const declared = isRoot
       ? new Map([
           ...Object.entries(manifest.dependencies ?? {}).map(([n, spec]) => [n, { spec, optional: false }]),
@@ -153,6 +155,7 @@ export function collectGraph(pkgDir, versions = workspaceVersions(pkgDir)) {
       const m = readJson(join(at, "package.json"));
       const key = keyOf(m.name, m.version);
       edges.set(name, key);
+      if (edge.optional) edges.optional.add(name);
       if (!nodes.has(key)) {
         // A sibling of the workspace is linked from its own folder, never from a node_modules.
         const workspace = !slashes(at).includes("/node_modules/") && versions.get(m.name) === m.version;
@@ -163,7 +166,9 @@ export function collectGraph(pkgDir, versions = workspaceVersions(pkgDir)) {
         // pnpm can install one version twice with different peers; npm cannot express that.
         const other = nodes.get(key);
         const mine = resolveEdges(at, m, false, key);
-        const same = mine.size === other.edges.size && [...mine].every(([n, k]) => other.edges.get(n) === k);
+        const same =
+          mine.size === other.edges.size &&
+          [...mine].every(([n, k]) => other.edges.get(n) === k && other.edges.optional.has(n) === mine.optional.has(n));
         if (!same)
           throw new Error(
             `${key} is installed with different peer dependencies in two places; npm-shrinkwrap.json cannot express that`,
@@ -174,6 +179,25 @@ export function collectGraph(pkgDir, versions = workspaceVersions(pkgDir)) {
   };
   const rootEdges = resolveEdges(realpathSync(pkgDir), root, true, root.name);
   return { root, rootEdges, nodes };
+}
+
+/**
+ * The keys npm marks `"optional": true`: those the root reaches only through an optional edge
+ * (an optional dependency, or an optional peer). npm skips such a package when its os or cpu
+ * does not match the machine, where a required one stops the install.
+ */
+export function optionalKeys(graph) {
+  const required = new Set();
+  const queue = [graph.rootEdges];
+  while (queue.length) {
+    const edges = queue.shift();
+    for (const [name, key] of edges) {
+      if (edges.optional?.has(name) || required.has(key)) continue;
+      required.add(key);
+      queue.push(graph.nodes.get(key).edges);
+    }
+  }
+  return new Set([...graph.nodes.keys()].filter((k) => !required.has(k)));
 }
 
 function ancestors(path) {
@@ -256,6 +280,7 @@ export function buildShrinkwrap(graph, integrity) {
   if (bin) rootEntry.bin = bin;
   if (root.engines) rootEntry.engines = root.engines;
   const packages = { "": rootEntry };
+  const optional = optionalKeys(graph);
   for (const path of [...placed.keys()].sort((a, b) => a.localeCompare(b, "en"))) {
     const node = nodes.get(placed.get(path));
     const hash = integrity.get(node.key);
@@ -264,6 +289,7 @@ export function buildShrinkwrap(graph, integrity) {
       version: node.version,
       resolved: tarballUrl(node.name, node.version),
       ...(hash ? { integrity: hash } : {}),
+      ...(optional.has(node.key) ? { optional: true } : {}),
     };
     if (node.name !== basename(path) && !path.endsWith(`/${node.name}`)) extra.name = node.name;
     const e = entry(node.manifest, extra);
@@ -304,6 +330,7 @@ export function shrinkwrapProblems(manifest, shrinkwrap, graph) {
     problems.push("root dependencies differ from package.json");
   const want = new Set([...graph.nodes.keys()]);
   const siblings = new Set([...graph.nodes.values()].filter((n) => n.workspace).map((n) => n.key));
+  const optional = optionalKeys(graph);
   const have = new Set();
   for (const [path, e] of Object.entries(shrinkwrap.packages)) {
     if (!path) continue;
@@ -314,6 +341,10 @@ export function shrinkwrapProblems(manifest, shrinkwrap, graph) {
     if (!siblings.has(key) && !e.integrity?.startsWith("sha512-")) problems.push(`${path}: no sha512 integrity`);
     if (e.hasInstallScript) problems.push(`${path}: has an install script`);
     if (e.dev || e.link) problems.push(`${path}: dev or link entry in a published shrinkwrap`);
+    if (want.has(key) && Boolean(e.optional) !== optional.has(key))
+      problems.push(
+        `${path}: ${optional.has(key) ? "an optional package without" : "a required package with"} "optional": true`,
+      );
   }
   for (const k of want) if (!have.has(k)) problems.push(`${k} is installed but not in npm-shrinkwrap.json`);
   for (const k of have) if (!want.has(k)) problems.push(`${k} is in npm-shrinkwrap.json but not installed`);

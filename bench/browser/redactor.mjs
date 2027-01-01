@@ -127,6 +127,9 @@ async function child(spec) {
   const redact = await import(pathToFileURL(join(DIST, "redact.js")).href);
   const network = await import(pathToFileURL(join(DIST, "network-redact.js")).href);
   const detectors = await import(pathToFileURL(join(DIST, "detectors.js")).href);
+  const { redactorImplementation } = await import(pathToFileURL(join(DIST, "native.js")).href);
+  if (process.env.TURNO_BROWSER_NATIVE === "on" && redactorImplementation() !== "native")
+    throw new Error("requested native redactor is unavailable");
   const s = secrets(spec.masked ?? 0);
   const doc = spec.file ? readFileSync(spec.file, "utf8") : makeDoc(spec.shape, spec.bytes, s);
   const bytes = Buffer.byteLength(doc);
@@ -141,7 +144,7 @@ async function child(spec) {
       // Fixed ids keep runs comparable; each must be new, since the URL mask draws again until it
       // gets an id it has not used.
       let marks = 0;
-      const r = new redact.Redactor({ markId: () => `m${++marks}` });
+      const r = new redact.Redactor({ onePass: redact.onePassByEnv(), markId: () => `m${++marks}` });
       r.add(s.vault[0], "password");
       r.add(s.vault[1], "password");
       r.add(s.vault[2], "one-time code", 60 * 60 * 1000);
@@ -181,6 +184,8 @@ async function child(spec) {
   } finally {
     passes = counter.stop();
   }
+  if (process.env.TURNO_BROWSER_NATIVE === "on" && redactorImplementation() !== "native")
+    throw new Error("native redactor fell back during measurement");
   const changed = typeof warmOut === "string" ? warmOut !== doc : undefined;
   return {
     bytes,

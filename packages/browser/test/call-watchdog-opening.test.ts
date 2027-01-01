@@ -6,13 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { watchCall } from "../src/call-watchdog.js";
 import type { LaunchedBrowser } from "../src/engine.js";
 import { TabGovernor } from "../src/governor.js";
-import { createHost, serve } from "../src/host.js";
+import { type Host, createHost, serve } from "../src/host.js";
 import { addIdentity } from "../src/identities.js";
 import { SESSION_META_KEY } from "../src/session.js";
 import { TabSharing } from "../src/sharing.js";
 import { upstream } from "../src/upstream.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
-import { type Sandbox, sandbox } from "./helpers/sandbox.js";
+import { type Sandbox, sandbox, stubHomeEnv } from "./helpers/sandbox.js";
 
 /**
  * A call's limit counts once the call has the page its action uses: the time it spends starting
@@ -22,29 +22,45 @@ import { type Sandbox, sandbox } from "./helpers/sandbox.js";
  */
 
 const reason = chromeUnavailable();
-const ENV_KEYS = ["HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"] as const;
 const SLOW_MS = 2_500;
 
 let sb: Sandbox;
 let server: Server | undefined;
 let asked: string[] = [];
 const clients: Client[] = [];
+const hosts: Host[] = [];
 beforeEach(() => {
   asked = [];
   sb = sandbox();
-  for (const k of ENV_KEYS) vi.stubEnv(k, k === "HOME" ? sb.home : join(sb.home, `.${k.slice(4, -5).toLowerCase()}`));
+  stubHomeEnv(sb);
   sb.env.TURNO_BROWSER_CALL_TIMEOUT = "2s";
 });
 
+// Every close runs, as the background server closes: the clients, the hosts, then the site
+// server. A close that throws is reported once the rest are closed.
 afterEach(async () => {
   vi.restoreAllMocks();
+  const errors: unknown[] = [];
+  const attempt = async (close: () => unknown) => {
+    try {
+      await close();
+    } catch (error) {
+      errors.push(error);
+    }
+  };
   for (const c of clients.splice(0)) await c.close().catch(() => {});
-  server?.closeAllConnections();
-  await new Promise((r) => (server ? server.close(r) : r(undefined)));
+  for (const h of hosts.splice(0)) await attempt(() => h.close?.());
+  const site = server;
   server = undefined;
+  if (site)
+    await attempt(async () => {
+      site.closeAllConnections();
+      await new Promise<void>((resolve, reject) => site.close((error) => (error ? reject(error) : resolve())));
+    });
   await stopSandboxProcesses(sb.home);
   vi.unstubAllEnvs();
   sb.cleanup();
+  if (errors.length) throw new AggregateError(errors, "closing the test's hosts or site server failed");
 });
 
 /** A site whose /hang never answers; every request it gets is noted in `asked`. */
@@ -110,6 +126,7 @@ async function start(sharing: "tabs" | "session"): Promise<Call> {
     tuning: { sharing },
     identity: { id: "site", env: sb.env },
   });
+  hosts.push(host);
   const instance = await host.factory.create({ cwd: sb.home, clientName: "opening" });
   backend = instance as unknown as Backend;
   host.factory.create = async () => instance;

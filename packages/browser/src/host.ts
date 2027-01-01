@@ -46,7 +46,7 @@ import {
   readModeHumanizeNote,
 } from "./engine.js";
 import { WEBKIT_LIVE, WEBKIT_PANEL, webkitRefusal } from "./engine-webkit.js";
-import { launchKindOf } from "./exits.js";
+import type { LaunchKind } from "./exits.js";
 import { TabGovernor, type TabView } from "./governor.js";
 import {
   type HealthContext,
@@ -123,6 +123,7 @@ import { PageActivity } from "./page-activity.js";
 import { pageScriptsOn } from "./page-script-tool.js";
 import { consented } from "./consent.js";
 import { names } from "./names.js";
+import { withoutRefusedLaunchOptions } from "./launch-hygiene.js";
 import { NETWORK_TOOLS, redactNetworkText } from "./network-redact.js";
 import { CAPTURE_TOOL, type CaptureAccess, type SessionCapture, endCapture } from "./capture.js";
 import { SAVE_TOOL, type SaveAccess } from "./save-page.js";
@@ -205,7 +206,7 @@ import {
 import { type SessionView, TabSharing, hasWindow, settledWithin, viewConfig } from "./sharing.js";
 import { DEFAULT_TAB_LOCKS, DIRECT_SESSION, type TabLockPolicy } from "./tab-locks.js";
 import { identityIdsWithSettings } from "./identities.js";
-import { type HealthCheck, type IdentitySettings, readIdentitySettings } from "./settings.js";
+import { type HealthCheck, type IdentitySettings, namedExtensionFolders, readIdentitySettings } from "./settings.js";
 import {
   DEFAULT_CAPS,
   type DefaultsContext,
@@ -1309,6 +1310,23 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   }
 
   /**
+   * The exit this server's rotation chose, once one launch chose it: every later browser goes out
+   * through this row (`ExitPlan.pinned`), never the rotation's last row, which a hand login, a CDP
+   * endpoint or a sticky TTL can move meanwhile. Undefined until a launch chose an exit, so a launch
+   * that failed before the choice (an engine clash, a bad shape profile, a proxy flag with egress)
+   * leaves the start for the next one. A launch that failed after the choice spent it: a retry
+   * goes out through the same row instead of walking the rotation.
+   */
+  private exit: string | undefined;
+  /** The kind of this server's first launch: `start` for a background server (`shareHost`). */
+  private firstLaunch: LaunchKind = "server";
+
+  /** This server is a new start of the rotation: its first browser takes the next exit. */
+  newStart(): void {
+    this.firstLaunch = "start";
+  }
+
+  /**
    * While set, this browser was launched for browser_login on a NEEDS_AUTH identity and no check
    * has passed since: every other call gets this NEEDS_AUTH, as with no browser.
    */
@@ -1514,27 +1532,42 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         launchWait.to = Date.now();
       });
       if (this.disposed) throw new Error("the server closed while its browser waited for a slot");
+      // Only a launch before the server chose an exit can be a new start; every later one keeps
+      // the server's own exit (`LaunchKind`, `ExitPlan`).
+      const kept = this.exit;
+      const launchKind = kept === undefined ? this.firstLaunch : "server";
       const launchStarted = performance.now();
       const launched = await engine.launch({
         // Playwright writes a trace's raw files to tracesDir as it records: an identity's
         // recording keeps them in its own folder instead of the workspace (`recordings.ts`).
-        config: traces
-          ? {
-              ...config,
-              browser: {
-                ...config.browser,
-                launchOptions: { ...config.browser.launchOptions, tracesDir: tracesTmpDir(identity.id, identity.env) },
-              },
-            }
-          : config,
+        // The two refused flags come out whatever the source (`launch-hygiene.ts`).
+        config: withoutRefusedLaunchOptions(
+          traces
+            ? {
+                ...config,
+                browser: {
+                  ...config.browser,
+                  launchOptions: {
+                    ...config.browser.launchOptions,
+                    tracesDir: tracesTmpDir(identity.id, identity.env),
+                  },
+                },
+              }
+            : config,
+        ),
         clientInfo,
         cliOptions,
         title,
         tuning,
         // Proxy credentials read at launch leave no tool result or saved trace unredacted.
         secret: (value, label) => this.host.redactor.add(value, label),
-        // The relay (`turno-browser do`) is a new start and takes the next exit; an agent's server keeps its own.
-        launchKind: launchKindOf(clientInfo.clientName),
+        launchKind,
+        exitPlan: {
+          ...(kept === undefined ? {} : { pinned: kept }),
+          chosen: (row) => {
+            this.exit ??= row;
+          },
+        },
         ...(identity ? { identity } : {}),
       });
       // A browser turno did not launch (attach mode) holds no slot; its own does until it closes.
@@ -2917,9 +2950,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (code) return code;
     // With or without a policy: no file argument reaches turno's own folders.
     const env = identity?.env ?? process.env;
-    // Every identity's extension folders, as turno's own folders are kept for every identity.
+    // Every identity's extension folders, as turno's own folders are kept for every identity. Only
+    // the file of the identity in use must be valid: another's may be from a newer turno-browser.
     const extensions = () =>
-      identityIdsWithSettings(env).flatMap((id) => readIdentitySettings(id, env)?.extensions ?? []);
+      identityIdsWithSettings(env).flatMap((id) =>
+        id === identity?.id ? (readIdentitySettings(id, env)?.extensions ?? []) : namedExtensionFolders(id, env),
+      );
     const outside = workspaceRefusal(args);
     if (outside) return outside;
     const file = privateFileRefusal(name, workspaceArgs(args), this.info().cwd, env, extensions);
@@ -5250,6 +5286,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         }
       },
       currentPage: current,
+      // The tab's own list: `browser_network_requests` reads the same one.
+      tabRequests: async () => {
+        const tab = backendContext(view.backend)?.currentTab();
+        return tab ? await tab.requests(false) : [];
+      },
       familyDialog: (own = false) => {
         const page = current();
         return page ? this.familyDialog(page, !own) : undefined;
@@ -6499,6 +6540,8 @@ export function shareHost(host: Host): SharedHost {
         const clientInfo = { cwd: process.cwd(), clientName: server.getClientVersion()?.name ?? "Playwright MCP" };
         const b = (await host.factory.create(clientInfo)) as SessionBackend;
         await b.initialize(clientInfo);
+        // A background server is a new start, whoever's client asked for it, by name or not.
+        b.newStart();
         b.on("dynamictoolschange", () => {
           for (const s of servers) void s.sendToolListChanged().catch(() => {});
         });

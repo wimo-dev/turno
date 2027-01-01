@@ -45,9 +45,9 @@ function Paragraph({ children, ...props }: ComponentProps<"p">) {
 
 /**
  * The MDX components of the blog's pages: the site's own, with the post's headings, code, tables
- * and figures. Figure, Compare, Bench and Aside are registered here and nowhere else: their styles
- * (app/blog-figures.css) load with the blog's layout only, so on another page they would show
- * unstyled.
+ * and figures. The blog's Figure, Compare, Bench and Aside are registered here and nowhere else:
+ * their styles (app/blog-figures.css) load with the blog's layout only, so on another page they
+ * would show unstyled. The Figure of the docs is another one (components/diagrams/frame.tsx).
  */
 export function blogMDXComponents(page: SourcePage, lang: string) {
   return getMDXComponents({

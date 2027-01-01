@@ -25,8 +25,8 @@ export const DOCTOR_CHECKS = [
     source: BROWSER,
     match: "a setting does not go with this identity's engine:",
     title: "A setting this identity's engine cannot run",
-    why: "identity.json asks for something the identity's engine does not run: a proxy or an exit rotation on WebKit, which takes neither, a shape profile on WebKit or Camoufox, which present their own browser, or `userAgent: coherent` with Camoufox. An older build or a hand edit can leave it; every launch is refused until it goes, so no request goes out through the wrong network.",
-    fix: "Remove the setting: `turno-browser set <id> --no-proxy` (or `--proxy-server off`) drops the proxy, `set <id> --egress off` the rotation and `set <id> --shape off` the profile, or point the identity at `--engine chrome`, which runs all of them.",
+    why: "identity.json asks for something the identity's engine does not run. WebKit takes no proxy and no exit rotation, and WebKit and Camoufox present their own browser, so neither takes a shape profile; Camoufox also takes no `userAgent: coherent`. Attach mode is your own Chrome, whose user agent and network turno does not change, so it takes none of a proxy, an exit rotation, a shape profile or `userAgent: coherent`, and neither does read mode (Lightpanda), which presents its own user agent and was not checked with a proxy. An older build or a hand edit can leave it; every launch is refused until it goes, so no request goes out through the wrong network.",
+    fix: "Remove the setting: `turno-browser set <id> --no-proxy` (or `--proxy-server off`) drops the proxy, `set <id> --egress off` the rotation and `set <id> --shape off` the profile, or point the identity at `--engine chrome --attach \"\"`, which runs all of them.",
   },
   // turno browser doctor
   {
@@ -94,6 +94,13 @@ export const DOCTOR_CHECKS = [
     match: "one-time code helper unusable",
     title: "The one-time code helper cannot run",
     why: "TURNO_BROWSER_CODE_HELPER names the program browser_login asks for a code a site sends by email or SMS. Its value must be command: followed by the absolute path of an executable file; turno refuses any other value instead of signing in without the code.",
+  },
+  {
+    id: "browser-native-refused",
+    source: BROWSER,
+    match: "turno-input refused",
+    title: "turno-browser refuses its turno-input binary",
+    why: "On Linux, turno-browser takes turno-input from its optional package turno-browser-native-linux-x64 or -arm64, and accepts it only when that package has turno-browser's version and the binary has the SHA-256 the release recorded in turno-browser itself. A package left from another version, a partial install, a changed file or one this user cannot read fails that check, so turno-browser does not use the binary.",
   },
   {
     id: "browser-display-not-set",
@@ -363,7 +370,7 @@ export const DOCTOR_CHECKS = [
     source: BROWSER,
     match: "lets several sessions in (exclusive = false), but this identity serves one at a time",
     title: "Several sessions share one tab",
-    why: 'mcp.toml runs the identity\'s server with exclusive = false, so mcpd lets every agent session in at once, but the identity serves one session at a time ("sharing": "session", the default). Those sessions then share one current tab: one agent\'s navigation replaces the page another is reading. Either give each session its own tabs (the fix below, which keeps exclusive = false), or set exclusive = true for that server in mcp.toml and run turno mcp sync, so sessions take turns.',
+    why: 'mcp.toml runs the identity\'s server with exclusive = false, so mcpd lets every agent session in at once, but the identity serves one session at a time ("sharing": "session", from the identity, from the server\'s --sharing in mcp.toml, or the default in attach mode). Those sessions then share one current tab: one agent\'s navigation replaces the page another is reading. Either give each session its own tabs (the fix below, which keeps exclusive = false), or set exclusive = true for that server in mcp.toml and run turno mcp sync, so sessions take turns.',
   },
   {
     id: "browser-capture-cover-off",

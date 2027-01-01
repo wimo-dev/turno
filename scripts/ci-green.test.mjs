@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   BUILD_JOB,
   look,
@@ -19,6 +20,8 @@ import {
   waitForGreen,
   waitForMacosSmoke,
 } from "./ci-green.mjs";
+import { parse } from "yaml";
+import { PYTHON_MANIFEST, pythonManifests, REUSE_REQUIREMENTS, reusePins } from "./python-manifests.mjs";
 
 const repo = "owner/repo";
 const sha = "a".repeat(40);
@@ -81,6 +84,62 @@ test("the ci passed job accepts only a helper skipped by the pull request scope"
   }
   assert.deepEqual(needsProblems({ ...needs, browser: { result: "skipped" } }, "pull_request"), ["browser: skipped"]);
   assert.deepEqual(needsProblems({}, "push"), ["no job results to check"]);
+});
+
+test("the ci passed job accepts the native core skipped by the pull request scope, and only then", () => {
+  const needs = {
+    build: { result: "success", outputs: { turno_input: "true", native: "false" } },
+    browser: { result: "success" },
+    "turno-input": { result: "success" },
+    native: { result: "skipped" },
+  };
+  assert.deepEqual(needsProblems(needs, "pull_request"), []);
+  const inScope = { ...needs, build: { ...needs.build, outputs: { turno_input: "true", native: "true" } } };
+  assert.deepEqual(needsProblems(inScope, "pull_request"), ["native: skipped"]);
+  for (const event of ["push", "merge_group"]) assert.deepEqual(needsProblems(needs, event), ["native: skipped"]);
+  // Each job needs its own scope output: the helper's does not excuse the native core.
+  const helperOnly = { ...needs, build: { ...needs.build, outputs: { turno_input: "false", native: "true" } } };
+  assert.deepEqual(needsProblems(helperOnly, "pull_request"), ["native: skipped"]);
+  // A pull request that touches neither skips both.
+  const neither = {
+    ...needs,
+    build: { ...needs.build, outputs: { turno_input: "false", native: "false" } },
+    "turno-input": { result: "skipped" },
+  };
+  assert.deepEqual(needsProblems(neither, "pull_request"), []);
+  assert.deepEqual(needsProblems({ ...needs, native: { result: "failure" } }, "pull_request"), ["native: failure"]);
+});
+
+test("the ci passed job accepts the arm64 addon lane skipped only with the native core, and only then", () => {
+  const needs = {
+    build: { result: "success", outputs: { turno_input: "false", native: "false" } },
+    browser: { result: "success" },
+    "turno-input": { result: "skipped" },
+    native: { result: "skipped" },
+    "native-arm": { result: "skipped" },
+  };
+  assert.deepEqual(needsProblems(needs, "pull_request"), []);
+  // In scope, a skip is a problem, as is a failure or a cancel anywhere.
+  const inScope = {
+    ...needs,
+    "turno-input": { result: "success" },
+    build: { ...needs.build, outputs: { turno_input: "true", native: "true" } },
+  };
+  assert.deepEqual(needsProblems(inScope, "pull_request"), ["native: skipped", "native-arm: skipped"]);
+  const ran = { ...needs, "turno-input": { result: "success" }, native: { result: "success" } };
+  assert.deepEqual(needsProblems(ran, "pull_request"), []);
+  assert.deepEqual(needsProblems({ ...ran, "native-arm": { result: "failure" } }, "pull_request"), [
+    "native-arm: failure",
+  ]);
+  assert.deepEqual(needsProblems({ ...ran, "native-arm": { result: "cancelled" } }, "pull_request"), [
+    "native-arm: cancelled",
+  ]);
+  // Out of scope is a pull request's rule: every other event runs the lane.
+  const push = { ...needs, "turno-input": { result: "success" }, native: { result: "success" } };
+  for (const event of ["push", "schedule", "merge_group"])
+    assert.deepEqual(needsProblems(push, event), ["native-arm: skipped"], event);
+  // No other job gets the excuse: a skipped browser shard still fails the gate.
+  assert.deepEqual(needsProblems({ ...needs, browser: { result: "skipped" } }, "pull_request"), ["browser: skipped"]);
 });
 
 test("release: passes once the build job succeeded, across pages, whatever the rest of the run does", () => {
@@ -250,12 +309,14 @@ test("release: a build job GitHub gave no runner is waited for while ci-retry ma
 // and the build job, the required check, which the release reads by its own name. Every other job
 // of ci.yml is one the ci passed job needs.
 const MERGE_GROUP_ONLY = ["macos-scope"];
+// The arm64 addon lane: the native core's events, on the arm runner.
+const NATIVE_EVENTS = ["native-arm"];
 const PULL_REQUEST_ONLY = ["check-macos", "pull-request"]; // Job IDs, including the scoped matrix.
 const MACOS_ONLY = ["macos-commit", "macos", "macos-passed"];
 const WINDOWS_BETA = ["windows"];
 const REQUIRED = [BUILD_JOB];
 // The Linux jobs the nightly runs as a push does, to run the full suite once a night.
-const NIGHTLY_LINUX = [BUILD_JOB, "browser", "turno-input"];
+const NIGHTLY_LINUX = [BUILD_JOB, "browser", "turno-input", "native"];
 
 /**
  * Whether a job whose `if` is `when` runs on `event`, with `inputs`, every other context read as
@@ -298,6 +359,15 @@ test("ci.yml: the ci passed job needs every job a push runs", () => {
         assert.equal(runsOn(when, event), event === "merge_group", `${id} on ${event}`);
       }
       assert.ok(!needs.includes(id), `${id} runs only on a merge group`);
+    } else if (NATIVE_EVENTS.includes(id)) {
+      // Needed, and on the native core's events: every one but a pull request, which runs it
+      // only when native/ changes and the gate lets one without them skip it (tested above).
+      for (const event of ["push", "schedule", "merge_group"]) {
+        assert.equal(runsOn(when, event), true, `${id} on ${event}`);
+      }
+      assert.equal(runsOn(when, "pull_request", { "needs.build.outputs.native": "false" }), false, `${id} on ${when}`);
+      assert.equal(runsOn(when, "pull_request", { "needs.build.outputs.native": "true" }), true, `${id} on ${when}`);
+      assert.ok(needs.includes(id), `ci-passed does not need the job "${id}"`);
     } else if (PULL_REQUEST_ONLY.includes(id)) {
       const when = /^ {4}if: (.*)$/m.exec(block(id))?.[1] ?? "";
       assert.match(when, /github\.event_name == 'pull_request'/, `${id} runs only on a pull request`);
@@ -314,7 +384,7 @@ test("ci.yml: the ci passed job needs every job a push runs", () => {
   for (const id of ids) {
     const when = /^ {4}if: (.*)$/m.exec(block(id))?.[1] ?? "";
     const byHand = (MACOS_ONLY.includes(id) && id !== "macos-commit") || WINDOWS_BETA.includes(id);
-    const nightly = byHand || NIGHTLY_LINUX.includes(id);
+    const nightly = byHand || NIGHTLY_LINUX.includes(id) || NATIVE_EVENTS.includes(id);
     assert.equal(runsOn(when, "schedule"), nightly, `${id} on the nightly`);
     assert.equal(runsOn(when, "workflow_dispatch"), byHand, `${id} by hand`);
     assert.equal(
@@ -334,6 +404,16 @@ test("ci.yml: the ci passed job needs every job a push runs", () => {
       `${id} before the Linux commit is validated`,
     );
   }
+  assert.equal(runsOn(/^ {4}if: (.*)$/m.exec(block("native"))?.[1], "merge_group"), true);
+  const whenNative = /^ {4}if: (.*)$/m.exec(block("native"))?.[1];
+  assert.equal(runsOn(whenNative, "workflow_dispatch"), false);
+  assert.equal(runsOn(whenNative, "pull_request", { "needs.build.outputs.native": "false" }), false);
+  assert.equal(runsOn(whenNative, "pull_request", { "needs.build.outputs.native": "true" }), true);
+  for (const event of ["push", "schedule", "merge_group"]) {
+    assert.equal(runsOn(whenNative, event, { "needs.build.outputs.native": "false" }), true);
+  }
+  const whenArm = /^ {4}if: (.*)$/m.exec(block("native-arm"))?.[1];
+  assert.equal(whenArm, whenNative, "the arm64 addon lane runs when the native core runs");
   const whenHelper = /^ {4}if: (.*)$/m.exec(block("turno-input"))?.[1];
   const outOfScope = { "needs.build.outputs.turno_input": "false" };
   assert.equal(runsOn(whenHelper, "pull_request", outOfScope), false);
@@ -423,7 +503,7 @@ test("ci.yml: the macos job and its gate, as the release reads them", () => {
   );
 });
 
-test("ci.yml: the scoped macOS check runs three Node 24 parts with separate cancellation groups", () => {
+test("ci.yml: the scoped macOS check runs four Node 24 parts with separate cancellation groups", () => {
   const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
   const job = yml.split("\n  check-macos:\n")[1].split(/\n {2}[A-Za-z0-9_-]+:\s*\n/)[0];
   assert.match(job, /^ {4}name: check \(macos-latest, node 24, scoped, \$\{\{ matrix\.part \}\}\)$/m);
@@ -433,9 +513,10 @@ test("ci.yml: the scoped macOS check runs three Node 24 parts with separate canc
     );
   assert.ok(matrix, "the scoped check has a matrix with fail-fast disabled");
   assert.deepEqual(JSON.parse(matrix[1]), [
-    { node: 24, part: "1/3", fast: true },
-    { node: 24, part: "2/3", fast: false },
-    { node: 24, part: "3/3", fast: false },
+    { node: 24, part: "1/4", fast: true },
+    { node: 24, part: "2/4", fast: false },
+    { node: 24, part: "3/4", fast: false },
+    { node: 24, part: "4/4", fast: false },
   ]);
   assert.match(job, /^ {4}timeout-minutes: 45$/m);
   assert.match(
@@ -664,7 +745,7 @@ function releaseGate({
   const script = stepScript("release.yml", step);
   const env = { GH_TOKEN: "x", SHA: sha, RUN: runId, EXPECTED_ATTEMPT: "1", FAKE_RERUN_REFUSED: refused ? "1" : "0" };
   const files = { "step.sh": `sleep() { [ "$1" = 120 ]; SECONDS=$((SECONDS + 240 * 60)); }\n${script}` };
-  return withFakeGh("bash", ["--noprofile", "--norc", "-eo", "pipefail", "$DIR/step.sh"], {
+  return withFakeGh("bash", ["-e", "$DIR/step.sh"], {
     answers,
     after,
     env,
@@ -775,7 +856,7 @@ test("release.yml: publish rechecks the exact accepted attempt without retrying"
 
 /** Runs `ci-green.mjs <args>` with FAKE_GH, over `answers`. */
 function runCli(args, { answers = {}, env = {} } = {}) {
-  const script = new URL("./ci-green.mjs", import.meta.url).pathname;
+  const script = fileURLToPath(new URL("./ci-green.mjs", import.meta.url));
   return withFakeGh(process.execPath, [script, ...args], { answers, env: { GITHUB_SHA: sha, ...env } });
 }
 
@@ -829,9 +910,11 @@ test("smoke on macOS: a failure blocks; a runner that never came, or never arriv
 
 /**
  * Runs publish's "The macOS smoke did not fail since its gate" step, and with `plan` its "Publish
- * the tarballs" step after it, as the job does, with a fake `gh` that answers each read of this
+ * the tarballs" step after it, as the job does (`bash -e`, a run step's shell with no `shell:`),
+ * with a fake `gh` that answers each read of this
  * run's jobs with the next of `seen` (the last one again once they run out), a fake `npm` that
- * records each publish between those reads, and a `sleep` that returns at once. Returns the status
+ * finds no version on npm (E404) and records each publish between those reads, and a `sleep` that
+ * returns at once. Returns the status
  * of the last step run, the output, how many times it read the jobs, and the log of reads and
  * publishes in order.
  */
@@ -852,7 +935,8 @@ const jq = process.argv[process.argv.indexOf("--jq") + 1];
 process.stdout.write(require("node:child_process").execFileSync("jq", ["-r", jq], { input: JSON.stringify(jobs) }));
 `;
     writeFileSync(join(dir, "gh"), gh, { mode: 0o755 });
-    writeFileSync(join(dir, "npm"), `#!/bin/sh\necho "publish $2" >> "${dir}/log"\n`, { mode: 0o755 });
+    const npm = `#!/bin/sh\nif [ "$1" = view ]; then echo "npm error code E404" >&2; exit 1; fi\necho "publish $2" >> "${dir}/log"\n`;
+    writeFileSync(join(dir, "npm"), npm, { mode: 0o755 });
     writeFileSync(join(dir, "sleep"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
     writeFileSync(join(dir, "check.sh"), stepScript("release.yml", "The macOS smoke did not fail since its gate"));
     writeFileSync(join(dir, "publish.sh"), stepScript("release.yml", "Publish the tarballs (dependencies first)"));
@@ -865,9 +949,10 @@ process.stdout.write(require("node:child_process").execFileSync("jq", ["-r", jq]
       GITHUB_REPOSITORY: repo,
       GITHUB_RUN_ID: "7",
       GITHUB_RUN_ATTEMPT: "2",
+      GITHUB_STEP_SUMMARY: join(dir, "summary.md"),
     };
     const step = (file) =>
-      spawnSync("bash", ["--noprofile", "--norc", "-e", "-o", "pipefail", join(dir, file)], {
+      spawnSync("bash", ["-e", join(dir, file)], {
         cwd: join(dir, file === "publish.sh" ? "release" : ""),
         encoding: "utf8",
         env,
@@ -956,8 +1041,8 @@ test("smoke on macOS: queued at the first read, failed at the read right before 
   const queued = macosJob(31, { status: "queued", conclusion: null, steps: [] });
   const failed = macosJob(33, { conclusion: "failure" });
   const plan = [
-    { name: "turno-core", tarball: "turno-core-1.0.0.tgz", tag: "latest" },
-    { name: "turno-browser", tarball: "turno-browser-1.0.0.tgz", tag: "latest" },
+    { name: "turno-core", version: "1.0.0", tarball: "turno-core-1.0.0.tgz", tag: "latest" },
+    { name: "turno-browser", version: "1.0.0", tarball: "turno-browser-1.0.0.tgz", tag: "latest" },
   ];
   const stopped = macosRecheck([[queued], [failed]], plan);
   assert.equal(stopped.code, 1, stopped.out);
@@ -987,14 +1072,7 @@ function verifyRelease({ tarballs, plan, files }) {
     writeFileSync(join(dir, "plan.json"), JSON.stringify(plan));
     const r = spawnSync(
       "bash",
-      [
-        "--noprofile",
-        "--norc",
-        "-eo",
-        "pipefail",
-        "-c",
-        stepScript("release.yml", "The tarballs are the ones the build job packed"),
-      ],
+      ["-e", "-c", stepScript("release.yml", "The tarballs are the ones the build job packed")],
       {
         cwd: dir,
         encoding: "utf8",
@@ -1129,11 +1207,48 @@ test("ci.yml: the hosted build job runs the REUSE lint, installs, builds and req
     "pnpm exec knip",
     "pnpm check:guards",
   ]);
-  assert.match(job, /\n {6}- name: REUSE lint\n {8}run: pipx run reuse==\d+\.\d+\.\d+ lint\n/);
+  const reuse = [
+    'python3 -m venv "$RUNNER_TEMP/reuse"',
+    '"$RUNNER_TEMP/reuse/bin/pip" install --quiet --require-hashes --only-binary :all: -r scripts/reuse-requirements.txt',
+    '"$RUNNER_TEMP/reuse/bin/reuse" lint',
+  ];
+  assert.ok(
+    job.includes(
+      `\n      - name: REUSE lint\n        run: |\n${reuse.map((line) => `          ${line}\n`).join("")}      - `,
+    ),
+  );
+  // Every requirement is pinned to one version, with its hashes, and reuse among them.
+  const requirements = readFileSync(new URL("reuse-requirements.txt", import.meta.url), "utf8");
+  const pins = [...requirements.matchAll(/^([a-z0-9-]+)==\S+ \\\n((?: {4}--hash=sha256:[0-9a-f]{64}(?: \\)?\n)+)/gm)];
+  assert.equal(pins.length, requirements.match(/^[a-z0-9-]+==/gm).length);
+  assert.ok(pins.some((m) => m[1] === "reuse"));
+  // Those tools stay CI-only: dependency review allows their licenses by exact name, no other
+  // Python manifest exists in the repository, and pack-check keeps every one out of a tarball.
+  // The whole with: block, so a config-file or another license input cannot join it unseen.
+  const reviews = Object.values(parse(yml, { merge: true }).jobs)
+    .flatMap((each) => each.steps ?? [])
+    .filter((step) => String(step?.uses).startsWith("actions/dependency-review-action@"));
+  assert.equal(reviews.length, 1, "one dependency review step");
+  assert.deepEqual(reviews[0].with, {
+    "fail-on-severity": "moderate",
+    "deny-licenses":
+      "GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, SSPL-1.0",
+    "allow-dependencies-licenses": "pkg:pypi/reuse, pkg:pypi/python-debian",
+  });
+  const root = new URL("..", import.meta.url);
+  const python = pythonManifests(
+    spawnSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" }).stdout.split("\0").filter(Boolean),
+    (file) => readFileSync(new URL(file, root), "utf8"),
+  );
+  assert.deepEqual(python.sort(), REUSE_REQUIREMENTS);
+  // The input and its compile pin the same reuse.
+  assert.equal(
+    reusePins(readFileSync(new URL("reuse-requirements.in", import.meta.url), "utf8"), requirements),
+    "6.3.0",
+  );
   // After the scope step, with no condition of its own, so a failing lint keeps the scope outputs.
   assert.ok(job.indexOf("- name: REUSE lint") > job.indexOf("id: scope"));
   assert.ok(job.indexOf("id: scope") > 0);
-  assert.match(job, /\n {6}- name: REUSE lint\n {8}run: [^\n]+\n {6}- /);
 });
 
 test("ci.yml: a run by hand for a commit is named for it, and the commit is checked before checkout", () => {
@@ -1192,4 +1307,76 @@ test("ci.yml: dispatched commit refuses a short, non-hex or off-main sha, and pa
   git("tag", "origin/main", offMain);
   assert.match(check(offMain).err, /is not a commit on main/);
   assert.equal(check("b".repeat(40)).code, 1);
+});
+
+test("PYTHON_MANIFEST names the Python manifests GitHub documents, and the requirements/ folder", () => {
+  for (const file of [
+    "requirements.txt",
+    "requirements/base.txt",
+    "requirements/dev/test.in",
+    "docs/requirements/prod.txt",
+    "packages/browser/extension/dev-requirements.txt",
+    "requirements-dev.in",
+    "docs/reuse-requirements.txt",
+    "constraints.txt",
+    "reqs.pip",
+    "pyproject.toml",
+    "setup.py",
+    "setup.cfg",
+    "Pipfile",
+    "Pipfile.lock",
+    "poetry.lock",
+    "uv.lock",
+    "pylock.toml",
+    "pylock.ci.toml",
+    "environment.yml",
+    "a/b/Requirements.TXT",
+  ])
+    assert.ok(PYTHON_MANIFEST.test(file), file);
+  for (const file of [
+    "package.json",
+    "pnpm-lock.yaml",
+    "scripts/requirements.mjs",
+    "docs/requirements.md",
+    "requirements/README.md",
+  ])
+    assert.ok(!PYTHON_MANIFEST.test(file), file);
+});
+
+test("a .txt or .in file whose every line is a requirement counts as a Python manifest, whatever its name", () => {
+  const files = {
+    "deps.txt": "requests\nDjango>=4,<5  # web\n",
+    "tools.in": "-r base.txt\nflask[async]==3.0 ; python_version < '3.13'\n",
+    "pinned.txt": "attrs==26.1.0 \\\n    --hash=sha256:00\npkg @ https://example.com/pkg.whl\n",
+    "notes.txt": "Read the docs first.\n",
+    "fixture.txt": "proxy: http://192.0.2.1:8080\n",
+    "empty.txt": "# nothing\n\n",
+    "README.md": "requests\n",
+  };
+  assert.deepEqual(
+    pythonManifests(Object.keys(files), (file) => files[file]),
+    ["deps.txt", "tools.in", "pinned.txt"],
+  );
+});
+
+test("the REUSE lint's .in and .txt must pin the same reuse", () => {
+  const compiled = "attrs==26.1.0 \\\n    --hash=sha256:00\nreuse==6.3.0 \\\n    --hash=sha256:11\n";
+  assert.equal(reusePins("reuse==6.3.0\n", compiled), "6.3.0");
+  for (const input of ["reuse==6.4.0\n", "reuse\n", "reuse==6.3.0\nreuse==6.4.0\n", ""])
+    assert.throws(() => reusePins(input, compiled), /compile the \.txt again from the \.in/, input);
+  assert.throws(() => reusePins("reuse==6.3.0\n", "attrs==26.1.0\n"), /pins reuse 6\.3\.0, \S+ nowhere/);
+});
+
+test("ci.yml: main's Linux parts and the nightly's macOS parts keep their timings, and the upload matches", () => {
+  const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const when =
+    "((github.event_name == 'push' && runner.os == 'Linux') || (github.event_name == 'schedule' && runner.os == 'macOS'))";
+  assert.ok(
+    yml.includes(`TURNO_BROWSER_TIMINGS: \${{ ${when} && format('{0}/timings.json', runner.temp) || '' }}`),
+    "the browser suite keeps its timings on main's Linux parts and the nightly's macOS parts",
+  );
+  assert.ok(
+    yml.includes(`if: \${{ !cancelled() && ${when} && steps.build.outcome == 'success' }}`),
+    "the timings are uploaded where they are kept",
+  );
 });

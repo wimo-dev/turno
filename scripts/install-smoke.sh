@@ -13,13 +13,21 @@
 # of turno-cli). Every folder a manager writes (prefix, store, cache, global folder) is under a
 # temporary directory that is removed at the end: nothing outside it changes. The install
 # workflow runs it on Linux and macOS; run it locally the same way.
+#
+# After a global install it checks the native package turno-browser picked (native-installed.mjs):
+# on linux-x64 and linux-arm64, the package of this machine at turno-browser's version, carrying
+# turno-input and the captcha addon that its dist/native.json records, and the addon loads with its
+# planners. So on Linux the folder's turno-browser must be packed after its native package was
+# staged with this machine's build (install.yml does it: native-dist.mjs stage --target).
 set -euo pipefail
 
+here=$(cd "$(dirname "$0")" && pwd)
 manager=${1:?usage: install-smoke.sh <npm|pnpm|bun|yarn|npx|pnpm-dlx|bunx> <tarball folder>}
 tarballs=$(cd "${2:?usage: install-smoke.sh <manager> <tarball folder>}" && pwd)
 cli=$(ls "$tarballs"/turno-cli-*.tgz)
-browser=$(ls "$tarballs"/turno-browser-*.tgz)
+browser=$(ls "$tarballs"/turno-browser-[0-9]*.tgz) # not turno-browser-native-*
 version=$(tar -xzOf "$cli" package/package.json | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')
+browser_version=$(tar -xzOf "$browser" package/package.json | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/turno-install-smoke.XXXXXX")
 registry_pid=""
@@ -27,7 +35,7 @@ trap '[ -n "$registry_pid" ] && kill "$registry_pid" 2>/dev/null; rm -rf "$work"
 mkdir -p "$work/home" "$work/tmp"
 
 # The local registry: the packed workspace packages, and npmjs for the rest.
-node "$(dirname "$0")/local-registry.mjs" "$tarballs" >"$work/registry.url" 2>"$work/registry.log" &
+node "$here/local-registry.mjs" "$tarballs" >"$work/registry.url" 2>"$work/registry.log" &
 registry_pid=$!
 disown "$registry_pid"
 for _ in $(seq 1 50); do [ -s "$work/registry.url" ] && break; sleep 0.1; done
@@ -111,6 +119,22 @@ case "$manager" in
     turno browser identities --json || die "turno did not find turno-browser"
     command -v turno-browser-mcp >/dev/null || die "turno-browser-mcp is not on PATH"
     turno-browser-mcp --help >/dev/null || die "turno-browser-mcp --help failed"
+    # Where each manager put turno-browser; the native package resolves from there.
+    case "$manager" in
+      npm) browser_dir="$work/npm-prefix/lib/node_modules/turno-browser" ;;
+      # pnpm 11 and later give each global install a folder of its own: pnpm itself says where.
+      pnpm) browser_dir=$(pnpm ls --global --json | node -e '
+        const lists = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+        console.log(lists.map((l) => l.dependencies?.["turno-browser"]?.path).find(Boolean) ?? "");
+      ') ;;
+      bun) browser_dir="$BUN_INSTALL/install/global/node_modules/turno-browser" ;;
+      yarn) browser_dir="$work/yarn-global/node_modules/turno-browser" ;;
+    esac
+    [ -f "$browser_dir/package.json" ] || die "turno-browser is not at $browser_dir"
+    installed=$(node -p 'require(process.argv[1]).version' "$browser_dir/package.json")
+    [ "$installed" = "$browser_version" ] || die "turno-browser $installed is installed, not $browser_version"
+    say "the native package turno-browser picked, and its captcha addon"
+    node "$here/native-installed.mjs" "$browser_dir" --within "$work" || die "turno-browser did not pick its native package"
     ;;
 esac
 

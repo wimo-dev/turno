@@ -1,5 +1,77 @@
 # turno-browser
 
+## 0.32.1
+
+### Patch Changes
+
+- 3279100: browser_solve_captcha says two refusals more plainly. A solver that cannot be built, because its key is not in the store, now says so and points at browser_request_human, where before the reason was the same and the sentence around it was not. A local check held back by the identity's policy names the entry that did it, captcha:<kind>, instead of only the switch whose name sits beside it.
+- d5ee7ec: With `--change-waits on`, a person step with `until.selector` stops watching the shadow root of an element the page took out.
+- 7113b20: The note `turno-browser set --egress` prints marks the CDP endpoint among the new starts as experimental.
+- 7ee53f1: browser_login stops, empties what it filled and submits nothing when the page removes the password input and the input found in its place already holds a value the call filled, such as a PIN, instead of filling the password over it.
+- bb8e8e0: browser_login fills a username or one-time code input that only its autocomplete names, where before it timed out because marking the field turned its autocomplete off before the fill.
+
+## 0.32.0
+
+### Minor Changes
+
+- 25cdb77: New control: the identity's policy can turn off one captcha kind with `captcha:<kind>` in `policy.disabled`, for every kind `browser_solve_captcha` knows today (the checkbox kinds, reCAPTCHA v3, the local checks and the full page; the interstitial is not among them yet, see #1172). The tool then refuses that kind and names the policy: it neither clicks it nor sends it to a solver, a grid the policy names goes to the person instead of the solver, and on a page with several checkboxes the first one the policy allows answers. `set --disable` and the docs list the valid kinds, and an unknown one is refused with that list. The whole `captcha` feature still turns the tool off. A policy with a captcha kind is written as format 22 of identity.json, and an older build refuses the file as one from a newer turno-browser. The `recaptcha` switch's warning also says where the image grid goes now that the grid exists.
+- ec42040: `browser_solve_captcha` settles what happens when reCAPTCHA v2 answers the browser's own checkbox click (`captchaLocal.recaptcha`) with its image grid. A solver is configured with identity.json `captcha`, or with `TURNO_BROWSER_CAPTCHA_ENDPOINT` and `TURNO_BROWSER_CAPTCHA_KEY`.
+  
+  - With `captchaLocal.recaptcha-grid` on (or `fallback`) and a solver that does not read tiles, the grid goes to the person. The call fails, says the solver cannot read the grid's tiles, and points to `browser_request_human`. The task-api solver, the only one turno-browser ships, does not read tiles.
+  - With `captchaLocal.recaptcha-grid` off and a solver configured, the challenge goes to the solver as a token task.
+  - With no solver configured, the call fails and names the grid.
+  
+  Without the click, a configured solver answers the widget as it always did.
+
+### Patch Changes
+
+- ec42040: The captcha solvers' end-to-end cases now run in CI: the browser job builds the native addon before the suites, so the slide that needs the outline scan is answered there instead of skipped, and the twin oracle runs against the real addon. A slide on a page that finds no distance now ends in a verdict after the time three misses would take, instead of waiting for the caller's own timeout.
+- 41d7a1c: Texts of browser_solve_captcha that changed since 0.31.1, for people who read or script against them. On a page with no answer, the failure lists the checkboxes it found ("no checkbox click (...) among Turnstile, hCaptcha, ..."), and when a local check beside a checkbox will not be played, that failure carries both the click's reason and the local check's ("no checkbox click (...) among Turnstile, and a datadome check is on the page ..."). The widget line counts checkboxes only, so a page with two checkboxes and a slide still says "the first of 2 on the page". A local check held back by a policy says "off by policy" instead of "is off", and a GeeTest check held back for the missing native addon now names it in the refusal, with the `pnpm native:build` line that builds it. An interstitial check that clears without a click says the page's check went away while the browser waited, rather than naming a pointer it was never given.
+- 0ad8f2c: browser_solve_captcha: a DataDome, PerimeterX or GeeTest check takes the call from the Turnstile, reCAPTCHA or hCaptcha checkbox beside it only when this browser will play it: its switch on, consent, a pointer, and for GeeTest the native addon. Otherwise the checkbox answers, as it did in 0.30.0, and the refusal that names the local check stands when there is no checkbox. A GeeTest switch left on fallback no longer sends the solver an empty Turnstile task, on a page with a checkbox or with the slide alone. The interstitial wait follows its `captchaLocal.interstitial` switch, and for it fallback counts as on.
+  
+  A DataDome or PerimeterX switch left on fallback is not played either, alone or beside a checkbox: fallback promises a solver step these checks do not have, so the checkbox (or the person) answers where 0.31.1 dragged. Set the switch to `on` to get that drag back.
+- cd2fa27: The captcha addon's glibc floor is read by one script, `scripts/glibc-floor.mjs`, from both the release's native job and CI's, so the two cannot drift on the ceiling or on how a failed read is treated. The floor is printed to the step summary and to the log.
+- a2b7d7f: The native packages now carry the captcha addon they always listed: `turno-native.node`, built on a runner of each architecture and loaded there before it is uploaded, is staged next to `turno-input`, the build job checks the digest its build recorded, that digest goes into `turno-browser`'s `dist/native.json`, and the release refuses to publish a native tarball or a `turno-browser` record that disagrees with it. The Linux smoke loads the installed addon through the tools' own loader before anything reaches npm. Until this release the packages listed the file and shipped nothing, so an npm install had no addon and a GeeTest slide refused for want of the outline scan.
+  
+  The addon loads on glibc 2.35 or newer (the version it needs is printed in the release job's summary). A Linux distribution whose glibc is older than 2.35, or a musl one such as Alpine, falls back to the TypeScript planners; nothing else changes.
+- a785008: The native packages `turno-browser-native-linux-x64` and `turno-browser-native-linux-arm64` share turno-browser's version, and each release moves the three together. Their first real version on npm is 0.31.1: there is no 0.28.2, 0.29.0 or 0.30.0 of them, and no CHANGELOG entry for those versions, because turno-browser asked for no native package before 0.31.1. To pin a native package, pin turno-browser to the same version: turno-browser installs the native package of its own version and refuses one of another.
+- d1f4e2f: An identity's exit rotation now moves on each new start and on nothing inside one. How the server started decides, not the agent's client name. The first browser of a background server takes the next exit, whatever started it: `turno-browser do`, an agent through `turno-browser-mcp --connect` (named or not), or `turno-browser teach` when no server runs. A hand login and a CDP endpoint (`turno-browser cdp`) take the next exit too. A server remembers the exit its first browser took, and every later browser of that server goes out through it.
+  
+  Changed behavior:
+  
+  - A background server that `do` started keeps its exit when it opens a browser again, after the idle limit closed the last one or after a crash. It used to take the next exit each time.
+  - A background server that an agent started through `--connect` takes the next exit on its first browser, whatever the agent's client is called. With a named client it used to take the exit the rotation was on. With no client name it used to take the next exit on every browser.
+  - `turno-browser teach` with no server running, and `turno-browser cdp`, now take the next exit. They used to take the exit the rotation was on, and left the rotation where it was.
+  - Every later browser of a server goes out through the server's own exit. An agent's own server, and a background server that a named agent or `teach` started, used to read the rotation again for every browser: a hand login while the server's browser was closed (idle limit, crash) moved its next browser to the hand login's exit, and a sticky rotation whose TTL had passed sent it to the first usable row.
+  - An agent's own server takes the exit the rotation is on for its first browser, as before, whatever the agent's client is called. One whose client was named `turno-browser-do` or `turno-browser-connect` used to take the next exit on every browser.
+  - When a server's own exit can no longer be used (disabled, removed from the exits or from the identity's rows, over its byte budget, outside `egress.kind` or the role asked for), or the identity has no `egress` any more, the server's next browser fails with an error that names the exit. It used to go out through another usable row, or through the identity's `proxy` or directly once `egress` was gone. Stop the server and start it again to take the next exit.
+  - When the identity moved to an engine that carries no exit (WebKit, read mode, attach), the server's next browser fails with an error that names its exit.
+  - A first launch that fails before the rotation chose an exit (an engine that does not go with the identity, a bad shape profile, a proxy flag beside `egress`, `--block-private` with `egress`) does not spend the start: the next launch is still the new start and takes the next exit.
+  - A launch that fails after the rotation chose an exit (the exit's password cannot be read, the profile is in use, the location cannot be set, Chrome does not start) has spent the start: a retry goes out through the same exit. A retry on a server that `do` started used to take the next exit.
+
+## 0.31.1
+
+### Patch Changes
+
+- 53233a7: The native packages' repository field points at wimo-dev/turno-browser, so npm can verify their provenance.
+
+## 0.31.0
+
+### Minor Changes
+
+- f941305: An identity can leave through several named exits and take its browser shape from a file. `turno-browser exits add <name> --server <url>` declares an exit once in `exits.json`, with `--password-stdin` keeping its password in the secret store; a URL with a user name or password in it is refused, and only the person declares or removes one. `set <id> --egress rotation=round-robin|sticky|on-demand --egress row=<name>` gives the identity the rotation, and prints one warning: the exit changes on each new start, including the `turno-browser do` calls an agent makes; `show` and `doctor` list it. A server serving an agent keeps its exit, `do` and a hand login take the next, no environment variable picks a row, and a rotation with no usable exit fails loud instead of going out directly. An egress identity with attach, read mode or `--block-private` fails before launch, and on WebKit an egress rotation or a shape fails at launch, as does a shape on Camoufox, naming the engine; Camoufox takes its exit from the rotation like Chrome. `set <id> --shape <profile|off>` points the identity at a profile in `<data>/browser/shapes/`, read at every launch: `userAgent`, `engine`, `window`, `locale`, `humanize` and `extraArgs`, where the network, certificate, site-isolation, extension, user-agent and profile-folder switches are refused. Both keys are set by the person only, from their own terminal. A file that uses either key is identity.json format 21, as the experimental CDP keys are. Two read-only tools: `browser_probe` loads one page, typing nothing, through the identity's current exit and shape, under the identity's policy and marks a redirect to another origin as cross-origin, and reports the status, the headers that name a firewall or CDN, and a verdict from turno's own challenge detector; `browser_shape` reports the shape and exit the last launch recorded, never a secret.
+- f80a34e: `browser_solve_captcha` now answers three more widgets with the browser's own pointer, when the person turns each one on for the identity and gave consent: the GeeTest v4 slide (read from the tab's own requests and dragged by the native plan; it needs the native addon, which only a build from a source checkout has, and without it the slide goes to the person), the DataDome slider, and the PerimeterX press and hold. The DataDome drag and the PerimeterX hold are each written to the reputation log before they happen. Under its own switch and the same consent, Cloudflare's interstitial is waited out and never clicked. A reCAPTCHA v3 page is told apart and answered with what it is, without minting a token for it. The message for a page with no widget this browser answers now names the new widgets too. With one of those switches off, or without consent, the tool hands that check to the person and never calls the solver, and a kind the identity's policy disables stays off.
+- f80a34e: On Linux x64 and arm64, npm installs turno-input with turno-browser, from the optional package `turno-browser-native-linux-x64` or `turno-browser-native-linux-arm64`: a static binary that posts input events through X11. turno-browser allows the binary only when its package has turno-browser's version and its SHA-256 is the one this release recorded, and `turno browser doctor` reports it. Nothing runs it yet. The standalone executable for Linux x64 carries it too.
+
+### Patch Changes
+
+- 7853181: A cursor stroke's search for the blocks under its path gets more time from the browser as the stroke goes on, and a search within one slice of the stroke's time still draws its line.
+- f80a34e: browser_close no longer leaves the next navigation failing when it closed the browser's last tab.
+- f80a34e: A page that moves focus into a frame on its own no longer counts as the person taking over.
+- 2a09779: Cursor stroke diagnostics now include the total time from the start of the stroke to its result.
+- f80a34e: turno-browser now carries `turno-captcha-core`, a Rust library of the planner functions its captcha solvers need (the move, the drag, the press and hold, the path along a polyline), exposed through an optional native addon. Each function has a TypeScript twin with the same result for the same seed, `TURNO_BROWSER_NATIVE=off` keeps the twins, a failure anywhere falls back to them for the session, and `turno browser doctor` says which is in use. The GeeTest v4 slide needs the addon for its outline scan, and the DataDome slider and the PerimeterX hold use its plans when it is loaded. The npm packages do not carry the addon: it loads only where it was built from a source checkout with `pnpm native:build`, and everywhere else the DataDome and PerimeterX solvers use the TypeScript twins.
+- b65b57f: On pages that are never idle, the cursor stroke's search for blocks under its path keeps getting time, in background tasks where the browser has them, within the same 20 ms bound. It checks visibility only for blocks the stroke crosses and stops at 600 blocks.
+
 ## 0.30.0
 
 ### Minor Changes

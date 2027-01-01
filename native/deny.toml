@@ -1,0 +1,10 @@
+[advisories]
+yanked = "deny"
+
+[licenses]
+# Unicode-3.0 is a permissive, OSI-approved Unicode data license compatible with Apache-2.0.
+allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "OFL-1.1", "Unicode-3.0"]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

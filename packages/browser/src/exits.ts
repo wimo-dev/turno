@@ -66,21 +66,37 @@ export type ExitKind = (typeof KINDS)[number];
 export type ExitRole = (typeof ROLES)[number];
 type Rotation = (typeof ROTATIONS)[number];
 
-/** A launch that may advance the rotation: a relay session and a hand login do, a server does not. */
-export type LaunchKind = "server" | "relay" | "login";
+/**
+ * What a launch is to the rotation. The exit changes on each new start, and nothing inside one moves
+ * it. How the server was started decides, never the MCP client's name.
+ *
+ * - `start`: the first browser of a background server (`shareHost`, `background.ts`), whatever
+ *   started it: `turno-browser do`, an agent through `--connect` (named or not), or teach.
+ * - `login`: a hand login (`login.ts`).
+ * - `cdp`: a CDP endpoint (`cli/cdp.ts`).
+ * - `server`: anything else. An agent's own server takes the exit the rotation is on for its first
+ *   browser, and every browser a server opens after it chose an exit goes out through that same row
+ *   (`ExitPlan.pinned`): after an agent joins it, after the idle limit closed the last one, or after
+ *   a crash (`host.ts`).
+ */
+export type LaunchKind = "server" | "start" | "login" | "cdp";
 
 /**
- * The MCP client names a new start reports: the relay (`connect.ts`, what `turno-browser do`
- * starts) and `do` itself (`cli/do-background.ts`, `turno browser do`).
+ * What a server tells the rotation besides the launch kind, so it keeps its own exit.
+ *
+ * A server remembers the row its rotation chose (`chosen`) and gives it back on every later launch
+ * (`pinned`): it never reads the rotation's last row, which a hand login, a CDP endpoint or a sticky
+ * TTL can move while the server's browser is closed.
  */
-const RELAY_CLIENTS = new Set(["turno-browser-connect", "turno-browser-do"]);
-
-/**
- * The launch kind from the MCP client name: the relay is a new start every time (so it takes the
- * next exit of a rotation); a server serving an agent keeps the exit it had for its lifetime.
- */
-export function launchKindOf(clientName: string | undefined): LaunchKind {
-  return clientName !== undefined && RELAY_CLIENTS.has(clientName) ? "relay" : "server";
+export interface ExitPlan {
+  /** The row this server already chose: a `server` launch goes out through it again, or fails. */
+  pinned?: string;
+  /**
+   * Called once the rotation chose a row (or a pinned row was taken), before its proxy is read and
+   * before the browser starts: from then on the server's start is spent, whether or not the browser
+   * opens.
+   */
+  chosen?: (row: string) => void;
 }
 
 /** One named exit. `password` is a `keychain:<item>` reference, never a value. */
@@ -265,6 +281,44 @@ function exitRefusal(record: ExitRecord, role: ExitRole | undefined): string | u
   return undefined;
 }
 
+/** One row of the rotation and its record, or why it cannot be used now. */
+function rowUse(
+  row: string,
+  egress: EgressSettings,
+  catalog: ExitCatalog,
+): { record: ExitRecord; why?: undefined } | { record?: undefined; why: string } {
+  const record = catalog.exits[row];
+  if (!record) return { why: `not declared (${names().program} exits add ${row})` };
+  const refusal = exitRefusal(record, egress.roles?.[0]);
+  if (refusal) return { why: refusal };
+  if (egress.kind && record.kind && !egress.kind.includes(record.kind))
+    return { why: `kind ${record.kind} is not in egress.kind` };
+  return { record };
+}
+
+/**
+ * The row a server already chose, for its later browser. Throws, naming the exit, when it can no
+ * longer be used: never another row, which would move a running server to another network.
+ */
+function keptExit(
+  id: string,
+  row: string,
+  egress: EgressSettings,
+  catalog: ExitCatalog,
+): { row: string; record: ExitRecord } {
+  const again = "stop the server and start it again to take the rotation's next exit";
+  if (!egress.rows.includes(row))
+    throw new ExitError(
+      `exit "${row}", which this server of "${id}" went out through, is no longer in its egress rows: ${again}`,
+    );
+  const use = rowUse(row, egress, catalog);
+  if (!use.record)
+    throw new ExitError(
+      `exit "${row}", which this server of "${id}" went out through, cannot be used now (${use.why}): ${again}`,
+    );
+  return { row, record: use.record };
+}
+
 /** Picks the exit that a launch of `id` uses. Throws when none is usable: never a fallback. */
 export function chooseExit(
   id: string,
@@ -274,26 +328,12 @@ export function chooseExit(
   now: number = Date.now(),
   advance: boolean = true,
 ): { row: string; record: ExitRecord } {
-  const rows = egress.rows;
-  const role = egress.roles?.[0];
   const usable: { row: string; record: ExitRecord }[] = [];
   const why: string[] = [];
-  for (const row of rows) {
-    const record = catalog.exits[row];
-    if (!record) {
-      why.push(`${row}: not declared (${names().program} exits add ${row})`);
-      continue;
-    }
-    const refusal = exitRefusal(record, role);
-    if (refusal) {
-      why.push(`${row}: ${refusal}`);
-      continue;
-    }
-    if (egress.kind && record.kind && !egress.kind.includes(record.kind)) {
-      why.push(`${row}: kind ${record.kind} is not in egress.kind`);
-      continue;
-    }
-    usable.push({ row, record });
+  for (const row of egress.rows) {
+    const use = rowUse(row, egress, catalog);
+    if (use.record) usable.push({ row, record: use.record });
+    else why.push(`${row}: ${use.why}`);
   }
   if (usable.length === 0) throw new ExitError(`no usable exit for "${id}": ${why.join("; ")}`);
   const state = readState(id, env);
@@ -311,7 +351,7 @@ export function chooseExit(
         return last ?? usable[0];
       }
       default: {
-        // `round-robin`: the next exit on every launch that advances; a server keeps the one it had.
+        // `round-robin`: the next exit on every new start; a server's later browser keeps the one it had.
         if (!advance) {
           const last = state.last && usable.find((u) => u.row === state.last?.row);
           if (last) return last;
@@ -349,6 +389,10 @@ function parseMs(value: string): number {
 /**
  * The proxy a launch uses: the identity's own `proxy`, or the rotation's choice, resolved with
  * the same secret store read as any proxy. Throws when the chosen exit cannot be read.
+ *
+ * With `plan.pinned` (a server's later browser) the launch goes out through that row and the
+ * rotation is not read or moved; a pinned row that can no longer be used fails the launch.
+ * `plan.chosen` hears the row as soon as it is chosen, before the proxy is read.
  */
 export async function resolveEgressProxy(
   id: string,
@@ -356,13 +400,25 @@ export async function resolveEgressProxy(
   egress: EgressSettings | undefined,
   env: NodeJS.ProcessEnv,
   secret: (value: string, label: string) => void,
-  kind: LaunchKind = "relay",
+  kind: LaunchKind = "start",
+  plan: ExitPlan = {},
 ): Promise<{ proxy: ResolvedProxy; row?: string } | undefined> {
+  if (plan.pinned !== undefined && kind !== "server")
+    throw new ExitError(`a ${kind} launch takes the rotation's next exit and cannot keep exit "${plan.pinned}"`);
   if (!egress) {
+    if (plan.pinned !== undefined)
+      throw new ExitError(
+        `exit "${plan.pinned}", which this server of "${id}" went out through, is gone: identity.json has no egress rotation now. Stop the server and start it again`,
+      );
     if (!own) return undefined;
     return { proxy: await resolveProxy(own, env, secret) };
   }
-  const { row, record } = chooseExit(id, egress, readExits(env), env, Date.now(), kind !== "server");
+  const catalog = readExits(env);
+  const { row, record } =
+    plan.pinned !== undefined
+      ? keptExit(id, plan.pinned, egress, catalog)
+      : chooseExit(id, egress, catalog, env, Date.now(), kind !== "server");
+  plan.chosen?.(row);
   const settings: ProxySettings = {
     server: record.server,
     username: record.username,

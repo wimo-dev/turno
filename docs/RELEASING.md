@@ -27,7 +27,7 @@ can check is in [SECURITY.md](../SECURITY.md#releases-and-how-to-verify-them).
   request, six across the three Linux lines (a merge group runs the same six). A pull request also
   runs the full check on macOS, on Node 24 only, when it changes a path that behaves differently
   there (`scripts/macos-scope.mjs` lists them, each with its reason) or carries the `macos` label.
-  The scoped check splits the browser suite into three parts and runs the other checks in part `1/3`.
+  The scoped check splits the browser suite into four parts and runs the other checks in part `1/4`.
   That check is not required: the ruleset does not list it, so a red macOS check does not stop a
   merge, and a change outside the list (a dependency bump among them) is first tested on macOS
   by the nightly after it merges. No gate waits for macOS; the release smoke runs there too (below). A
@@ -49,7 +49,7 @@ Dependabot's pull request included, gets `macos-15-intel` from it. Unset, or any
 GitHub's. A run by hand (`gh workflow run ci.yml --ref refs/heads/main -f macos_runner=air`) takes its
 `macos_runner` input, `github` by default, instead of the variable, for that run only; no other
 event reads the input. The other workflows' macOS jobs (install, bench, standalone) keep GitHub's
-runners. The scoped parts use names like `check (macos-latest, node 24, scoped, 1/3)` on either
+runners. The scoped parts use names like `check (macos-latest, node 24, scoped, 1/4)` on either
 runner.
 
 The nightly runs main, which only a merge changes. A run by hand runs a branch of this repository,
@@ -67,10 +67,11 @@ with the runner's setup, not with this repository. A fork can name the label whe
 repository: do not register a self-hosted runner labeled `turno-macos-air` for this repository
 until its job-started hook is live, and keep `MACOS_RUNNER` unset until then too.
 
-One runner takes a run's three macOS jobs one after another. While the Mac is offline its jobs
-wait in the queue, up to 24 hours before GitHub cancels them (no release waits for them);
-unsetting the variable does not move jobs already queued: cancel them
-and run them again.
+One runner takes a run's macOS jobs one after another: the nightly's three parts, or the four
+scoped parts of a pull request's check, so a pull request's scoped check takes four parts' time
+there. While the Mac is offline its jobs wait in the queue, up to 24 hours before GitHub cancels
+them (no release waits for them); unsetting the variable does not move jobs already queued: cancel
+them and run them again.
 
 ## The self-hosted Linux runner
 
@@ -243,6 +244,28 @@ to `main`, in these jobs:
    per-task table. If the extra tokens are in the tasks the change touched and nothing else
    moved, merge the version pull request anyway and say in it which change accounts for the
    difference. The next version is then measured against the new baseline on npm.
+   **native** (after that pull request is merged, when the release has the native packages,
+   which changesets versions with turno-browser): builds turno-input for Linux x64 and arm64, each
+   on a GitHub runner of its architecture (`ubuntu-24.04`, `ubuntu-24.04-arm`), from the commit
+   `release-commit.mjs` finds, as a static musl binary (no shared library, so no glibc floor). It
+   fails when the binary links a shared library or is over 20 MB, and uploads each binary with
+   its sha256, its crate licenses and the commit. No `id-token` and no secrets. The build job
+   checks that commit, and `scripts/native-dist.mjs stage` checks each digest, before it copies
+   the binaries into `packages/browser-native-linux-*`, and it does the same for the captcha
+   addon, `turno-native.node`, which the native job builds on the same runner and loads once
+   there; the job prints the addon's glibc floor and stops when it is above 2.35, the ceiling the
+   release promises. CI runs the release's own steps: its `native captcha core (linux)` job on
+   x64, and the `native captcha addon (linux arm64)` lane on `ubuntu-24.04-arm`, the runner the
+   release uses for arm64. A pull request runs both when the captcha core, its twins or ci.yml
+   change; main and the nightly always run them. It loads on glibc 2.35 or newer, and a distribution whose glibc is older
+   than 2.35, or a musl one such as Alpine, falls back to the TypeScript planners. turno-browser's prepack then records
+   their versions and digests in its `dist/native.json`, and `release-plan.mjs` stops when a
+   packed native package has no executable binary or turno-browser's record disagrees with the
+   native tarballs of the same plan. turno-browser accepts a binary only when its package has its
+   version and the bytes have the recorded digest (`packages/browser/src/native.ts`);
+   `turno browser doctor` reports it on Linux. The smoke on Linux x64 checks that npm installed
+   the native package with turno-browser, that it checks out, and that the installed addon loads
+   through the tools' own loader, taking nothing but the package's copy.
 2. **build** (after that pull request is merged): `scripts/release-commit.mjs` finds, for each
    public package whose version is not on npm yet, the last commit that changed the `version`
    field of its `package.json` (the version commit), and the job checks out that commit. So a
@@ -331,7 +354,14 @@ to `main`, in these jobs:
    named is the push of the version commit to main and that the `build` job of its current
    attempt passed, then reads the macOS smoke again (above), then checks its copy of the
    tarballs against the build job's digests, and publishes each by that file name, reading the
-   macOS smoke once more right before each one.
+   macOS smoke once more right before each one. Before each tarball it asks npm for that version
+   (`npm view <name>@<version> version`) and skips a version npm already has, with a warning in the
+   log, so a rerun after a partial publish publishes only the rest. Only E404 means npm does not
+   have it; any other failure of `npm view`, or an answer other than the version, stops the job
+   there. Right after a publish `npm view` can answer E404 for some minutes, so an `npm publish`
+   refused with `You cannot publish over the previously published versions` (the registry's E403,
+   or npm's own check, which prints no code) is skipped the same way; any other publish failure
+   stops the job. The log and the run's summary list what it published and what it skipped.
 5. **tag**: creates the `name@version` git tags, on the version commit, and GitHub releases,
    with the SBOM attached.
    Each release's notes are its package's `CHANGELOG.md` section for that version, under a
@@ -430,10 +460,10 @@ would make every version wait as a staged version for a second approval there, w
 
 After a `turno-browser` release, the `registry` job publishes its MCP Registry entry
 (`registry.yml`), signed in with GitHub Actions OIDC, which the registry accepts for the
-namespace `io.github.wimo-dev`. If that job failed, run the `registry` workflow by hand from
-main (`gh workflow run registry.yml`); the registry refuses a version it already has. The
-interactive `mcp-publisher login github` and the token of `gh` do not work for this namespace:
-the first cannot read organization roles, and the registry refuses the second.
+namespace `io.github.wimo-dev`. If that job failed, follow
+[When a release stops partway](#when-a-release-stops-partway); the registry refuses a version it
+already has. The interactive `mcp-publisher login github` and the token of `gh` do not work for
+this namespace: the first cannot read organization roles, and the registry refuses the second.
 
 After every `turno-cli` release, bump the Homebrew formula by hand; nothing does it
 automatically, and `brew install turno` stays on the old version until it is done. In a clone
@@ -450,6 +480,194 @@ of `wimo-dev/homebrew-turno`, on a branch `turno-<version>`:
 `pnpm pack:check` runs the tarball check locally. Prereleases: `pnpm changeset pre enter next`,
 then releases go to the `next` dist-tag (`turno upgrade --channel next` follows them);
 `pnpm changeset pre exit` ends it.
+
+### When a release stops partway
+
+Publish, tag and standalone read the run's `release` artifact, which is kept 7 days. After that a
+rerun of a job that reads the old artifact fails. A rerun of all the run's jobs still works, since
+its build uploads a new `release` artifact, and so do the dispatches below and a `--failed` rerun
+of the registry job, which reads no artifact. Every rerun joins the `release-refs/heads/main`
+concurrency group: it can wait behind a newer push's release run, and a newer pending run can
+replace it, which shows it as cancelled.
+
+**The rule.** Once publish has run, never rerun a single job among `build`, `smoke`,
+`smoke-macos-gate` and `ci-gate` ("check and pack", "smoke (ubuntu-latest)", "smoke on macOS, or
+no runner", "ci gate"), whether with `gh run rerun <run> --job <id>` or "Re-run this job". A job
+rerun also reruns every job that needs it. For `smoke`, `smoke-macos-gate` and `ci-gate` that
+is publish with the run's old artifact, and the tag job after it: publish waits for the approval,
+attests again and skips each tarball npm already has, and tag then fails at the first tag that
+exists. A rerun of `build` plans again against npm: after a full publish it finds nothing to do,
+and after a partial one it packs only the missing packages, so the tag job tags only those. Use
+
+```sh
+gh run rerun <run> --failed --repo wimo-dev/turno-browser
+```
+
+which requeues the jobs that failed, were cancelled or timed out, and every job that needs them.
+No job needs `smoke (macos-latest)`, so a macOS smoke that fails reruns alone. One that never got
+a runner is not rerun in the release run: ci-retry runs it again in `release-smoke-macos.yml`
+(below).
+
+**The macOS smoke that got no runner.** A rerun stays in its run, and so in the
+`release-refs/heads/main` group: a late macOS smoke rerun there would hold back the next release
+while it waits for a macOS runner, and could replace a newer release run that waits in the group.
+So when the only jobs GitHub gave no runner are the release run's `smoke (macos-latest)`, ci-retry
+dispatches `release-smoke-macos.yml` instead, once per release run: the same smoke steps
+(`scripts/release-smoke-guard.mjs` holds them equal), on that run's `release` artifact and on the
+commit its tags point at, in a group of its own, `release-smoke-macos-<run>`. It publishes nothing
+and holds no write token; publish already went on without it, and its run says whether the
+published tarballs install and start on macOS. Its run is titled
+`release smoke on macOS for run <run>`, and ci-retry reruns it, up to the third attempt, when it
+gets no runner in turn, as it does a release run: at most two reruns, three attempts in all (the
+`run_attempt < 3` condition of its `standalone-retry` job, and `MAX_ATTEMPTS` in the script). If
+a late run got no runner and no retry came, rerun it by hand from Actions ("Re-run failed jobs"). A
+failure there comes after the version is on npm, and is handled as a broken release: revert the
+change and ship a patch. It is dispatched only for a run whose tag job tagged the release: a run
+that stopped or was cancelled before it published has no tags, and ci-retry neither dispatches
+the smoke nor reruns it there, and says why.
+
+When a standalone job got no runner in the same attempt as the macOS smoke, ci-retry reruns the
+failed jobs in the release run, as before, and the macOS smoke reruns there with them, inside the
+`release-refs/heads/main` group. That rerun holds the group for the standalone job whatever
+becomes of the smoke; the smoke can only make it hold longer, while it waits for its own macOS
+runner. It never publishes twice: a rerun of failed jobs runs them and the jobs that need them,
+and no job needs `smoke (macos-latest)`, so publish and tag are not run again.
+
+To run the late smoke by hand, with the run id and the commit its `git tags and releases` job
+tagged:
+
+```sh
+gh workflow run release-smoke-macos.yml --repo wimo-dev/turno-browser --ref main -f run-id=<run> -f sha=<commit>
+```
+
+1. **Some packages reached npm, not all.** Within the 7 days, rerun the failed jobs:
+   `gh run rerun <run> --failed --repo wimo-dev/turno-browser`. Publish runs again with the same
+   tarballs once the `npm` environment is approved again: it skips each version npm already has,
+   publishes the rest, and its log and the run's summary say which were skipped and which were
+   published. A failure of `npm view` other than E404 stops it, and the same rerun applies once
+   npm answers. The tag job, which a failed publish skipped, then tags every package of the plan,
+   and standalone and registry follow.
+
+   Once the artifact is gone, rerun all the run's jobs instead
+   (`gh run rerun <run> --repo wimo-dev/turno-browser`). The build job then plans only the
+   packages still missing, and the tag job tags only those. Tag and release by hand each package
+   the first attempt published (`npm view <name> versions` says which; the version commit is on
+   the run's summary page):
+
+   ```sh
+   gh api repos/wimo-dev/turno-browser/git/refs -f "ref=refs/tags/<name>@<version>" -f "sha=<version commit>"
+   gh release create "<name>@<version>" --repo wimo-dev/turno-browser --verify-tag \
+     --title "<name> <version>" --notes-file "release/<name>-<version>.notes.md" \
+     "release/<name>-<version>.cdx.json"
+   ```
+
+   Add `--prerelease` when the version has a prerelease part (`1.2.0-next.0`), whose dist-tag is
+   not `latest`. When turno-browser was among them, dispatch standalone and registry (items 3
+   and 4): the rerun skips both, so `--failed` does nothing for them.
+
+   The rerun's build does not remake the notes and SBOM of a package npm already has, so write
+   the two files that command reads, `release/<name>-<version>.notes.md` and
+   `release/<name>-<version>.cdx.json`, from a checkout of the version commit after
+   `pnpm install --frozen-lockfile`, on Linux x64 with the pnpm that `packageManager` in the root
+   `package.json` names (corepack picks it), as the build job does. The notes, with
+   `releaseNotes` from `scripts/release-plan.mjs`; `PAGE=yes` when the package has a release page
+   for that version (turno-cli and turno-browser do, as [the release pages](#the-release-pages)
+   say), anything else when it has none:
+
+   ```sh
+   mkdir -p release
+   NAME=<name> FOLDER=<folder in packages/> VERSION=<version> PAGE=yes node --input-type=module -e '
+   import { readFileSync, writeFileSync } from "node:fs";
+   import { releaseNotes } from "./scripts/release-plan.mjs";
+   const { NAME: name, FOLDER: folder, VERSION: version, PAGE: page } = process.env;
+   const changelog = readFileSync(`packages/${folder}/CHANGELOG.md`, "utf8");
+   writeFileSync(`release/${name}-${version}.notes.md`, releaseNotes({ changelog, name, version, hasPage: page === "yes" }));
+   '
+   ```
+
+   Pass the values in the environment, not as arguments: to tell whether it was started as a
+   script, `release-plan.mjs` resolves the first argument as a file path, and with `node -e`
+   that argument is a value, so the import stops with ENOENT when no file has that name. The
+   SBOM is what the build job runs in the package's folder:
+
+   ```sh
+   (cd packages/<folder> && pnpm sbom --filter . --sbom-format cyclonedx --sbom-type application --prod) > "release/<name>-<version>.cdx.json"
+   ```
+
+   `--filter .` makes the package the SBOM's subject: without it pnpm describes the whole
+   workspace, with `turno-monorepo 0.0.0` as the root component.
+
+   Its serial number and timestamp differ from the ones the original would have had; the
+   components are the same when the lockfile is.
+2. **Some tags exist, not all.** The tag job fails at the first ref that already exists, so no
+   rerun finishes it. Create the missing tags and releases by hand as in item 1. The job creates
+   each ref before its release, so a tag can exist without its release: for that package run only
+   `gh release create`. Then dispatch standalone and registry (items 3 and 4), which a failed tag
+   job skips.
+3. **Standalone executables.** When a standalone job got no runner, ci-retry reruns it in the
+   release run, up to the third attempt. It does so only when every failed job of the attempt is
+   a standalone job or `smoke (macos-latest)` that never started; with any other failure in the
+   run it skips. A `smoke (macos-latest)` cut alone is dispatched to `release-smoke-macos.yml`
+   instead (above). For a real failure, or once the `release` artifact is gone, dispatch the
+   workflow on the tag:
+
+   ```sh
+   gh workflow run standalone.yml --repo wimo-dev/turno-browser --ref turno-browser@<version> -f version=<version> -f dry-run=false
+   ```
+
+   `dry-run` defaults to `true`, which uploads nothing. A retry and a dispatch both upload to the
+   same release with `--clobber`, and two builds differ byte for byte, so the archives and
+   `SHA256SUMS` could come from different builds if both ran at once. A dispatch wins: once a
+   standalone dispatch of the version the release run released exists, dry run or not, ci-retry
+   no longer reruns that run's standalone jobs, and its log names the dispatch and where it stands
+   (`queued`, `in_progress`, or `ended <conclusion>`):
+   `run <run>: standalone run <id> (<url>, <state>), dispatched for turno-browser@<version>, wins: no rerun here`.
+   A dispatch that ended in success uploaded unless it was a dry run; after any other end, or a
+   dry run, dispatch again with `dry-run=false`.
+   When it does rerun them, its log says `no standalone dispatch of turno-browser@<version>: this
+   run uploads`. It finds the version as the turno-browser release published while the run's tag
+   job ran, and skips, saying so, when that is not exactly one release. A dispatch made after a
+   retry started is not checked, so before you dispatch, check that no automatic rerun is still
+   running. Read the release run's attempt and when it ended:
+
+   ```sh
+   gh run view <run> --repo wimo-dev/turno-browser --json attempt,status,updatedAt
+   gh run list --repo wimo-dev/turno-browser --workflow ci-retry.yml --event workflow_run --json databaseId,createdAt
+   gh run view <ci-retry run> --repo wimo-dev/turno-browser --log | grep "run <run>:"
+   ```
+
+   The ci-retry run to read is the one created right after that attempt ended, whose job "retry
+   standalone jobs that got no runner" ran; its log says `run <run>: running again ...` and which
+   run uploads, or why it skipped. When it is running again, wait for the release run's
+   standalone jobs to end, and dispatch only if they failed.
+4. **MCP Registry entry.** When the registry job failed in the release run, rerun it there with
+   `gh run rerun <run> --failed`: it reads `server.json` from the version commit, and a version
+   the registry already has counts as published. `--failed` also requeues every other failed job
+   of the run. When standalone also failed for real, dispatch standalone first (item 3) and let
+   it end, so the release run's standalone jobs, which the rerun requeues too, upload after it and
+   not beside it; or rerun the registry job alone, which no job needs:
+
+   ```sh
+   gh run view <run> --repo wimo-dev/turno-browser --json jobs --jq '.jobs[] | select(.name == "MCP Registry entry / publish to the MCP Registry") | .databaseId'
+   gh run rerun <run> --repo wimo-dev/turno-browser --job <id>
+   ```
+
+   When it was skipped (items 1 and 2), dispatch it. A dispatch reads main's
+   `packages/browser/server.json` instead. The version pull request sets that file when it bumps
+   turno-browser, so main names the released version until a version pull request that bumps
+   turno-browser merges; after that a dispatch works on the newer version: it publishes that
+   one, fails while npm does not have it, or exits 0 on "already exists", and the released
+   version stays out each time. So check the version first:
+
+   ```sh
+   gh api -H "Accept: application/vnd.github.raw" repos/wimo-dev/turno-browser/contents/packages/browser/server.json --jq .version
+   gh workflow run registry.yml --repo wimo-dev/turno-browser --ref main
+   ```
+
+   When main already names a newer version, no dispatch can publish the older one: registry.yml
+   runs a dispatch only from main, and main's `server.json` names the newer version. Do not
+   dispatch; the older version stays out of the MCP Registry, and the release of the newer one
+   publishes its entry.
 
 ## A new package
 
@@ -473,13 +691,64 @@ For turno-core, when the "chore(release): version packages" pull request first b
    no provenance; every later one does.
 2. On npmjs.com, package `turno-core`, Settings:
    - Trusted publisher: GitHub Actions, organization `wimo-dev`, repository `turno-browser`, workflow
-     `release.yml`, environment `npm` (the same as the other packages).
+     `release.yml`, environment `npm` (the same as the other packages), with "Allow npm publish"
+     checked and "Allow npm dist-tag" off, as `turno-browser`'s working link is: the publish job's
+     `--tag` does not need that permission, which is for `npm dist-tag add`, a command no workflow
+     runs.
    - Publishing access: "Require two-factor authentication and disallow tokens".
+   - While npm validates the new link it shows "Pending validation" next to it. Read the date that
+     package's Trusted Publisher settings show (about two days from its creation when this was
+     written): the link is only usable for a publish before that date, and the pull request's
+     first release has to go out inside it. This is the path for a package npm does not have yet;
+     the native packages below create their link on a placeholder already published.
 3. Check that it worked: `npm view turno-core@0.1.0 version`.
 4. Merge the pull request. The build job skips turno-core (already on npm) and the publish job
    publishes turno-browser and turno-cli, whose shrinkwraps lock turno-core at 0.1.0.
 
 Releases after that need nothing by hand. The same steps apply to any other new package.
+
+The native packages (`turno-browser-native-linux-x64` and `-arm64`) carry a binary only the
+release workflow builds, so their first version on npm is a placeholder: `0.0.0`, with no binary,
+published by hand only to create the package. Nothing installs it: turno-browser asks for its own
+exact version, and refuses a package of another version anyway. Before merging the version pull
+request that first bumps them, for each of the two, from an empty folder, signed in with
+`npm login`:
+
+```sh
+name=turno-browser-native-linux-x64   # then turno-browser-native-linux-arm64
+printf '{"name":"%s","version":"0.0.0","description":"Placeholder: the release workflow publishes the real versions.","license":"Apache-2.0","repository":{"type":"git","url":"git+https://github.com/wimo-dev/turno-browser.git","directory":"packages/%s"},"bugs":{"url":"https://github.com/wimo-dev/turno-browser/issues"}}\n' "$name" "${name#turno-}" > package.json
+npm publish --access public --provenance=false
+npm deprecate "$name@0.0.0" "placeholder; install turno-browser instead"
+```
+
+Then set the trusted publisher and publishing access as in step 2, and check with
+`npm view <name> versions`.
+
+The package's own `package.json` in `packages/` must name the same repository as turno-browser:
+npm compares `repository.url` with the repository its provenance names and refuses the publish
+when they differ (E422). `scripts/package-repository.test.mjs` fails when a public package names
+another repository or issues page than turno-browser's, or a folder other than its own.
+
+### The native packages share turno-browser's version
+
+The `fixed` group in `.changeset/config.json` holds turno-browser and the two native packages, so
+every release moves the three to the same version, and turno-browser asks for the native packages
+of exactly its own version. The group took them in for the 0.31.0 version pull request, which
+moved them from 0.28.1, the version their `package.json` had carried since they were added,
+straight to 0.31.0. 0.31.0 was not published for any of the three, so the native packages'
+first real version is 0.31.1. `npm view <name> versions` lists, for each of the two:
+
+```text
+0.0.0-stage   # npm's own placeholder for staged publishing
+0.0.0         # the placeholder above
+0.31.1
+```
+
+turno-browser was published as 0.28.2, 0.29.0 and 0.30.0 between 0.28.1 and 0.31.1, and none of
+those asked for a native package. The native packages have no such versions and no CHANGELOG
+entries for them: their CHANGELOG starts at 0.31.0, an entry for a version npm never had. This is
+expected, not a lost release. A user who pins a native package pins turno-browser to the same
+version: turno-browser installs the native package of its own version and refuses one of another.
 
 ## Supply chain
 
@@ -498,7 +767,7 @@ Releases after that need nothing by hand. The same steps apply to any other new 
     firewall blocks egress instead), and the Linux jobs of `install.yml`, `bench.yml`,
     `short-bench.yml`, `docs.yml`, `scorecard.yml` and `zizmor.yml`.
   - None: the macOS jobs of `ci.yml`, `install.yml`, `bench.yml` and `release.yml` (its macOS
-    smoke), the Windows job of
+    smoke), the job of `release-smoke-macos.yml` (the same smoke, later), the Windows job of
     `ci.yml`, and the three `check (ubuntu-latest, node N)` gates and the `macos passed` gate of
     `ci.yml`, which only test the browser or macos job's result and reach no host.
 - Dependencies: pnpm waits three days before installing a newly published version
@@ -525,7 +794,7 @@ stay. The allow lists only apply on `main`, so a change shows up on the first pu
 ## Before the first publish
 
 1. Done on 2026-11-16: the name (`turno`, trademark risk accepted by the owner), the GitHub
-   repository `wimo-dev/turno`, `repository`, `homepage` and `bugs` in each package.json,
+   repository `wimo-dev/turno` (since renamed `wimo-dev/turno-browser`), `repository`, `homepage` and `bugs` in each package.json,
    no `private` flag, changelogs for 0.1.0.
 2. Repository settings: private vulnerability reporting, Discussions (with an "Español"
    category), secret scanning with push protection, the open pull request limit, the "require

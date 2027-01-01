@@ -37,7 +37,7 @@ Every claim about another project comes from its own docs or repository, checked
 
 | | |
 |---|---|
-| **turno-browser** | A vault per identity in the OS secret store (macOS Keychain or Linux Secret Service). `browser_login` fills the username, password and current one-time code on the origins you allowed; the agent never sees them, and they are hidden from later results, recordings and the live view. |
+| **turno-browser** | A vault per identity in the OS secret store (macOS Keychain, Linux Secret Service, or DPAPI-encrypted files on Windows). `browser_login` fills the username, password and current one-time code on the origins you allowed; the agent never sees them, and they are hidden from later results, recordings and the live view. |
 | Playwright MCP | A secrets file whose values are replaced in tool responses; its docs call this a convenience, not a security feature, and say the server is not a security boundary. |
 | chrome-devtools-mcp | Its docs say it exposes the browser's content to the MCP client, and to avoid sharing what you do not want the client to see. |
 | browser-use | `sensitive_data`: the model types a secret by name and the value is redacted from its output. Its docs say this is not a sandbox, since the Python the model writes can read the value. |
@@ -71,7 +71,7 @@ Every claim about another project comes from its own docs or repository, checked
 
 | | |
 |---|---|
-| **turno-browser** | An agent saves what it did as a flow and replays it later; typed text becomes parameters, and sensitive ones are asked again or read from the secret store. Screenshots are on by default under a disk cap, and a Playwright trace is kept when a step fails. There is no video. |
+| **turno-browser** | An agent saves what it did as a flow and replays it later; typed text becomes parameters, and sensitive ones are asked again or read from the secret store. Screenshots are on by default under a disk cap. A Playwright trace of each browser session is off by default (while it records, Chrome loads no image or frame from another site) and `--record-traces true` keeps every one. There is no video. |
 | Playwright MCP | Records what you do by hand as Playwright code, and records traces and video (opt-in tools). |
 | chrome-devtools-mcp | Performance traces with insights, and screencast video. |
 | browser-use | Recordings in Browser Use Cloud. |
@@ -95,7 +95,7 @@ Every claim about another project comes from its own docs or repository, checked
 
 | | |
 |---|---|
-| **turno-browser** | Your installed Chrome; read mode on Lightpanda; attach to your own Chrome; Camoufox. |
+| **turno-browser** | Your installed Chrome; read mode on Lightpanda; attach to your own Chrome; Camoufox; WebKit in a fresh context, with the basic browser actions only. |
 | Playwright MCP | Chrome, Firefox, WebKit, Edge. |
 | chrome-devtools-mcp | Chrome and Chrome for Testing; other Chromium browsers are not guaranteed. |
 | browser-use | A local Chrome, Chromium or Edge, or a cloud browser. |
@@ -105,7 +105,7 @@ Every claim about another project comes from its own docs or repository, checked
 
 ## Which one fits
 
-- **Playwright MCP** is the better choice when you want Microsoft's MCP server for Playwright, need Firefox or WebKit, want test assertions or Playwright code generated from a session, or work with one account per project. Its CLI and skills use fewer tokens for coding agents. turno-browser serves the same tools, so moving from one to the other keeps an agent's habits.
+- **Playwright MCP** is the better choice when you want Microsoft's MCP server for Playwright, need stock Firefox, or WebKit with every tool, want test assertions or Playwright code generated from a session, or work with one account per project. Its CLI and skills use fewer tokens for coding agents. turno-browser serves the same tools, so moving from one to the other keeps an agent's habits.
 - **chrome-devtools-mcp** is the better choice for debugging and performance work: traces with insights, Lighthouse audits, heap snapshots, console messages with source-mapped stack traces, network mocks. It is maintained in the ChromeDevTools organization.
 - **browser-use** is the better choice when you want a complete agent that takes a task and finishes it with its own model, from Python, or when you want hosted runs at scale without running browsers yourself.
 - **Stagehand** is the better choice when you write the automation as code in TypeScript, Python or Go and want `act`, `extract` and `observe` with schemas, against a local Chrome or Browserbase.

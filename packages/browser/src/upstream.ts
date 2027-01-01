@@ -91,8 +91,9 @@ export interface BrowserBackendInstance {
   once(event: "disconnected", listener: () => void): unknown;
 }
 
-/** A request of upstream's list: whether it has a response yet, or failed. */
-interface UpstreamRequest {
+/** A request of upstream's list, as `browser_network_requests` reads them. */
+export interface UpstreamRequest {
+  url(): string;
   existingResponse(): UpstreamResponse | null;
   failure(): { errorText: string } | null;
   redirectedTo(): UpstreamRequest | null;

@@ -1,0 +1,36 @@
+[package]
+name = "turno-captcha-core"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Exposes `Persona` to the addon; the library itself never needs napi.
+napi = ["dep:napi", "dep:napi-derive"]
+# Local tile inference on tract (pure Rust, no dylib): the reCAPTCHA grid and GeeTest's image types.
+# Off by default; the weights are never in the package and are installed by the person.
+vision = ["dep:tract-onnx"]
+
+[dependencies]
+aho-corasick = { version = "=1.1.4", default-features = false, features = ["std"] }
+image = { version = "=0.25.9", default-features = false, features = ["png", "jpeg", "webp"] }
+libm = "=0.2.15"
+napi = { version = "=3.6.0", default-features = false, features = ["napi8"], optional = true }
+napi-derive = { version = "=3.3.3", default-features = false, features = ["strict"], optional = true }
+tract-onnx = { version = "=0.23.12", default-features = true, optional = true }
+
+[dev-dependencies]
+criterion = { version = "=0.7.0", default-features = false }
+
+[[bench]]
+name = "plan"
+harness = false
+
+# The helpers build in release even when `cargo test` or a script does not say so: the addon is
+# linked against this crate's release objects, and a debug build of the same name leaves the
+# addon reading the older ones (napi caches the generated readers per profile).
+[profile.release]
+opt-level = 3
+lto = "thin"

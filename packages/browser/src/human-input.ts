@@ -477,6 +477,14 @@ export class HumanInput {
     await page.mouse.click(point.x, point.y, { delay: timing.press });
   }
 
+  /**
+   * Where the pointer is, for a caller that moves it itself: a drag that starts on an element
+   * with `page.mouse` and then plays a plan (a captcha slide, `captcha.ts`).
+   */
+  remember(page: Page, point: Point): void {
+    this.pointers.set(page, point);
+  }
+
   /** Moves the pointer along a planned path to `to`; straight there once `by` is spent. */
   async travel(
     page: Page,

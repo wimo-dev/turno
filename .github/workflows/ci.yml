@@ -76,6 +76,7 @@ jobs:
     outputs:
       macos: ${{ steps.scope.outputs.macos }}
       turno_input: ${{ steps.scope.outputs.turno_input }}
+      native: ${{ steps.scope.outputs.native }}
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
@@ -109,18 +110,35 @@ jobs:
           else
             echo "macos=false" >> "$GITHUB_OUTPUT"
           fi
+          # Read every path before writing either output: each one is written once.
+          native=false
+          helper=false
           while IFS= read -r -d '' path; do
             case "$path" in
+              native/turno-captcha-core/*|native/turno-native/*|native/Cargo.toml|native/Cargo.lock|native/rust-toolchain.toml|native/deny.toml|packages/browser/src/captcha-core/*|packages/browser/src/native-core.ts|scripts/native-build.mjs|scripts/glibc-floor.mjs|scripts/native-dist.mjs|.github/workflows/ci.yml)
+                native=true
+                ;;
+            esac
+            case "$path" in
               native/*|.github/workflows/ci.yml|scripts/crate-licenses.mjs|scripts/allowed-licenses.mjs)
-                echo "turno-input check runs: helper inputs changed."
-                exit 0
+                helper=true
                 ;;
             esac
           done < "$changed"
-          echo "turno_input=false" >> "$GITHUB_OUTPUT"
+          if [ "$helper" = "true" ]; then
+            echo "turno-input check runs: helper inputs changed."
+          else
+            echo "turno_input=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$native" = "true" ]; then echo "native check runs: the captcha core or its addon changed."; fi
+          echo "native=$native" >> "$GITHUB_OUTPUT"
       # After the scope step, so a failing lint keeps the scope outputs and starts no extra checks.
+      # reuse and its dependencies come from wheels pinned by hash (scripts/reuse-requirements.txt).
       - name: REUSE lint
-        run: pipx run reuse==5.1.1 lint
+        run: |
+          python3 -m venv "$RUNNER_TEMP/reuse"
+          "$RUNNER_TEMP/reuse/bin/pip" install --quiet --require-hashes --only-binary :all: -r scripts/reuse-requirements.txt
+          "$RUNNER_TEMP/reuse/bin/reuse" lint
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -248,6 +266,18 @@ jobs:
       - run: pnpm build
         id: build
         if: steps.scope.outputs.docs_only != 'true'
+      # The captcha solvers read a puzzle's answer from the native core, so the first part of
+      # each line builds the addon before the browser suite: the end-to-end cases that need it run
+      # there instead of skipping, and the twin oracle runs against the real addon too.
+      - name: Rust toolchain for the captcha addon
+        if: steps.scope.outputs.docs_only != 'true' && env.CHECK_FAST == 'true' && runner.os == 'Linux'
+        working-directory: native
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal
+      - name: Build the captcha addon
+        if: steps.scope.outputs.docs_only != 'true' && env.CHECK_FAST == 'true' && runner.os == 'Linux'
+        run: pnpm native:build
       - name: Fast test suites
         if: steps.scope.outputs.docs_only != 'true' && env.CHECK_FAST == 'true'
         run: pnpm check:tests
@@ -265,11 +295,12 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: pnpm --fail-if-no-match --filter turno-browser run test
         env:
-          # On main each Linux part keeps how long its files took, for scripts/browser-timings.mjs.
-          TURNO_BROWSER_TIMINGS: ${{ github.event_name == 'push' && runner.os == 'Linux' && format('{0}/timings.json', runner.temp) || '' }}
+          # On main each Linux part keeps how long its files took, for scripts/browser-timings.mjs,
+          # and so does each macOS part of the nightly, for its --macos timings.
+          TURNO_BROWSER_TIMINGS: ${{ ((github.event_name == 'push' && runner.os == 'Linux') || (github.event_name == 'schedule' && runner.os == 'macOS')) && format('{0}/timings.json', runner.temp) || '' }}
       # Only for refreshing the timings: a failed upload never fails the check.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() && github.event_name == 'push' && runner.os == 'Linux' && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && ((github.event_name == 'push' && runner.os == 'Linux') || (github.event_name == 'schedule' && runner.os == 'macOS')) && steps.build.outcome == 'success' }}
         continue-on-error: true
         with:
           name: browser-timings-${{ strategy.job-index }}
@@ -282,8 +313,11 @@ jobs:
         run: node scripts/changeset-names.mjs
 
   # The scoped macOS check uses the whole browser suite for a matching path or the macos label.
-  # The version pull request runs the full macos matrix instead.
-  # Revert this split when #1018 (back to Apple silicon) closes.
+  # The version pull request runs the full macos matrix instead. Four parts, split by the macOS
+  # timings: a part takes 20 to 25 minutes, and up to a third longer on a slow Intel runner.
+  # Revert this split when #1018 (back to Apple silicon) closes, and with it refresh
+  # packages/browser/test/shard-timings-macos.json from Apple silicon nightlies, or drop it (and its
+  # branch in shard-plan.ts's timingsFile) so macOS splits by the Linux timings again.
   check-macos:
     name: check (macos-latest, node 24, scoped, ${{ matrix.part }})
     needs: [build, macos-scope]
@@ -293,9 +327,10 @@ jobs:
       matrix:
         include: >-
           ${{ fromJSON('[
-          {"node":24,"part":"1/3","fast":true},
-          {"node":24,"part":"2/3","fast":false},
-          {"node":24,"part":"3/3","fast":false}]') }}
+          {"node":24,"part":"1/4","fast":true},
+          {"node":24,"part":"2/4","fast":false},
+          {"node":24,"part":"3/4","fast":false},
+          {"node":24,"part":"4/4","fast":false}]') }}
     runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.macos_runner || vars.MACOS_RUNNER) == 'air' && (contains(fromJSON('["push","merge_group","schedule","workflow_dispatch"]'), github.event_name) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && 'turno-macos-air' || 'macos-15-intel' }}
     # A new push cancels the previous push's matching parts. A merge group uses its run ID.
     concurrency:
@@ -552,6 +587,163 @@ jobs:
           TURNO_INPUT_XVFB: "1"
         run: xvfb-run -a -s "-screen 0 1280x800x24" cargo test --locked --test xvfb -- --ignored
 
+  # turno-captcha-core and the napi addon around it: fmt, clippy and the unit tests of the Rust
+  # workspace, then the addon built for the runner and its timings against the TypeScript twin. A
+  # pull request runs it only when native/, the twins or this workflow change; otherwise the job is
+  # skipped, and ci passed accepts that skip from the build's native output. Pushes to main, the nightly and a merge group always run
+  # it. The lockstep oracle itself (test/native-plan.test.ts) runs in the browser job.
+  # The `native-arm` job right after it runs the release's native steps on the arm64 runner the
+  # release builds on, where the x64 job runs its own; scripts/native-release-steps.test.mjs keeps
+  # the two blocks equal.
+  native:
+    name: native captcha core (linux)
+    needs: [build]
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'merge_group' || needs.build.outputs.native == 'true') }}
+    runs-on: *linux-runner
+    timeout-minutes: 20
+    permissions:
+      contents: read # check out the code
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      # The toolchain is the one rust-toolchain.toml pins, installed by the runner's rustup.
+      - name: Rust toolchain
+        working-directory: native
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal --component rustfmt,clippy,rust-src
+      - working-directory: native
+        run: cargo fmt --all --check
+      - working-directory: native
+        run: cargo clippy --locked --all-targets -- -D warnings
+      # The optional model runtime is off by default: it is linted once with the feature on, so a
+      # change that only breaks its build fails here and not in a person's install.
+      - working-directory: native
+        run: cargo clippy --locked -p turno-captcha-core --features vision --all-targets -- -D warnings
+      - working-directory: native
+        run: cargo test --locked
+      - working-directory: native
+        run: cargo test --locked -p turno-captcha-core --features vision
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # The commands the release's native job runs on each target before it collects the addon
+      # (release.yml, "Build the captcha addon"), the same ones line for line: the build, one load
+      # of the addon with its planners, and the glibc floor held to the one ceiling. A command the
+      # release runs is tried here first, on every pull request and push;
+      # scripts/native-release-steps.test.mjs fails when the two blocks differ. They are inline, not
+      # in a shared script: the release's native job checks out the version commit first, so a
+      # script added after that commit would not exist in the tree it runs, and the release would
+      # fail.
+      - name: Build the captcha addon
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/native-build.mjs
+          # require() reads a bare relative path as a package name, so the path is resolved first.
+          node -e '
+            const mod = require(require("node:path").resolve(process.argv[1]));
+            if (typeof mod.planMove !== "function") throw new Error("the addon loaded without its planners");
+          ' "node_modules/.cache/turno-native/turno-native.node"
+          node scripts/glibc-floor.mjs node_modules/.cache/turno-native/turno-native.node
+      # The addon's lines of the release's "Collect" step, then the checks its build job makes when
+      # it stages the addon from that folder (native-dist.mjs stage): the digest the folder
+      # records, and a shared object of this machine. Staging itself needs both targets and
+      # turno-input, which this job does not build.
+      - name: Collect the captcha addon as the release does
+        run: |
+          set -euo pipefail
+          case "$(uname -m)" in
+            x86_64) TARGET=linux-x64 ;;
+            aarch64) TARGET=linux-arm64 ;;
+            *) echo "no release target for $(uname -m)" >&2; exit 1 ;;
+          esac
+          out="$RUNNER_TEMP/turno-input-$TARGET"
+          mkdir -p "$out"
+          cp node_modules/.cache/turno-native/turno-native.node "$out/turno-native.node"
+          (cd "$out" && sha256sum turno-native.node > turno-native.node.sha256)
+          (cd "$out" && sha256sum -c turno-native.node.sha256)
+          node -e '
+            const { addonProblem } = require(require("node:path").resolve("scripts/native-dist.mjs"));
+            const [file, target] = process.argv.slice(1);
+            const why = addonProblem(require("node:fs").readFileSync(file), target);
+            if (why) throw new Error(`${target}: the addon is ${why}`);
+            console.log(`${target}: the addon is a shared object of this machine`);
+          ' "$out/turno-native.node" "$TARGET"
+      - run: pnpm bench:native-planners
+
+  # The release's native job, done on arm64 before a release does it: the captcha addon built on
+  # the runner, loaded with its planners, held to the glibc floor, and collected as the release
+  # collects it. Before this lane, the arm64 addon was first built inside a release; 0.32.0's
+  # first run stopped there. It runs when the job above runs. The commands below are the
+  # release's, line for line (release.yml, "Build the captcha addon" and "Collect"); they stay
+  # inline in both files because the release's job checks out the version commit, where a script
+  # added here would not exist. scripts/native-release-steps.test.mjs fails when they differ.
+  native-arm:
+    name: native captcha addon (linux arm64)
+    needs: [build]
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'merge_group' || needs.build.outputs.native == 'true') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read # check out the code
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Rust toolchain
+        working-directory: native
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal --component rust-src
+      - run: pnpm install --frozen-lockfile
+      - name: Build the captcha addon
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/native-build.mjs
+          node -e '
+            const mod = require(require("node:path").resolve(process.argv[1]));
+            if (typeof mod.planMove !== "function") throw new Error("the addon loaded without its planners");
+          ' "node_modules/.cache/turno-native/turno-native.node"
+          node scripts/glibc-floor.mjs node_modules/.cache/turno-native/turno-native.node
+      - name: Collect the captcha addon as the release does
+        run: |
+          set -euo pipefail
+          case "$(uname -m)" in
+            x86_64) TARGET=linux-x64 ;;
+            aarch64) TARGET=linux-arm64 ;;
+            *) echo "no release target for $(uname -m)" >&2; exit 1 ;;
+          esac
+          out="$RUNNER_TEMP/turno-input-$TARGET"
+          mkdir -p "$out"
+          cp node_modules/.cache/turno-native/turno-native.node "$out/turno-native.node"
+          (cd "$out" && sha256sum turno-native.node > turno-native.node.sha256)
+          (cd "$out" && sha256sum -c turno-native.node.sha256)
+          node -e '
+            const { addonProblem } = require(require("node:path").resolve("scripts/native-dist.mjs"));
+            const [file, target] = process.argv.slice(1);
+            const why = addonProblem(require("node:fs").readFileSync(file), target);
+            if (why) throw new Error(`${target}: the addon is ${why}`);
+            console.log(`${target}: the addon is a shared object of this machine`);
+          ' "$out/turno-native.node" "$TARGET"
+
   # Title, changeset and dependency review are about the pull request, and a merge group has
   # none: there the job is skipped, which counts as passing, as short bench does on every pull
   # request but the release one.
@@ -584,16 +776,23 @@ jobs:
             echo "::error::This pull request changes packages/*/src but adds no changeset. Run pnpm changeset, or label it no-changeset if users will not notice."
             exit 1
           fi
+      # reuse (GPL-3.0-or-later) and python-debian (GPL-2.0-or-later) are the REUSE lint's tools from
+      # scripts/reuse-requirements.txt: they run in CI and are never shipped (scripts/pack-check.mjs
+      # keeps them out of every tarball). The action matches these by exact name, from any Python
+      # manifest, so scripts/python-manifests.mjs fails on any other one; it runs in the build job's
+      # guards, so a docs-only pull request, which skips the tests and pack-check, runs it too.
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: moderate
           deny-licenses: GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, SSPL-1.0
+          allow-dependencies-licenses: pkg:pypi/reuse, pkg:pypi/python-debian
 
-  # Report the browser shards and helper together. The build output is the proof that a skipped
-  # helper was out of scope. The scoped macOS check and pull request rules report separately.
+  # Report the browser shards, the helper and the native core together. On a pull request the build
+  # outputs are the proof that a skipped helper, native core or arm64 addon lane was out of scope.
+  # The scoped macOS check and pull request rules report separately.
   ci-passed:
     name: ci passed
-    needs: [build, browser, turno-input]
+    needs: [build, browser, turno-input, native, native-arm]
     if: ${{ always() && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     # ci-retry recovers runs that were already queued when the gate pool stopped taking jobs.
     runs-on: *linux-gate

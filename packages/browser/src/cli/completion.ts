@@ -5,6 +5,7 @@
  */
 import { SHELLS, type Sub, completionScripts } from "turno-core/cli";
 import { BROWSER_IDS } from "../browsers.js";
+import { CAPTCHA_LOCAL_KINDS } from "../captcha-local.js";
 import { listIdentities } from "../identities.js";
 import { CURSOR_MODES, RESOURCE_MODES } from "../settings.js";
 import { PRESENCE_LEVELS } from "../presence.js";
@@ -56,6 +57,12 @@ const FLAG_VALUES: Record<string, readonly string[] | "identity" | "file"> = {
   "--resources": RESOURCE_MODES,
   "--browser": BROWSER_IDS,
   "--window-color": ["on", "off"],
+  "--captcha-local": CAPTCHA_LOCAL_KINDS.flatMap((kind) => [
+    `${kind}=`,
+    `${kind}=on`,
+    `${kind}=fallback`,
+    `${kind}=off`,
+  ]),
 };
 
 const GLOBAL_FLAGS = ["--help", "--version", "--no-input", "--color", "--compact-output"];

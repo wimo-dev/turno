@@ -118,10 +118,15 @@ With the other settings:
 ## Captcha solving
 
 On when a solver key is configured; otherwise a captcha goes to you. `browser_solve_captcha` finds a
-captcha widget on the current tab (reCAPTCHA v2, hCaptcha, Turnstile or Friendly Captcha), sends
+captcha widget on the current tab. For the four widgets that hand back a token (reCAPTCHA v2,
+hCaptcha, Turnstile and Friendly Captcha; the hCaptcha inside Imperva's frame counts as hCaptcha), it sends
 its kind, its public site key and the page address to a solver service you configure, and puts
 the token it returns into the page's response field (and calls the widget's callback when it
-names one). A Friendly Captcha widget's own field name (`data-solution-field-name`,
+names one). It also recognizes a GeeTest v4 slide, the DataDome slider and the PerimeterX press
+and hold, which the browser plays itself only when you turn them on
+([below](#checks-the-browser-plays-itself)). DataDome and PerimeterX go to no solver; GeeTest goes
+to one only with the `geetest` switch on, for a challenge the drag does not answer. Otherwise they
+go to you. A Friendly Captcha widget's own field name (`data-solution-field-name`,
 `data-form-field-name`) is honoured, and the widget stops drawing over its field once the token is
 in. The agent then submits the form itself, before the token expires.
 
@@ -164,6 +169,27 @@ there is one, or to you. Each click is a `local-click` line in the reputation lo
 clicks (no line, no click), and a log it cannot read, which could hide a click, means no click. `"captcha": false` in `identity.json` or `--disable captcha` turns it
 off; `--no-captcha` only removes the solver's settings.
 
+### Checks the browser plays itself
+
+`turno-browser set <id> --captcha-local <kind>=on|fallback|off`, from your own terminal and with
+`--consent full`, says which kinds the browser's own input may answer; `fallback` acts only when a
+solver is configured. `turnstile`, `hcaptcha` and `friendlycaptcha` are on (the checkbox click
+above). The others are off until you turn them on:
+
+- `recaptcha`: clicks the reCAPTCHA v2 checkbox.
+- `recaptcha-grid`: when that click opens the image grid, the grid is played only with a solver
+  that reads its tiles. `task-api` does not, so the grid goes to you. With `recaptcha-grid` off,
+  the solver is asked for the widget as usual.
+- `geetest`: drags a GeeTest v4 slide (it needs the native addon). The widget's other types
+  (`geetest-beta`) go to the solver from there, if there is one.
+- `datadome` and `perimeterx`: drag the DataDome slider, or press and hold the PerimeterX
+  button. No solver answers these two, so `fallback` counts as off for them and for `geetest`.
+- `interstitial`: waits out a full-page "checking your browser" page instead of handing it to you;
+  `fallback` counts as on.
+- `imperva` and `full-page` are accepted but change nothing yet: the browser clicks no checkbox
+  inside Imperva's frame (a solver still answers that hCaptcha), and nothing answers a full-page
+  block page, which goes to you whatever the switch says.
+
 Say plainly what it means before you turn on a solver:
 
 - A third party sees the challenge and the page: the solver gets the page address and the
@@ -171,7 +197,7 @@ Say plainly what it means before you turn on a solver:
   the token.
 - Solving a site's captchas by machine may break its terms of service, and a site that notices
   may suspend the account. It is meant for accounts you are authorized to use, on sites where you accept that.
-- It only answers widgets that hand back a token. A full-page "checking your browser" page, a
+- The solver only answers widgets that hand back a token. A full-page "checking your browser" page, a
   "verify it's you" prompt or a block page is left to you in the window.
 
 Every attempt, solved or not, is a line in the identity's [reputation log](/docs/browser/identities#reputation-log) with

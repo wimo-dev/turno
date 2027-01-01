@@ -5,6 +5,31 @@ import { type CdpValue, CdpCborError, cdpCborSize, decodeCdpCbor, encodeCdpCbor 
 const viaJson = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 const roundTrip = (value: object): CdpValue => decodeCdpCbor(encodeCdpCbor(value));
 
+// A value in `levels` arrays, the innermost holding 1.
+const nested = (levels: number): unknown => {
+  let value: unknown = 1;
+  for (let i = 0; i < levels; i++) value = [value];
+  return value;
+};
+
+const envelope = (body: Buffer): Buffer => {
+  const head = Buffer.from([0xd8, 0x18, 0x5a, 0, 0, 0, 0]);
+  head.writeUInt32BE(body.length, 3);
+  return Buffer.concat([head, body]);
+};
+
+// The message with `key` set to a value in `levels` arrays, written by hand as the browser writes
+// containers: the encoder refuses a message deeper than the browser's limit.
+function deepFrame(message: Record<string, unknown>, key: string, levels: number): Buffer {
+  const mark = "the-deep-value";
+  const shallow = encodeCdpCbor({ ...message, [key]: mark });
+  const markBytes = Buffer.concat([Buffer.from([0x60 + mark.length]), Buffer.from(mark)]);
+  const at = shallow.indexOf(markBytes);
+  let value: Buffer = Buffer.from([0x01]);
+  for (let i = 0; i < levels; i++) value = envelope(Buffer.concat([Buffer.from([0x9f]), value, Buffer.from([0xff])]));
+  return envelope(Buffer.concat([shallow.subarray(7, at), value, shallow.subarray(at + markBytes.length)]));
+}
+
 // A small seeded generator, so a failing case can be replayed from its seed.
 function rng(seed: number): () => number {
   let s = seed >>> 0;
@@ -180,15 +205,37 @@ describe("CDP CBOR codec", () => {
   });
 
   it("answers a response nested past 300 levels with the error the browser gives", () => {
-    let deep: unknown = 1;
-    for (let i = 0; i < 302; i++) deep = [deep];
-    expect(decodeCdpCbor(encodeCdpCbor({ id: 9, result: deep, sessionId: "S" }))).toEqual({
+    expect(decodeCdpCbor(deepFrame({ id: 9, result: 0, sessionId: "S" }, "result", 302))).toEqual({
       id: 9,
       error: { code: -32000, message: expect.stringMatching(/^Failed to convert response to JSON: CBOR: stack limit/) },
       sessionId: "S",
     });
-    const event = decodeCdpCbor(encodeCdpCbor({ method: "E", params: deep })) as { method: string };
+    const event = decodeCdpCbor(deepFrame({ method: "E", params: 0 }, "params", 302)) as { method: string };
     expect(event.method).toBe("E");
+  });
+
+  it("writes a value 300 deep, the browser's limit, and refuses one 301 deep with an error naming the depth", () => {
+    // The message is depth 0 and its params depth 1, so 299 arrays put the innermost value at 300.
+    const at300 = { id: 4, method: "Runtime.evaluate", params: nested(299) };
+    const frame = encodeCdpCbor(at300);
+    expect(decodeCdpCbor(frame)).toEqual(viaJson(at300));
+    expect(frame.equals(deepFrame({ id: 4, method: "Runtime.evaluate", params: 0 }, "params", 299))).toBe(true);
+    let error: unknown;
+    try {
+      encodeCdpCbor({ id: 5, method: "Runtime.evaluate", params: nested(300) });
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(CdpCborError);
+    expect((error as Error).message).toBe(
+      "A protocol message nested more than 300 deep (a value at depth 301) cannot be sent over the CBOR pipe",
+    );
+    expect((error as Error).message).not.toContain("\n");
+    // A value nested under an object key counts the same way.
+    expect(() => encodeCdpCbor({ id: 6, params: { a: nested(298) } })).not.toThrow();
+    expect(() => encodeCdpCbor({ id: 6, params: { a: nested(299) } })).toThrow(/at depth 301\)/);
+    // Refused whole: the next message encodes as if the deep one never came.
+    expect(decodeCdpCbor(encodeCdpCbor({ id: 7, method: "M" }))).toEqual({ id: 7, method: "M" });
   });
 
   it("reads strings the browser sends as UTF-8, base64 binaries and 32-bit floats", () => {
@@ -257,13 +304,10 @@ describe("CDP CBOR codec on malformed input", () => {
   }
 
   it("bounds the reader's own recursion, for an event nested past the protocol's limit too", () => {
-    // Past the reader's limit of 1000, and shallow enough for the encoder's own recursion on a
-    // process's main thread, whose stack is the smallest a test runs on.
-    let deep: unknown = 1;
-    for (let i = 0; i < 1100; i++) deep = [deep];
-    const event = encodeCdpCbor({ method: "E", params: deep });
+    // Past the reader's limit of 1000.
+    const event = deepFrame({ method: "E", params: 0 }, "params", 1100);
     expect(() => decodeCdpCbor(event)).toThrow(CdpCborError);
-    const response = decodeCdpCbor(encodeCdpCbor({ id: 3, result: deep })) as { error: { code: number } };
+    const response = decodeCdpCbor(deepFrame({ id: 3, result: 0 }, "result", 1100)) as { error: { code: number } };
     expect(response.error.code).toBe(-32000);
   });
 

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { browserPaths as paths, replaceFileSync } from "turno-core/paths";
 import { type ActSettings, type CaptchaSettings, actProblems, captchaProblems } from "./opt-in-settings.js";
 import { parseAttachTarget } from "./engine-attach.js";
@@ -19,6 +19,7 @@ import { type Geolocation, geolocationEngineClash, geolocationProblems } from ".
 import { type Permissions, permissionProblems } from "./permissions.js";
 import { ENDED_TABS, type EndedTabs } from "./tab-locks.js";
 import { parseDuration, parseSize } from "./units.js";
+import { captchaLocalProblems, type CaptchaLocalSettings } from "./captcha-local.js";
 
 /**
  * identity.json: what stays fixed for one browser identity, so a site sees the same person in
@@ -123,6 +124,11 @@ import { parseDuration, parseSize } from "./units.js";
  *   the palette its id hashes to.
  * - `windowColor` (format 20): `true` gives the identity's Chrome window its color
  *   (`window-color.ts`); off by default, and only the person sets it.
+ * - `captchaLocal` (format 21): which captcha widgets this browser's own input may answer
+ *   (`captcha-local.ts`), under the identity's `consent: "full"`. Every kind is off until the
+ *   person turns it on, except the three turno already clicked before this key existed (Turnstile,
+ *   hCaptcha, Friendly Captcha), which keep today's behavior; a key that is absent writes nothing.
+ *   Only the command line writes it, and a policy can turn kinds off.
  *
  * A key that is not in the file takes the default the code resolves at launch (`defaults.ts`),
  * from the context: headless or windowed, the live view, memory pressure, the engine, the policy.
@@ -138,26 +144,38 @@ import { parseDuration, parseSize } from "./units.js";
  */
 /**
  * What this build writes and reads by default: 20 for the rest, 21 once the file uses one of
- * format 21's keys (the experimental CDP keys under their flag, and the exits and shape profile).
+ * format 21's keys (the experimental CDP keys under their flag, the exits and shape profile, and
+ * the widgets this browser answers).
  */
-export const IDENTITY_FORMAT_VERSION = 21;
+export const IDENTITY_FORMAT_VERSION = 22;
 /** The newest format this build reads: 21, the experimental CDP keys and the exits and shape profile. */
-const READ_FORMAT_VERSION = 21;
+const READ_FORMAT_VERSION = 22;
 
 /** What this build writes by default: 21 under the CDP flag, and 20 for the rest. */
 export function identityFormatVersion(env: NodeJS.ProcessEnv): number {
-  return cdpEnabled(env) ? IDENTITY_FORMAT_VERSION : 20;
+  return cdpEnabled(env) ? 21 : 20;
 }
 
-/** The newest format this build reads: 21 when the file uses an exit or a shape, else `identityFormatVersion`. */
+/**
+ * The newest format this build reads: 21 when the file uses an exit, a shape or the captcha switch,
+ * else `identityFormatVersion`.
+ */
 function readFormatVersion(v: Record<string, unknown>, env: NodeJS.ProcessEnv): number {
-  return FORMAT_21_EXITS_KEYS.some((k) => v[k] !== undefined) ? READ_FORMAT_VERSION : identityFormatVersion(env);
+  const policy = isObject(v.policy) ? v.policy : undefined;
+  const captchaEntry =
+    Array.isArray(policy?.disabled) && policy.disabled.some((f) => typeof f === "string" && f.startsWith("captcha:"));
+  return FORMAT_21_EXITS_KEYS.some((k) => v[k] !== undefined) || v.captchaLocal !== undefined || captchaEntry
+    ? READ_FORMAT_VERSION
+    : identityFormatVersion(env);
 }
 
 /** A 21 file without the CDP flag stays readable: this build writes 21 with the exits and shapes,
  *  and the `cdp` keys, the only others format 21 adds, are refused by key below. */
 const legacy21 = (v: Record<string, unknown>, env: NodeJS.ProcessEnv): boolean =>
-  v.version === 21 && !cdpEnabled(env) && !FORMAT_21_EXITS_KEYS.some((k) => v[k] !== undefined);
+  v.version === 21 &&
+  !cdpEnabled(env) &&
+  !FORMAT_21_EXITS_KEYS.some((k) => v[k] !== undefined) &&
+  v.captchaLocal === undefined;
 
 /** The keys format 2 added. */
 const FORMAT_2_KEYS = ["tabs", "backgroundThrottling", "settle", "block", "cache"] as const;
@@ -230,13 +248,18 @@ const FORMAT_15_KEYS = ["keepSessionCookies", "permissions", "componentUpdates"]
 const FORMAT_16_KEYS = ["pace"] as const;
 /** The keys format 17 added: one-time code typing and consent (`consent.ts`). */
 const FORMAT_17_KEYS = ["typeCodes", "consent"] as const;
-/** The keys format 18 added: the person's own extensions and the geolocation. */
+/**
+ * The keys format 18 added: the person's own extensions and the geolocation. Older builds read
+ * `extensions` from a newer identity's file to keep its folders out of file arguments
+ * (`namedExtensionFolders`), so it keeps its name and shape, a list of absolute folder paths.
+ */
 const FORMAT_18_KEYS = ["extensions", "geolocation"] as const;
 /** The keys format 19 added: how the agent shows itself and in which colors (`presence.ts`). */
 const FORMAT_19_KEYS = ["presence", "color"] as const;
 /** The keys format 20 added: the window color (`window-color.ts`). */
 const FORMAT_20_KEYS = ["windowColor"] as const;
-const FORMAT_21_KEYS = ["cdp"] as const;
+/** The keys format 21 added: the CDP flag (`cdp.ts`, under its flag) and the widgets this browser answers (`captcha-local.ts`). */
+const FORMAT_21_KEYS = ["cdp", "captchaLocal"] as const;
 /** The other keys of format 21: named exits with a rotation (`exits.ts`) and a shape profile (`shapes.ts`). */
 const FORMAT_21_EXITS_KEYS = ["egress", "shape"] as const;
 
@@ -415,6 +438,8 @@ export interface IdentitySettings {
   /** The identity's color on its Chrome window (`window-color.ts`); off by default. */
   windowColor?: boolean;
   cdp?: CdpConsent | false;
+  /** Which captcha widgets this browser's own input may answer (`captcha-local.ts`). */
+  captchaLocal?: CaptchaLocalSettings;
   /** ISO dates. */
   created: string;
   updated: string;
@@ -624,6 +649,7 @@ function browserProblems(v: Record<string, unknown>, out: string[], enabling: Se
   if (v.consent !== undefined && v.consent !== "full") out.push('consent must be "full" (--consent off removes it)');
   if (v.windowColor !== undefined && v.windowColor !== true)
     out.push("windowColor must be true; leaving it out turns it off");
+  captchaLocalProblems(v.captchaLocal, out);
   // A policy can turn off a saved preference. Reject requests to enable it while that policy applies.
   extensionProblems(v.extensions, out);
   const extensionsClash = extensionsEngineClash(engineOf(v), v.extensions as string[] | undefined);
@@ -953,6 +979,38 @@ export function readIdentitySettings(id: string, env: NodeJS.ProcessEnv = proces
 }
 
 /**
+ * The extension folders another identity's identity.json names, for the file guard that keeps them
+ * for every identity (`privateFileRefusal`). A file in a newer format than this build reads is read
+ * for its `extensions` key alone, so it neither stops the calls of the identity in use nor loses its
+ * folders. None when the file is missing or names no extensions. Throws an IdentityError, as
+ * `readIdentitySettings` does, when the file cannot be read, is not a JSON object, or its
+ * `extensions` is not a list of strings: its folders cannot be known then.
+ */
+export function namedExtensionFolders(id: string, env: NodeJS.ProcessEnv = process.env): string[] {
+  const path = identitySettingsPath(id, env);
+  const refused = (why: string) => new IdentityError(`identity.json of "${id}" (${path}) ${why}`);
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw refused(`is invalid: cannot be read: ${(err as Error).message}`);
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw refused("is not valid JSON");
+  }
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw refused("is invalid: must be a JSON object");
+  const list = (raw as { extensions?: unknown }).extensions;
+  if (list === undefined) return [];
+  if (!Array.isArray(list) || list.some((d) => typeof d !== "string"))
+    throw refused("is invalid: extensions must be a list of absolute folder paths");
+  return (list as string[]).filter((d) => isAbsolute(d));
+}
+
+/**
  * Applies a patch and writes the file (mode 600, through a rename so a reader never sees half
  * a file). Validates first: a bad value throws and leaves the file as it was.
  */
@@ -1042,12 +1100,22 @@ function patched(
     next.version = 18;
   if (FORMAT_19_KEYS.some((k) => next[k] !== undefined)) next.version = 19;
   if (FORMAT_20_KEYS.some((k) => next[k] !== undefined)) next.version = 20;
-  // A patch that sets (or clears) an exit rotation or a shape profile writes 21, and so do the CDP
-  // keys under their flag; neither pulls a file that is already newer back.
+  // A patch that sets (or clears) an exit rotation or a shape profile writes 21, and so does the
+  // captcha switch; neither pulls a file that is already newer back.
   const format21 =
     FORMAT_21_EXITS_KEYS.some((k) => next[k] !== undefined) ||
+    next.captchaLocal !== undefined ||
     (cdpEnabled(env) && (next.cdp !== undefined || (Array.isArray(disabled) && disabled.includes("cdp"))));
   if ((next.version as number) < 21 && format21) next.version = 21;
+  // A policy that names a captcha kind (`captcha:<kind>`) writes 22, a format of its own: an older
+  // build reads up to 21 and refuses the file as one from a newer turno-browser, so it never opens
+  // a policy it would not honour.
+  if (
+    Array.isArray(disabled) &&
+    disabled.some((f) => typeof f === "string" && f.startsWith("captcha:")) &&
+    (next.version as number) < 22
+  )
+    next.version = 22;
   // Only the keys still in the file count: removing one goes back to what the rest need.
   if (typeof next.locale === "string") next.locale = canonicalLocale(next.locale) ?? next.locale;
   if (Array.isArray(next.languages)) next.languages = (next.languages as string[]).map((l) => canonicalLocale(l) ?? l);

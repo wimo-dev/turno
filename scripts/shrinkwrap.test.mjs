@@ -10,6 +10,7 @@ import {
   installScripts,
   layout,
   lockIntegrity,
+  optionalKeys,
   publishedManifest,
   resolveIn,
   shrinkwrapProblems,
@@ -227,6 +228,90 @@ test("a sibling workspace package goes in the shrinkwrap at its exact version, w
     // A registry package without integrity is still a problem.
     delete sw.packages["node_modules/a"].integrity;
     assert.ok(shrinkwrapProblems(manifest, sw, graph).includes("node_modules/a: no sha512 integrity"));
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("a package reached only through an optional dependency is marked optional, with its os and cpu", () => {
+  const { base, app } = fakeInstall();
+  try {
+    const native = join(base, "packages", "native-arm64");
+    mkdirSync(native, { recursive: true });
+    writeFileSync(
+      join(native, "package.json"),
+      JSON.stringify({ name: "app-native-arm64", version: "0.1.0", license: "MIT", os: ["linux"], cpu: ["arm64"] }),
+    );
+    symlinkSync(native, join(app, "node_modules", "app-native-arm64"));
+    writeFileSync(
+      join(app, "package.json"),
+      JSON.stringify({
+        name: "app",
+        version: "0.1.0",
+        dependencies: { a: "1.0.0" },
+        optionalDependencies: { "app-native-arm64": "workspace:*" },
+      }),
+    );
+    const versions = new Map([
+      ["app-native-arm64", "0.1.0"],
+      ["app", "0.1.0"],
+    ]);
+    const graph = collectGraph(app, versions);
+    assert.deepEqual([...optionalKeys(graph)], ["app-native-arm64@0.1.0"]);
+    const sw = buildShrinkwrap(
+      graph,
+      new Map([
+        ["a@1.0.0", "sha512-a"],
+        ["b@2.1.0", "sha512-b"],
+      ]),
+    );
+    assert.deepEqual(sw.packages[""].optionalDependencies, { "app-native-arm64": "0.1.0" });
+    assert.deepEqual(sw.packages["node_modules/app-native-arm64"], {
+      version: "0.1.0",
+      resolved: "https://registry.npmjs.org/app-native-arm64/-/app-native-arm64-0.1.0.tgz",
+      optional: true,
+      license: "MIT",
+      os: ["linux"],
+      cpu: ["arm64"],
+    });
+    assert.equal(sw.packages["node_modules/a"].optional, undefined);
+    const manifest = publishedManifest(JSON.parse(readFileSync(join(app, "package.json"), "utf8")), versions);
+    assert.deepEqual(
+      shrinkwrapProblems(manifest, sw, graph).filter((p) => !p.includes("install script")),
+      [],
+    );
+    // npm would stop the install on a machine of another cpu if the entry lost the flag.
+    delete sw.packages["node_modules/app-native-arm64"].optional;
+    assert.ok(
+      shrinkwrapProblems(manifest, sw, graph).includes(
+        'node_modules/app-native-arm64: an optional package without "optional": true',
+      ),
+    );
+    sw.packages["node_modules/a"].optional = true;
+    assert.ok(
+      shrinkwrapProblems(manifest, sw, graph).includes('node_modules/a: a required package with "optional": true'),
+    );
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("a package that is also required through another path is not optional", () => {
+  const { base, app } = fakeInstall();
+  try {
+    // b is optional for app, and a requires it: npm must not skip it.
+    const b = join(base, "node_modules", ".pnpm", "b@2.1.0", "node_modules", "b");
+    symlinkSync(b, join(app, "node_modules", "b"));
+    writeFileSync(
+      join(app, "package.json"),
+      JSON.stringify({
+        name: "app",
+        version: "0.1.0",
+        dependencies: { a: "1.0.0" },
+        optionalDependencies: { b: "2.1.0" },
+      }),
+    );
+    assert.deepEqual([...optionalKeys(collectGraph(app))], []);
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

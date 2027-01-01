@@ -17,6 +17,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DOCTOR_CHECKS } from "../reference/doctor-checks.mjs";
 import { DOCTOR_SOURCES, doctorFindings } from "./lib/doctor-findings.mjs";
+import { entitiesInCode, esc } from "./lib/inline-code.mjs";
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ROOT = join(APP, "../..");
@@ -41,8 +42,6 @@ process.on("exit", () => rmSync(home, { recursive: true, force: true }));
 // ---------------------------------------------------------------------------------------------
 // MDX helpers
 // ---------------------------------------------------------------------------------------------
-/** Text that goes into prose or a table cell: no JSX, no expressions, no column breaks. */
-const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\{/g, "&#123;").replace(/\}/g, "&#125;").replace(/\|/g, "\\|");
 /** Inline code inside a table cell or prose. */
 const code = (s) => `\`${s.replace(/\|/g, "\\|")}\``;
 const fence = (text, lang = "text", meta = "") => {
@@ -85,7 +84,7 @@ const meta = (path, value) => emit(path, `${JSON.stringify(value, null, 2)}\n`);
     if (m) names.push(m[1]);
   }
   const body = [
-    "`turno-browser` is the command of the turno-browser package: the identity commands on their own, without turno. Inside turno the same commands run as `turno browser <command>` (see [turno browser](/docs/reference/cli/browser)); `setup`, `secret` and `background` are turno-browser's alone, and its `do` goes through the identity's background server instead of mcpd.",
+    "`turno-browser` is the command of the turno-browser package: the identity commands on their own, without turno. Inside turno the same commands run as `turno browser <command>` (see [turno browser](/docs/reference/cli/browser)); `setup`, `init`, `secret`, `sessions`, `tabs`, `background`, `relay` and `completion` are turno-browser's alone, and its `do` goes through the identity's background server instead of mcpd.",
     "",
     fence(main, "text", 'title="turno-browser --help"'),
   ];
@@ -180,15 +179,13 @@ const meta = (path, value) => emit(path, `${JSON.stringify(value, null, 2)}\n`);
         "",
         "## Why it happens",
         "",
-        esc(p.why).replace(/`([^`]*)`/g, (_, c) => `\`${c.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#123;/g, "{").replace(/&#125;/g, "}").replace(/&amp;/g, "&")}\``),
+        esc(p.why),
         "",
         "## Fix",
         "",
         ...fixLines,
         "",
-        p.after
-          ? esc(p.after).replace(/`([^`]*)`/g, (_, c) => `\`${c.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#123;/g, "{").replace(/&#125;/g, "}").replace(/&amp;/g, "&")}\``)
-          : `Then run \`${command}\` again to see the row turn into \`ok\`.`,
+        p.after ? esc(p.after) : `Then run \`${command}\` again to see the row turn into \`ok\`.`,
         "",
         `The check lives in [\`${f.file}\`](${REPO}/blob/main/${f.file}).`,
       ];
@@ -243,6 +240,15 @@ const walk = (dir) => {
   }
 };
 for (const dir of OWNED) walk(join(CONTENT, dir));
+// Inline code is literal in MDX: an entity there shows as typed (`&lt;id&gt;` instead of `<id>`).
+const entityInCode = [];
+for (const [rel, content] of files) {
+  if (rel.endsWith(".mdx")) for (const line of entitiesInCode(content)) entityInCode.push(`apps/docs/content/docs/${rel}: ${line.trim()}`);
+}
+if (entityInCode.length) {
+  console.error(`An HTML entity in inline code shows as typed; the generator must leave code spans as they are:\n  ${entityInCode.join("\n  ")}`);
+  process.exit(1);
+}
 const changed = [];
 for (const [rel, content] of files) {
   const full = join(CONTENT, rel);

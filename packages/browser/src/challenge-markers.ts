@@ -346,3 +346,30 @@ export const CODE_CHANNELS: readonly { marker: string; pattern: RegExp }[] = [
     pattern: /\b(authenticator|autenticador|aplicacion de autenticacion|app de autenticacion)\b/,
   },
 ];
+
+/**
+ * The widget each captcha page carries, by kind. This is the table the native scan
+ * (`turno-captcha-core`) and its TypeScript twin (`captcha-core/detect.ts`) are built from, so a
+ * vendor that changes its markup is one line here; the scan folds the page to lower case first,
+ * so the markers are lower case.
+ */
+export const CAPTCHA_WIDGET_MARKERS: readonly { kind: string; marker: string }[] = [
+  { kind: "turnstile", marker: "cf-turnstile" },
+  { kind: "turnstile", marker: "challenges.cloudflare.com" },
+  { kind: "turnstile", marker: "turnstile/v0/api.js" },
+  { kind: "recaptcha", marker: "g-recaptcha" },
+  { kind: "recaptcha", marker: "google.com/recaptcha" },
+  { kind: "recaptcha", marker: "recaptcha/api.js" },
+  { kind: "recaptcha", marker: "recaptcha.net/recaptcha" },
+  { kind: "hcaptcha", marker: "h-captcha" },
+  { kind: "hcaptcha", marker: "hcaptcha.com" },
+  { kind: "hcaptcha", marker: "_incapsula_resource" },
+  { kind: "friendlycaptcha", marker: "frc-captcha" },
+  { kind: "friendlycaptcha", marker: "data--frc-frame-id" },
+  { kind: "friendlycaptcha", marker: "friendlycaptcha.com" },
+  { kind: "geetest", marker: "gt4.js" },
+  { kind: "geetest", marker: "geetest_" },
+  { kind: "datadome", marker: "captcha-delivery.com" },
+  { kind: "perimeterx", marker: 'id="px-captcha"' },
+  { kind: "perimeterx", marker: "id='px-captcha'" },
+];

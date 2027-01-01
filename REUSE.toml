@@ -102,6 +102,24 @@ SPDX-FileCopyrightText = [
 SPDX-License-Identifier = "LicenseRef-Trademarks"
 
 [[annotations]]
+path = "docs/assets/readme/marks.svg"
+precedence = "override"
+SPDX-FileCopyrightText = [
+  "Anthropic, PBC (the Claude mark)",
+  "Anysphere, Inc. (the Cursor mark)",
+  "GitHub, Inc. (the Copilot mark)",
+  "Google LLC (the Gemini mark)",
+]
+SPDX-License-Identifier = "LicenseRef-Trademarks"
+
+# The README's picture of the agents and browsers turno browser works with.
+[[annotations]]
+path = "docs/assets/readme/works-with.webp"
+precedence = "override"
+SPDX-FileCopyrightText = "The owner of each mark it shows"
+SPDX-License-Identifier = "LicenseRef-Trademarks"
+
+[[annotations]]
 path = "apps/docs/components/site/github-mark.ts"
 precedence = "override"
 SPDX-FileCopyrightText = "GitHub, Inc."

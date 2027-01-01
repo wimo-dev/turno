@@ -196,12 +196,25 @@ test("ci.yml: build scopes both platform checks and runs them when the base is m
     );
     assert.equal(readFileSync(output, "utf8"), expected);
   };
-  check(["apps/docs/content/page.mdx"], "macos=false\nturno_input=false\n");
-  check(["packages/browser/src/action-wait.ts"], "turno_input=false\n");
-  check(["native/turno-input/src/main.rs"], "macos=false\n");
-  check(["scripts/allowed-licenses.mjs"], "macos=false\n");
-  check([".github/workflows/ci.yml"], "");
-  check(["README.md"], "turno_input=false\n", { LABELED: "true" });
+  check(["apps/docs/content/page.mdx"], "macos=false\nturno_input=false\nnative=false\n");
+  check(["packages/browser/src/action-wait.ts"], "turno_input=false\nnative=false\n");
+  check(["native/turno-input/src/main.rs"], "macos=false\nnative=false\n");
+  check(["scripts/allowed-licenses.mjs"], "macos=false\nnative=false\n");
+  check([".github/workflows/ci.yml"], "native=true\n");
+  check(["README.md"], "turno_input=false\nnative=false\n", { LABELED: "true" });
   check(["README.md"], "", { BASE: "unreadable" });
-  check(["README.md"], "macos=false\nturno_input=false\n", { BASE: "", QUEUED_ON: "refs/heads/main" });
+  check(["README.md"], "macos=false\nturno_input=false\nnative=false\n", { BASE: "", QUEUED_ON: "refs/heads/main" });
+  // A change to the captcha core, its twin or the facade runs the native job alone.
+  check(["native/turno-captcha-core/src/plan.rs"], "macos=false\nnative=true\n");
+  check(["packages/browser/src/native-core.ts"], "macos=false\nturno_input=false\nnative=true\n");
+  // Each output is written once, after every path is read, whatever their order.
+  check(
+    ["packages/browser/src/captcha-core/plan.ts", "scripts/ci-green.mjs"],
+    "macos=false\nturno_input=false\nnative=true\n",
+  );
+  check(["scripts/crate-licenses.mjs", "packages/browser/src/native-core.ts"], "macos=false\nnative=true\n");
+  // The scripts the native jobs run: a change to one alone runs them, as a change to the addon does.
+  for (const script of ["scripts/native-build.mjs", "scripts/glibc-floor.mjs", "scripts/native-dist.mjs"]) {
+    check([script], "macos=false\nturno_input=false\nnative=true\n");
+  }
 });

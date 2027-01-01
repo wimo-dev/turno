@@ -35,6 +35,10 @@ it("uses only active session markers in auto mode, independently of prompts", ()
 
 it("shrinks text and keeps structured output and exit codes", () => {
   const sb = sandbox();
+  // The doctor's display line reads the X servers running on the machine, and the Chrome tests in
+  // other files start and stop their own, so the two runs compared here could see different ones.
+  // A set DISPLAY gives both runs the same line.
+  sb.env.DISPLAY = ":0";
   try {
     const run = (args: string[], mode: string, bin = "cli/main") => {
       const r = spawnSync(

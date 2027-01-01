@@ -40,7 +40,7 @@ const REPLAY_LIMIT_SECONDS = 10;
  *     env="Apple M3, macOS 27.2.1, Chrome 158"
  *     runs="median of 5"
  *     measured="2026-11-28"
- *     reproduce="https://github.com/wimo-dev/turno/blob/main/BENCHMARKS.md"
+ *     reproduce="https://github.com/wimo-dev/turno-browser/blob/main/BENCHMARKS.md"
  *   />
  *
  * `better` is "lower" or "higher": the best row (or the one marked `tone: "best"`) is in the

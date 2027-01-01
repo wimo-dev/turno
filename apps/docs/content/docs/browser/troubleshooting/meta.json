@@ -15,6 +15,7 @@
     "background-outdated",
     "stdio-outdated",
     "code-helper-unusable",
+    "native-refused",
     "display-not-set",
     "memory-pressure",
     "identity-json-invalid",

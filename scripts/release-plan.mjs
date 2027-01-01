@@ -16,6 +16,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkPacked } from "./native-dist.mjs";
 
 /**
  * Package folders in publish order: each after the workspace packages it depends on. Dev
@@ -107,6 +108,48 @@ export function strayTarballs(plan, files) {
   return files.filter((file) => file.endsWith(".tgz") && !listed.has(file)).sort();
 }
 
+/**
+ * The arguments of the CycloneDX SBOM of the package in the current folder. `--filter .` makes the
+ * package the SBOM's subject: without it pnpm describes the whole workspace, so every package's
+ * SBOM named the workspace root as its root component and listed the production dependencies of
+ * every package.
+ */
+export const SBOM_ARGS = [
+  "sbom",
+  "--filter",
+  ".",
+  "--sbom-format",
+  "cyclonedx",
+  "--sbom-type",
+  "application",
+  "--prod",
+];
+
+/** The CycloneDX SBOM of the package in `cwd`, as pnpm writes it. */
+export function packageSbom(cwd) {
+  return execFileSync("pnpm", SBOM_ARGS, { cwd, encoding: "utf8" });
+}
+
+/**
+ * What is wrong with the root component of a CycloneDX SBOM for `pkg` (its package.json), or
+ * undefined when the root is that package at that version, with a purl and bom-ref that name it
+ * and a dependency graph entry under that bom-ref. CycloneDX writes a scoped package as its scope
+ * in `group` and the rest in `name`, so `@turno/fonts` is group `@turno`, name `fonts`.
+ */
+export function sbomRootProblem(sbom, pkg) {
+  const doc = JSON.parse(sbom);
+  const root = doc.metadata?.component;
+  if (!root) return "it has no root component";
+  const want = `${pkg.name}@${pkg.version}`;
+  const got = `${root.group ? `${root.group}/` : ""}${root.name}@${root.version}`;
+  if (got !== want) return `its root component is ${got}, not ${want}`;
+  const purl = `pkg:npm/${pkg.name.replace(/^@/, "%40")}@${pkg.version}`;
+  if (root.purl !== purl) return `its root purl is ${root.purl}, not ${purl}`;
+  if (root["bom-ref"] !== purl) return `its root bom-ref is ${root["bom-ref"]}, not ${purl}`;
+  if (!(doc.dependencies ?? []).some((d) => d.ref === purl)) return `its dependency graph has no entry for ${purl}`;
+  return undefined;
+}
+
 /** Whether npm has this version of the package. */
 export function onNpm(name, version) {
   try {
@@ -122,7 +165,7 @@ const isMain = process.argv[1] && realpathSync(process.argv[1]) === fileURLToPat
 if (isMain) main();
 
 function main() {
-  const root = new URL("..", import.meta.url).pathname;
+  const root = fileURLToPath(new URL("..", import.meta.url));
   const out = resolve(process.argv[2] ?? "release");
   mkdirSync(out, { recursive: true });
 
@@ -155,10 +198,9 @@ function main() {
     if (hasDeps && !listing.includes("package/npm-shrinkwrap.json")) {
       throw new Error(`${tarball} has dependencies but no npm-shrinkwrap.json`);
     }
-    const sbom = execFileSync("pnpm", ["sbom", "--sbom-format", "cyclonedx", "--sbom-type", "application", "--prod"], {
-      cwd,
-      encoding: "utf8",
-    });
+    const sbom = packageSbom(cwd);
+    const sbomProblem = sbomRootProblem(sbom, pkg);
+    if (sbomProblem) throw new Error(`the SBOM of ${pkg.name}@${pkg.version}: ${sbomProblem}`);
     writeFileSync(join(out, tarball.replace(/\.tgz$/, ".cdx.json")), sbom);
     const changelogPath = join(cwd, "CHANGELOG.md");
     const changelog = existsSync(changelogPath) ? readFileSync(changelogPath, "utf8") : "";
@@ -178,6 +220,10 @@ function main() {
     plan.push({ name: pkg.name, version: pkg.version, tag: pre ? pre[1] : "latest", tarball, sha256 });
     console.log(`pack ${pkg.name}@${pkg.version} -> ${tarball}`);
   }
+  // A native package without its binary, or a turno-browser whose native.json disagrees with
+  // the native tarballs of this plan, stops the release here (native-dist.mjs).
+  const native = checkPacked(out, plan);
+  if (native.length) throw new Error(`native packages:\n${native.join("\n")}`);
   const stray = strayTarballs(plan, readdirSync(out));
   if (stray.length) throw new Error(`${out} holds tarballs the plan does not list: ${stray.join(", ")}`);
   writeFileSync(join(out, "plan.json"), `${JSON.stringify(plan, null, 2)}\n`);

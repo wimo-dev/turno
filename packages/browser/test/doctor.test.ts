@@ -9,6 +9,7 @@ import * as setup from "../src/cli/setup.js";
 import { backgroundDir } from "../src/background-state.js";
 import { type DoctorCheck, chromeVersionFromPlist, runDoctor, runningXDisplays } from "../src/doctor.js";
 import { writeHealth } from "../src/health.js";
+import type { NativeHelper } from "../src/native.js";
 import { VERIFIED_PATCHRIGHT } from "../src/patchright.js";
 import { addIdentity, identityDir } from "../src/identities.js";
 import { recordChallenge } from "../src/reputation.js";
@@ -63,6 +64,7 @@ const find = (checks: DoctorCheck[], area: string, text: RegExp) =>
 describe("browser doctor: Chrome and the system", () => {
   it("reports Chrome with its version and a smoke launch on a temporary profile", async () => {
     const { checks } = await doctor();
+    expect(find(checks, "system", /^captcha planners: /)).toMatchObject({ area: "system" });
     expect(checks.slice(0, 3)).toEqual([
       {
         area: "chrome",
@@ -248,6 +250,47 @@ describe("browser doctor: Chrome and the system", () => {
       });
     },
   );
+
+  it("reports turno-input on Linux: in use, not in use, or refused with the reinstall command", async () => {
+    const linux = (native: () => NativeHelper) =>
+      doctor({ platform: "linux", native, xDisplays: () => [], xvfb: () => undefined, procTable: () => new Map() });
+    const ok = await linux(() => ({
+      state: "ok",
+      target: "linux-x64",
+      path: "/x/bin/turno-input",
+      version: "1.2.3",
+      sha256: "ab",
+    }));
+    expect(find(ok.checks, "system", /turno-input/)).toEqual({
+      area: "system",
+      level: "ok",
+      text: "turno-input 1.2.3 (linux-x64): its SHA-256 is the one this release recorded",
+    });
+    const absent = await linux(() => ({ state: "absent", target: "linux-x64", reason: "x is not installed" }));
+    expect(find(absent.checks, "system", /turno-input/)).toEqual({
+      area: "system",
+      level: "info",
+      text: "turno-input not in use: x is not installed",
+    });
+    const bad = await linux(() => ({ state: "mismatch", target: "linux-arm64", reason: "wrong digest" }));
+    expect(find(bad.checks, "system", /turno-input/)).toMatchObject({
+      level: "fail",
+      text: "turno-input refused: wrong digest",
+      fix: expect.stringMatching(/^npm install --global turno-browser@\d/),
+      manual: expect.stringContaining("turno-browser-native-linux-arm64"),
+    });
+    const thrown = await linux(() => {
+      throw new Error("boom");
+    });
+    expect(find(thrown.checks, "system", /turno-input/)).toMatchObject({
+      level: "fail",
+      text: "turno-input refused: boom",
+    });
+    // Only Linux has a turno-input package: no row elsewhere.
+    expect(
+      find((await doctor({ native: () => ({ state: "absent", reason: "-" }) })).checks, "system", /turno-input/),
+    ).toBeUndefined();
+  });
 
   it("names the secret store in use, with the folder of the Windows DPAPI files", async () => {
     const mac = await doctor({ secrets: memoryStore([]) });

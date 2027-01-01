@@ -3,7 +3,7 @@ title: "What leaves your machine"
 description: "Every way data goes from turno-browser to somewhere else: what is off by default, what you turn on, and what stays Chrome's own."
 ---
 
-turno-browser runs on your machine, as your user. It has no account, no server of its own and no telemetry: no part of it reports usage, errors or anything else to the turno project or to anyone. Besides the sites you open in the browser, data leaves your machine only through the features on this page: some turn on by themselves when something is there to answer them, and the rest stay off until you turn them on or run them.
+turno-browser runs on your machine, as your user. It has no account, no server of its own and no telemetry: no part of it reports usage, errors or anything else to the turno project or to anyone. Besides the sites you open in the browser, data leaves your machine only through what this page lists: some features turn on by themselves when something is there to answer them, the rest stay off until you turn them on or run them, and code the agent runs in the server, or a browser you point the server at, sends what it is told to.
 
 <MachineBoundary />
 
@@ -11,8 +11,9 @@ turno-browser runs on your machine, as your user. It has no account, no server o
 
 The browser goes where you or your agent sends it, as your own Chrome would. Each site sees what a site always sees: your IP address (or your [proxy's](/docs/browser/network#a-proxy)), the cookies of that identity, and what you type or submit there.
 
-- **Vault credentials** go only to the site they belong to. `browser_login` fills a username, password or one-time code only into frames on the origins the site was stored with, and the values never reach the model: they live in the OS secret store (the macOS Keychain or the Linux Secret Service), and every tool result and error is redacted before it goes back to the agent. See [Vault, sign-in and secrets](/docs/browser/vault).
+- **Vault credentials** go only to the site they belong to. `browser_login` fills a username, password or one-time code only into frames on the origins the site was stored with, and the values never reach the model: they live in the OS secret store (the macOS Keychain, the Linux Secret Service, or DPAPI-encrypted files on Windows), and every tool result and error is redacted before it goes back to the agent. See [Vault, sign-in and secrets](/docs/browser/vault).
 - **Password and one-time code fields** are masked in every snapshot, whoever typed them.
+- **Cookies and stored tokens** the agent reads through the storage tools never leave: their session values are masked before any result goes back to the agent (see [Cookies and stored tokens](/docs/browser/vault#cookies-and-stored-tokens)).
 
 ## When something is there to answer
 
@@ -21,19 +22,23 @@ The browser goes where you or your agent sends it, as your own Chrome would. Eac
 | [Natural language actions](/docs/browser/natural-language-and-captchas#natural-language-actions) (`browser_act`, `browser_extract`, `browser_observe`) | your instruction, the steps taken so far, and an accessibility snapshot of the current tab, with vault values and password, one-time code, card and secret fields replaced by `[vault: sensitive value]` | the first that answers: your agent's own client through MCP sampling; the chat completions endpoint you name in `act.endpoint` (its key from the secret store); OpenAI or Anthropic with `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` from the environment; or your Claude Code or Codex CLI, on its standard input, with your own login |
 | [Captcha solving](/docs/browser/natural-language-and-captchas#captcha-solving) (`browser_solve_captcha`) | the page URL, the widget kind and its site key (both public, in the page's markup), whether the widget is invisible, and your solver account key | the solver service you name in `captcha.endpoint` or `TURNO_BROWSER_CAPTCHA_ENDPOINT`; no cookies and no page content are sent, but the service usually loads the page on its own machines. Without a solver key nothing goes out: the captcha goes to you |
 
+An instruction that contains a value the server hides (a vault value or a sensitive field) is refused before it reaches the model. A model reply is redacted too before anything reads it.
+
 ## Off until you turn it on
 
 | Feature | What goes out | Where it goes |
 |---|---|---|
 | [A proxy](/docs/browser/network#a-proxy) (`proxy`) | all of that identity's browser traffic | the proxy you name; its credentials come from the secret store |
-
-An instruction that contains a value the server hides (a vault value or a sensitive field) is refused before it reaches the model. A model reply is redacted too before anything reads it.
+| [Your ntfy relay](/docs/browser/live-view#use-your-own-ntfy-relay) (`turno-browser relay ntfy`, then `--relay on` or `TURNO_BROWSER_RELAY=on` on the server) | for each person step: a notice titled "Browser step" with your relay label, the minutes left, a short reference and three reply buttons, each with a one-time reply code; a second notice when the step ends; the relay account's token from the secret store. While the step is open the server reads the reply topic for your answer | the ntfy server you configured, and through it every device subscribed to the announcement topic. Only for a browser turno launched with the live view on, never in attach mode |
+| A browser turno does not launch (`turno-browser-mcp --cdp-endpoint <url>` or `--endpoint <url>`, with no identity) | every command the tools send that browser, and the pages, snapshots and screenshots it sends back | the address you name |
 
 ## The proxy exit check
 
-When an identity's traffic goes through a proxy (its own, the server's or the system's), turno-browser makes one HTTPS request through that proxy to `https://get.geojs.io/v1/ip/geo.json` when the browser starts, at most once a day per proxy, to learn the exit's country and time zone and [check them against the identity's](/docs/browser/network#where-the-proxy-exits). The request carries no cookie, no identity name and no header but `Host`, a generic `User-Agent` and `Accept`; GeoJS sees the proxy's exit address, as any site does. Only the country and the time zone are kept, in the identity's state folder. Without a proxy nothing is sent. Set `TURNO_BROWSER_EXIT_CHECK=0` in the server's environment to turn it off.
+When an identity's traffic goes through a proxy (its own, the server's or the system's), turno-browser makes one HTTPS request through that proxy to `https://get.geojs.io/v1/ip/geo.json` when the browser starts and no answer is kept for it (below), to learn the exit's country and time zone and [check them against the identity's](/docs/browser/network#where-the-proxy-exits). The request carries no cookie, no identity name and no header but `Host`, a generic `User-Agent` and `Accept`; GeoJS sees the proxy's exit address, as any site does. The answer for the last proxy is kept in the identity's state folder for a day, and nothing of it leaves: the proxy's address, the country, the time zone, the exit's point to two decimals (about 1 km, for `"geolocation": "exit"`), and HMACs of the proxy's user name and of the last distance note, keyed by a salt kept next to them. A new lookup runs before the day is over when the identity starts through a different proxy than the last one, when the proxy's user name changes, and when `"geolocation": "exit"` finds no kept point. It runs at every start when the state folder cannot be written, or when the proxy has a user name and the salt cannot be written, since nothing is kept then. Without a proxy nothing is sent. Set `TURNO_BROWSER_EXIT_CHECK=0` in the server's environment to turn it off.
 
-Cookies and stored tokens the agent reads through the storage tools never leave: their session values are masked before any result goes back to the agent (see [Cookies and stored tokens](/docs/browser/vault#cookies-and-stored-tokens)).
+## Code the agent runs
+
+`browser_run_code_unsafe` runs the agent's code in the server process, with your user's rights: what it sends, and where, is up to that code. Any [identity policy](/docs/browser/policy) turns it off. `browser_evaluate` runs in the page instead, so what its script requests is the browser's own traffic, through the identity's proxy when it has one.
 
 ## Commands you run
 
@@ -41,11 +46,13 @@ Cookies and stored tokens the agent reads through the storage tools never leave:
 |---|---|
 | `turno-browser bench` | the public test pages `bot-detector.rebrowser.net` and `bot.sannysoft.com`, plus any `--url` you give, on a throwaway profile. It asks first, and without a terminal it needs `--yes` |
 | `turno-browser doctor` | nothing: its smoke launch opens Chrome on a temporary profile and loads `about:blank` |
+| `turno-browser install-browser` | Playwright's download servers, for the Chrome for Testing build that matches the driver turno-browser pins and the FFmpeg build that goes with it, about 190 MB, into your user cache. `PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST` or `PLAYWRIGHT_DOWNLOAD_HOST` picks another host for the browser, and `PLAYWRIGHT_DOWNLOAD_HOST` for FFmpeg. `--dry-run` says where it would come from and downloads nothing |
+| `turno-browser relay test` | your configured ntfy relay: one test notice, then it waits up to 2 minutes for your reply |
 | Install hints for Lightpanda, Camoufox and stock Playwright | nothing until you run the command shown yourself (it downloads from GitHub, PyPI or npm) |
 
 ## What never leaves
 
-- **Recordings**: flows, traces and screenshots stay in the identity's state folder. Flows and screenshots are on by default, under a disk cap, and no screenshot is taken of a page a vault sign-in or a secret went into, until it navigates away; traces are off unless identity.json turns them on.
+- **Recordings**: flows stay in turno's data folder (`~/.local/share/turno/browser/flows/<id>/`), and traces and screenshots in the identity's state folder (`~/.local/state/turno/browser/identities/<id>/recordings/`). Flows and screenshots are on by default, under a disk cap, and no screenshot is taken of a page a vault sign-in or a secret went into, until it navigates away; traces are off unless identity.json turns them on.
 - **The reputation log**: challenges and captcha attempts are written locally, with the host name, never a token or a key.
 - **Session exports**: `turno-browser export` writes an encrypted file on your disk; it goes wherever you copy it. It holds vault credentials only with `--with-vault`: then the file and its passphrase together sign in to every site in the vault, and after the import both copies of each passkey sign in.
 - **Passkey exports**: `turno-browser vault passkey export` writes a site's passkeys, private keys included, to a file you name: a password-protected Bitwarden export, or KeePassXC `.passkey` files in the clear. Only you run it; no MCP tool exports a passkey. Whoever holds the file (and its password) can sign in with them, and both copies sign in until you remove one; some sites may flag a clone when the two sign counts diverge.
@@ -72,6 +79,7 @@ The other engines:
 - **[Attach mode](/docs/browser/engines#attach-to-your-chrome)** connects to a Chrome you already run, with its own settings: none of the switches above apply, and its sync, extensions and updates work as you set them up.
 - **[Read mode (Lightpanda)](/docs/browser/engines#read-mode-lightpanda)** runs Lightpanda with `LIGHTPANDA_DISABLE_TELEMETRY=true` every time turno starts it.
 - **[Camoufox](/docs/browser/engines#camoufox)** runs with Camoufox's own defaults.
+- **[WebKit](/docs/browser/engines#webkit)** runs the Playwright WebKit build you installed, with Playwright's defaults, in a fresh context each session.
 
 ## The turno CLI
 

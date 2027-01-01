@@ -6,8 +6,10 @@
  * the nightly's or one by hand (macOS and Windows). A push's run is retried only while it still
  * matters: the one of main's tip, or of a commit a release is waiting on (scripts/ci-green.mjs
  * waits for the new attempt); a newer push's run covers an older commit. A nightly run is always
- * retried: a release may take its macOS from it. Any other failure is left as it is. main-watch
- * still reports the cut attempt.
+ * retried: a release may take its macOS from it. The version pull request's run (Changesets'
+ * branch, VERSION_BRANCH, in this repository) is retried like main's, while it is the newest ci run
+ * of that branch and its commit is still the open pull request's head: the release waits for that
+ * pull request. Any other failure is left as it is. main-watch still reports the cut attempt.
  *
  * `node scripts/ci-retry.mjs sweep`, on the watcher's dispatch or the schedule: if a pool cannot
  * take jobs, an eligible run queued on its label for STUCK_MINUTES or more is cancelled and a
@@ -40,11 +42,31 @@ function stillMatters({ repo, run, api }) {
 
 const isLinuxDispatch = (run) => run.event === "workflow_dispatch" && run.display_title?.startsWith("ci linux for ");
 
+/** The branch of the version pull request the Changesets action opens in release.yml. */
+export const VERSION_BRANCH = "changeset-release/main";
+
+/** The id of the newest ci run of the run's event and branch. */
+function newestRun({ repo, run, api }) {
+  const branch = encodeURIComponent(run.head_branch);
+  return api(`repos/${repo}/actions/workflows/ci.yml/runs?event=${run.event}&branch=${branch}&per_page=1`)
+    .workflow_runs[0]?.id;
+}
+
+/** Whether an open pull request from this repository has the run's commit at its head. */
+function isOpenPullRequestHead({ repo, run, api }) {
+  const head = encodeURIComponent(`${repo.split("/")[0]}:${run.head_branch}`);
+  return api(`repos/${repo}/pulls?state=open&head=${head}&per_page=100`, true)
+    .flat()
+    .some((pull) => pull.head.repo?.full_name === repo && pull.head.sha === run.head_sha);
+}
+
 /** `{ rerun }` with the names of the jobs to run again, or `{ skip }` with the reason. */
 export function decide({ repo, run, attempt, api }) {
-  const onMain = run.head_branch === "main" && run.head_repository?.full_name === repo;
-  if (!onMain || !(run.event === "push" || NIGHTLY_EVENTS.includes(run.event)))
-    return { skip: "not a push to main, nor a nightly run on main" };
+  const ours = run.head_repository?.full_name === repo;
+  const onMain = run.head_branch === "main" && ours;
+  const versionPull = run.event === "pull_request" && run.head_branch === VERSION_BRANCH && ours;
+  if (!versionPull && (!onMain || !(run.event === "push" || NIGHTLY_EVENTS.includes(run.event))))
+    return { skip: "not a push to main, a nightly run on main, nor the version pull request's run" };
   if (isLinuxDispatch(run)) return { skip: "the Linux bisect driver owns dispatch attempts" };
   if (run.run_attempt !== attempt) return { skip: `the run is at attempt ${run.run_attempt} now, not ${attempt}` };
   if (run.status !== "completed" || run.conclusion !== "failure")
@@ -54,6 +76,10 @@ export function decide({ repo, run, attempt, api }) {
   if (!rerun.length) return { skip: "a job failed for another reason than a missing runner" };
   if (run.event === "push" && !stillMatters({ repo, run, api }))
     return { skip: "a newer push to main has its own run, and no release waits on this one" };
+  if (versionPull && newestRun({ repo, run, api }) !== run.id)
+    return { skip: "a newer ci run of the version pull request has replaced it" };
+  if (versionPull && !isOpenPullRequestHead({ repo, run, api }))
+    return { skip: "no open version pull request has this commit at its head" };
   return { rerun };
 }
 
@@ -247,18 +273,10 @@ export function sweep({ env = process.env, now = Date.now(), api = ghApi, gh, lo
       recoveryLabels,
       gateBlocked: gateDown && gateRoute === "self-hosted",
       notes: (job) => api(`repos/${repo}/check-runs/${job.id}/annotations?per_page=100`),
-      newest: (run) =>
-        api(
-          `repos/${repo}/actions/workflows/ci.yml/runs?event=${run.event}&branch=${encodeURIComponent(run.head_branch)}&per_page=1`,
-        ).workflow_runs[0]?.id,
+      newest: (run) => newestRun({ repo, run, api }),
       matters: (run) => stillMatters({ repo, run, api }),
       wasRecovered: (run) => wasRecovered({ repo, run, api }),
-      isOpenPullRequestHead: (run) => {
-        const head = encodeURIComponent(`${repo.split("/")[0]}:${run.head_branch}`);
-        return api(`repos/${repo}/pulls?state=open&head=${head}&per_page=100`, true)
-          .flat()
-          .some((pull) => pull.head.repo?.full_name === repo && pull.head.sha === run.head_sha);
-      },
+      isOpenPullRequestHead: (run) => isOpenPullRequestHead({ repo, run, api }),
     });
     // A push between newest() and the rerun can still be cancelled by it in the shared group.
     for (const id of plan.cancel) {

@@ -24,6 +24,9 @@ const TARGETS = [
   "x86_64-apple-darwin",
   "x86_64-unknown-linux-gnu",
   "aarch64-unknown-linux-gnu",
+  // The static binaries of the npm packages turno-browser-native-linux-* (release.yml).
+  "x86_64-unknown-linux-musl",
+  "aarch64-unknown-linux-musl",
 ];
 const LICENSE_FILE = /^(licen[cs]e|copying|notice|unlicense)/i;
 // The folders of the standard library's sources with license files of their own, relative to

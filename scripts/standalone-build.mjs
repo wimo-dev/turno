@@ -12,7 +12,10 @@
 // before use. The macOS executables are stripped of local symbols and signed ad hoc (Apple
 // Silicon runs no unsigned code), so those two targets need a macOS host.
 // Writes <out>/turno-browser-<target>.zip (the executable, its license files and Node.js's)
-// and <out>/SHA256SUMS.
+// and <out>/SHA256SUMS. A target with a native package (linux-x64: turno-input) gets a payload of
+// its own, installed by npm as for that platform, so it holds that optional dependency; at run
+// time turno-browser copies the binary out of the read-only mount and checks its digest
+// (packages/browser/src/native.ts).
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -61,6 +64,8 @@ const work = join(tmpdir(), `turno-standalone-${process.pid}`);
 rmSync(work, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 mkdirSync(work, { recursive: true });
+// The targets whose payload holds a native package: the platform npm installs it for.
+const NATIVE = { "linux-x64": ["linux", "x64"] };
 try {
   const stage = await stagePackage(values.from, join(work, "stage"));
   const version = JSON.parse(readFileSync(join(stage, "node_modules/turno-browser/package.json"), "utf8")).version;
@@ -68,11 +73,49 @@ try {
   const payload = join(work, "payload.zip");
   await writePayload(stage, payload);
   const files = [];
-  for (const target of targets) files.push(await buildTarget(target, stage, payload, version));
+  for (const target of targets) {
+    if (!NATIVE[target]) {
+      files.push(await buildTarget(target, stage, payload, version));
+      continue;
+    }
+    const own = await stagePackage(values.from, join(work, `stage-${target}`), NATIVE[target]);
+    checkNative(own, target);
+    const ownPayload = join(work, `payload-${target}.zip`);
+    await writePayload(own, ownPayload);
+    files.push(await buildTarget(target, own, ownPayload, version));
+  }
   writeFileSync(join(out, "SHA256SUMS"), files.map((f) => `${sha256(readFileSync(f))}  ${basename(f)}\n`).join(""));
   for (const f of [...files, join(out, "SHA256SUMS")]) console.log(`${basename(f)}  ${statSync(f).size} bytes`);
 } finally {
   rmSync(work, { recursive: true, force: true });
+}
+
+/**
+ * When the staged turno-browser records a turno-input digest for `target` (dist/native.json),
+ * npm must have installed that native package with that binary: npm leaves out an optional
+ * dependency it failed to fetch, and the executable would then ship without it. A version from
+ * before the native packages records none, and is built as before.
+ */
+function checkNative(stage, target) {
+  const browser = join(stage, "node_modules", "turno-browser");
+  const file = join(browser, "dist", "native.json");
+  if (!existsSync(file)) return;
+  const manifest = JSON.parse(readFileSync(file, "utf8"));
+  const name = `turno-browser-native-${target}`;
+  const dir = [join(browser, "node_modules", name), join(stage, "node_modules", name)].find((d) =>
+    existsSync(join(d, "package.json")),
+  );
+  for (const [key, path] of [["turno-input", "bin/turno-input"]]) {
+    const want = manifest[key]?.[target];
+    if (!want) continue;
+    if (!dir) fail(`${target}: npm did not install ${name}, which turno-browser records`);
+    const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+    if (pkg.name !== name || pkg.version !== want.version) fail(`${target}: wrong native package version`);
+    const bin = join(dir, path);
+    if (sha256(readFileSync(bin)) !== want.sha256)
+      fail(`${target}: ${bin} does not have the SHA-256 turno-browser records`);
+    console.log(`${target}: ${key} ${statSync(bin).size} bytes, sha256 ${want.sha256}`);
+  }
 }
 
 function fail(message) {
@@ -88,11 +131,16 @@ function run(command, args, options = {}) {
   execFileSync(command, args, { stdio: ["ignore", "inherit", "inherit"], ...options });
 }
 
-/** npm installs turno-browser into `dir` as a user's install would: its shrinkwrap, no scripts, no dev deps. */
-async function stagePackage(from, dir) {
+/**
+ * npm installs turno-browser into `dir` as a user's install would: its shrinkwrap, no scripts, no
+ * dev deps. `platform` ([os, cpu]) installs the optional dependencies of that platform instead
+ * of the host's.
+ */
+async function stagePackage(from, dir, platform) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "package.json"), '{ "private": true }\n');
   const npm = ["install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund", "--no-package-lock"];
+  if (platform) npm.push(`--os=${platform[0]}`, `--cpu=${platform[1]}`);
   if (!existsSync(from)) {
     run("npm", [...npm, `turno-browser@${from}`], { cwd: dir });
     return dir;

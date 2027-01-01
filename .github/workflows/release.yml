@@ -1,14 +1,18 @@
 name: release
 
-# ci-retry.yml retries standalone smoke jobs that GitHub could not assign a runner.
-
 # Several jobs, so the one that can publish never runs project code:
 #   version  with pending changesets, opens or updates the "Version packages" pull request.
 #   approve  then approves that pull request's waiting runs, and no other run.
+#   native   after that pull request is merged, when turno-browser is released: builds
+#            turno-input for Linux x64 and arm64, each on a runner of its architecture, from the
+#            commit release-commit.mjs finds, and uploads each binary with its sha256 and crate
+#            licenses. No id-token, no secrets.
 #   build    after that pull request is merged: finds the commit that set the versions not on
 #            npm yet (scripts/release-commit.mjs) and checks out that commit, whatever was
 #            merged after it; checks, packs every unpublished package
-#            (prepack writes its npm-shrinkwrap.json; pack:check verifies it and that nothing
+#            (the native packages get the native job's binaries first, checked against their
+#            digests and that commit; prepack writes turno-browser's dist/native.json and its
+#            npm-shrinkwrap.json; pack:check verifies it and that nothing
 #            in the published tree has an install script), writes an SBOM per package,
 #            uploads them as an artifact with their sha256 digests in plan.json, and outputs
 #            those digests. No id-token, no secrets.
@@ -115,9 +119,165 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/approve-version-runs.mjs
 
+  # turno-input for the native packages, from the commit the build job packs (the same script
+  # finds it), when that release has them: they are versioned with turno-browser. A static musl
+  # binary, so it runs on any Linux of its architecture whatever its glibc; x11rb speaks the X11
+  # protocol in Rust and links no C library. Each architecture builds on its own runner, so no
+  # cross linker is needed. Project code runs here (the crate and its build scripts), with no
+  # token beyond reading the repository.
+  native:
+    name: turno-input (${{ matrix.target }})
+    needs: version
+    if: needs.version.outputs.has-changesets == 'false'
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - target: linux-x64
+            runner: ubuntu-24.04
+            triple: x86_64-unknown-linux-musl
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+            triple: aarch64-unknown-linux-musl
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read # check out the code
+    steps:
+      # Block mode: checkout (github.com), release-commit's `npm view` (registry.npmjs.org),
+      # setup-node's downloads as in build, the Rust toolchain (static.rust-lang.org) and the
+      # crates (index.crates.io, static.crates.io).
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            registry.npmjs.org:443
+            objects.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+            nodejs.org:443
+            static.rust-lang.org:443
+            index.crates.io:443
+            static.crates.io:443
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      # The commit the build job packs; its scripts import only Node's own modules.
+      - id: commit
+        run: node scripts/release-commit.mjs --no-summary
+      - id: scope
+        env:
+          SHA: ${{ steps.commit.outputs.sha }}
+          PACKAGES: ${{ steps.commit.outputs.packages }}
+        run: |
+          if [ -n "$SHA" ] && jq -e 'any(.[]; .name | startswith("turno-browser-native-"))' <<<"$PACKAGES" >/dev/null; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            git checkout --detach "$SHA"
+          else
+            echo "No native package to release: nothing to build."
+          fi
+      - name: Rust toolchain
+        if: steps.scope.outputs.build == 'true'
+        working-directory: native/turno-input
+        env:
+          TRIPLE: ${{ matrix.triple }}
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal --component rust-src
+          rustup target add --toolchain "$channel" "$TRIPLE"
+      - name: Build
+        if: steps.scope.outputs.build == 'true'
+        working-directory: native/turno-input
+        env:
+          TRIPLE: ${{ matrix.triple }}
+        run: cargo build --locked --release --target "$TRIPLE"
+      # The checkout builds on a clean runner of this commit, after the gate above checked it out
+      # read-only and ran no build step: there is no target/ or addon from another commit to reuse.
+      # The captcha addon, loaded by the machine's own Node: built here on the target (each runner
+      # is that architecture) and loaded once, so a package never ships an addon that does not link.
+      # Node runs the build script itself: no package manager has to exist for it. ci.yml's native
+      # job runs these commands line for line (scripts/native-release-steps.test.mjs).
+      # They are inline, not in a shared script: this job checks out the version commit first, so
+      # a script added after that commit would not exist in the tree it runs, and the release would
+      # fail.
+      - name: Build the captcha addon
+        if: steps.scope.outputs.build == 'true'
+        shell: bash
+        run: |
+          # A broken objdump, or a read it cannot make, stops the release: this step runs its
+          # commands directly, and the glibc gate below stops on any read it cannot make.
+          set -euo pipefail
+          node scripts/native-build.mjs
+          # require() reads a bare relative path as a package name, so the path is resolved first.
+          node -e '
+            const mod = require(require("node:path").resolve(process.argv[1]));
+            if (typeof mod.planMove !== "function") throw new Error("the addon loaded without its planners");
+          ' "node_modules/.cache/turno-native/turno-native.node"
+          # The glibc floor these bytes carry, from the script CI reads it with too: the newest
+          # GLIBC_ symbol, held to the one ceiling. A read that fails, or one with no symbol,
+          # stops the release rather than ship an addon most machines could not load.
+          node scripts/glibc-floor.mjs node_modules/.cache/turno-native/turno-native.node
+      # Static (no NEEDED entry, no interpreter), of this architecture, and within npm's limit.
+      - name: The binary is static and small
+        if: steps.scope.outputs.build == 'true'
+        working-directory: native/turno-input
+        env:
+          TRIPLE: ${{ matrix.triple }}
+        run: |
+          bin="target/$TRIPLE/release/turno-input"
+          if readelf -d "$bin" | grep -q NEEDED || readelf -l "$bin" | grep -q INTERP; then
+            echo "$bin links shared libraries" >&2
+            readelf -d "$bin" >&2
+            exit 1
+          fi
+          size=$(stat -c %s "$bin")
+          if [ "$size" -gt 20971520 ]; then echo "$bin is $size bytes, over 20 MB" >&2; exit 1; fi
+          file "$bin"
+      - name: Crate licenses
+        if: steps.scope.outputs.build == 'true'
+        working-directory: native/turno-input
+        run: |
+          cargo fetch --locked
+          node ../../scripts/crate-licenses.mjs --out "$RUNNER_TEMP/THIRD_PARTY_LICENSES.txt"
+      - name: Collect
+        if: steps.scope.outputs.build == 'true'
+        env:
+          TRIPLE: ${{ matrix.triple }}
+          TARGET: ${{ matrix.target }}
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          out="$RUNNER_TEMP/turno-input-$TARGET"
+          mkdir -p "$out"
+          cp "native/turno-input/target/$TRIPLE/release/turno-input" "$out/turno-input"
+          cp "$RUNNER_TEMP/THIRD_PARTY_LICENSES.txt" "$out/"
+          (cd "$out" && sha256sum turno-input > turno-input.sha256)
+          # The captcha addon goes inside the same folder, with its own digest: the build job
+          # stages it from there and checks that the bytes are the ones this job loaded.
+          cp node_modules/.cache/turno-native/turno-native.node "$out/turno-native.node"
+          (cd "$out" && sha256sum turno-native.node > turno-native.node.sha256)
+          echo "$SHA" > "$out/commit"
+          cat "$out/turno-input.sha256" "$out/turno-native.node.sha256"
+          {
+            echo "### turno-input $TARGET"
+            echo '```'
+            cat "$out/turno-input.sha256" "$out/turno-native.node.sha256"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - if: steps.scope.outputs.build == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: turno-input-${{ matrix.target }}
+          path: ${{ runner.temp }}/turno-input-${{ matrix.target }}/
+          if-no-files-found: error
+          retention-days: 7
+
   build:
     name: check and pack
-    needs: version
+    needs: [version, native]
     if: needs.version.outputs.has-changesets == 'false'
     runs-on: ubuntu-latest
     permissions:
@@ -170,6 +330,45 @@ jobs:
       # After the checkout, so pnpm is the version that tree's packageManager names.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
+      # The turno-input binaries into their packages, whenever this release has turno-browser
+      # (whose native.json records them) or a native package: a native package already on npm at
+      # its version (a release that stopped after publishing it, run again) from npm's tarball,
+      # the others from the native job's builds of this commit, with the digest each recorded
+      # (native-dist.mjs stage). release-plan.mjs then checks the packed tarballs against
+      # turno-browser's native.json.
+      - id: native
+        env:
+          PACKAGES: ${{ steps.commit.outputs.packages }}
+        run: |
+          packages=${PACKAGES:-[]}
+          if jq -e 'any(.[]?; .name == "turno-browser" or (.name | startswith("turno-browser-native-")))' <<<"$packages" >/dev/null; then
+            echo "stage=true" >> "$GITHUB_OUTPUT"
+          fi
+          if jq -e 'any(.[]?; .name | startswith("turno-browser-native-"))' <<<"$packages" >/dev/null; then
+            echo "built=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.native.outputs.built == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: turno-input-*
+          path: ${{ runner.temp }}/native
+      - name: Stage turno-input
+        if: steps.native.outputs.stage == 'true'
+        env:
+          SHA: ${{ steps.commit.outputs.sha }}
+          BUILT: ${{ steps.native.outputs.built }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/native"
+          if [ "$BUILT" = true ]; then
+            for target in linux-x64 linux-arm64; do
+              commit="$RUNNER_TEMP/native/turno-input-$target/commit"
+              if [ ! -f "$commit" ] || [ "$(cat "$commit")" != "$SHA" ]; then
+                echo "turno-input-$target: not built from $SHA" >&2
+                exit 1
+              fi
+            done
+          fi
+          node scripts/native-dist.mjs stage "$RUNNER_TEMP/native"
       # turno-core resolves through its dist/ exports, so the packages are built before the
       # type check, as in ci.yml.
       - run: pnpm build
@@ -297,23 +496,28 @@ jobs:
           echo "${#tarballs[@]} tarball(s), each the file the build job packed"
       # Every package of plan.json, and turno-browser at the version commit's version (from the
       # package registry when this release does not carry it), with an empty cache.
-      # Mirrors a user's global install on purpose; both jobs have contents: read and no secrets;
-      # Linux egress is allowlisted; publish verifies tarball sha256.
       - name: Install the tarballs with npm into a clean prefix
-        run: |
+        # The versions this release packed, served by the local registry started below.
+        run: | # zizmor: ignore[adhoc-packages]
           node scripts/local-registry.mjs release > "$RUNNER_TEMP/registry.url" &
           registry_pid=$!
           for _ in $(seq 1 50); do [ -s "$RUNNER_TEMP/registry.url" ] && break; sleep 0.1; done
           registry=$(cat "$RUNNER_TEMP/registry.url")
           [ -n "$registry" ] || { echo "the local registry did not start" >&2; exit 1; }
           packages=()
-          while IFS= read -r package; do packages+=("$package"); done < <(jq -r '.[] | "\(.name)@\(.version)"' release/plan.json)
+          # A native package comes with turno-browser, as an optional dependency, on the machine it
+          # fits: asked for by name, npm would refuse the one for the other cpu.
+          while IFS= read -r package; do packages+=("$package"); done < <(jq -r '.[] | select(.name | startswith("turno-browser-native-") | not) | "\(.name)@\(.version)"' release/plan.json)
           packages+=("turno-browser@$(jq -r .version packages/browser/package.json)")
           npm install --global --prefix "$RUNNER_TEMP/prefix" --registry "$registry" \
             --cache "$RUNNER_TEMP/npm-cache" --no-audit --no-fund "${packages[@]}"
           kill "$registry_pid"
       - name: The CLI and the MCP server start
         run: node scripts/release-smoke.mjs "$RUNNER_TEMP/prefix" start
+      # On Linux x64 the release's turno-input came with turno-browser and passes its check.
+      - name: turno-input is installed and checks out
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: node scripts/release-smoke.mjs "$RUNNER_TEMP/prefix" native
       # On macOS a failure here is reported, not blocking: only the install and the start are.
       - name: Navigate, snapshot, read, type, click and log in
         continue-on-error: ${{ runner.os == 'macOS' }}
@@ -594,18 +798,66 @@ jobs:
       # plan.json lists each package after the workspace packages it depends on (turno-core
       # first), and the step stops at the first failure. A package published for the
       # first time needs its trusted publisher set up by hand first (RELEASING.md, "A new package").
+      # A version npm already has is skipped, so a rerun after a partial publish publishes only the
+      # rest: npm view prints the version when npm has it and fails with E404 when it does not; any
+      # other answer stops the step. npm view can still answer E404 for minutes after a publish, so
+      # npm publish refusing the version as already published (the registry's E403, or npm's own
+      # check, which has no code) is a skip too; any other publish failure stops the step. The log
+      # and the summary name what was skipped and what went out, on a failure too (the EXIT trap).
+      # The step runs as `bash -e` with no pipefail, so npm publish writes to a file, not a pipe,
+      # and its own status decides. scripts/release-publish-step.test.mjs runs this block with a
+      # stand-in npm, under `bash -e`.
       - name: Publish the tarballs (dependencies first)
         working-directory: release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           . "$RUNNER_TEMP/macos-smoke.sh"
+          published=()
+          skipped=()
+          summary() {
+            echo "Published: ${published[*]:-none}. Already on npm, skipped: ${skipped[*]:-none}." | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          trap summary EXIT
           for row in $(jq -c '.[]' plan.json); do
+            name=$(jq -r .name <<<"$row")
+            version=$(jq -r .version <<<"$row")
             tarball=$(jq -r .tarball <<<"$row")
             tag=$(jq -r .tag <<<"$row")
+            if found=$(npm view "$name@$version" version 2>"$RUNNER_TEMP/npm-view.log"); then
+              if [ "$found" != "$version" ]; then
+                cat "$RUNNER_TEMP/npm-view.log" >&2
+                echo "::error::npm view $name@$version answered '$found', not $version: stopping" >&2
+                exit 1
+              fi
+              echo "::warning::$name@$version is already on npm: skipped, not published again"
+              skipped+=("$name@$version")
+              continue
+            fi
+            if ! grep -q 'code E404' "$RUNNER_TEMP/npm-view.log"; then
+              cat "$RUNNER_TEMP/npm-view.log" >&2
+              echo "::error::npm view $name@$version failed with no E404, so npm may have it: stopping" >&2
+              exit 1
+            fi
+            echo "$name@$version is not on npm (E404): publishing $tarball"
             # The macOS smoke again, seconds before this version goes to npm.
             macos_smoke_check
-            npm publish "./$tarball" --provenance --access public --tag "$tag"
+            publish=0
+            npm publish "./$tarball" --provenance --access public --tag "$tag" >"$RUNNER_TEMP/npm-publish.log" 2>&1 || publish=$?
+            cat "$RUNNER_TEMP/npm-publish.log"
+            if [ "$publish" = 0 ]; then
+              published+=("$name@$version")
+              continue
+            fi
+            code=$(grep -oE 'code E[0-9A-Z]+' "$RUNNER_TEMP/npm-publish.log" | head -n 1 || true)
+            if [[ -z "$code" || "$code" == "code E403" ]] &&
+              grep -qiE 'cannot publish over the previously published versions?' "$RUNNER_TEMP/npm-publish.log"; then
+              echo "::warning::$name@$version is already on npm (npm view did not show it yet): skipped, not published again"
+              skipped+=("$name@$version")
+              continue
+            fi
+            echo "::error::npm publish $name@$version failed (exit $publish): stopping" >&2
+            exit 1
           done
 
   tag:

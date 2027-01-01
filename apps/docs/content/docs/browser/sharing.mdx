@@ -43,7 +43,22 @@ mcpd marks each call with the session it comes from, and turno-browser gives eve
 | Tab list | `browser_tabs` lists every tab and marks the ones other sessions hold (`(in use by session 3f2a9c1b)`) |
 | Tab governor | the cap (`max`) counts each session's tabs apart, and no session's current tab is parked or closed |
 
-<SharedTabs />
+<Figure
+  title="Several agents use one Chrome at once, each in its own tabs"
+  description="Three agent sessions reach the same server: the identity's background server or, with turno, the server mcpd runs for the identity. Behind it is one Chrome, of the identity work. Each session holds the tabs it works on, opens or selects, and the popups they open. A call that selects or closes another session's tab waits up to 10 seconds, then fails."
+  note="On by default, except in attach mode, which serves one session at a time. A session lets go of its tabs after 5 minutes without a call. Both times are defaults you can change."
+>
+  <Sessions
+    on={{
+      label: "work",
+      name: "One identity's Chrome",
+      sessions: ["One session", "Another session", "A third session"],
+      tabs: "Each session holds the tabs it works on, opens or selects, and the popups they open.",
+    }}
+    through={{ name: "They reach the same server", detail: "The identity's background server or, with turno, the one mcpd runs" }}
+    refuses={{ does: "A call that selects or closes another session's tab", says: "Waits up to 10 seconds, then fails" }}
+  />
+</Figure>
 
 The 10 seconds and the 5 minutes are the defaults. Change them per identity (identity.json
 format 9; `"0"` makes a call fail at once, or frees a session's tabs between its calls):
@@ -105,3 +120,30 @@ They only matter with `"sharing": "tabs"`. Read mode works with tab sharing, so 
 too; attach mode does not go with tab sharing, so they never apply to it.
 
 Two sessions' calls run at the same time on their own tabs. Every session shares the identity's profile: the same cookies, storage and signed-in accounts. Tab sharing keeps agents from acting in each other's tabs; it does not separate accounts (use one identity per account for that). Tabs a session leaves behind stay open until the tab governor parks and closes them, unless `tabLocks.ended` is `"close"`; its blank tabs close when it ends.
+
+<Figure
+  title="Sessions have their own tabs, not their own accounts"
+  description="Two identities, work and client, with an edge between them. The sessions on one identity each have their own tabs, and share the same cookies, storage and signed-in accounts. To keep accounts apart, use one identity per account."
+>
+  <Sessions
+    edge="One identity per account"
+    apart={[
+      {
+        label: "work",
+        identity: "work",
+        name: "One identity",
+        sessions: 2,
+        tabs: "Each session in its own tabs",
+        shares: { who: "Every session shares", what: "The same cookies, storage and signed-in accounts" },
+      },
+      {
+        label: "client",
+        identity: "client",
+        name: "Another identity",
+        sessions: 1,
+        tabs: "Each session in its own tabs",
+        shares: { who: "Every session shares", what: "The same cookies, storage and signed-in accounts" },
+      },
+    ]}
+  />
+</Figure>

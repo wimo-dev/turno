@@ -1136,7 +1136,7 @@ export class VaultGuard {
     await Promise.all(
       [...fields].map((field) =>
         Promise.resolve()
-          .then(() => field.evaluate(armClearOnCache, undefined, { timeout: 2_000, isolatedContext: true }))
+          .then(() => field.evaluate(armClearOnCache, SAVED_AUTOCOMPLETE, { timeout: 2_000, isolatedContext: true }))
           .catch(() => undefined),
       ),
     );
@@ -1334,6 +1334,12 @@ export class VaultGuard {
 }
 
 /**
+ * The attribute that keeps a marked field's own `autocomplete` once marking turns it off, so the
+ * login selectors that read an autocomplete still find the field (`LOGIN_SELECTORS`).
+ */
+export const SAVED_AUTOCOMPLETE = "data-saved-autocomplete";
+
+/**
  * Runs in the isolated world of a filled document (on an element: that field; on none: the
  * frame). Keeps the filled fields: the given one, and the password-like fields there now (a
  * password, or an `autocomplete` of a password or a one-time code), open shadow roots included.
@@ -1343,7 +1349,7 @@ export class VaultGuard {
  * moment. A form sent is already serialized by then. Only those: a checkbox, a radio or a hidden
  * field keeps its value.
  */
-function armClearOnCache(field?: Element): void {
+function armClearOnCache(field?: Element, savedAs?: string): void {
   type Store = { filled: Set<Element> };
   const global = globalThis as Record<string, unknown>;
   const passwordLike = (el: Element): boolean => {
@@ -1383,8 +1389,12 @@ function armClearOnCache(field?: Element): void {
     // Partial hardening, for when the emptying above never runs (a listener of the page's that
     // stops the event first): the browser does not restore a field whose autocomplete is off into
     // the document it loads on going back. A password is never restored, and keeps its own value.
-    if (field.tagName === "INPUT" && (field as HTMLInputElement).type !== "password")
+    // Its own autocomplete is kept first (`SAVED_AUTOCOMPLETE`), once: a field marked again keeps it.
+    if (field.tagName === "INPUT" && (field as HTMLInputElement).type !== "password") {
+      const own = field.getAttribute("autocomplete");
+      if (savedAs && own !== null && !field.hasAttribute(savedAs)) field.setAttribute(savedAs, own);
       field.setAttribute("autocomplete", "off");
+    }
   }
 }
 

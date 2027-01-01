@@ -6,7 +6,7 @@ description: How turno-browser does on a fixed set of browser tasks and what a p
 The scripts in `bench/browser` measure the browser server itself. All of them start the built `turno-browser-mcp` the way an agent does, over stdio, on a throwaway identity in a throwaway `HOME`, so they test the real server and never read or change your own profiles.
 
 ```sh
-git clone https://github.com/wimo-dev/turno-browser && cd turno
+git clone https://github.com/wimo-dev/turno-browser && cd turno-browser
 pnpm install && pnpm build
 # tasks and configurations
 pnpm bench:browser --list

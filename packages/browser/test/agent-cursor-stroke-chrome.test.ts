@@ -49,8 +49,22 @@ const ARTICLE = `<style>body { margin: 0; font: 15px/1.6 sans-serif } aside { po
 <main><h1>Solar eclipse</h1>${Array.from({ length: 190 }, (_, n) => section(n)).join("")}</main>
 <script>document.addEventListener("click", (e) => e.preventDefault())</script>`;
 
+type Slice = { steps: number; looks: number; via: "idle" | "task" | "timer" };
+
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
-type Slice = { steps: number; looks: number; timer: boolean };
+
+// The most the glide test's paired click median may be (#1071). A hosted runner has a budget from the
+// medians this test logs there after #1098. Every logged run of the test is one sample, in every
+// distinct job log of every attempt, a retry in the same job included: ubuntu-latest, 30, median 13.7
+// ms and max 67.1; macos-15-intel, 30, median 10.3 and max 58.2. Each is that max times 1.6, rounded up
+// to 10 ms, as for the CDP pin wait. Every other runner (the devbox, Windows, turno-macos-air, a
+// laptop) keeps 35 ms. The test stays on the quarantine list, so its one retry stays.
+const GLIDE_PAIRED_BUDGET_MS: Record<string, number> = {
+  "ubuntu-latest": 110,
+  "macos-15-intel": 100,
+};
+const runner = process.env.CI_LINUX_RUNNER ?? process.env.CI_MACOS_RUNNER;
+const glideBudget = (runner === undefined ? undefined : GLIDE_PAIRED_BUDGET_MS[runner]) ?? 35;
 
 /** A target link in the lower half of the view once the article is scrolled to 6000, marked `#t0`. */
 const ARTICLE_TARGET = () => {
@@ -105,15 +119,20 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
    * Counts, for each slice of the search, the elements it steps over (`checkVisibility()`, called
    * for every one it walks) and its looks at a block the line crosses (`checkVisibility(options)`).
    * Counts do not depend on how busy the machine is: a busy one makes a slice longer, never fuller.
+   * A slice runs from an idle callback, a scheduler task, or a timer that a slice set (`via`).
+   * `window.__afterTimer`, when set, runs after each timer slice with how many there were.
    */
   const countSlices = (page: Page) =>
     page.evaluate(() => {
       const w = window as unknown as {
         __slices: Slice[];
+        __afterTimer?: (n: number) => void;
         scheduler?: { postTask: (run: () => void, options: { priority: string }) => Promise<void> };
       };
       w.__slices = [];
-      let c = { steps: 0, looks: 0, timer: false };
+      let c = { steps: 0, looks: 0 };
+      let inSlice = false;
+      let timers = 0;
       const own = Element.prototype.checkVisibility;
       Element.prototype.checkVisibility = function (o) {
         if (o) c.looks++;
@@ -121,27 +140,29 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
         return own.call(this, o);
       };
       const count =
-        <Args extends unknown[]>(run: (...args: Args) => void, timer = false) =>
+        <Args extends unknown[]>(via: Slice["via"], run: (...args: Args) => void) =>
         (...args: Args) => {
-          c = { steps: 0, looks: 0, timer };
+          c = { steps: 0, looks: 0 };
+          inSlice = true;
           run(...args);
-          w.__slices.push(c);
+          inSlice = false;
+          w.__slices.push({ ...c, via });
+          if (via === "timer") w.__afterTimer?.(++timers);
         };
       const ask = window.requestIdleCallback.bind(window);
-      window.requestIdleCallback = (run, o) => ask(count(run), o);
+      window.requestIdleCallback = (run, o) => ask(count("idle", run), o);
       if (w.scheduler) {
         const post = w.scheduler.postTask.bind(w.scheduler);
-        w.scheduler.postTask = (run, options) => post(count(run), options);
-      } else {
-        // The urgent fallback runs between idle callbacks. Leave the layer's delayed timers alone.
-        const timers: Window = window;
-        const schedule = timers.setTimeout.bind(window);
-        timers.setTimeout = (run, ms, ...args) => {
-          if (ms !== 0 || typeof run !== "function") return schedule(run, ms, ...args);
-          const advance = count(() => run(...args), true);
-          return schedule(advance, 0);
-        };
+        w.scheduler.postTask = (run, options) => post(count("task", run), options);
       }
+      // Only a timer set during a slice is the search's: the page's own timers are not counted.
+      const set = window.setTimeout.bind(window);
+      window.setTimeout = ((run: TimerHandler, ms?: number, ...args: unknown[]) =>
+        set(
+          inSlice && typeof run === "function" && !ms ? count("timer", run as () => void) : run,
+          ms,
+          ...args,
+        )) as typeof setTimeout;
     });
   const slicesOf = (page: Page) => page.evaluate(() => (window as unknown as { __slices: Slice[] }).__slices);
 
@@ -370,8 +391,10 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
       const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
       await page.setContent(ARTICLE);
       const box = await page.evaluate(ARTICLE_TARGET);
-      // Each added block overlaps the segment and costs 1 ms to check. Keep the search busy
-      // past halfway so it can raise the task priority or start the fallback timer.
+      // At 1 ms each, the added blocks keep the search busy to the stroke's end, where it is cut off or
+      // finishes in the last slice: on the devbox runner it had done 130 to 150 ms of work by then,
+      // about all the time its slices get in 320 ms. They overlap the segment so each one incurs the
+      // visibility check.
       await slow(page, 1);
       const hasScheduler = await page.evaluate(
         ({ x, withScheduler }) => {
@@ -396,7 +419,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
       const slices = await slicesOf(page);
       // Only a cutoff ends with a callback that does no work. A final scan can finish the line.
       if (!stroke.boxes.length) slices.pop();
-      const timers = slices.filter((s) => s.timer).length;
+      const timers = slices.filter((s) => s.via === "timer").length;
       const mode = withScheduler ? "scheduler on" : "scheduler off";
       console.log(
         `never idle (${mode}): ${slices.length} slices (${timers} by timer) for a 320 ms stroke, ${stroke.findMs.toFixed(1)} ms of work`,
@@ -439,7 +462,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
     await countSlices(page);
     await send(page, [{ op: "stroke", key: "s1", box, ms: 300 }]);
     await page.evaluate("window.now = 150; window.idle({ didTimeout: true }); window.tick()");
-    expect((await slicesOf(page)).map((s) => s.timer)).toEqual([false, true]);
+    expect((await slicesOf(page)).map((s) => s.via)).toEqual(["idle", "timer"]);
     expect(await page.evaluate("window.pending.size")).toBe(2);
     await page.evaluate(`window.__held = ${GLOBAL}`);
     expect(await page.evaluate("window.__held.strokeScans.size")).toBe(1);
@@ -472,6 +495,43 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
     await new Promise((r) => setTimeout(r, 600));
     expect(await page.evaluate("window.__held.stroke")).toBeUndefined();
     expect(await slicesOf(page)).toHaveLength(1);
+    await page.close();
+  });
+
+  it("without a scheduler advances the search on timers past halfway, and stops them when the layer is removed", async () => {
+    // 120 blocks on the line, at 5 ms a look, keep the search busy for 600 ms at least: well past
+    // halfway of a 600 ms stroke, and the first timer slices start long before its end.
+    const block = `<blockquote style="position: absolute; margin: 0; left: 230px; top: 396px; width: 60px; height: 20px"></blockquote>`;
+    const { page, box } = await rows(rowsOf(block.repeat(120)));
+    const errors: Error[] = [];
+    page.on("pageerror", (error) => errors.push(error));
+    await slow(page, 5);
+    await page.evaluate(() => Object.defineProperty(window, "scheduler", { value: undefined }));
+    await countSlices(page);
+    // Remove the layer in the third timer slice, after it has set the next timer.
+    await page.evaluate(`new Promise((resolve) => {
+      const apply = (${cursorOverlay});
+      window.__afterTimer = (n) => {
+        if (n !== 3) return;
+        window.__held = ${GLOBAL};
+        apply([{ op: "remove" }]);
+        resolve();
+      };
+      apply(${JSON.stringify([{ op: "stroke", key: "s1", box, ms: 600 }])});
+    })`);
+    const before = await slicesOf(page);
+    await new Promise((r) => setTimeout(r, 300));
+    const after = await slicesOf(page);
+    console.log(
+      `no scheduler: ${after.filter((c) => c.via === "idle").length} idle slices, ${after.filter((c) => c.via === "timer").length} timer slices before the layer went`,
+    );
+    // No slice of any kind runs once the layer is gone, and none is left queued.
+    expect(after).toHaveLength(before.length);
+    expect(after.filter((c) => c.via === "timer")).toHaveLength(3);
+    expect(after.some((c) => c.via === "task")).toBe(false);
+    expect(await page.evaluate("window.__held.strokeScans.size")).toBe(0);
+    expect(await page.evaluate("window.__held.stroke")).toBeUndefined();
+    expect(errors).toEqual([]);
     await page.close();
   });
 
@@ -690,7 +750,7 @@ describe.skipIf(reason)(`the stroke with a real Chrome${reason ? ` (skipped: ${r
     console.log(
       `stroke on ${stroked.elements} elements: ${done.length} of 12 drawn in the glide, ${timed?.looked} looked at with time to end, find ${Math.min(...find).toFixed(1)} to ${Math.max(...find).toFixed(1)} ms (median ${median(find).toFixed(1)}); click median ${median(plain.times).toFixed(0)} ms plain, ${median(stroked.times).toFixed(0)} ms stroked, paired median ${pairedMedian.toFixed(3)} ms`,
     );
-    expect(pairedMedian).toBeLessThanOrEqual(35);
+    expect(pairedMedian).toBeLessThanOrEqual(glideBudget);
   });
 
   it("at balanced strokes the first action after each page load alone, and neither click waits on its search (7,990 elements)", async () => {

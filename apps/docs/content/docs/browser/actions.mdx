@@ -19,6 +19,30 @@ control's. Three or more identical
 rows without refs become the first one and a count. Refs are Playwright's own, so a ref from a
 compact snapshot works in every tool.
 
+<Figure
+  title="The compact snapshot keeps what the agent can act on and the text a reader needs"
+  description="A snapshot of an example page with two links, a heading, a paragraph and a button. The compact one keeps the main landmark, the links, the heading and the button, each with its ref, and the text of the paragraph. It leaves out a wrapper without a name, the links' destinations, a separator, the image and the text inside the button that repeat its name, and the ref of the paragraph."
+  note={["An example page.", { code: "browser_read" }, "with", { code: "full: true" }, "reads the whole page as Playwright wrote it."]}
+>
+  <Anatomy
+    legend={{ kept: "Kept", out: "Left out" }}
+    lines={[
+      { line: ["- main [ref=e2]:"], name: "A landmark, with its ref" },
+      { level: 1, out: true, line: ["- generic [ref=e3]:"], name: "A wrapper without a name" },
+      { level: 2, line: ['- link "Orders" [ref=e4]'], name: "To act on, with its ref" },
+      { level: 3, out: true, line: ["- /url: /orders"], name: "The link's destination" },
+      { level: 2, out: true, line: ['- text: "|"'], name: "A separator" },
+      { level: 2, line: ['- link "Help" [ref=e5]'], name: "To act on, with its ref" },
+      { level: 3, out: true, line: ["- /url: /help"], name: "The link's destination" },
+      { level: 1, line: ['- heading "Your order" [level=1] [ref=e6]'], name: "Text to read, with its ref" },
+      { level: 1, line: ["- paragraph ", { out: "[ref=e7]" }, ": It ships on Friday."], name: "Text to read, without a ref" },
+      { level: 1, line: ['- button "Pay now" [ref=e8]'], name: "To act on, with its ref" },
+      { level: 2, out: true, line: ['- img "Pay"'], name: "Repeats a word of the button's name" },
+      { level: 2, out: true, line: ["- text: Pay now"], name: "Repeats the button's name" },
+    ]}
+  />
+</Figure>
+
 A ref is `e12` on the first page a tab loads. Once the tab has gone on to another page (a new
 document, not a change of its address by the page's own script), refs carry that page's number,
 `f3e12`, and so do the refs of an element in an iframe. The number changes with each new page, so

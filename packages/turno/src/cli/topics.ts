@@ -132,6 +132,10 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         "on: turno-browser finds the masked cookie, storage and URL values in a result in one pass of its text instead of one per value; the text it writes is the same (default: off)",
       ],
       [
+        "TURNO_BROWSER_NATIVE",
+        "off: the captcha solvers draw their pointer plans in TypeScript instead of the native addon, which draws the same plans with the same seed (default: the addon where it is built for this platform); turno browser doctor says which one is in use, and a failure of the addon falls back to TypeScript for the session",
+      ],
+      [
         "TURNO_BROWSER_CHANGE_WAITS",
         "on: a person step (browser_request_human, a passkey prompt) waits for a change the page reports instead of reading the page every 150 ms, and still reads it once a second, and for a step with until.selector every 150 ms on a page with open shadow roots (default: off; turno-browser-mcp --change-waits wins)",
       ],
@@ -142,6 +146,10 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
       [
         "TURNO_BROWSER_CAPTURE_COVER",
         "off: turno-browser's screenshots show password, one-time code, card, secret and vault fields as the page shows them, instead of covering them; TURNO_BROWSER_STRICT_CAPTURES still applies (default: on; turno-browser-mcp --capture-cover wins)",
+      ],
+      [
+        "TURNO_BROWSER_CBOR_PIPE",
+        "on: turno-browser speaks to Chrome over its launch pipe in Chrome's own CBOR form instead of JSON; Google Chrome, Chrome for Testing and Chromium only, from the first major it was checked with (default: off; turno-browser-mcp --cbor-pipe wins)",
       ],
       [
         "TURNO_BROWSER_PAGE_SCRIPTS",

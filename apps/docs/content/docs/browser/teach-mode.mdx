@@ -25,7 +25,7 @@ turno-browser teach work --name submit-timesheet --url https://portal.example.co
 ```
 
 It starts the identity's browser first when nothing serves it (through its
-[background server](/docs/browser/get-started)), opens `--url` as the first step, and waits. Enter
+[background server](/docs/browser/actions#the-background-server)), opens `--url` as the first step, and waits. Enter
 in the terminal saves every step as shown; Ctrl-C drops them. `--save` and `--cancel` end a teach
 mode started elsewhere, `--stop` ends the listening and leaves the review to the side panel, and
 `turno-browser teach work` alone says where it stands.
@@ -166,7 +166,7 @@ and no call in its main world (`main-world-calls` 0), headed and headless.
 
 ## Limits
 
-- turno's own Chrome only: not [attach mode](/docs/browser/sharing), Lightpanda or Camoufox, and
+- turno's own Chrome only: not [attach mode](/docs/browser/engines#attach-to-your-chrome), Lightpanda or Camoufox, and
   the live view must be on.
 - A file dialog does not open in the agent's window (Chrome hands it to the agent's tools): the
   step is written down, and the file is asked for at each run.

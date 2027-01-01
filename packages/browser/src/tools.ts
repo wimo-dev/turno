@@ -1,4 +1,5 @@
 import type { BrowserContext, Page } from "patchright-core";
+import type { UpstreamRequest } from "./upstream.js";
 import type { Flow } from "./flows.js";
 import type { VerificationFinding, VerificationStep } from "./verify-flow.js";
 import { actTool, extractTool, observeTool } from "./act.js";
@@ -74,6 +75,11 @@ export interface StockAccess {
   page(): Promise<{ url: string; title: string; heldBy?: { url: string; dialogs: readonly OpenDialog[] } } | undefined>;
   /** The current tab itself (`browser_login` fills it). */
   currentPage(): Page | undefined;
+  /**
+   * The current tab's own requests, in `browser_network_requests` order (the first is the page
+   * itself): what a widget asked for while the page loaded is here, before a solver attaches.
+   */
+  tabRequests?(): Promise<readonly { request: UpstreamRequest }[]>;
   /**
    * A wait for a dialog in another page of the current tab's family (a popup of the tab, or its
    * opener), which holds the tab's scripts; undefined without a tab. With `own`, a dialog of the

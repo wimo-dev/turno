@@ -245,16 +245,27 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
     const ALL: MutationObserverInit = { childList: true, subtree: true, attributes: true, characterData: true };
     const watched = new Set<ShadowRoot>();
     let root: Element | null = null;
+    let started = false;
     const onRecords = (records: MutationRecord[]) => {
       if (!records.some(counts)) return;
-      // A new root (document.documentElement replaced without a navigation): watch it instead.
-      if (document.documentElement !== root) watchRoot();
+      // A new root (document.documentElement replaced without a navigation), or hosts of watched
+      // shadow roots taken out of the page: watch what is in the page now, and only that.
+      if (document.documentElement !== root || (records.some((r) => r.removedNodes.length > 0) && hostGone()))
+        watchAgain();
       if (dom) for (const r of records) for (const n of r.addedNodes) watchShadows(n);
       changes.bump(true);
     };
     const observer = new MutationObserver(onRecords);
-    /** Observes the open shadow roots in `node`'s tree (and theirs); whether it found any. */
+    const hostGone = () => {
+      for (const shadow of watched) if (!shadow.host.isConnected) return true;
+      return false;
+    };
+    /**
+     * Observes the open shadow roots in `node`'s tree (and theirs); whether it found any. A node no
+     * longer in the page (added and taken out again before the records came) has none to watch.
+     */
     const watchShadows = (node: Node): boolean => {
+      if (!node.isConnected) return false;
       let found = false;
       const visit = (start: Node) => {
         const walker = document.createTreeWalker(start, NodeFilter.SHOW_ELEMENT);
@@ -273,10 +284,12 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
       return found;
     };
     /** Watches the document and its root now, and the open shadow roots still in the page. */
-    const watchRoot = () => {
-      // An observer cannot let one node go: it starts over without the old root (and what was under it).
-      const pending = root ? observer.takeRecords() : [];
-      if (root) observer.disconnect();
+    const watchAgain = () => {
+      // An observer cannot let one node go: it starts over without what left the page (an old root,
+      // a removed host's shadow root, and what was under them).
+      const pending = started ? observer.takeRecords() : [];
+      if (started) observer.disconnect();
+      started = true;
       root = document.documentElement;
       observer.observe(document, { childList: true });
       if (root) observer.observe(root, dom ? ALL : { childList: true });
@@ -286,7 +299,7 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
       }
       if (pending.length) onRecords(pending);
     };
-    watchRoot();
+    watchAgain();
     if (dom) changes.shadows = () => (document.documentElement ? watchShadows(document.documentElement) : false);
     const onShown = (e: Event) => {
       // Only what the browser ran: a script's own synthetic event is not a change.

@@ -1,0 +1,5 @@
+# Match the standard library covered by scripts/crate-licenses.mjs.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy", "rust-src"]

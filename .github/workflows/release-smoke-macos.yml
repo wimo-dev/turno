@@ -1,0 +1,125 @@
+name: release smoke on macOS
+run-name: release smoke on macOS for run ${{ inputs.run-id }}
+
+# release.yml's macOS smoke, once more, outside the release run. When GitHub gives a release run's
+# `smoke (macos-latest)` no runner, publish goes on without it (release.yml, smoke-macos-gate), and
+# ci-retry.yml dispatches this workflow instead of running that job again in the release run
+# (scripts/standalone-retry.mjs): a rerun stays in its run, and so in the release concurrency group,
+# release-refs/heads/main, where it would hold back the next release while it waits for a macOS
+# runner. This workflow has its own group, one per release run. It publishes nothing and holds no
+# write token: it reports whether the tarballs that release published install and start on macOS.
+# Its steps are the release smoke's (scripts/release-smoke-guard.mjs holds them equal), on the
+# release run's `release` artifact and its version commit, which ci-retry reads from the tags the
+# run created. ci-retry runs this job again when it gets no runner, as it does the release's.
+on:
+  workflow_dispatch:
+    inputs:
+      run-id:
+        description: the release run whose tarballs to smoke
+        required: true
+        type: string
+      sha:
+        description: the version commit that release run packed and tagged
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release-smoke-macos-${{ inputs.run-id }}
+  cancel-in-progress: false
+
+jobs:
+  smoke-macos:
+    name: smoke (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read # download the release run's artifact
+      contents: read # check out the version commit's scripts and fixtures
+    steps:
+      - name: A release run and a commit
+        env:
+          RUN: ${{ inputs.run-id }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          case "$RUN" in '' | *[!0-9]*) echo "::error::run-id must be a run id, got '$RUN'"; exit 1 ;; esac
+          if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::sha must be a full commit sha, got '$SHA'"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+          run-id: ${{ inputs.run-id }}
+          github-token: ${{ github.token }}
+      # As the build job outputs them, from the artifact's plan.json: the step below checks that
+      # the artifact's tarballs are exactly those and carry those digests.
+      - id: files
+        run: echo "files=$(jq -c 'map({tarball, sha256})' release/plan.json)" >> "$GITHUB_OUTPUT"
+      - name: The tarballs are the ones the build job packed
+        working-directory: release
+        env:
+          FILES: ${{ steps.files.outputs.files }}
+        run: |
+          shopt -s nullglob
+          want=$(jq -c 'sort_by(.tarball)' <<<"$FILES")
+          got=$(jq -c 'map({tarball, sha256}) | sort_by(.tarball)' plan.json)
+          if [ -z "$FILES" ] || [ "$got" != "$want" ]; then
+            echo "plan.json lists: $got" >&2
+            echo "the build job packed: $FILES" >&2
+            exit 1
+          fi
+          names=$(jq -r '.[].name' plan.json | sort)
+          if [ "$names" != "$(sort -u <<<"$names")" ]; then
+            echo "plan.json lists a package twice: $names" >&2
+            exit 1
+          fi
+          tarballs=(*.tgz)
+          have=$(printf '%s\n' "${tarballs[@]}" | sort)
+          if [ "$have" != "$(jq -r '.[].tarball' plan.json | sort)" ]; then
+            echo "the artifact's tarballs are not exactly plan.json's: $have" >&2
+            exit 1
+          fi
+          while read -r digest tarball; do
+            case "$tarball" in '' | -* | */*) echo "not a tarball name: '$tarball'" >&2; exit 1 ;; esac
+            sum=$({ sha256sum -- "$tarball" 2>/dev/null || shasum -a 256 -- "$tarball"; } | cut -d' ' -f1)
+            if [ "$sum" != "$digest" ]; then
+              echo "$tarball: sha256 $sum, the build job packed $digest" >&2
+              exit 1
+            fi
+          done < <(jq -r '.[] | "\(.sha256) \(.tarball)"' plan.json)
+          echo "${#tarballs[@]} tarball(s), each the file the build job packed"
+      - name: Install the tarballs with npm into a clean prefix
+        # The versions this release packed, served by the local registry started below.
+        run: | # zizmor: ignore[adhoc-packages]
+          node scripts/local-registry.mjs release > "$RUNNER_TEMP/registry.url" &
+          registry_pid=$!
+          for _ in $(seq 1 50); do [ -s "$RUNNER_TEMP/registry.url" ] && break; sleep 0.1; done
+          registry=$(cat "$RUNNER_TEMP/registry.url")
+          [ -n "$registry" ] || { echo "the local registry did not start" >&2; exit 1; }
+          packages=()
+          # A native package comes with turno-browser, as an optional dependency, on the machine it
+          # fits: asked for by name, npm would refuse the one for the other cpu.
+          while IFS= read -r package; do packages+=("$package"); done < <(jq -r '.[] | select(.name | startswith("turno-browser-native-") | not) | "\(.name)@\(.version)"' release/plan.json)
+          packages+=("turno-browser@$(jq -r .version packages/browser/package.json)")
+          npm install --global --prefix "$RUNNER_TEMP/prefix" --registry "$registry" \
+            --cache "$RUNNER_TEMP/npm-cache" --no-audit --no-fund "${packages[@]}"
+          kill "$registry_pid"
+      - name: The CLI and the MCP server start
+        run: node scripts/release-smoke.mjs "$RUNNER_TEMP/prefix" start
+      - name: turno-input is installed and checks out
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: node scripts/release-smoke.mjs "$RUNNER_TEMP/prefix" native
+      - name: Navigate, snapshot, read, type, click and log in
+        continue-on-error: ${{ runner.os == 'macOS' }}
+        timeout-minutes: 10
+        run: node scripts/release-smoke.mjs "$RUNNER_TEMP/prefix" critical

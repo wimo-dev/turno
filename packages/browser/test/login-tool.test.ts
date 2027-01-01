@@ -168,6 +168,26 @@ async function site(): Promise<{ url: string; posted: string[]; seen: string[]; 
         <label>Email <input name="email" type="email"></label><label>Password <input name="password" type="password"></label>
         <label>Card PIN <input name="card_pin" type="password"></label><label>Staff PIN <input name="staff_pin" type="password"></label>
         <button>Sign in</button></form>`,
+    // A username and a one-time code that only their autocomplete names: text inputs whose name
+    // says neither, which the tool marks (autocomplete off) before it fills them.
+    "/acct": `<title>Sign in</title><form method="post" action="/session">
+        <label>Account <input name="acct" type="text" autocomplete="username"></label>
+        <label>Password <input name="password" type="password"></label><button>Sign in</button></form>`,
+    // The second step of a two-step sign-in: the username input stays, read-only, holding the
+    // username the first step took.
+    "/step2": `<title>Sign in</title><form method="post" action="/session">
+        <label>Email <input name="email" type="email" autocomplete="username" readonly value="${USERNAME}"></label>
+        <label>Password <input name="password" type="password"></label><button>Sign in</button></form>`,
+    "/token": `<title>Two-step</title><form method="post" action="/session"><label>Token <input name="token" autocomplete="one-time-code" inputmode="numeric"></label><button>Verify</button></form>`,
+    // A PIN in a password input after the password, and a page that removes the password input
+    // as the email is typed. The paragraph says whether the PIN input holds anything.
+    "/droppass": `<title>Sign in</title><form method="post" action="/session">
+        <label>Email <input name="email" type="email" autocomplete="username"></label>
+        <label id="pw">Password <input name="password" type="password"></label>
+        <label>PIN <input name="pin" type="password" inputmode="numeric"></label>
+        <button>Sign in</button></form><p id="pin">PIN input empty</p>
+      <script>document.querySelector("[name=email]").addEventListener("input", () => document.getElementById("pw")?.remove());
+        document.querySelector("[name=pin]").addEventListener("input", (e) => { document.getElementById("pin").textContent = e.target.value ? "PIN input holds a value" : "PIN input empty"; });</script>`,
     "/welcome": `<title>Account</title><p>Signed in as ${USERNAME}</p>`,
     // Pages with a cross-site iframe (localhost) whose script never yields once it starts: Chrome
     // runs it in its own process, so the page keeps working, but the frame never answers a script.
@@ -580,6 +600,73 @@ describe.skipIf(reason !== undefined)(
         (await call(client, "browser_console_messages")).text,
       ])
         assertClean(t);
+    }, 120_000);
+
+    it("stops before the password goes into the PIN input when the page removes the password input", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("droppass", sb.env);
+      await vaultAdd(
+        "droppass",
+        "local",
+        { urls: [`${web.url}/login`], username: USERNAME, password: PASSWORD, fields: { pin: PIN } },
+        { env: sb.env },
+      );
+      const client = await start("droppass");
+      await call(client, "browser_navigate", { url: `${web.url}/droppass` });
+      const stopped = await call(client, "browser_login", { site: "local" });
+      expect(stopped.error, stopped.text).toBe(true);
+      expect(stopped.text).toMatch(/the password field now holds a value this call already filled/);
+      // The email and PIN inputs are emptied through the nodes their fills went into.
+      expect(stopped.text).toMatch(/the filled fields were emptied; nothing was submitted/);
+      assertClean(stopped.text);
+      expect(web.posted).toEqual([]);
+      const page = await call(client, "browser_snapshot");
+      expect(page.text).toMatch(/PIN input empty/);
+      assertClean(page.text);
+    }, 120_000);
+
+    it("fills a username and a one-time code that only their autocomplete names", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      await store("acct", web.url, true);
+      const client = await start("acct");
+      await call(client, "browser_navigate", { url: `${web.url}/acct` });
+      const signedIn = await call(client, "browser_login", { site: "local" });
+      expect(signedIn.error, signedIn.text).toBe(false);
+      expect(signedIn.text).toMatch(/Filled the username and password/);
+      assertClean(signedIn.text);
+      expect(web.posted).toHaveLength(1);
+      const sent = new URLSearchParams(web.posted[0]);
+      expect(sent.get("acct") === USERNAME, "the account field holds the username").toBe(true);
+      expect(sent.get("password") === PASSWORD).toBe(true);
+
+      await call(client, "browser_navigate", { url: `${web.url}/token` });
+      const coded = await call(client, "browser_login", { site: "local" });
+      expect(coded.error, coded.text).toBe(false);
+      expect(coded.text).toMatch(/Filled the one-time code/);
+      expect(web.posted).toHaveLength(2);
+      const code = new URLSearchParams(web.posted[1]).get("token") ?? "";
+      expect(/^\d{6}$/.test(code), "the token field holds a code").toBe(true);
+      assertClean(coded.text, [code]);
+    }, 120_000);
+
+    it("fills the password on a second step whose username input is read-only and holds the username", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      await store("step2", web.url);
+      const client = await start("step2");
+      await call(client, "browser_navigate", { url: `${web.url}/step2` });
+      const signedIn = await call(client, "browser_login", { site: "local" });
+      expect(signedIn.error, signedIn.text).toBe(false);
+      expect(signedIn.text).toMatch(/Filled the password of/);
+      expect(signedIn.text).toMatch(/Not filled: the username \(already on the page/);
+      expect(signedIn.text).toMatch(/Submitted the form/);
+      assertClean(signedIn.text);
+      expect(web.posted).toHaveLength(1);
+      const sent = new URLSearchParams(web.posted[0]);
+      expect(sent.get("email") === USERNAME, "the email field kept the username").toBe(true);
+      expect(sent.get("password") === PASSWORD).toBe(true);
     }, 120_000);
 
     it("refuses another origin, and browser_run_code_unsafe for an identity with a vault", async () => {

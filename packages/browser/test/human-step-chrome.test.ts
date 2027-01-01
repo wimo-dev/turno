@@ -272,11 +272,14 @@ describe.skipIf(reason)(`the person step's banner on a real Chrome${reason ? ` (
     await page.evaluate(humanStepOverlay as unknown as (a: unknown) => StepReport, { cmd: { op: "remove" } });
   });
 
-  /** Counts, in the banner's world, the listeners and observers it adds and takes away, and style resets. */
+  /**
+   * Counts, in the banner's world, the listeners and observers it adds and takes away, the sets the
+   * overlay builds, and style resets.
+   */
   const instrument = (page: Page) =>
     page.evaluate(() => {
       const w = window as unknown as Record<string, unknown>;
-      const c = { added: 0, removed: 0, observers: 0, disconnected: 0, styleResets: 0 };
+      const c = { added: 0, removed: 0, observers: 0, disconnected: 0, sets: 0, weakSets: 0, styleResets: 0 };
       w.__counts = c;
       const add = window.addEventListener.bind(window);
       const remove = window.removeEventListener.bind(window);
@@ -299,6 +302,29 @@ describe.skipIf(reason)(`the person step's banner on a real Chrome${reason ? ` (
           super.disconnect();
         }
       };
+      // Only the sets the overlay builds count, not the page's or the driver's: a set built while
+      // humanStepOverlay is on the stack (it runs as source, under its own name).
+      const fromOverlay = () => {
+        const limit = Error.stackTraceLimit;
+        Error.stackTraceLimit = 50;
+        const stack = new Error().stack ?? "";
+        Error.stackTraceLimit = limit;
+        return /\bhumanStepOverlay\b/.test(stack);
+      };
+      const BaseSet = Set;
+      w.Set = class<T> extends BaseSet<T> {
+        constructor(values?: Iterable<T> | null) {
+          super(values);
+          if (fromOverlay()) c.sets++;
+        }
+      };
+      const BaseWeakSet = WeakSet;
+      w.WeakSet = class<T extends WeakKey> extends BaseWeakSet<T> {
+        constructor(values?: readonly T[] | null) {
+          super(values);
+          if (fromOverlay()) c.weakSets++;
+        }
+      };
       const removeAttribute = Element.prototype.removeAttribute;
       Element.prototype.removeAttribute = function (this: Element, name: string) {
         if (name === "style" && this.localName === "turno-human-step") c.styleResets++;
@@ -313,6 +339,8 @@ describe.skipIf(reason)(`the person step's banner on a real Chrome${reason ? ` (
           removed: number;
           observers: number;
           disconnected: number;
+          sets: number;
+          weakSets: number;
           styleResets: number;
         },
     );
@@ -327,7 +355,15 @@ describe.skipIf(reason)(`the person step's banner on a real Chrome${reason ? ` (
     const v: StepView = { ...view("r1", null), wake: { dom: true } };
     await inPage(page, `window.savedRoot = document.documentElement; document.removeChild(document.documentElement)`);
     for (let i = 0; i < 3; i++) await expect(report(page, v)).rejects.toThrow(/no root element/);
-    expect(await counts(page)).toEqual({ added: 0, removed: 0, observers: 0, disconnected: 0, styleResets: 0 });
+    expect(await counts(page)).toEqual({
+      added: 0,
+      removed: 0,
+      observers: 0,
+      disconnected: 0,
+      sets: 0,
+      weakSets: 0,
+      styleResets: 0,
+    });
     await inPage(page, `document.appendChild(window.savedRoot)`);
     expect((await report(page, v)).shown).toBe(true);
     await remove(page);
@@ -336,6 +372,9 @@ describe.skipIf(reason)(`the person step's banner on a real Chrome${reason ? ` (
     expect(c.removed).toBe(c.added);
     expect(c.observers).toBe(1);
     expect(c.disconnected).toBe(c.observers);
+    // The waits out and the shadow roots watched; the fields the person changed.
+    expect(c.sets).toBe(2);
+    expect(c.weakSets).toBe(1);
   });
 
   it("with change waits off, registers and resets what it did before change waits", async () => {
@@ -346,8 +385,17 @@ describe.skipIf(reason)(`the person step's banner on a real Chrome${reason ? ` (
     const v = view("o1", null);
     for (let i = 0; i < 3; i++) expect((await report(page, v)).version).toBeUndefined();
     await remove(page);
-    // Three input listeners and no observer; each read after the first sets the host's styles again.
-    expect(await counts(page)).toEqual({ added: 3, removed: 3, observers: 0, disconnected: 0, styleResets: 2 });
+    // Three input listeners, no observer, no set but the fields the person changed; each read after
+    // the first sets the host's styles again.
+    expect(await counts(page)).toEqual({
+      added: 3,
+      removed: 3,
+      observers: 0,
+      disconnected: 0,
+      sets: 0,
+      weakSets: 1,
+      styleResets: 2,
+    });
   });
 
   it("with change waits, a page element named like the step's parts still counts, and an old root no longer does", async () => {
@@ -387,6 +435,43 @@ describe.skipIf(reason)(`the person step's banner on a real Chrome${reason ? ` (
     await new Promise((res) => setTimeout(res, 50));
     r = await report(page, v);
     await inPage(page, `window.oldRoot.append(document.createElement("p"))`);
+    expect(await changed(page, r.doc, r.version!, 300)).toBe(false);
+    await remove(page);
+  });
+
+  it("with change waits, a change in the shadow root of a host the page took out is no change", async () => {
+    const page = await browser.newPage();
+    onTestFinished(() => page.close());
+    await page.goto(`${web.url}/terms`);
+    const v: StepView = { ...view("g1", null), wake: { dom: true } };
+    let r = await report(page, v);
+    await inPage(
+      page,
+      `const g = document.createElement("div"); g.attachShadow({ mode: "open" }); document.body.append(g); window.gone = g`,
+    );
+    await new Promise((res) => setTimeout(res, 50));
+    r = await report(page, v);
+    expect(r.shadow).toBe(true);
+    // Taken out: its shadow root is no longer watched.
+    await inPage(page, `window.gone.remove()`);
+    await new Promise((res) => setTimeout(res, 50));
+    r = await report(page, v);
+    expect(r.shadow).toBe(false);
+    await new Promise((res) => setTimeout(res, 50));
+    r = await report(page, v);
+    await inPage(page, `window.gone.shadowRoot.append(document.createElement("b"))`);
+    expect(await changed(page, r.doc, r.version!, 300)).toBe(false);
+
+    // Added and taken out in the same task: never watched.
+    await inPage(
+      page,
+      `const k = document.createElement("div"); k.attachShadow({ mode: "open" }); document.body.append(k); k.remove(); window.brief = k`,
+    );
+    await new Promise((res) => setTimeout(res, 50));
+    r = await report(page, v);
+    await new Promise((res) => setTimeout(res, 50));
+    r = await report(page, v);
+    await inPage(page, `window.brief.shadowRoot.append(document.createElement("b"))`);
     expect(await changed(page, r.doc, r.version!, 300)).toBe(false);
     await remove(page);
   });

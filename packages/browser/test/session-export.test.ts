@@ -192,6 +192,13 @@ describe("the settings an import restores", () => {
       { key: "consent", why: expect.stringMatching(/off here: only .* --consent full/) },
     ]);
     expect(planSettings({}, { ...dates, typeCodes: true, consent: "full" }).patch).toEqual({});
+    // An export from an identity whose policy names a captcha kind is format 22, and this build
+    // imports it with its policy, not as a file from a newer turno-browser.
+    const named = planSettings({ version: 22, policy: { disabled: ["captcha:turnstile"] } }, undefined, {
+      takePolicy: true,
+    });
+    expect(named.leftOut).toEqual([]);
+    expect(named.patch).toMatchObject({ policy: { disabled: ["captcha:turnstile"] } });
     const newer = planSettings({ version: 99, locale: "es-MX", created: "x" }, undefined);
     expect(newer.patch).toEqual({});
     expect(newer.leftOut).toEqual([

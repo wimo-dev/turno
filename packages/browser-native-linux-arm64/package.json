@@ -1,0 +1,46 @@
+{
+  "name": "turno-browser-native-linux-arm64",
+  "version": "0.32.1",
+  "description": "turno-input for turno-browser on Linux ARM64: a static binary that posts input events through X11. turno-browser installs it as an optional dependency.",
+  "license": "Apache-2.0",
+  "author": "William Frank Monroy Mamani (https://github.com/william-monroy)",
+  "homepage": "https://turno.wimo.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wimo-dev/turno-browser.git",
+    "directory": "packages/browser-native-linux-arm64"
+  },
+  "bugs": {
+    "url": "https://github.com/wimo-dev/turno-browser/issues"
+  },
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "exports": {
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "bin/turno-input",
+    "turno-native.node",
+    "THIRD_PARTY_LICENSES.txt",
+    "LICENSE",
+    "NOTICE",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "prepack": "cp ../../LICENSE ../../NOTICE ."
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "keywords": [
+    "turno-browser",
+    "x11",
+    "input"
+  ]
+}
