@@ -9,7 +9,7 @@ import {
 } from "./captcha-local.js";
 import { placeable } from "./captcha-core/token.js";
 import { solveDatadome } from "./datadome.js";
-import { solveGeetest } from "./geetest.js";
+import { isGeetestV3, solveGeetest } from "./geetest.js";
 import { classifyChallenge } from "./detectors.js";
 import { siteKey } from "./health.js";
 import type { HumanInput } from "./human-input.js";
@@ -976,6 +976,17 @@ export function solveCaptchaTool(): TurnoTool {
         const outcome = await solvePerimeterx({ page, input: perimeterx, button: await readPerimeterxButton(page) });
         return localOutcome(identity.id, "PerimeterX (press and hold)", "hold", outcome.state);
       }
+      // A GeeTest v3 page is not one this browser answers, whatever the machine has: the page's
+      // own traffic says so, and it is decided before the addon, which only v4's slide needs.
+      // `tabRequests` is the tab's list filtered to the current document, so a v3 page loaded
+      // earlier in this tab does not refuse a v4 page that replaced it.
+      if (widget.kind === "geetest" || widgets.some((w) => w.kind === "geetest")) {
+        const listed = (await ctx.stock?.tabRequests?.()) ?? [];
+        if (await isGeetestV3(listed.map(({ request }) => request.url())))
+          return fail(
+            "the captcha was not solved: this is GeeTest v3, which this browser does not answer. Hand it to the person with browser_request_human.",
+          );
+      }
       // GeeTest's fallback has no step after the slide: it is played only when its switch says
       // on and the addon reads the outline. Anything else is for the person, never a task with an
       // empty site key.
@@ -1009,16 +1020,9 @@ export function solveCaptchaTool(): TurnoTool {
           },
           ...(source.kind !== "none" ? { timeoutMs: captchaTimeoutMs(source.settings) } : {}),
         });
-        if (run.refusal) {
-          // A refusal the policy caused does not send anyone to a switch that may be on already.
-          // The one switch refusal that reads this way is the beta entry's, matched below.
-          const byPolicy = /policy names captcha:geetest-beta/.test(run.refusal);
-          return fail(
-            byPolicy
-              ? `the captcha was not solved: ${run.refusal}. Hand it to the person with browser_request_human, or remove captcha:geetest-beta from the identity's policy.`
-              : `the captcha was not solved: ${run.refusal}. Hand it to the person with browser_request_human, or turn it on in your own terminal (captchaLocal.geetest, which needs --consent full).`,
-          );
-        }
+        // Every refusal from this call is final: it names what the person can do, and the switch,
+        // which is on here, would send them to edit a setting that is already right.
+        if (run.refusal) return fail(`the captcha was not solved: ${run.refusal}`);
         const passed = run.verdict?.state === "passed";
         return {
           content: [
@@ -1032,8 +1036,7 @@ export function solveCaptchaTool(): TurnoTool {
                   : run.verdict?.state === "failed"
                     ? "The slide was rejected; try again or hand it to the person."
                     : "The slide was not answered by this browser.",
-                `Logged in the reputation log of "${identity.id}".`,
-                "Next: submit the form now.",
+                ...(passed ? [`Logged in the reputation log of "${identity.id}".`, "Next: submit the form now."] : []),
               ].join("\n"),
             },
           ],

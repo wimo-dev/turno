@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   WIDGETS,
   classifyTilesForTest,
@@ -25,6 +25,17 @@ import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 const KEY = "solver-account-key-0123456789";
 
 let sb: Sandbox;
+// No case may depend on the runner's environment: the solver pair is cleared here, and a case that
+// wants a solver sets its own (the #1229 lesson with DISPLAY).
+beforeEach(() => {
+  vi.stubEnv("TURNO_BROWSER_CAPTCHA_ENDPOINT", "");
+  vi.stubEnv("TURNO_BROWSER_CAPTCHA_KEY", "");
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 beforeEach(() => {
   sb = sandbox();
 });
@@ -473,6 +484,20 @@ describe("a page with two widgets", () => {
     return {
       calls,
       cloudflare,
+      // A v3 page's own traffic, as the tab's list carries it.
+      geetestV3: () => {
+        geetestLoads = [
+          {
+            request: {
+              url: () => "https://api.geetest.com/get.php?gt=0123456789abcdef0123456789abcdef&challenge=abc",
+            },
+            url: "https://api.geetest.com/get.php?gt=0123456789abcdef0123456789abcdef&challenge=abc",
+            body: async () => "",
+          },
+        ];
+      },
+      // What the tab's list holds: only the current document's requests, as the product reads it.
+      tabRequests: () => geetestLoads.map(({ url }) => url ?? ""),
       geetestType: (type: string) => {
         const answer = `geetest_1({"data":{"captcha_type":"${type}"}})`;
         geetestLoads = [
@@ -699,7 +724,11 @@ describe("a page with two widgets", () => {
         expect(asked).toEqual([]);
         expect(tool.calls).toEqual([]);
         expect(text).toMatch(/policy names captcha:geetest-beta/);
-        expect(text).toMatch(/remove captcha:geetest-beta from the identity's policy/);
+        // The entry is named and the hand-off is the step that works; removing the entry would
+        // only buy the loop and the refusal after it, so the sentence does not ask for that.
+        expect(text).not.toMatch(/Remove captcha:geetest-beta/);
+        expect(text.match(/Hand it to the person/g)).toHaveLength(1);
+        expect(text).toContain("which this browser does not answer");
         expect(text).not.toMatch(/turn it on in your own terminal/);
       } finally {
         globalThis.fetch = realFetch;
@@ -766,6 +795,47 @@ describe("a page with two widgets", () => {
       else process.env.TURNO_BROWSER_NATIVE = before;
       resetPlanners();
     }
+  });
+
+  it("names a v3 GeeTest for what it is, with the switch on or off and no addon", async () => {
+    // The addon lane is off here, so main never reaches solveGeetest and tells the person to build
+    // it; the v3 decision lives in the caller and does not depend on either.
+    const before = process.env.TURNO_BROWSER_NATIVE;
+    process.env.TURNO_BROWSER_NATIVE = "off";
+    resetPlanners();
+    const asked: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL) => {
+      asked.push(String(url));
+      throw new Error("no request may be sent");
+    }) as typeof fetch;
+    try {
+      for (const geetest of ["on", "off"] as const) {
+        const tool = pageWith([{ kind: "geetest", siteKey: "geetest" }], "", { geetest });
+        tool.geetestV3();
+        const res = await tool.handle();
+        const text = (res.content[0] as { text: string }).text;
+        expect(text).toContain("this is GeeTest v3, which this browser does not answer");
+        expect(text.match(/Hand it to the person/g)).toHaveLength(1);
+        expect(text).not.toMatch(/turn it on in your own terminal/);
+        expect(text).not.toMatch(/native:build/);
+        expect(tool.calls).toEqual([]);
+      }
+      expect(asked).toEqual([]);
+    } finally {
+      globalThis.fetch = realFetch;
+      if (before === undefined) delete process.env.TURNO_BROWSER_NATIVE;
+      else process.env.TURNO_BROWSER_NATIVE = before;
+      resetPlanners();
+    }
+  });
+
+  it("reads only the current document's requests for a v3 page", async () => {
+    // A v4 page that replaced a v3 page in the same tab: the tab's list holds the new document's
+    // requests only, and the v4 call is not refused as v3.
+    const tool = pageWith([{ kind: "geetest", siteKey: "geetest" }], "", { geetest: "off" });
+    tool.geetestType("slide");
+    expect(tool.tabRequests().some((url) => url.includes("get.php"))).toBe(false);
   });
 
   it("hands the grid to the person when the configured solver cannot read tiles", async () => {
