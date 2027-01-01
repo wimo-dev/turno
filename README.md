@@ -29,10 +29,12 @@ npm install --global turno-browser
 turno-browser init
 ```
 
+It runs on macOS, Linux and Windows 10 and 11 (x64). Windows support is in beta.
+
 Your coding agent gets a real Chrome that stays signed in to your accounts, stealthy and ready out
 of the box. It signs in with your passwords, codes and passkeys without showing them to the model, moves and
 types like a person, clicks the captcha checkboxes you allow, and reads a page in far fewer
-tokens. The click that pays stays with you.
+tokens. The click that pays stays with you until you hand it over.
 
 > **This repository holds two tools.** This page is about **turno browser**.
 > **turno CLI** (an account per project folder and one MCP gateway for your coding agents) has
@@ -77,7 +79,7 @@ The Chrome installed on your machine, with a pointer that travels a curve and te
 
 **Captchas**
 
-With your consent, the browser clicks the Turnstile or hCaptcha checkbox with Chrome's own input. An image puzzle goes to the solver you configure, if there is one, or to you. Slides and holds have [switches of their own](#stealth-captchas-and-network). [Captcha solving](https://turno.wimo.dev/docs/browser/natural-language-and-captchas#captcha-solving)
+With `--consent full`, the browser clicks the Turnstile or hCaptcha checkbox with Chrome's own input; add `--last-click true` and the clicks that pay stay yours. An image puzzle goes to the solver you configure, if there is one, or to you. Slides and holds have [switches of their own](#stealth-captchas-and-network). [Captcha solving](https://turno.wimo.dev/docs/browser/natural-language-and-captchas#captcha-solving)
 
 </td>
 </tr></tbody>
@@ -95,7 +97,7 @@ A compact snapshot keeps every element the agent can act on, with its ref. The H
 
 **Faster steps**
 
-The wait after an action ends when the page is done with it: a click went from 842 ms to 419 ms at the median. One call can run up to 20 actions. [Actions](https://turno.wimo.dev/docs/browser/actions#actions)
+The wait after an action ends when the page is done with it: on our local test pages, a click went from 842 ms to 419 ms at the median. One call can run up to 20 actions. [Actions](https://turno.wimo.dev/docs/browser/actions#actions)
 
 </td>
 </tr></tbody>
@@ -105,7 +107,7 @@ The wait after an action ends when the page is done with it: a click went from 8
 
 **You stay in charge**
 
-The agent asks you before a click that orders, pays, sends, publishes or confirms a deletion. Watch its steps in the side panel, take the controls when you want, and get the notice on your phone through your own ntfy relay. [Live view and take-over](https://turno.wimo.dev/docs/browser/live-view)
+Unless you turn on `--consent full`, the agent asks you before a click that orders, pays, sends, publishes or confirms a deletion. Watch its steps in the side panel, take the controls when you want, and get the notice on your phone through your own ntfy relay. [Live view and take-over](https://turno.wimo.dev/docs/browser/live-view)
 
 </td>
 <td width="50%" valign="top">
@@ -113,7 +115,7 @@ The agent asks you before a click that orders, pays, sends, publishes or confirm
 
 **Repeatable**
 
-Every session is saved as a flow, and you can teach one by doing the task once. A replay checks each step's element before it acts, reports to your CI, and a flow exports as a Playwright test. [Flows](https://turno.wimo.dev/docs/browser/flows)
+Every session is saved as a flow, and you can teach one by doing the task once. A replay checks each step's element before it acts. `--report junit` gives your CI a report, and `--flow-export on` lets you write a flow as a Playwright test. [Flows](https://turno.wimo.dev/docs/browser/flows)
 
 </td>
 </tr></tbody>
@@ -123,7 +125,7 @@ Every session is saved as a flow, and you can teach one by doing the task once. 
 
 **Light on the machine**
 
-Pages nobody uses are parked, then closed, and Chrome closes when no agent calls it. Low-resource mode took a five-tab session from about 875 MB to about 385 MB. [Tabs and lifecycle](https://turno.wimo.dev/docs/browser/tabs)
+Pages nobody uses are parked, then closed, and Chrome closes when no agent calls it. Low-resource mode keeps 2 pages open: a five-tab session went from about 875 MB to about 385 MB. [Tabs and lifecycle](https://turno.wimo.dev/docs/browser/tabs)
 
 </td>
 <td width="50%" valign="top">
@@ -131,7 +133,7 @@ Pages nobody uses are parked, then closed, and Chrome closes when no agent calls
 
 **A network per identity**
 
-Name your proxies once and give an identity a rotation over them: round-robin takes the next one on every new start. Its time zone, languages and locale stay the same between sessions. [Named exits](https://turno.wimo.dev/docs/browser/exits-and-shapes#named-exits)
+Name your proxies once and give an identity a rotation over them: round-robin takes the next one each time you sign in by hand or a background server starts, and an agent keeps its exit for the whole session. Its time zone, languages and locale stay the same between sessions. [Named exits](https://turno.wimo.dev/docs/browser/exits-and-shapes#named-exits)
 
 </td>
 </tr></tbody>
@@ -145,12 +147,32 @@ every way data can go out besides the sites you open, and what never leaves.
 
 <table>
 <tbody><tr>
-<td width="50%"><a href="https://turno.wimo.dev/docs/browser/actions#snapshots"><img src="docs/assets/readme/stat-tokens.webp" alt="12,238 tokens down to 3,786 for one snapshot of the Hacker News front page" width="400"></a></td>
-<td width="50%"><a href="https://turno.wimo.dev/docs/browser/actions#actions"><img src="docs/assets/readme/stat-click.webp" alt="842 ms down to 419 ms for a click at the median" width="400"></a></td>
+<td width="50%" valign="top">
+<a href="https://turno.wimo.dev/docs/browser/actions#snapshots"><img src="docs/assets/readme/stat-tokens.webp" alt="12,238 tokens down to 3,786 for one snapshot of the Hacker News front page" width="400"></a>
+
+One snapshot of the Hacker News front page, whole and compact; tokens counted as 4 bytes each
+
+</td>
+<td width="50%" valign="top">
+<a href="https://turno.wimo.dev/docs/browser/actions#actions"><img src="docs/assets/readme/stat-click.webp" alt="842 ms down to 419 ms for a click at the median" width="400"></a>
+
+One click at the median, on our local test pages, headless
+
+</td>
 </tr></tbody>
 <tbody><tr>
-<td width="50%"><a href="https://turno.wimo.dev/docs/browser/tabs#what-it-saves"><img src="docs/assets/readme/stat-memory.webp" alt="About 875 MB down to about 385 MB of memory in a five-tab session" width="400"></a></td>
-<td width="50%"><a href="https://turno.wimo.dev/docs/browser/benchmarks#fingerprint-and-event-bench"><img src="docs/assets/readme/stat-detectors.webp" alt="0 of 31 Sannysoft tests failed, 16 of 16 rebrowser tests passed, 0% headless on CreepJS" width="400"></a></td>
+<td width="50%" valign="top">
+<a href="https://turno.wimo.dev/docs/browser/tabs#what-it-saves"><img src="docs/assets/readme/stat-memory.webp" alt="About 875 MB down to about 385 MB of memory in a five-tab session" width="400"></a>
+
+Chrome's memory, about: 5 tabs with the defaults, then low-resource mode with 2 pages open
+
+</td>
+<td width="50%" valign="top">
+<a href="https://turno.wimo.dev/docs/browser/benchmarks#fingerprint-and-event-bench"><img src="docs/assets/readme/stat-detectors.webp" alt="0 of 31 Sannysoft tests failed, 16 of 16 rebrowser tests passed, 0% headless on CreepJS" width="400"></a>
+
+0 of 31 Sannysoft tests failed, 16 of 16 rebrowser checks passed, 0% headless on CreepJS
+
+</td>
 </tr></tbody>
 </table>
 
@@ -159,12 +181,12 @@ with the result file where there is one.
 
 | What | Before | After | Measured | Method |
 |---|---|---|---|---|
-| Chrome's memory in a five-tab session, with the defaults and then in low-resource mode while the agent works | about 875 MB | about 385 MB | 2026&#8209;11&#8209;30 | [Memory](https://turno.wimo.dev/docs/browser/tabs#what-it-saves) |
-| One snapshot of the Hacker News front page, whole and compact; every element the agent can act on kept its ref | 12,238 tokens | 3,786 tokens | 2026&#8209;11&#8209;25 | [Snapshots](https://turno.wimo.dev/docs/browser/actions#snapshots) |
-| A click at the median on the local evaluation suite, before and after the wait that ends when the page is done | 842 ms | 419 ms | 2026&#8209;11&#8209;30 | [Wait](https://turno.wimo.dev/docs/browser/actions#actions) |
-| A flow replayed on five changed versions of a form: clicks on the wrong element in 45 steps, before and after each step checked its element; a step whose element changed is refused | 3 | none | 2026&#8209;11&#8209;30 | [Replays](https://turno.wimo.dev/docs/browser/flows#the-element-must-be-the-same-one) |
+| Chrome's memory in a five-tab session: with the defaults, then in low-resource mode, which keeps 2 pages open while the agent works | about 875 MB | about 385 MB | 2026-11-30 | [Memory](https://turno.wimo.dev/docs/browser/tabs#what-it-saves) |
+| One snapshot of the Hacker News front page, whole and compact; every element the agent can act on kept its ref | 12,238 tokens | 3,786 tokens | 2026-11-25 | [Snapshots](https://turno.wimo.dev/docs/browser/actions#snapshots) |
+| A click at the median on the local evaluation suite, before and after the wait that ends when the page is done | 842 ms | 419 ms | 2026-11-30 | [Wait](https://turno.wimo.dev/docs/browser/actions#actions) |
+| A flow replayed on five changed versions of a form: clicks on the wrong element in 45 steps, before and after each step checked its element; a step whose element changed is refused | 3 | none | 2026-11-30 | [Replays](https://turno.wimo.dev/docs/browser/flows#the-element-must-be-the-same-one) |
 
-The detector pages were measured once, in November 2026, with Chrome 157 and a window on screen:
+The detector pages were measured once, with Chrome 157 and a window on screen:
 0 of 31 Sannysoft tests failed, CreepJS read 0% headless, rebrowser passed 16 of 16, and the JA4
 and HTTP/2 fingerprints were identical to plain Chrome's. Passing a detector page says little
 about how a real site scores a visit.
@@ -207,7 +229,7 @@ steps, Pause and Hand back.
 
 `turno-browser setup` knows Claude Code, Codex, Cursor, Copilot, Gemini and Antigravity, and
 prints a generic JSON entry for other MCP clients. The browser is Google Chrome, Brave or Microsoft
-Edge, on macOS, Linux and Windows 10 and 11 (x64). Windows support is in beta.
+Edge.
 
 `init` asks a name for the identity, opens Chrome so you sign in by hand once, and gives the
 identity to your agent. Each step is also a command of its own (`turno-browser add`, `login` and
@@ -216,7 +238,7 @@ machine with no Chromium-based browser, `turno-browser install-browser` download
 Testing into your user cache, with no admin rights.
 
 No Node on the machine? Each [GitHub release](https://github.com/wimo-dev/turno-browser/releases) of
-turno-browser has a standalone executable for macOS (Apple silicon and Intel) and Linux, with
+turno-browser has a standalone executable for macOS (Apple silicon and Intel) and Linux (x64), with
 `SHA256SUMS` and build provenance attestations; a Windows one is experimental.
 [Install without Node](https://turno.wimo.dev/docs/browser/get-started#install-without-node) has
 the steps. The docs start with [Get started](https://turno.wimo.dev/docs/browser/get-started).
@@ -239,7 +261,7 @@ and flags. `turno-browser show <id>` lists every setting of an identity and wher
 - [Cookies and storage](https://turno.wimo.dev/docs/browser/vault#cookies-and-stored-tokens): read and set them, with the values that keep you signed in masked.
 - [Session export and import](https://turno.wimo.dev/docs/browser/moving-a-session): a signed-in session in one file, encrypted with your passphrase (scrypt and AES-256-GCM), that expires.
 - [Several agents, one browser](https://turno.wimo.dev/docs/browser/sharing): agent sessions that reach the same server (turno CLI's gateway, or `turno-browser do`) share one identity's Chrome, each in its own tabs.
-- [Window and Dock color](https://turno.wimo.dev/docs/browser/identities#window-color): `set <id> --window-color on` gives the identity's window its color, and its Dock tile too on macOS.
+- [Window and Dock color](https://turno.wimo.dev/docs/browser/identities#window-color): `set <id> --window-color on` gives the identity's window its color in Chrome and Chrome for Testing, and its Dock tile too on macOS.
 
 </details>
 
@@ -249,13 +271,13 @@ and flags. `turno-browser show <id>` lists every setting of an identity and wher
 <summary>Human-like input · Checkbox captchas · Slides and holds · Captcha solver · One captcha kind off · Native addon on Linux · Proxy and user agent · Named exits and rotation · Browser shape from a file · Lighter pages</summary>
 
 - [Human-like input](https://turno.wimo.dev/docs/browser/actions#human-like-input): a pointer that travels a curve and text typed key by key, at a level that follows the page.
-- [Checkbox captchas](https://turno.wimo.dev/docs/browser/natural-language-and-captchas#the-checkbox-click-under-consent): `set <id> --consent full` lets the browser click the Turnstile or hCaptcha checkbox and the Friendly Captcha button; each click is a line in the reputation log. [Consent](https://turno.wimo.dev/docs/browser/policy#consent) also lets the agent type one-time codes and make the last click, which `--last-click true` keeps yours.
-- [Slides and holds](https://turno.wimo.dev/releases/browser/0-31-1#changes): `--captcha-local <kind>=on`, under the same consent, lets the browser's own pointer try the GeeTest v4 slide, the DataDome slider or the PerimeterX press and hold, and click the reCAPTCHA v2 checkbox. `interstitial=on` waits out Cloudflare's full page check and never clicks it.
+- [Checkbox captchas](https://turno.wimo.dev/docs/browser/natural-language-and-captchas#the-checkbox-click-under-consent): `set <id> --consent full` lets the browser click the Turnstile or hCaptcha checkbox and the Friendly Captcha button; each click is a line in the reputation log. [Consent](https://turno.wimo.dev/docs/browser/policy#consent) also lets the agent type one-time codes, run scripts in the page's own context and make the last click, which `--last-click true` keeps yours.
+- [Slides and holds](https://turno.wimo.dev/releases/browser/0-31-1#changes): `--captcha-local <kind>=on`, under the same consent, lets the browser's own pointer try the GeeTest v4 slide (on Linux, with the native addon), the DataDome slider or the PerimeterX press and hold, and click the reCAPTCHA v2 checkbox. `interstitial=on` waits out Cloudflare's full page check and never clicks it.
 - [Captcha solver](https://turno.wimo.dev/docs/browser/natural-language-and-captchas#captcha-solving): with the address and key of a service you choose, `browser_solve_captcha` answers reCAPTCHA v2, hCaptcha, Turnstile and Friendly Captcha widgets. Without one, what the browser does not answer by itself comes to you.
-- [One captcha kind off](https://turno.wimo.dev/docs/browser/policy#disabled-features): `set <id> --disable captcha:<kind>` refuses that kind and leaves the others as they are.
+- [One captcha kind off](https://turno.wimo.dev/docs/browser/policy#disabled-features): `set <id> --disable captcha:<kind>` refuses that kind only. Name every feature you want off: the command writes the whole list.
 - [Native addon on Linux](https://turno.wimo.dev/releases/browser/0-32-0#changes): on x64 and arm64 with glibc 2.35 or newer, npm also installs the addon that plans those drags and holds; the GeeTest slide needs it. `turno-browser doctor` says whether it is in use.
-- [Proxy and user agent](https://turno.wimo.dev/docs/browser/network#network-and-user-agent): an HTTP or SOCKS proxy per identity, with its password in the secret store; a headless Chrome gets a user agent built from the Chrome you have installed.
-- [Named exits and rotation](https://turno.wimo.dev/docs/browser/exits-and-shapes#named-exits): `exits add <name>` declares a proxy once; `set <id> --egress rotation=round-robin|sticky|on-demand` rotates an identity over them. When no exit is usable the launch fails and never goes out directly.
+- [Proxy and user agent](https://turno.wimo.dev/docs/browser/network#network-and-user-agent): an HTTP or SOCKS proxy per identity, with an HTTP proxy's password in the secret store; a headless Chrome gets a user agent built from the Chrome you have installed.
+- [Named exits and rotation](https://turno.wimo.dev/docs/browser/exits-and-shapes#named-exits): `exits add <name>` declares a proxy once; `set <id> --egress rotation=round-robin --egress row=<name>` rotates an identity over the ones you list: a hand login or a new background server takes the next, and an agent's own server keeps its exit. When no exit is usable the launch fails and never goes out directly.
 - [Browser shape from a file](https://turno.wimo.dev/docs/browser/exits-and-shapes#shape-profiles): `set <id> --shape <file>.json` reads the user agent, window, locale and input level at every launch; `browser_probe` and `browser_shape` report what a page answered and what is in use.
 - [Lighter pages](https://turno.wimo.dev/docs/browser/network#blocking-and-the-resource-cache): block trackers, images, media or fonts, and keep a resource cache per identity.
 
@@ -287,7 +309,7 @@ and flags. `turno-browser show <id>` lists every setting of an identity and wher
 - [The agent cursor](https://turno.wimo.dev/docs/browser/agent-cursor): while someone can see the browser, Chrome highlights the element the agent acts on and shows a ripple for each of its clicks.
 - [The notch](https://turno.wimo.dev/docs/browser/agent-cursor#what-you-see): `set <id> --presence visual` hangs a dark notch from the top of the page that says what each call does and whose turn it is, with a named cursor; `balanced` keeps it to a bare orb until you are needed.
 - [Steps only you may do](https://turno.wimo.dev/docs/browser/live-view#when-the-agent-asks-for-you): a password, a captcha, a code or consent comes to you, and the agent never gets what you typed.
-- [The last click is yours](https://turno.wimo.dev/docs/browser/live-view#the-last-click-is-yours): the agent asks you before a click that orders, pays, sends, publishes or confirms a deletion.
+- [The last click is yours](https://turno.wimo.dev/docs/browser/live-view#the-last-click-is-yours): the agent asks you before a click that orders, pays, sends, publishes or confirms a deletion, unless `--consent full` is on without `--last-click true`.
 - [Notifications](https://turno.wimo.dev/docs/browser/live-view#notifications): a system notification when the agent waits for you and when a long run ends.
 - [Your phone, through ntfy](https://turno.wimo.dev/docs/browser/live-view#use-your-own-ntfy-relay): `turno-browser relay ntfy <url>` and `--relay on` send the step to your own ntfy server, with buttons to say you are at the machine, skip it or stop.
 - [Change waits](https://turno.wimo.dev/docs/browser/live-view#when-the-agent-asks-for-you): `--change-waits on` ends a step of yours on the change the page reports, instead of reading the page every 150 ms; a page with open shadow roots is still read.
@@ -303,7 +325,7 @@ and flags. `turno-browser show <id>` lists every setting of an identity and wher
 - [Flows and replay](https://turno.wimo.dev/docs/browser/flows): every session saved as a flow; a replay stops when a step's element no longer matches the recorded one.
 - [Teach mode](https://turno.wimo.dev/docs/browser/teach-mode): do a task once and it becomes a flow, with what you typed as parameters and no password kept.
 - [Expectations and CI reports](https://turno.wimo.dev/docs/browser/flows#expectations-and-ci-reports): a flow can state the text a page must show; `flows <id> --report junit` or `json` runs the flows and exits 1 if one fails.
-- [Flow suites](https://turno.wimo.dev/docs/browser/flows#run-a-flow-suite): `flows run --only-changed` skips the flows whose inputs did not change, and `--detect-flaky` retries a failed one once.
+- [Flow suites](https://turno.wimo.dev/docs/browser/flows#run-a-flow-suite): `flows run --identity <id> --only-changed` skips the flows whose inputs did not change, and `--detect-flaky` retries a failed one once.
 - [Flow check on save](https://turno.wimo.dev/docs/browser/flows#check-a-flow-on-save): `--verify-flows on` checks a flow's reads and targets when it is saved and reports the missing and unverified steps.
 - [Export to Playwright](https://turno.wimo.dev/docs/browser/flows#export-a-playwright-test): `flows <id> <flow> --flow-export on --playwright <file>` writes a test that reads its vault values when it runs, with a TODO where a step needs your hand.
 - [Recordings](https://turno.wimo.dev/docs/browser/flows#recordings-and-traces): a screenshot after each action, paused while a page holds vault values.
@@ -331,7 +353,7 @@ and flags. `turno-browser show <id>` lists every setting of an identity and wher
 <summary>Chrome, Brave or Edge · Attach to your own Chrome · Read mode · Camoufox · WebKit · Tabs and lifecycle · Low-resource mode · Orphan guard</summary>
 
 - [Chrome, Brave or Edge](https://turno.wimo.dev/docs/browser/identities#choosing-the-browser): Google Chrome unless you name Brave or Edge for an identity.
-- [Attach to your own Chrome](https://turno.wimo.dev/docs/browser/engines#attach-to-your-chrome): `--attach auto` connects to the Chrome you have open; Chrome asks you to allow each connection.
+- [Attach to your own Chrome](https://turno.wimo.dev/docs/browser/engines#attach-to-your-chrome): `--attach auto` connects to the Chrome you have open, once you turn on its remote debugging; Chrome asks you to allow each connection.
 - [Read mode](https://turno.wimo.dev/docs/browser/engines#read-mode-lightpanda): Lightpanda, which you install, reads pages fast with little memory; tools that need a layout are refused.
 - [Camoufox](https://turno.wimo.dev/docs/browser/engines#camoufox): a Firefox build with its own profile, which you install and keep up to date.
 - [WebKit](https://turno.wimo.dev/docs/browser/engines#webkit): `--engine webkit` opens a fresh context per session for basic actions, on a WebKit build you install.
@@ -394,7 +416,7 @@ runs it for its own customers needs each customer's authorization for the accoun
 credentials it uses, and is responsible for that authorization and for each site's terms. Do not
 use it to get around access controls, paywalls or rate limits, to scrape at scale, or to access
 accounts without their owner's authorization. Captcha solving runs only with a solver key you
-configure, and then only for accounts you are authorized to use. You are responsible for how you
+configure or under your consent, and then only for accounts you are authorized to use. You are responsible for how you
 use it. The software is provided "as is", without warranty (Apache License 2.0).
 
 ## This repository
@@ -442,4 +464,3 @@ Apache License 2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)). Patchright and Playwr
 Apache-2.0 and install as regular npm dependencies. The bundled fonts keep their own licenses
 ([packages/fonts/LICENSE.txt](packages/fonts/LICENSE.txt)); dependencies are listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
