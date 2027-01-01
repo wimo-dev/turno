@@ -125,7 +125,7 @@ What the model gets and can do is fixed by turno, not by the model:
   batch does, and the step's line says `did not finish once a dialog opened`. What it did stays
   done.
 
-What it costs: every call sends the instruction, the page's content (what the snapshot shows,
+What it costs: every call that reaches the model sends the instruction, the page's content (what the snapshot shows,
 including the text of your signed-in pages) and, for `browser_act`, the steps taken so far to the
 model's provider, and a model can misread a
 page and click the wrong thing. On the CLI path a call uses your subscription's quota like any
