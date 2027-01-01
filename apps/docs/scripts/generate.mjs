@@ -84,7 +84,7 @@ const meta = (path, value) => emit(path, `${JSON.stringify(value, null, 2)}\n`);
     if (m) names.push(m[1]);
   }
   const body = [
-    "`turno-browser` is the command of the turno-browser package: the identity commands on their own, without turno. Inside turno the same commands run as `turno browser <command>` (see [turno browser](/docs/reference/cli/browser)); `setup`, `secret` and `background` are turno-browser's alone, and its `do` goes through the identity's background server instead of mcpd.",
+    "`turno-browser` is the command of the turno-browser package: the identity commands on their own, without turno. Inside turno the same commands run as `turno browser <command>` (see [turno browser](/docs/reference/cli/browser)); `setup`, `init`, `secret`, `sessions`, `tabs`, `background`, `relay` and `completion` are turno-browser's alone, and its `do` goes through the identity's background server instead of mcpd.",
     "",
     fence(main, "text", 'title="turno-browser --help"'),
   ];

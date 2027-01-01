@@ -370,7 +370,7 @@ export const DOCTOR_CHECKS = [
     source: BROWSER,
     match: "lets several sessions in (exclusive = false), but this identity serves one at a time",
     title: "Several sessions share one tab",
-    why: 'mcp.toml runs the identity\'s server with exclusive = false, so mcpd lets every agent session in at once, but the identity serves one session at a time ("sharing": "session", the default). Those sessions then share one current tab: one agent\'s navigation replaces the page another is reading. Either give each session its own tabs (the fix below, which keeps exclusive = false), or set exclusive = true for that server in mcp.toml and run turno mcp sync, so sessions take turns.',
+    why: 'mcp.toml runs the identity\'s server with exclusive = false, so mcpd lets every agent session in at once, but the identity serves one session at a time ("sharing": "session", set on the identity or the default in attach mode). Those sessions then share one current tab: one agent\'s navigation replaces the page another is reading. Either give each session its own tabs (the fix below, which keeps exclusive = false), or set exclusive = true for that server in mcp.toml and run turno mcp sync, so sessions take turns.',
   },
   {
     id: "browser-capture-cover-off",

@@ -27,9 +27,9 @@ Identities live under `~/.local/share/turno/browser/` (on Windows, `%LOCALAPPDAT
 
 | What | Where |
 |---|---|
-| Identities, profiles, flows, recordings | `%LOCALAPPDATA%\turno\data\browser` |
+| Identities, profiles, flows | `%LOCALAPPDATA%\turno\data\browser` |
 | Settings | `%APPDATA%\turno` |
-| Runtime locks, background server state, logs | `%LOCALAPPDATA%\turno\state` |
+| Recordings (traces and screenshots, under `browser\identities\<id>\recordings`), runtime locks, background server state, logs | `%LOCALAPPDATA%\turno\state` |
 
 `TURNO_DATA_DIR`, `TURNO_CONFIG_DIR` and `TURNO_STATE_DIR` (or `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME`) move them as on macOS and Linux.
 
@@ -291,7 +291,13 @@ A health check names a page and what it shows only when signed in:
 turno-browser set work --health-url https://mail.example.com/ --health-text Inbox
 ```
 
-When Chrome starts (at most every 30 minutes while it passes) turno checks it. The text (`--health-text`) or selector (`--health-selector`) may show in the page or in any of its iframes of the same site (`inbox.example.com` in `www.example.com`; the site is the host's registrable domain under the public suffix list, so `example.co.uk` and each tenant of a hosting platform, such as `someone.github.io`, are sites of their own), one the page adds after it loads included, so an app that lives in a frame of its portal can be checked from the portal's URL. A frame of another site (an ad, a support chat, a widget with its own account and its own sign-out link) never counts, so it cannot make a signed-out page look signed in; when the app's frame is on another site, point `--health-url` at the app's own address; turno waits up to 10 seconds for it. The text counts where its first copy in the page shows, or where a visible element whose whole text is those words shows (case and spacing aside), as long as that element is not a link, button, label or other control, nor inside one; so a signed-in page that keeps a hidden copy in a closed menu still passes. If the proof is missing, the identity is `NEEDS_AUTH`: tool calls fail with a message that asks you to run `turno-browser login <id>`. `browser_login` (and `turno-browser do <id> login <site>`) still runs, since signing in is the fix. When its page is on none of the site's origins, it first opens the health check's page if that is on one of them (signed out, it usually leads to the form), else the site's first origin. Every other tool except `browser_close` keeps failing until the check passes: after a sign-in that sent the form, or on a call made once the `NEEDS_AUTH` is a minute old. `browser_close` ends that browser, so `turno-browser login <id>` can run. A new server checks again instead of trusting a `NEEDS_AUTH` an earlier one left.
+When Chrome starts (at most every 30 minutes while it passes) turno checks it. The text (`--health-text`) or selector (`--health-selector`) may show in the page or in any of its iframes of the same site (`inbox.example.com` in `www.example.com`; the site is the host's registrable domain under the public suffix list, so `example.co.uk` and each tenant of a hosting platform, such as `someone.github.io`, are sites of their own), one the page adds after it loads included, so an app that lives in a frame of its portal can be checked from the portal's URL. A frame of another site (an ad, a support chat, a widget with its own account and its own sign-out link) never counts, so it cannot make a signed-out page look signed in; when the app's frame is on another site, point `--health-url` at the app's own address; turno waits up to 10 seconds for it.
+
+The text counts where its first copy in the page shows, or where a visible element whose whole text is those words shows (case and spacing aside), as long as that element is not a link, button, label or other control, nor inside one; so a signed-in page that keeps a hidden copy in a closed menu still passes.
+
+If the proof is missing, the identity is `NEEDS_AUTH`: tool calls fail with a message that asks you to run `turno-browser login <id>`. `browser_login` (and `turno-browser do <id> login <site>`) still runs, since signing in is the fix. When its page is on none of the site's origins, it first opens the health check's page if that is on one of them (signed out, it usually leads to the form), else the site's first origin.
+
+Every other tool except `browser_close` keeps failing until the check passes: after a sign-in that sent the form, or on a call made once the `NEEDS_AUTH` is a minute old. `browser_close` ends that browser, so `turno-browser login <id>` can run. A new server checks again instead of trusting a `NEEDS_AUTH` an earlier one left.
 
 Without a check of yours, `turno-browser login` finds one: the last page you opened that showed a sign-out link (an address with `logout`, `signout`, `logoff`, `cerrar-sesion` or `encerrar-sessao`, among others) becomes the check, kept in the identity's state folder and not in `identity.json`. Since it is a guess, a failed found check is reported (the server's stderr, `show`, `doctor`) but does not stop tool calls. `--health off` turns off both.
 
