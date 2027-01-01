@@ -6,6 +6,7 @@ import type { ComponentProps } from "react";
 import { Callout, Card, Cards } from "@/components/docs/cards";
 import { DocsPre } from "@/components/docs/docs-pre";
 import { FindingFilter } from "@/components/docs/finding-filter";
+import { Anatomy } from "@/components/diagrams/anatomy";
 import { Boundary } from "@/components/diagrams/boundary";
 import { BrowserLayers } from "@/components/diagrams/browser-layers";
 import { EngineCards } from "@/components/diagrams/engine-cards";
@@ -15,6 +16,7 @@ import { Handoff } from "@/components/diagrams/handoff";
 import { IdentityProfiles } from "@/components/diagrams/identity-profiles";
 import { MachineBoundary } from "@/components/diagrams/machine-boundary";
 import { PolicyEffect } from "@/components/diagrams/policy-effect";
+import { Sessions } from "@/components/diagrams/sessions";
 import { SharedTabs } from "@/components/diagrams/shared-tabs";
 import { SnapshotTokens } from "@/components/diagrams/snapshot-tokens";
 import { TabLifecycle } from "@/components/diagrams/tab-lifecycle";
@@ -59,6 +61,8 @@ export function getMDXComponents(components?: MDXComponents) {
     Handoff,
     Boundary,
     TimeScale,
+    Sessions,
+    Anatomy,
     // Figures of the browser pages that carry their own words (content/docs/browser).
     IdentityProfiles,
     TabLifecycle,
@@ -67,6 +71,7 @@ export function getMDXComponents(components?: MDXComponents) {
     VaultSignIn,
     SnapshotTokens,
     FlowReplay,
+    // No page shows it now either: sharing.mdx draws its sessions with Sessions.
     SharedTabs,
     PolicyEffect,
     EngineCards,
