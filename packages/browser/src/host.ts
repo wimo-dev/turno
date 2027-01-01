@@ -5158,6 +5158,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     name: string,
     started: (what: string) => void,
   ): Promise<string | undefined> {
+    // A stop could finish before afterStock marks the recording as active.
+    const stopping = DEVTOOLS_STOP.get(name);
+    if (stopping && running.devtoolsStarting.has(stopping))
+      return `${name} cannot stop while ${name.replace("_stop_", "_start_")} is still running: retry once it finishes`;
     const what = DEVTOOLS_START.get(name);
     if (!what) return undefined;
     await this.host.guard.settled();
