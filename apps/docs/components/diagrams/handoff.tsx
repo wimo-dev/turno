@@ -13,6 +13,13 @@ export interface Party {
   tone: Tone | "turno" | "site";
 }
 
+/** One of the things a step goes through, in order, and how it went: it ran, it stopped the rest, or its turn never came. */
+export interface Turn {
+  what: Words;
+  how: "ran" | "stops" | "not-run";
+  says: Words;
+}
+
 export interface HandoffStep {
   /** The `id` of the party whose step it is. */
   who: string;
@@ -21,6 +28,8 @@ export interface HandoffStep {
   detail?: Words;
   /** What a machine reads or writes in the step: an address, a command. */
   line?: WrittenPiece[];
+  /** What the step goes through, one after the other, up to the one that stops it. */
+  goes?: Turn[];
   /** The button the step is about. On the person's step it is drawn large. */
   button?: string;
   /** How the step ends, when that is the point. */
@@ -41,8 +50,9 @@ export interface HandoffStage {
 
 /**
  * Who does what, in order. With `parties` and `steps` it says who has the turn: one row per step,
- * the person's in amber. With `stages`, two or three steps of one person stand side by side, each
- * with its object, and one line goes through them.
+ * the person's in amber, and a step that goes through several things shows how each one went. With
+ * `stages`, two or three steps of one person stand side by side, each with its object, and one
+ * line goes through them.
  */
 export function Handoff(props: { parties: Party[]; steps: HandoffStep[] } | { stages: HandoffStage[] }) {
   return "stages" in props ? <Stages stages={props.stages} /> : <Steps parties={props.parties} steps={props.steps} />;
@@ -74,6 +84,7 @@ function Steps({ parties, steps }: { parties: Party[]; steps: HandoffStep[] }) {
                 {step.detail ? <span className={k.detail}>{say(step.detail)}</span> : null}
                 {step.line ? <Written pieces={step.line} /> : null}
               </div>
+              {step.goes ? <Turns turns={step.goes} /> : null}
               {step.button || step.result ? (
                 <div className={k.what}>
                   {step.button ? <span className={k.button}>{step.button}</span> : null}
@@ -84,6 +95,24 @@ function Steps({ parties, steps }: { parties: Party[]; steps: HandoffStep[] }) {
           </li>
         );
       })}
+    </ol>
+  );
+}
+
+/** A line goes from one to the next and ends at the one that stops: the rest stand apart, with no light. */
+function Turns({ turns }: { turns: Turn[] }) {
+  return (
+    <ol role="list" className={k.turns}>
+      {turns.map((turn, i) => (
+        // The turns of a figure never change order, so the index is a stable key.
+        <li key={i} className={k.turn} data-how={turn.how}>
+          <svg className={k.turnMark} viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
+            {turn.how === "ran" ? <path d="M3.5 8.4l3 3 6-6.4" /> : turn.how === "stops" ? <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /> : <path d="M4.5 8h7" />}
+          </svg>
+          <span className={k.does}>{say(turn.what)}</span>
+          <span className={k.went}>{say(turn.says)}</span>
+        </li>
+      ))}
     </ol>
   );
 }

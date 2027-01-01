@@ -2013,3 +2013,334 @@
     text-align: center;
   }
 }
+
+/* Handoff, how each thing of a step went ------------------------------------------------------ */
+
+.turns {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 20px;
+  background: var(--soft);
+}
+.turn {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 12px;
+  padding: 11px 14px;
+  border-radius: var(--r-field);
+  background: var(--card);
+}
+.turnMark {
+  position: relative;
+  z-index: 2;
+  align-self: start;
+  width: 24px;
+  height: 24px;
+  padding: 5px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+.turnMark path {
+  stroke: var(--card);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.went {
+  grid-column: 2;
+  color: var(--ok);
+  font: 500 13px/1.4 var(--sans);
+}
+/* The line that goes from one to the next, and ends at the one that stops. Its two halves meet
+   between them, so each one may be as tall as its words. */
+.turn[data-how="ran"]:not(:last-child)::before,
+.turn[data-how="ran"] + .turn::after {
+  content: "";
+  position: absolute;
+  left: 24.5px;
+  z-index: 1;
+  width: 3px;
+  background: var(--ok);
+}
+.turn[data-how="ran"]:not(:last-child)::before {
+  top: 23px;
+  bottom: -8px;
+}
+.turn[data-how="ran"] + .turn::after {
+  top: 0;
+  height: 23px;
+}
+.turn[data-how="stops"] .turnMark {
+  background: var(--warn);
+}
+.turn[data-how="stops"] .went {
+  color: var(--warn);
+}
+/* Its turn never came: it lies on the tray, with no card and no light. */
+.turn[data-how="not-run"] {
+  background: none;
+}
+.turn[data-how="not-run"] .turnMark {
+  background: color-mix(in srgb, var(--ink) 20%, var(--soft));
+}
+.turn[data-how="not-run"] .turnMark path {
+  stroke: var(--ink);
+}
+.turn[data-how="not-run"] .went {
+  color: color-mix(in srgb, var(--ink) 78%, var(--soft));
+}
+@container (min-width: 500px) {
+  .turn {
+    grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .turnMark {
+    align-self: center;
+  }
+  .went {
+    grid-column: 3;
+  }
+  .turn[data-how="ran"]:not(:last-child)::before {
+    top: 50%;
+  }
+  .turn[data-how="ran"] + .turn::after {
+    height: 50%;
+  }
+}
+
+/* Anatomy, what lies over a button, and the parts of the error --------------------------------- */
+
+.covered {
+  display: grid;
+  gap: 18px;
+}
+.scene {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 16px 18px 22px;
+  border-radius: 20px;
+  background: var(--soft);
+  overflow: hidden;
+}
+.scene .miniBar {
+  margin: 0;
+}
+.scene .miniPage i:nth-child(2) {
+  width: 72%;
+}
+.scene .miniPage i:nth-child(3) {
+  width: 48%;
+}
+.target {
+  justify-self: start;
+  margin-top: 6px;
+  padding: 10px 22px 30px;
+  border-radius: 20px;
+  background: linear-gradient(90deg, var(--a), color-mix(in srgb, var(--a) 72%, var(--a2)));
+  color: #fff;
+  font: 600 15px/1.2 var(--display);
+}
+/* Over the lower part of the button, so both are seen. */
+.cover {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 62px;
+  margin-top: -36px;
+  padding: 14px 52px 14px 18px;
+  border-radius: 18px;
+  background: var(--ink);
+  box-shadow: 0 10px 28px rgba(10, 6, 32, 0.24);
+  color: var(--card);
+  font: 600 15px/1.3 var(--display);
+}
+.pointer {
+  position: absolute;
+  right: 20px;
+  top: 20px;
+  width: 20px;
+  height: 22px;
+}
+.pointer path {
+  fill: var(--card);
+}
+.told {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+.told .item {
+  background: var(--soft);
+}
+.told .who {
+  display: block;
+  margin-bottom: 4px;
+}
+.refused {
+  gap: 6px;
+}
+@container (min-width: 500px) {
+  .covered {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 22px 24px;
+  }
+  .refused {
+    grid-column: 1 / -1;
+  }
+}
+
+/* TimeScale, bars on one scale ---------------------------------------------------------------- */
+
+.scaled,
+.scaledLanes {
+  display: grid;
+}
+.scaledLanes {
+  gap: 26px;
+}
+.scaledLane {
+  display: grid;
+  gap: 12px;
+}
+.bars {
+  display: grid;
+  gap: 8px;
+}
+.barRow {
+  display: grid;
+  gap: 4px;
+}
+.extent {
+  display: flex;
+}
+/* Its own length, less the gap to the next. */
+.length {
+  display: grid;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-right: 3px solid transparent;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--ink) 13%, var(--card)) padding-box;
+  color: var(--ink);
+  font: 600 15px/1.25 var(--display);
+  letter-spacing: -0.01em;
+}
+.length:last-child {
+  border-right: 0;
+}
+.length[data-tone="agent"] {
+  background: color-mix(in srgb, var(--a) 26%, var(--card)) padding-box;
+}
+.length[data-tone="you"] {
+  background: var(--sun) padding-box;
+  color: var(--sun-ink);
+}
+.pages {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+.pages b {
+  min-width: 12px;
+  color: var(--ink);
+  font: 600 21px/1 var(--display);
+  letter-spacing: -0.03em;
+}
+.stack {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.stack i {
+  width: 22px;
+  height: 28px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink) 20%, var(--card));
+}
+.pages[data-tone="agent"] .stack i {
+  background: linear-gradient(160deg, var(--a), var(--a2));
+}
+.scale {
+  position: relative;
+  height: 22px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 22px;
+}
+.scale > span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.scale > span[data-end="start"] {
+  transform: none;
+}
+.scale > span[data-end="end"] {
+  transform: translateX(-100%);
+}
+/* A narrow bar keeps its few words whole. */
+@container (max-width: 499.98px) {
+  .length {
+    padding-inline: 6px;
+    font-size: 12.5px;
+  }
+}
+@container (min-width: 500px) {
+  .named .barRow {
+    grid-template-columns: 96px minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+  }
+  .named .scale {
+    margin-left: 108px;
+  }
+}
+
+/* Choice, a path that ends at a page ------------------------------------------------------------ */
+
+.lands {
+  display: grid;
+  gap: 12px;
+}
+/* The form alone: no one is at it yet. */
+.lands .miniYou {
+  display: none;
+}
+.toPage .big {
+  text-wrap: pretty;
+}
+@container (min-width: 500px) {
+  .toPage {
+    grid-template-columns: minmax(0, 1fr) 176px;
+    grid-template-rows: auto 1fr;
+    column-gap: 22px;
+  }
+  .toPage > .big {
+    grid-column: 1;
+    align-self: start;
+  }
+  .toPage .along {
+    grid-column: 1;
+    padding-top: 0;
+  }
+  .toPage > .lands {
+    grid-area: 1 / 2 / span 2;
+    align-self: center;
+  }
+}
+/* No path is the person's: the branches are in the identity's colors. */
+.toPage:last-child::before {
+  background: var(--a2);
+}
+.toPage:last-child::after {
+  background: linear-gradient(180deg, var(--a), var(--a2));
+}

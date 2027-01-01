@@ -24,12 +24,26 @@ export interface Visit {
   loads?: { name: Words; items: { what: Words; detail?: Words }[] };
 }
 
+/** A button with something over it, and what the error says of it, part by part. */
+export interface Covered {
+  /** The words on the button under the cover. */
+  button: string;
+  /** What is over it, in words. */
+  cover: Words;
+  error: { label: Words; name: Words; parts: { what: Words; detail?: Words }[] };
+  /** What became of the call. */
+  result: Words;
+  detail?: Words;
+}
+
 /**
  * A real thing with its parts told apart. With `lines`, text that a machine writes, each line
  * beside what it says to the reader; `legend` names the two states of a line when some are left
  * out. With `visits`, browser windows: what goes for the address, and what goes for the page.
+ * With `covered`, a page where something lies over the button, beside the parts of the error.
  */
-export function Anatomy(props: { lines: SampleLine[]; legend?: { kept: string; out: string } } | { visits: Visit[] }) {
+export function Anatomy(props: { lines: SampleLine[]; legend?: { kept: string; out: string } } | { visits: Visit[] } | { covered: Covered }) {
+  if ("covered" in props) return <Under {...props.covered} />;
   return "visits" in props ? <Visits visits={props.visits} /> : <Lines lines={props.lines} legend={props.legend} />;
 }
 
@@ -69,6 +83,51 @@ function Visits({ visits }: { visits: Visit[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+function Under({ button, cover, error, result, detail }: Covered) {
+  return (
+    <div className={k.covered}>
+      <div className={k.scene}>
+        <span className={k.miniBar} aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+        <span className={k.miniPage} aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+        <span className={k.target}>{button}</span>
+        <span className={k.cover}>
+          <span>{say(cover)}</span>
+          <svg className={k.pointer} viewBox="0 0 20 22" aria-hidden="true" focusable="false">
+            <path d="M2 2l5.2 16.5 3.1-6.6 6.9-2.6L2 2Z" />
+          </svg>
+        </span>
+      </div>
+      <div className={k.told}>
+        <div>
+          <span className={k.who}>{say(error.label)}</span>
+          <span className={k.big}>{say(error.name, true)}</span>
+        </div>
+        <ul role="list" className={k.items}>
+          {error.parts.map((part, i) => (
+            // The parts of a figure never change order, so the index is a stable key.
+            <li key={i} className={k.item}>
+              <span className={k.does}>{say(part.what)}</span>
+              {part.detail ? <span className={k.detail}>{say(part.detail)}</span> : null}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className={`${k.words} ${k.refused}`}>
+        <Outcome how="stops">{say(result)}</Outcome>
+        {detail ? <span className={k.detail}>{say(detail)}</span> : null}
+      </div>
+    </div>
   );
 }
 

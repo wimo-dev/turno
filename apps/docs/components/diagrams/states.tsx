@@ -43,7 +43,7 @@ export function States({ states }: { states: [State, State] }) {
 }
 
 /** A small browser window. The words beside it say what it shows. */
-function Page({ shows }: { shows: State["shows"] }) {
+export function Page({ shows }: { shows: State["shows"] }) {
   return (
     <span className={k.page} aria-hidden="true">
       <span className={k.miniBar}>
