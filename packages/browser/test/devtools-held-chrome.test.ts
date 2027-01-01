@@ -132,17 +132,21 @@ async function openView(sb: Sandbox): Promise<{ resume(): Promise<void> }> {
 }
 
 describe.skipIf(reason !== undefined)(reason ? `devtools held (skipped: ${reason})` : "devtools held", () => {
-  it.each(["tracing", "recording"])("refuses a stop during the start checks for %s", async (kind) => {
-    const { base, call, reached, go } = await start({ holds: ["start-before-check"] });
-    await call("browser_navigate", { url: `${base}/login` });
-    const starting = call(`browser_start_${kind}`);
-    await reached("start-before-check");
-    const result = await call(`browser_stop_${kind}`);
-    go("start-before-check");
-    expect(await starting).not.toMatch(/^error/);
-    expect(result).toContain(`browser_stop_${kind} cannot stop while browser_start_${kind} is still running`);
-    expect(await call(`browser_stop_${kind}`)).not.toMatch(/^error/);
-  }, 180_000);
+  it.each(["tracing", "recording"])(
+    "refuses a stop during the start checks for %s",
+    async (kind) => {
+      const { base, call, reached, go } = await start({ holds: ["start-before-check"] });
+      await call("browser_navigate", { url: `${base}/login` });
+      const starting = call(`browser_start_${kind}`);
+      await reached("start-before-check");
+      const result = await call(`browser_stop_${kind}`);
+      go("start-before-check");
+      expect(await starting).not.toMatch(/^error/);
+      expect(result).toContain(`browser_stop_${kind} cannot stop while browser_start_${kind} is still running`);
+      expect(await call(`browser_stop_${kind}`)).not.toMatch(/^error/);
+    },
+    180_000,
+  );
 
   it("refuses a start while a stop is on its way to the driver", async () => {
     const { base, call, reached, go } = await start({ sharing: "session", holds: ["stop-before-driver"] });
@@ -186,8 +190,8 @@ describe.skipIf(reason !== undefined)(reason ? `devtools held (skipped: ${reason
       expect(result).toMatch(/^error:/);
       expect(result).toContain(`${stop} cannot stop while browser_start_${kind} is still running`);
       expect(await call(stop)).not.toMatch(/^error/);
-      expect(await call(stop)).toContain(inactive);
       expect(await call("browser_login", { site: "local" })).not.toMatch(/^error/);
+      expect(await call(stop)).toContain(inactive);
     },
     180_000,
   );

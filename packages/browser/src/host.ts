@@ -1068,6 +1068,8 @@ interface Running {
   devtools: Set<string>;
   /** The devtools recordings a start call checked and has not finished, with how many such calls (`refuseStartWhileHeld`). */
   devtoolsStarting: Map<string, number>;
+  /** Opposite recording calls must not overtake each other, even during the guard checks. */
+  pendingDevtools: Set<{ name: string; call: CallState | undefined }>;
   /** The person's own input in this Chrome's window, when it has one (`page-activity.ts`). */
   activity?: PageActivity;
   /** A click that buys, sends, publishes or deletes is the person's (`last-click.ts`). */
@@ -2123,6 +2125,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         ...(authenticators ? { authenticators } : {}),
         devtools: new Set<string>(),
         devtoolsStarting: new Map<string, number>(),
+        pendingDevtools: new Set(),
         // A person can only type over the agent in a Chrome window: headless, they use the live
         // view, which pauses the agent itself. Camoufox has no utility world to listen from.
         ...(seenWindow && (launched.engine === "chrome" || launched.engine === "attach")
@@ -4339,7 +4342,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // Only the downloads this call starts are reported in its result.
     running.attachTabs?.takeDownloads();
     let result: ToolResult;
-    let started: string | undefined;
+    let endDevtools: (() => void) | undefined;
     try {
       await governor.quiet();
       const front = tuning.backgroundThrottling && !launched.userBrowser && name !== "browser_tabs";
@@ -4355,7 +4358,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const refusedField =
         over ??
         refuseDuringCeremony(running, name) ??
-        (await this.refuseStartWhileHeld(running, name, (what) => (started = what))) ??
+        (await this.refuseStartWhileHeld(running, name, (end) => (endDevtools = end))) ??
         (await timed("guard", () =>
           this.refuseSensitive(name, args, acting(), options, session ?? DIRECT_SESSION, reads, running.lastClick),
         ));
@@ -4424,7 +4427,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         } else this.notedUserTab = undefined;
       }
     } finally {
-      if (started) devtoolsStartEnded(running, started);
+      endDevtools?.();
       this.endScripts(script);
       running.recording?.callEnded();
       endCall?.();
@@ -4456,7 +4459,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     let view: SessionView | undefined;
     let result: ToolResult;
     let restore: (() => void) | undefined;
-    let started: string | undefined;
+    let endDevtools: (() => void) | undefined;
     const script: ScriptScope = { calls: [] };
     try {
       await governor.quiet();
@@ -4518,7 +4521,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           const refusedField =
             over ??
             refuseDuringCeremony(running, name) ??
-            (await this.refuseStartWhileHeld(running, name, (what) => (started = what))) ??
+            (await this.refuseStartWhileHeld(running, name, (end) => (endDevtools = end))) ??
             (await timed("guard", () =>
               this.refuseSensitive(name, args, acting(), options, key, reads, running.lastClick),
             ));
@@ -4583,7 +4586,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         }
       }
     } finally {
-      if (started) devtoolsStartEnded(running, started);
+      endDevtools?.();
       this.endScripts(script);
       running.recording?.callEnded();
       if (view && name !== "browser_close") sharing.after(key, view);
@@ -5151,24 +5154,38 @@ class SessionBackend extends EventEmitter implements ServerBackend {
    * A devtools start while a page is held or a person step is open (`refuseWhileHeld`), once the
    * guard's checks are current. A start that passes counts as starting from the same turn, with no
    * await since the check (`devtoolsStarting`, read by browser_login and browser_request_human),
-   * until its call ends (`started`, then `devtoolsStartEnded`); one that started is in `devtools` by then.
+   * until its call ends (`devtoolsStartEnded`); one that started is in `devtools` by then.
    */
   private async refuseStartWhileHeld(
     running: Running,
     name: string,
-    started: (what: string) => void,
+    onEnd: (cleanup: () => void) => void,
   ): Promise<string | undefined> {
-    // A stop could finish before afterStock marks the recording as active.
-    const stopping = DEVTOOLS_STOP.get(name);
-    if (stopping && running.devtoolsStarting.has(stopping))
-      return `${name} cannot stop while ${name.replace("_stop_", "_start_")} is still running: retry once it finishes`;
     const what = DEVTOOLS_START.get(name);
+    if (!what && !DEVTOOLS_STOP.has(name)) return undefined;
+    const action = what ? "start" : "stop";
+    const opposite = name.replace(`_${action}_`, what ? "_stop_" : "_start_");
+    for (const pending of running.pendingDevtools) {
+      if (pending.name !== opposite) continue;
+      if (pending.call?.answered)
+        return `${name} cannot ${action}: ${opposite} was already answered but has not returned yet. Retry once it finishes or restart the browser if it never returns.`;
+      return `${name} cannot ${action} while ${opposite} is still running: retry once it finishes`;
+    }
+
+    // Track each call separately so a second start cannot clear the first one's reservation.
+    const pending = { name, call: calls.getStore() };
+    running.pendingDevtools.add(pending);
+    let counted = false;
+    onEnd(() => {
+      running.pendingDevtools.delete(pending);
+      if (what && counted) devtoolsStartEnded(running, what);
+    });
     if (!what) return undefined;
     await this.host.guard.settled();
     const refused = refuseWhileHeld(name, this.host.guard, () => this.stepHolds());
     if (refused) return refused;
     running.devtoolsStarting.set(what, (running.devtoolsStarting.get(what) ?? 0) + 1);
-    started(what);
+    counted = true;
     return undefined;
   }
 
