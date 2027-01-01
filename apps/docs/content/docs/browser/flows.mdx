@@ -10,12 +10,17 @@ An agent can save what it did on a site as a flow and run it again later without
 lists the saved flows and `browser_replay` runs one. Flows are files per identity under
 `~/.local/share/turno/browser/flows/<id>/`.
 
-Each step keeps the element it acted on four ways (Playwright's own locator, role and accessible
-name, visible text, a CSS path), tried in that order on replay; the snapshot ref is kept for
+Each step keeps the element it acted on up to four ways (Playwright's own locator, role and
+accessible name, visible text, a CSS path), tried in that order on replay; a step keeps fewer when
+one does not apply (a field gets no text locator, an element without an accessible name no role
+locator); the snapshot ref is kept for
 reading only, since refs change with every snapshot. When no locator finds exactly one visible
 element, the replay stops and reports the step, each locator and why it did not fit, the steps
 that did not run and a fresh snapshot: the agent does that step itself and calls `browser_replay`
-again with `from` set to the next step.
+again with `from` set to the next step and the same params (a parameter left out that has a recorded
+default takes that default). When the step is a `browser_login` whose submit was taught, the agent also submits the
+form itself and goes on from the step after that submit. When no step is left after it, the error
+says so, and there is no call to make.
 
 <Figure
   title="When no locator fits, the replay stops at that step and the agent does it"
@@ -234,8 +239,9 @@ Traces and screenshots go to `~/.local/state/turno/browser/identities/<id>/recor
 folder per browser session, together at most `record.maxSize` (200MB by default; the oldest go
 first). `turno-browser traces work` lists them and `turno-browser traces work --open` shows the
 last trace in the trace viewer that patchright-core ships, served on 127.0.0.1 in your default
-browser. A trace is saved when turno closes the browser (idle limit, `browser_close`, end of the
-session) and before a sign-in; if the server is killed, the trace in progress is lost and the
+browser. A trace is saved when turno closes the browser (`browser_close`, end of the session), shortly
+before the idle limit would close it, before a sign-in, when you take over the browser, and when
+the agent starts a devtools recording of its own; if the server is killed, the trace in progress is lost and the
 screenshots stay.
 
 A recording never holds a vault sign-in or a password. Before `browser_login` fills a form, or a

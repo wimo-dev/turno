@@ -4,7 +4,8 @@ description: "Show the agent a task once in its own Chrome window; it is saved a
 ---
 
 Teach mode turns a task you do once into a [flow](/docs/browser/flows): you do it in the window of
-the identity's Chrome, as you always would, and turno-browser writes each step down. The agent then
+the identity's Chrome, as you always would, and turno-browser writes down your input, as [What is written down](#what-is-written-down)
+and [Limits](#limits) describe. The agent then
 runs it with `browser_replay`, and you with `turno-browser replay`, the same way as a flow the agent
 recorded itself.
 
@@ -60,7 +61,8 @@ mode started elsewhere, `--stop` ends the listening and leaves the review to the
 `turno-browser teach work` alone says where it stands.
 
 The agent waits while you teach: its next call is held as during a [pause](/docs/browser/live-view),
-and goes on when the flow is saved or dropped.
+and goes on when the flow is saved or dropped. A call still held when the live wait runs out fails
+with a message that says you still have the browser, and the agent's next call waits again.
 
 ## What is written down
 
@@ -172,8 +174,9 @@ value that is never kept.
 
 ![The side panel's review of a taught sign-in, with three choices for keeping the Username value side by side and Save flow and Discard below the steps.](/browser-teach-review.png)
 
-**Save flow** writes it to `~/.local/share/turno/browser/flows/<id>/<name>.json` and gives the
-browser back to the agent; **Discard** drops it. `turno-browser flows work submit-timesheet` lists
+**Save flow** writes it to `~/.local/share/turno/browser/flows/<id>/<name>.json`; **Discard**
+drops it. Either gives the browser back to the agent, unless a pause that was already on when teach
+mode started (a person step, or your own) still holds it. `turno-browser flows work submit-timesheet` lists
 its steps and parameters, and the agent sees it in `browser_flows`.
 
 ## What the page can tell

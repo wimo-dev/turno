@@ -38,7 +38,7 @@ mcpd marks each call with the session it comes from, and turno-browser gives eve
 | A session's first call | it works in a free tab no other session worked in (the browser's first tab), or a new one; never in a tab another session holds or left behind |
 | Its tabs | it holds every tab it works on, opens or selects, and the popups those tabs open |
 | Another session's tab | a call on it (`browser_tabs` select or close) waits up to 10 seconds, then fails with a message that names the session holding it and says to open a tab of its own |
-| Letting go | when mcpd says the session ended, when the tab closes, or after 5 minutes without a call from that session; a call in flight always keeps its tabs. A tab let go of stays open (or closes when the session ends, with `"ended": "close"`) |
+| Letting go | when the session ends (mcpd says it ended, or on a background server its client closes the session or exits), when the tab closes, or after 5 minutes without a call from that session; a call in flight keeps its tabs until its session ends. A tab let go of stays open (or closes when the session ends, with `"ended": "close"`) |
 | `browser_close` | closes only the calling session's tabs; the browser stays open for the others |
 | Tab list | `browser_tabs` lists every tab and marks the ones other sessions hold (`(in use by session 3f2a9c1b)`) |
 | Tab governor | the cap (`max`) counts each session's tabs apart, and no session's current tab is parked or closed |
@@ -114,7 +114,7 @@ instead of opening a blank tab. Open a page with `browser_navigate`, or pick a t
 `browser_tabs` select. `browser_run_code_unsafe` gets a tab, since its code can navigate it.
 
 A session that only went quiet (no call for the release time) keeps its tabs open either way,
-since it may come back to them.
+since it may come back to them, until the tab governor parks and closes them like any unused tab.
 
 They only matter with `"sharing": "tabs"`. Read mode works with tab sharing, so they apply there
 too; attach mode does not go with tab sharing, so they never apply to it.

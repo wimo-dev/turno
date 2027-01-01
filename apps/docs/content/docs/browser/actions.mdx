@@ -73,9 +73,11 @@ the whole ref.
 </Figure>
 
 A page that is still long once compact (about 15,000 tokens) comes back as a table of contents:
-its landmarks and headings with their refs and sizes, and its text fields. `browser_read` with
-the ref of a heading or landmark reads that part (a heading's part runs to the next heading of
-its level); `browser_read` without a ref reads the whole page, compact, and with `full: true` as
+its landmarks and headings with their refs and sizes, and its text fields. A long page with no
+landmark or heading to name stays whole. `browser_read` with the ref of a heading or landmark
+reads that part (a heading's part runs to the next heading of its level); a part that is itself
+long and has headings or landmarks comes back as its start, up to its first heading, and a table
+of contents of the rest; `browser_read` without a ref reads the whole page, compact, and with `full: true` as
 Playwright wrote it, every wrapper, ref and link destination included.
 `browser_read` with `text: true` returns the visible text instead (the `innerText` of the page's
 body, or of the element a ref names), as a JSON string with no refs: for reading prose, while the
@@ -216,8 +218,8 @@ list the servers that turn it on.
 
 turno adds `browser_batch` to the browser tools: it runs several actions (`browser_type`,
 `browser_click`, `browser_select_option`, ...) in order in one call, up to 20 per call, stops at
-the first one that fails, and returns one line per action plus, when asked, one snapshot at the
-end. A form filled in one call costs the agent one round trip instead of one per field. The line of a
+the first one that fails, and returns one line per action it reached plus, when asked, one
+snapshot at the end. A form filled in one call costs the agent one round trip instead of one per field. The line of a
 `browser_find` or `browser_evaluate` action carries its result (up to 400 characters), so a
 batch of `browser_navigate` and `browser_find` pairs reads one value from each of several pages
 in one call.
@@ -244,9 +246,10 @@ An action can carry checks in `expect`: `text` the page must show after it, text
 of the selected option, `"true"` or `"false"` for a checkbox). The checks wait for the page up to
 `timeout` milliseconds (default 5000, at most 30000), so a step that ends with a confirmation
 waits for it without a separate `browser_wait_for`. The first action that fails, or whose check
-does not hold, stops the batch. Its error starts with a stable code, its line in the batch says the
-code, and the result carries a snapshot of the page at the failure, so the agent needs no extra
-call to see it:
+does not hold, stops the batch. Its error names the action (`Action 2 of 2 (browser_click e9)
+failed`) and gives a stable code on the next line, its line in the batch says the code, and the
+result carries a snapshot of the page at the failure, in the same form as any snapshot (a long
+page's table of contents, above):
 
 | Code | What happened |
 |---|---|
@@ -300,12 +303,13 @@ password fields.
 </Figure>
 
 When a click or a type fails because of the page, the error says why: the element that covers
-the target (a cookie banner, a dialog) with its buttons, or that the target is hidden or
-disabled, and the next step. The message starts with a code that stays the same from release to
+the target (a cookie banner, a dialog) with up to three of its buttons and links, or that the
+target is hidden or disabled, and the next step. A drag is looked at from the element it starts
+on, and a target inside a frame is looked at within that frame. The message starts with a code that stays the same from release to
 release: `ELEMENT_COVERED`, `ELEMENT_HIDDEN`, `ELEMENT_DISABLED`, `ELEMENT_READONLY`,
 `ELEMENT_GONE` or `ELEMENT_NOT_STABLE` (in a JSON result, `code`, and `cover` for the element in
-the way). A target in view that another element covers before the call, and still covers it
-300 ms later, is named at once: the call does not run, instead of waiting out Playwright's 5
+the way). Except in read mode, a target in view that another element covers before the call, and still
+covers it 300 ms later, is named at once: the call does not run, instead of waiting out Playwright's 5
 second action timeout. An ancestor of the target inside its own button or link does not cover it.
 When that element is pinned to the view (a `position: fixed` or `sticky` header) and is not over
 the middle of the view, the target is first scrolled to the middle once, in the top frame: the call
@@ -382,7 +386,9 @@ the note `The page closed its own tab after the action; this is the tab now curr
 agent has not selected, the result says only `The page closed its own tab after the action.`
 
 After an action, turno waits only until the page is done with it: the requests the action
-started have finished (or none started within 100 ms), a navigation of the page has reached
+started are done (or none started within 100 ms), a script, a style sheet, a `fetch` or an XHR
+once its body has arrived, and a navigation or any other request (an image, a font) once it is
+answered, a navigation of the page has reached
 `DOMContentLoaded`, and nothing on the page changed for two animation frames (each the next frame
 or 50 ms, whichever comes first, as a page behind its popup draws few). A popup the action
 opens is part of it: the wait goes on, through the popup's redirects, until the popup has reached
@@ -401,7 +407,9 @@ then (a click, a type) says it did not finish once a dialog opened, with the dia
 `### Modal state`, instead of looking at its target, which the held tab cannot show. An
 action whose call of its own is not answered that way (`browser_wait_for`, `browser_handle_dialog`,
 a new tab) runs to its end in a batch too. What it did stays done. The actions after it do not run,
-and when there are any the batch fails with the dialog shown. A popup another tab opens, and one whose first answer opens no page (a failed request, a 204), are not
+and when there are any the batch fails with the dialog shown. When it was the last action, the
+batch does not fail, and a snapshot comes back only with `snapshot: true` and only if no dialog
+holds the tab by then; otherwise the result shows the dialog under Modal state. A popup another tab opens, and one whose first answer opens no page (a failed request, a 204), are not
 waited for. Neither is a popup that a frame of another site opens (a sign-in or payment button in
 an iframe): the frame says it opens it, not the page, so the result lists it only when it came
 within `settle`, as before. Playwright waits its fixed `settle` and no more, so a popup slower than that comes
@@ -537,13 +545,16 @@ run and may be called again. The same holds when the client cancels a call, and 
 flow starts no further step, a snapshot included. What the call did in the browser before that
 stays done; a result it returns later is dropped. `TURNO_BROWSER_CALL_TIMEOUT` sets the
 limit (`"2m"`; `"0"` turns it off). Clients built on the MCP TypeScript SDK give up on a call
-after 60 seconds by default, before this answer comes: set the client's request timeout above 90 seconds,
+after 60 seconds by default, before this answer comes: set the client's request timeout above 115 seconds (below, with a limit of 115 seconds or less),
 or set `TURNO_BROWSER_CALL_TIMEOUT` below the client's timeout. Tools that wait by design are not limited: for a person
 (`browser_request_human`, `browser_login`, `browser_resume`, a passkey), for a model
 (`browser_act`, `browser_extract`, `browser_observe`), for a solver, for a condition you named
 (`browser_wait_for`), or for many steps (`browser_batch`, `browser_replay`). Neither is the time a
 call waits while the person has the browser, nor up to 30 seconds a call spends starting the
-browser or opening its session's first tab. The tools that run a script (`browser_evaluate`,
+browser or opening its session's first tab, nor the time the call's own pace holds it. The pace
+holds add at most one more limit, and the opening up to 30 seconds more. With a limit of 115 seconds
+or less (the default is 90), a call of a tool that runs no script is answered by 115 seconds at the
+latest, counted from its start or from when the person last gave the browser back; a longer limit gets no extension. The tools that run a script (`browser_evaluate`,
 `browser_evaluate_page`, `browser_run_code_unsafe`) have a limit of their own, 10 minutes
 (`TURNO_BROWSER_SCRIPT_TIMEOUT`): a fetch of many pages or a script that waits for a download may
 take minutes, and cutting it would lose its result. The checks turno runs before and after the
@@ -926,18 +937,20 @@ starts Chrome, and neither counts as a request for the idle limit; with no backg
 running they say so. An agent's own `turno-browser-mcp` (not `--connect`) cannot be read from
 another process, so its tabs are not listed.
 
-While the background server of an identity runs, it alone drives that identity's browser. A
-`turno-browser-mcp` that an agent or mcpd started for the same identity answers each call that
+While the background server of an identity runs, no other MCP server drives that identity's
+browser. A `turno-browser-mcp` that an agent or mcpd started for the same identity answers each call that
 needs the browser with an error naming the background server and the command that stops it, and
 starts no Chrome; the other way round, the background server does not start while another process
 has the identity's Chrome open, and says which one. Calls are never passed from one server to the
-other on their own.
+other on their own. While the background server's Chrome is closed, `turno-browser login`, `export`,
+`import` and `clear-site` can still open the identity's Chrome, and in attach mode and read mode
+turno takes no lock on the identity.
 
 To pass them on purpose, give the agent `turno-browser-mcp --connect <id>` as its stdio server. It
 is a bridge: it relays every call to the identity's background server, starting it when none runs,
 so the agent works in the same browser `do` uses, and the browser outlives the agent. A login whose
 cookies last only for the browser session stays logged in from one agent run to the next, which a
-stdio server of the identity (one Chrome per agent process) cannot give. Each bridge is one session
+stdio server of the identity (one Chrome per agent process) cannot give. Each bridge is one session at a time
 on the background server, opened at the agent's first request under the agent's name, with the
 identity's sharing rules; it ends when the bridge exits, and the background server keeps running
 until its idle timeout. When that server has exited, the bridge's next call starts a new one, in a

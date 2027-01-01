@@ -16,7 +16,8 @@ would do it, without running them.
 
 ### Which model answers
 
-When identity.json names no provider, the server takes the first of these that works:
+When identity.json names no provider, the server takes the first of these that is there, and keeps
+it even when its call then fails; only the two CLIs hand a call to each other:
 
 1. **MCP sampling**, when the agent's client offers it: the client answers with a model it
    chooses, and turno holds no key. mcpd passes the request to the session that made the call.
@@ -141,10 +142,12 @@ With the other settings:
 
 ## Captcha solving
 
-On when a solver key is configured; otherwise a captcha goes to you. `browser_solve_captcha` finds a
+On when a solver key is configured, or for the checkbox click under consent
+([below](#the-checkbox-click-under-consent)); otherwise a captcha goes to you. `browser_solve_captcha` finds a
 captcha widget on the current tab. For the four widgets that hand back a token (reCAPTCHA v2,
 hCaptcha, Turnstile and Friendly Captcha; the hCaptcha inside Imperva's frame counts as hCaptcha), it sends
-its kind, its public site key and the page address to a solver service you configure, and puts
+its kind, its public site key, whether it is invisible, the page address and your solver account
+key to a solver service you configure (no cookies and no page content are sent), and puts
 the token it returns into the page's response field (and calls the widget's callback when it
 names one). It also recognizes a GeeTest v4 slide, the DataDome slider and the PerimeterX press
 and hold, which the browser plays itself only when you turn them on
@@ -172,7 +175,8 @@ both `TURNO_BROWSER_CAPTCHA_ENDPOINT` (the service's https address) and
 `TURNO_BROWSER_CAPTCHA_KEY` in the environment the server starts with. identity.json wins when
 both are there.
 
-Without a key, `browser_solve_captcha` is not listed, and a result that ends on a captcha says
+Without a key and without the checkbox click under consent, `browser_solve_captcha` is not listed,
+and a result that ends on a captcha says
 that no solver key is configured and asks the agent to hand the step to you with
 `browser_request_human` (see [When the agent asks for you](/docs/browser/live-view#when-the-agent-asks-for-you)).
 With a key, that note tells the agent to call `browser_solve_captcha`, and names where the key came
@@ -251,13 +255,14 @@ above). The others are off until you turn them on:
 
 Say plainly what it means before you turn on a solver:
 
-- A third party sees the challenge and the page: the solver gets the page address and the
-  widget, and usually loads the page on its own machines (or has people answer it) to produce
-  the token.
+- A third party sees the challenge and the page: the solver gets the page address, the widget
+  (its kind, its site key and whether it is invisible) and your account key, and usually loads
+  the page on its own machines (or has people answer it) to produce the token.
 - Solving a site's captchas by machine may break its terms of service, and a site that notices
   may suspend the account. It is meant for accounts you are authorized to use, on sites where you accept that.
-- The solver only answers widgets that hand back a token. A full-page "checking your browser" page, a
-  "verify it's you" prompt or a block page is left to you in the window.
+- The solver answers the widgets that hand back a token, and GeeTest as described
+  [above](#captcha-solving). A "verify it's you" prompt or a block page is left to you in the
+  window, and so is a full-page "checking your browser" page unless `interstitial` is on.
 
 Every attempt, solved or not, is a line in the identity's [reputation log](/docs/browser/identities#reputation-log) with
 the host name, the widget kind and the provider (never the token or the key), and `turno-browser
