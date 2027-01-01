@@ -37,6 +37,7 @@ export type Reservation = Slot & {
   released?: number;
   taken: boolean;
   deadline: number;
+  rewriteWaitMs?: number;
   hits: Rule[];
   site?: string;
   gap?: number;

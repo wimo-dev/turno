@@ -5328,10 +5328,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           signal,
           { ...options, step: true, repair, ...(outerCall === undefined ? {} : { outerCall }) },
           session,
-        ).then((result) => {
-          reports?.note(result);
-          return result;
-        });
+        )
+          .finally(async () => {
+            const running = await this.current?.catch(() => undefined);
+            running?.pace?.endStep(session ?? DIRECT_SESSION);
+          })
+          .then((result) => {
+            reports?.note(result);
+            return result;
+          });
       },
       ended: (name) => {
         const why = ended(calls.getStore());

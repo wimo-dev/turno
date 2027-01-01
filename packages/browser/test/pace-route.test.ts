@@ -189,10 +189,14 @@ function traffic(home: string, window = "10s", shared = "3s") {
     },
     `${home}/pace.json`,
   );
-  const route = new PaceRoute({ once() {}, on() {}, off() {} } as never, gate, () => undefined);
+  const route = new PaceRoute({ once() {}, on() {}, off() {} } as never, gate, () => "s");
   const go = vi.fn();
   const navigate = (path: string, rewrite = false) => {
-    const request = { url: () => URL + path, isNavigationRequest: () => true } as never;
+    const request = {
+      url: () => URL + path,
+      isNavigationRequest: () => true,
+      frame: () => ({ parentFrame: () => null, page: () => ({}) }),
+    } as never;
     // As Playwright: the next handler runs only once this one returned.
     const fallback = async () => {
       await Promise.resolve();
@@ -221,6 +225,42 @@ it("lets a timer wake two milliseconds past its deadline", async ({ onTestFinish
   expect(go).toHaveBeenCalledOnce();
 });
 
+it("gives a later click its own wait after a step made no request", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { route, navigate, go, gate } = traffic(sb.home);
+  await route.before(URL + "#section", "s");
+  route.endStep("s");
+  await vi.advanceTimersByTimeAsync(MAX_HOLD_MS + 1);
+  gate.release(gate.reserve(URL + "/e", false)!);
+  await vi.advanceTimersByTimeAsync(5000);
+  const click = navigate("", true);
+  await vi.advanceTimersByTimeAsync(4999);
+  expect(go).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  await click;
+  expect(go).toHaveBeenCalledOnce();
+  expect(route.take("s").some((event) => event.error)).toBe(false);
+});
+
+it("keeps the active step's deadline when another session prepays the same URL", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { route, navigate, go } = traffic(sb.home, "62s");
+  await navigate("/e");
+  const first = route.before(URL, "s");
+  await vi.advanceTimersByTimeAsync(3000);
+  await first;
+  const second = route.before(URL, "other");
+  await vi.advanceTimersByTimeAsync(3000);
+  await second;
+  const navigation = navigate("", true);
+  await vi.runAllTimersAsync();
+  await navigation;
+  expect(go).toHaveBeenCalledOnce();
+  expect(route.take("s").some((event) => event.error?.startsWith("PACE_LIMIT"))).toBe(true);
+});
+
 it("shares one hold across a navigation and its rewrite", async ({ onTestFinished }) => {
   const sb = sandbox();
   onTestFinished(() => sb.cleanup());
@@ -240,6 +280,7 @@ it("shares one hold across a navigation and its rewrite", async ({ onTestFinishe
   const { error, held } = await result;
   expect(held).toBeLessThanOrEqual(MAX_HOLD_MS);
   expect(error).toMatch(/^PACE_LIMIT/);
+  expect(error).toContain("1 s left of 60 s in all. The rest went to the first URL");
   expect(go).toHaveBeenCalledOnce();
 });
 
