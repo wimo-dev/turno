@@ -408,8 +408,8 @@ then (a click, a type) says it did not finish once a dialog opened, with the dia
 action whose call of its own is not answered that way (`browser_wait_for`, `browser_handle_dialog`,
 a new tab) runs to its end in a batch too. What it did stays done. The actions after it do not run,
 and when there are any the batch fails with the dialog shown. When it was the last action, the
-batch does not fail, and a snapshot comes back only with `snapshot: true`, once no dialog holds
-the tab. A popup another tab opens, and one whose first answer opens no page (a failed request, a 204), are not
+batch does not fail, and a snapshot comes back only with `snapshot: true` and only if no dialog
+holds the tab by then; otherwise the result shows the dialog under Modal state. A popup another tab opens, and one whose first answer opens no page (a failed request, a 204), are not
 waited for. Neither is a popup that a frame of another site opens (a sign-in or payment button in
 an iframe): the frame says it opens it, not the page, so the result lists it only when it came
 within `settle`, as before. Playwright waits its fixed `settle` and no more, so a popup slower than that comes
@@ -545,15 +545,16 @@ run and may be called again. The same holds when the client cancels a call, and 
 flow starts no further step, a snapshot included. What the call did in the browser before that
 stays done; a result it returns later is dropped. `TURNO_BROWSER_CALL_TIMEOUT` sets the
 limit (`"2m"`; `"0"` turns it off). Clients built on the MCP TypeScript SDK give up on a call
-after 60 seconds by default, before this answer comes: set the client's request timeout above 115 seconds (below),
+after 60 seconds by default, before this answer comes: set the client's request timeout above 115 seconds (below, with a limit of 115 seconds or less),
 or set `TURNO_BROWSER_CALL_TIMEOUT` below the client's timeout. Tools that wait by design are not limited: for a person
 (`browser_request_human`, `browser_login`, `browser_resume`, a passkey), for a model
 (`browser_act`, `browser_extract`, `browser_observe`), for a solver, for a condition you named
 (`browser_wait_for`), or for many steps (`browser_batch`, `browser_replay`). Neither is the time a
 call waits while the person has the browser, nor up to 30 seconds a call spends starting the
-browser or opening its session's first tab, nor the time the call's own pace holds it. Those last
-two add at most one more limit to a call, and a call of a tool that runs no script is answered by
-115 seconds at the latest. The tools that run a script (`browser_evaluate`,
+browser or opening its session's first tab, nor the time the call's own pace holds it. The pace
+holds add at most one more limit, and the opening up to 30 seconds more. With a limit of 115 seconds
+or less (the default is 90), a call of a tool that runs no script is answered by 115 seconds at the
+latest, not counting the time the person has the browser; a longer limit gets no extension. The tools that run a script (`browser_evaluate`,
 `browser_evaluate_page`, `browser_run_code_unsafe`) have a limit of their own, 10 minutes
 (`TURNO_BROWSER_SCRIPT_TIMEOUT`): a fetch of many pages or a script that waits for a download may
 take minutes, and cutting it would lose its result. The checks turno runs before and after the

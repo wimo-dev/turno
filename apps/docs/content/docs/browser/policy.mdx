@@ -185,13 +185,13 @@ With consent on, the agent makes the [last click](/docs/browser/live-view#the-la
 
 What consent never changes. These guard against a page that steers the agent into sending your secrets elsewhere, which your consent does not cover:
 
-- values from the vault, the values of password and code fields, cookies, and tokens in URLs and network requests stay masked in what the agent sees as they are without consent ([Password fields and credentials](/docs/browser/vault#password-fields-and-credentials)), where a value shorter than four characters is not masked by value;
+- values from the vault, the values of password and code fields, cookies, and tokens in URLs and network requests stay masked in what the agent sees, the same way as without consent ([Password fields and credentials](/docs/browser/vault#password-fields-and-credentials));
 - scripts stay refused on a page the vault filled, and on another tab of its site;
 - `browser_run_code_unsafe` stays off for an identity with vault credentials and in attach mode;
 - a route the agent adds is still refused where a vault value went in, and `browser_login` does not fill while a route the agent added is active;
 - a masked URL is restored only on its own site;
 - traces and screenshots still pause while a page holds vault values, and recordings stay refused while a vault passkey signs in;
-- the agent never types a password (`browser_login` does, and a flow replay can type one passed as `keychain:<item>`), and passkeys leave the vault only through `vault passkey export` or `export --with-vault` in your own terminal;
+- the agent never sees or types a password value: `browser_login` fills it from the vault, and a flow replay types one only from a secret store item you name (`keychain:<item>`) or from what you type at the hidden prompt of `turno-browser replay`; passkeys leave the vault only through `vault passkey export` or `export --with-vault` in your own terminal;
 - a tool's file arguments still cannot point inside turno's own folders;
 - sessions sharing a browser stay apart.
 
