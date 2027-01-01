@@ -41,7 +41,7 @@ async function until<T>(get: () => Promise<T> | T, ok: (v: T) => boolean, ms = 1
   }
 }
 
-async function start(o: { sharing?: "session"; holds?: string[]; live?: boolean } = {}) {
+async function start(o: { sharing?: "session"; holds?: string[]; timeout?: string; live?: boolean } = {}) {
   const sb = sandbox();
   fakeSecretStore(sb);
   const server = createServer((req, res) => {
@@ -58,6 +58,7 @@ async function start(o: { sharing?: "session"; holds?: string[]; live?: boolean 
   const args = [...(o.holds ? ["--import", holdPoints] : []), bin, "--identity", "dh", "--headless", ...flags];
   const env = {
     ...(sb.env as Record<string, string>),
+    ...(o.timeout ? { TURNO_BROWSER_CALL_TIMEOUT: o.timeout } : {}),
     ...(o.holds ? { TURNO_TEST_HOLDS: sb.home, TURNO_TEST_HOLD_POINTS: o.holds.join(",") } : {}),
   };
   const client = new Client({ name: "devtools-held-chrome", version: "0.0.0" });
@@ -131,9 +132,49 @@ async function openView(sb: Sandbox): Promise<{ resume(): Promise<void> }> {
 }
 
 describe.skipIf(reason !== undefined)(reason ? `devtools held (skipped: ${reason})` : "devtools held", () => {
-  it.each(["tracing", "video"])(
+  it.each(["tracing", "recording"])("refuses a stop during the start checks for %s", async (kind) => {
+    const { base, call, reached, go } = await start({ holds: ["start-before-check"] });
+    await call("browser_navigate", { url: `${base}/login` });
+    const starting = call(`browser_start_${kind}`);
+    await reached("start-before-check");
+    const result = await call(`browser_stop_${kind}`);
+    go("start-before-check");
+    expect(await starting).not.toMatch(/^error/);
+    expect(result).toContain(`browser_stop_${kind} cannot stop while browser_start_${kind} is still running`);
+    expect(await call(`browser_stop_${kind}`)).not.toMatch(/^error/);
+  }, 180_000);
+
+  it("refuses a start while a stop is on its way to the driver", async () => {
+    const { base, call, reached, go } = await start({ sharing: "session", holds: ["stop-before-driver"] });
+    await call("browser_navigate", { url: `${base}/login` });
+    const stopping = call("browser_stop_tracing");
+    await reached("stop-before-driver");
+    const result = await call("browser_start_tracing");
+    go("stop-before-driver");
+    await stopping;
+    expect(result).toContain("cannot start while browser_stop_tracing is still running");
+    expect(await call("browser_start_tracing")).not.toMatch(/^error/);
+    expect(await call("browser_stop_tracing")).not.toMatch(/^error/);
+  }, 180_000);
+
+  it("explains a stop refusal after the watchdog answered the start", async () => {
+    const { base, call, reached, go } = await start({ holds: ["start-returned"], timeout: "5s" });
+    await call("browser_navigate", { url: `${base}/login` });
+    const starting = call("browser_start_tracing");
+    await reached("start-returned");
+    expect(await starting).toContain("did not finish within");
+    const result = await call("browser_stop_tracing");
+    go("start-returned");
+    expect(result).toContain("browser_start_tracing was already answered but has not returned yet");
+  }, 180_000);
+
+  it.each([
+    ["tracing", "Tracing is not started"],
+    ["video", "No videos were recorded."],
+    ["recording", "No recording in progress"],
+  ])(
     "allows login after an overlapping start and stop for %s",
-    async (kind) => {
+    async (kind, inactive) => {
       const { base, call, reached, go } = await start({ holds: ["start-returned"] });
       await call("browser_navigate", { url: `${base}/login` });
       const starting = call(`browser_start_${kind}`);
@@ -142,10 +183,10 @@ describe.skipIf(reason !== undefined)(reason ? `devtools held (skipped: ${reason
       const result = await call(stop);
       go("start-returned");
       expect(await starting).not.toMatch(/^error/);
-      if (result.startsWith("error:")) {
-        expect(result).toContain(`${stop} cannot stop while browser_start_${kind} is still running`);
-        expect(await call(stop)).not.toMatch(/^error/);
-      }
+      expect(result).toMatch(/^error:/);
+      expect(result).toContain(`${stop} cannot stop while browser_start_${kind} is still running`);
+      expect(await call(stop)).not.toMatch(/^error/);
+      expect(await call(stop)).toContain(inactive);
       expect(await call("browser_login", { site: "local" })).not.toMatch(/^error/);
     },
     180_000,

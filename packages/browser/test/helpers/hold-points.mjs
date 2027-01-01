@@ -11,7 +11,9 @@ import { VaultGuard } from "../../dist/redact.js";
 // writes <point>.go next to it:
 // - login-before-mark: browser_login's first check of the page, before it holds the page;
 // - start-after-check: a devtools start past its checks, before the recording starts;
-// - start-before-check: a devtools start before its checks.
+// - start-before-check: a devtools start before its checks;
+// - start-returned: a successful start before the host marks it active;
+// - stop-before-driver: a stop past its checks, before the driver runs.
 const dir = process.env.TURNO_TEST_HOLDS;
 const points = new Set((process.env.TURNO_TEST_HOLD_POINTS ?? "").split(",").filter(Boolean));
 
@@ -37,11 +39,14 @@ before(VaultGuard.prototype, "settled", (_args, stack) =>
 );
 
 // Pause a successful start after the driver returns, before the host records it.
-if (points.has("start-returned")) {
+if (points.has("start-returned") || points.has("stop-before-driver")) {
   const config = await upstream().tools.resolveCLIConfigForMCP({ browser: "chrome" }, {});
   const host = createHost({ config, cliOptions: {}, turnoTools: [] });
   const backend = await host.factory.create({ cwd: dir, clientName: "hold" });
+  before(Object.getPrototypeOf(backend), "beforeStock", (args) =>
+    args[2] === "browser_stop_tracing" ? "stop-before-driver" : undefined,
+  );
   before(Object.getPrototypeOf(backend), "afterStock", (args) =>
-    /^browser_start_(tracing|video)$/.test(args[2]) && !args[5].isError ? "start-returned" : undefined,
+    /^browser_start_(tracing|video|recording)$/.test(args[2]) && !args[5].isError ? "start-returned" : undefined,
   );
 }
