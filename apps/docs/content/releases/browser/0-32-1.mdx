@@ -1,20 +1,43 @@
 ---
 title: turno-browser 0.32.1
-description: "browser_solve_captcha says two refusals more plainly."
+description: "browser_login stops instead of filling the password into an input it already filled, such as a PIN, and fills a username or one-time code input that only its autocomplete names."
 product: browser
 version: 0.32.1
 date: 2027-01-01
 ---
 
-browser_solve_captcha says two refusals more plainly.
+**[`browser_login`](/docs/browser/vault#extra-fields)** stops and submits nothing when the input it finds for a field already holds a value the same call filled, such as a PIN, and it fills a username or one-time code input that only its `autocomplete` names. `browser_solve_captcha` words two of its refusals differently, and a person step with `--change-waits on` stops watching the shadow root of an element the page took out. turno-cli stays at 0.15.1, and the Linux native packages move to 0.32.1 with no changes of their own. Read [Changed behavior](#changed-behavior) if a sign-in page of yours copies what is typed in one field into another, or if a script of yours matches the texts of `browser_solve_captcha`.
+
+## Upgrade
+
+Update turno-browser with `npm install --global turno-browser`, or with the tool that installed it. If you use turno and it is already 0.15.1, `turno upgrade` updates turno-browser too when the same tool (npm, pnpm 10 or yarn) installed both; otherwise update it with the tool that installed it. From an older turno, the first `turno upgrade` brings turno 0.15.1 and, under the same rule, turno-browser 0.32.0, the version turno 0.15.1 was published with; a second `turno upgrade` brings 0.32.1. A background server started before the upgrade picks up the new version with:
+
+```sh
+turno-browser background restart <id> --when-idle
+```
+
+An agent's `turno-browser-mcp` keeps its version until the agent session that started it ends.
+
+## Changed behavior
+
+- **`browser_login` when a field's input already holds a value the call filled**: before it fills the username, the password or the one-time code, the call reads the value of the input it found and compares it, outside the page, with the values it filled already. When that input holds one of them, the call empties the username, password, code and secret extra fields (a choice such as a profile stays as chosen), submits nothing and fails with `the <field> field now holds a value this call already filled (the page may have removed or moved it)`. It used to fill over it and go on.
+  - A page that copies what is typed in one sign-in field into another field the call fills later (the PIN into the username input, the username into the password input) now stops the call at that field, where it used to complete, and it does so on every try: hand the sign-in to the person with `browser_request_human`. When the page only removed or moved a field, take a snapshot and call `browser_login` again, as the error says.
+  - Empty values, choice fields (such as a profile) and the value a field is about to receive are not compared, and a page that puts a new, empty input in place of the old one fills as before.
+- **Texts of `browser_solve_captcha`**: two refusals are worded differently (see [Fixes](#fixes)). A script that matches the old text needs the new one.
 
 ## Fixes
 
-- browser_solve_captcha says two refusals more plainly. A solver that cannot be built, because its key is not in the store, now says so and points at browser_request_human, where before the reason was the same and the sentence around it was not. A local check held back by the identity's policy names the entry that did it, captcha:\<kind>, instead of only the switch whose name sits beside it.
-- With `--change-waits on`, a person step with `until.selector` stops watching the shadow root of an element the page took out.
-- The note `turno-browser set --egress` prints marks the CDP endpoint among the new starts as experimental.
-- browser_login stops, empties what it filled and submits nothing when the page removes the password input and the input found in its place already holds a value the call filled, such as a PIN, instead of filling the password over it.
-- browser_login fills a username or one-time code input that only its autocomplete names, where before it timed out because marking the field turned its autocomplete off before the fill.
+- **[`browser_login` and a PIN](/docs/browser/vault#extra-fields)**: when the page removes the password input and the input found in its place already holds a value the call filled, such as a PIN in a second password input, the call stops, empties the secret fields it filled (a choice stays as chosen) and submits nothing, instead of filling the password over the PIN and, when the identity submits sign-ins itself, submitting the form.
+  - A page that empties or reformats the PIN input and then removes the password input still gets the password in the PIN input, as before: the input no longer holds a value the call filled. So does a page that removes the password input while the password itself is being typed.
+  - When the found input's value cannot be read, the fill goes ahead as before.
+- **`browser_login` and `autocomplete`**: a username or one-time code input that only its `autocomplete` names (`username`, `email`, `one-time-code`) is filled. Before, the call timed out on it, because marking the login fields turned its `autocomplete` off before the fill.
+- **Texts of `browser_solve_captcha`**:
+  - A solver that cannot be built, for example because its key is not in the store, now fails with `the captcha was not handed to a solver: ...` and points to `browser_request_human`. It used to say `the captcha was not solved: ...` with the same reason, and pointed there too.
+  - A local check held back by the identity's policy names the entry that did it: `captchaLocal.<kind> is off by policy (captcha:<kind>)` instead of `off by policy` alone.
+- **[Person steps with `--change-waits on`](/docs/browser/live-view#when-the-agent-asks-for-you)**: a step with `until.selector` stops watching the shadow root of an element the page took out, so a change inside it no longer counts as a change of the page. An element added and taken out before the step saw it is not watched at all.
+  - Some roots are still watched, as before: that of an element that left the page because an ancestor inside a closed shadow root was removed, until the next removal the step sees, and that of an element moved into another document of the same origin.
+  - An element taken out, left out for a moment and then put inside a closed shadow root is no longer watched. The read every 150 ms still runs while the page has open shadow roots.
+- **The `set --egress` note**: the note `turno-browser set --egress` prints calls the CDP endpoint among the new starts experimental, as the [Named exits](/docs/browser/exits-and-shapes#named-exits) docs do.
 
 ## Links
 

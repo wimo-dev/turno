@@ -905,6 +905,16 @@
           "first": false
         }
       ]
+    },
+    "turno-browser@0.32.1": {
+      "pullRequests": 8,
+      "people": [
+        {
+          "login": "william-monroy",
+          "commits": 8,
+          "first": false
+        }
+      ]
     }
   }
 }
