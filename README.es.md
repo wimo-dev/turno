@@ -164,7 +164,7 @@ Un clic en la mediana, en nuestras páginas de prueba locales, headless
 <td width="50%" valign="top">
 <a href="https://turno.wimo.dev/es/docs/browser/tabs#what-it-saves"><img src="docs/assets/readme/stat-memory.webp" alt="De unos 875 MB a unos 385 MB de memoria en una sesión de cinco pestañas" width="400"></a>
 
-Memoria de Chrome, aproximada: 5 pestañas con los valores por defecto y luego el modo de pocos recursos con 2 páginas abiertas
+Memoria aproximada de Chrome con 5 pestañas abiertas, y en el modo de pocos recursos, que mantiene 2 páginas abiertas
 
 </td>
 <td width="50%" valign="top">
@@ -277,9 +277,9 @@ comandos y flags. `turno-browser show <id>` lista cada ajuste de una identidad y
 - [Deslizadores y botones de mantener presionado](https://turno.wimo.dev/es/releases/browser/0-31-1#changes): `--captcha-local <tipo>=on`, con el mismo consentimiento, deja que el puntero del navegador intente el deslizador de GeeTest v4 (en Linux, con el complemento nativo), el de DataDome o el botón de PerimeterX, y haga clic en la casilla de reCAPTCHA v2. `interstitial=on` espera a que pase la verificación de página completa de Cloudflare y nunca le hace clic.
 - [Servicio de captchas](https://turno.wimo.dev/es/docs/browser/natural-language-and-captchas#captcha-solving): con la dirección y la clave del servicio que elijas, `browser_solve_captcha` responde widgets de reCAPTCHA v2, hCaptcha, Turnstile y Friendly Captcha. Sin uno, lo que el navegador no responde solo te llega a ti.
 - [Un tipo de captcha apagado](https://turno.wimo.dev/es/docs/browser/policy#disabled-features): `set <id> --disable captcha:<tipo>` rechaza solo ese tipo. Nombra cada función que quieras apagada: el comando escribe la lista completa.
-- [Complemento nativo en Linux](https://turno.wimo.dev/es/releases/browser/0-32-0#changes): en x64 y arm64 con glibc 2.35 o más nueva, npm también instala el complemento que planea esos arrastres y pulsaciones; el deslizador de GeeTest lo necesita. `turno-browser doctor` dice si está en uso.
+- [Complemento nativo en Linux](https://turno.wimo.dev/es/releases/browser/0-32-0#changes): en x64 y arm64 con glibc 2.34 o más nueva, npm también instala el complemento que planea esos arrastres y pulsaciones; el deslizador de GeeTest lo necesita. `turno-browser doctor` dice si está en uso.
 - [Proxy y user agent](https://turno.wimo.dev/es/docs/browser/network#network-and-user-agent): un proxy HTTP o SOCKS por identidad, con la contraseña del proxy HTTP en el almacén de secretos; un Chrome headless recibe un user agent armado con el Chrome que tienes instalado.
-- [Salidas con nombre y rotación](https://turno.wimo.dev/es/docs/browser/exits-and-shapes#named-exits): `exits add <nombre>` declara un proxy una vez; `set <id> --egress rotation=round-robin --egress row=<nombre>` rota una identidad entre los que listes: un inicio de sesión a mano o un servidor en segundo plano nuevo toma el siguiente, y el servidor propio de un agente conserva su salida. Cuando ninguna salida sirve, el arranque falla y nunca sale directo.
+- [Salidas con nombre y rotación](https://turno.wimo.dev/es/docs/browser/exits-and-shapes#named-exits): `exits add <nombre>` declara un proxy una vez; `set <id> --egress rotation=round-robin --egress row=<nombre>` rota una identidad entre los que listes: un inicio de sesión a mano o un servidor en segundo plano nuevo toma el siguiente, y el servidor propio de un agente conserva su salida. `rotation=sticky` conserva una salida durante `sticky-ttl` (30 minutos si no lo cambias) y luego pasa a otra; `rotation=on-demand` conserva la que tenía. Cuando ninguna salida sirve, el arranque falla y nunca sale directo.
 - [Forma del navegador desde un archivo](https://turno.wimo.dev/es/docs/browser/exits-and-shapes#shape-profiles): `set <id> --shape <archivo>.json` lee el user agent, la ventana, la configuración regional y el nivel de entrada en cada arranque; `browser_probe` y `browser_shape` reportan qué respondió una página y qué está en uso.
 - [Páginas más ligeras](https://turno.wimo.dev/es/docs/browser/network#blocking-and-the-resource-cache): bloquea rastreadores, imágenes, multimedia o fuentes, y guarda una caché de recursos por identidad.
 
@@ -419,7 +419,7 @@ lo use para sus propios clientes necesita la autorización de cada cliente para 
 credenciales que usa, y responde por esa autorización y por los términos de cada sitio. No lo
 uses para sortear controles de acceso, muros de pago o límites, para extraer datos a gran
 escala, ni para entrar a cuentas sin la autorización de su dueño. La resolución de captchas solo
-corre con la clave de un servicio que configures tú o con tu consentimiento, y entonces solo para cuentas que tienes
+corre con la clave de un servicio que configures tú, y entonces solo para cuentas que tienes
 autorización de usar. Tú respondes por cómo lo usas. El software se entrega "tal cual", sin
 garantía (Licencia Apache 2.0).
 

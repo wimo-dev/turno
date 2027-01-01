@@ -164,7 +164,7 @@ One click at the median, on our local test pages, headless
 <td width="50%" valign="top">
 <a href="https://turno.wimo.dev/docs/browser/tabs#what-it-saves"><img src="docs/assets/readme/stat-memory.webp" alt="About 875 MB down to about 385 MB of memory in a five-tab session" width="400"></a>
 
-Chrome's memory, about: 5 tabs with the defaults, then low-resource mode with 2 pages open
+Approximate memory of Chrome with 5 tabs open, and in low-resource mode, which keeps 2 pages open
 
 </td>
 <td width="50%" valign="top">
@@ -275,9 +275,9 @@ and flags. `turno-browser show <id>` lists every setting of an identity and wher
 - [Slides and holds](https://turno.wimo.dev/releases/browser/0-31-1#changes): `--captcha-local <kind>=on`, under the same consent, lets the browser's own pointer try the GeeTest v4 slide (on Linux, with the native addon), the DataDome slider or the PerimeterX press and hold, and click the reCAPTCHA v2 checkbox. `interstitial=on` waits out Cloudflare's full page check and never clicks it.
 - [Captcha solver](https://turno.wimo.dev/docs/browser/natural-language-and-captchas#captcha-solving): with the address and key of a service you choose, `browser_solve_captcha` answers reCAPTCHA v2, hCaptcha, Turnstile and Friendly Captcha widgets. Without one, what the browser does not answer by itself comes to you.
 - [One captcha kind off](https://turno.wimo.dev/docs/browser/policy#disabled-features): `set <id> --disable captcha:<kind>` refuses that kind only. Name every feature you want off: the command writes the whole list.
-- [Native addon on Linux](https://turno.wimo.dev/releases/browser/0-32-0#changes): on x64 and arm64 with glibc 2.35 or newer, npm also installs the addon that plans those drags and holds; the GeeTest slide needs it. `turno-browser doctor` says whether it is in use.
+- [Native addon on Linux](https://turno.wimo.dev/releases/browser/0-32-0#changes): on x64 and arm64 with glibc 2.34 or newer, npm also installs the addon that plans those drags and holds; the GeeTest slide needs it. `turno-browser doctor` says whether it is in use.
 - [Proxy and user agent](https://turno.wimo.dev/docs/browser/network#network-and-user-agent): an HTTP or SOCKS proxy per identity, with an HTTP proxy's password in the secret store; a headless Chrome gets a user agent built from the Chrome you have installed.
-- [Named exits and rotation](https://turno.wimo.dev/docs/browser/exits-and-shapes#named-exits): `exits add <name>` declares a proxy once; `set <id> --egress rotation=round-robin --egress row=<name>` rotates an identity over the ones you list: a hand login or a new background server takes the next, and an agent's own server keeps its exit. When no exit is usable the launch fails and never goes out directly.
+- [Named exits and rotation](https://turno.wimo.dev/docs/browser/exits-and-shapes#named-exits): `exits add <name>` declares a proxy once; `set <id> --egress rotation=round-robin --egress row=<name>` rotates an identity over the ones you list: a hand login or a new background server takes the next, and an agent's own server keeps its exit. `rotation=sticky` keeps one exit for `sticky-ttl` (30 minutes unless you change it), then moves on; `rotation=on-demand` keeps the exit it had. When no exit is usable the launch fails and never goes out directly.
 - [Browser shape from a file](https://turno.wimo.dev/docs/browser/exits-and-shapes#shape-profiles): `set <id> --shape <file>.json` reads the user agent, window, locale and input level at every launch; `browser_probe` and `browser_shape` report what a page answered and what is in use.
 - [Lighter pages](https://turno.wimo.dev/docs/browser/network#blocking-and-the-resource-cache): block trackers, images, media or fonts, and keep a resource cache per identity.
 
@@ -416,7 +416,7 @@ runs it for its own customers needs each customer's authorization for the accoun
 credentials it uses, and is responsible for that authorization and for each site's terms. Do not
 use it to get around access controls, paywalls or rate limits, to scrape at scale, or to access
 accounts without their owner's authorization. Captcha solving runs only with a solver key you
-configure or under your consent, and then only for accounts you are authorized to use. You are responsible for how you
+configure, and then only for accounts you are authorized to use. You are responsible for how you
 use it. The software is provided "as is", without warranty (Apache License 2.0).
 
 ## This repository
