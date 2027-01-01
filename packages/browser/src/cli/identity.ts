@@ -32,6 +32,7 @@ import { describePermissions, parsePermissions } from "../permissions.js";
 import { type PaceSettings, describePace, paceMatch } from "../pace.js";
 import { effectiveSettings, exitProblems, proxyInUse } from "../effective.js";
 import { sessionCookieSummary } from "../session-cookies-summary.js";
+import { keepSessionCookiesNoEffect } from "../session-cookies.js";
 import { findCamoufox } from "../engine-camoufox.js";
 import { findLightpanda } from "../engine-lightpanda.js";
 import { DISABLED_NAMES } from "../policy.js";
@@ -1811,6 +1812,12 @@ export async function set(c: Ctx, id: string, args: string[], io: Io): Promise<n
   const sharing = patch.sharing !== undefined ? c.host.sharingNote?.(id, settings.sharing) : undefined;
   if (sharing) io.out(`\n${sharing}`);
   for (const note of optInNotes(c, id, patch)) io.out(style(io).note("warn", note));
+  // Written as asked, with the reason it does nothing on this identity's engine.
+  const noEffect =
+    patch.keepSessionCookies !== undefined || patch.engine !== undefined
+      ? keepSessionCookiesNoEffect(settings.engine, settings)
+      : undefined;
+  if (noEffect) io.out(style(io).note("warn", noEffect));
   // The warning each switch that went on carries, printed with the value it wrote.
   for (const [kind, mode] of Object.entries(patch.captchaLocal ?? {})) {
     if (mode === "off") continue;

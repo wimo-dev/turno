@@ -39,6 +39,19 @@ import type { IdentitySettings } from "./settings.js";
 /** Chrome's switch for "Continue where you left off", which also keeps session cookies. */
 const SESSION_RESTORE_SWITCH = "--restore-last-session";
 
+/**
+ * The warning when `keepSessionCookies` is on and the engine is WebKit: it has no effect there,
+ * since WebKit starts each time in a fresh context, with no profile to keep session cookies in.
+ * `set` and the launch print it; the setting stays, as the person chose it. Undefined otherwise.
+ */
+export function keepSessionCookiesNoEffect(
+  engine: string | undefined,
+  settings: Pick<IdentitySettings, "keepSessionCookies"> | undefined,
+): string | undefined {
+  if (engine !== "webkit" || settings?.keepSessionCookies !== true) return undefined;
+  return 'keepSessionCookies has no effect with engine "webkit": WebKit does not keep session cookies across restarts, so the setting changes nothing there';
+}
+
 /** The Chrome switches for an identity's `keepSessionCookies`. */
 export function sessionCookieArgs(settings: Pick<IdentitySettings, "keepSessionCookies"> | undefined): string[] {
   return settings?.keepSessionCookies === true ? [SESSION_RESTORE_SWITCH] : [];
