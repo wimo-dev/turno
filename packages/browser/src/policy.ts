@@ -99,7 +99,7 @@ export type PolicyFeature = keyof typeof POLICY_FEATURES;
  */
 // Every kind the solve tool knows but one: the interstitial is not gated by policy until #1172
 // gives it a refusal that neither answers an allowed Turnstile nor misses the one inside the
-// check. The exclusion is explicit here, and a test holds it.
+// check. The filter is the exclusion; policy.test.ts refuses captcha:interstitial outright.
 export const CAPTCHA_POLICY_KINDS = [
   ...CAPTCHA_LOCAL_KINDS.filter((kind) => kind !== "interstitial"),
   "recaptcha-v3",

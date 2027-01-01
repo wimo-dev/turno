@@ -328,7 +328,8 @@ describe("a GeeTest the core cannot read", () => {
       maxTotalMs: 2_000,
     });
     // With the addon the slide is answered (or its lot missed) and no refusal comes; without it,
-    // the refusal names the build.
+    // the refusal names the build. This case reads no type, so it covers only the addon's own
+    // refusal, which the read after the page's traffic repeats for every slide the policy leaves.
     if (!native) expect(run.refusal).toContain("pnpm native:build");
   });
 });

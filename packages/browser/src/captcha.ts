@@ -881,9 +881,9 @@ export function solveCaptchaTool(): TurnoTool {
       // The checks this browser is the answer to and cannot play, for the refusal when no checkbox
       // took the call either.
       const unplayable = localWidgets.map((w) => w.kind as CaptchaLocalKind);
-      // The checkboxes the solver and the click can answer: the count names this one among those.
-      // A checkbox the policy names is not answered: the next one it allows gets the call, the way
-      // #1127 leaves the call to a checkbox when a local check will not play.
+      // The checkboxes the click can answer: a checkbox the policy names is not answered, and the
+      // next one it allows gets the call, the way #1127 leaves the call to a checkbox when a local
+      // check will not play. Every other path below checks the policy for itself.
       const checkboxAllowed = (w: CaptchaWidget): boolean =>
         !(policyNames as readonly string[]).includes(`captcha:${w.kind}`);
       // The checkboxes this call may answer, which is what "the first of N" counts: one the
@@ -970,6 +970,7 @@ export function solveCaptchaTool(): TurnoTool {
         });
         if (run.refusal) {
           // A refusal the policy caused does not send anyone to a switch that may be on already.
+          // The one switch refusal that reads this way is the beta entry's, matched below.
           const byPolicy = /policy names captcha:geetest-beta/.test(run.refusal);
           return fail(
             byPolicy
@@ -1109,8 +1110,8 @@ export function solveCaptchaTool(): TurnoTool {
       try {
         solver = ctx.providers?.solver ?? (await resolveSolver(ctx, source));
       } catch (error) {
-        // The solver could not be built (its key is not in the store, the endpoint is refused):
-        // that is not a check the browser can answer itself, so it goes to the person.
+        // The solver could not be built (no secret store, no item in it, or an endpoint that is not
+        // a URL): that is not a check the browser can answer itself, so it goes to the person.
         log(false);
         clearTimeout(timer);
         ctx.signal?.removeEventListener("abort", onAbort);

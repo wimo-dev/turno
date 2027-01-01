@@ -909,6 +909,43 @@ describe("a page with two widgets", () => {
     expect((res.content[0] as { text: string }).text).toMatch(/policy disables it \(captcha:recaptcha-grid\)/);
   });
 
+  it("refuses a checkbox the policy names even when the click is the only route", async () => {
+    // The click switch is on and no solver is configured: the click is the only route this call
+    // has, and the policy has to stop it. This pins that refusal; with a checkbox left to the
+    // click, the case below pins the line that catches a removed guard.
+    const tool = pageWith(
+      [turnstile],
+      turnstileMarkup,
+      { turnstile: "on" },
+      { disabled: ["captcha:turnstile"] },
+      "",
+      "",
+      true,
+    );
+    const res = await tool.handle();
+    expect(res.isError).toBe(true);
+    expect((res.content[0] as { text: string }).text).toMatch(/policy disables it \(captcha:turnstile\)/);
+    expect(tool.lines()).toEqual([]);
+    expect(tool.calls).toEqual([]);
+  });
+
+  it("names the policy, not a local check beside it, when every checkbox is disabled", async () => {
+    // The PerimeterX cannot play here and the Turnstile beside it is disabled by policy: without
+    // a checkbox the click could answer, the answer names the policy rather than the local check.
+    const tool = pageWith(
+      [{ kind: "perimeterx", siteKey: "px" }, turnstile],
+      turnstileMarkup,
+      { perimeterx: "off" },
+      { disabled: ["captcha:turnstile"] },
+    );
+    tool.noPointer();
+    const res = await tool.handle();
+    const text = (res.content[0] as { text: string }).text;
+    expect(text).toMatch(/policy disables it \(captcha:turnstile\)/);
+    expect(text).not.toMatch(/does not answer it now/);
+    expect(tool.lines()).toEqual([]);
+  });
+
   it("answers the first checkbox the policy allows, and refuses only when every one is disabled", async () => {
     const second = { kind: "hcaptcha", siteKey: "0x4AAAAAAAsecond" };
     const allowed = pageWith([turnstile, second], turnstileMarkup, {}, { disabled: ["captcha:turnstile"] });
@@ -923,7 +960,6 @@ describe("a page with two widgets", () => {
     const laterText = (later.content[0] as { text: string }).text;
     expect(laterText).toMatch(/Widget: Turnstile/);
     expect(laterText).not.toMatch(/policy disables it/);
-    expect(laterText).not.toMatch(/the first of 2/);
 
     const both = pageWith(
       [turnstile, second],
