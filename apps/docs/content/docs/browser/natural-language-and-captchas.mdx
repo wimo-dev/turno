@@ -185,8 +185,8 @@ TURNO_BROWSER_CAPTCHA_KEY in the environment`). `show`, `status` and `doctor` sa
 identity goes.
 
 <Figure
-  title="With a solver key, a widget that hands back a token goes to the solver; without a key, a captcha comes to you"
-  description="A captcha is on the page, and there are two ways on. With a solver key, for the widgets that hand back a token (reCAPTCHA v2, hCaptcha, Turnstile and Friendly Captcha): the agent calls browser_solve_captcha, the solver service you configure gets the page address and the widget and usually loads the page on its own machines (or has people answer it), the token it returns goes into the page's response field, and the agent submits the form itself. Without a key, the result says that no solver key is configured, and the agent hands the step to you with browser_request_human."
+  title="With a solver key, a widget that hands back a token goes to the solver; without a key or the checkbox click under consent, a captcha goes to you"
+  description="A captcha is on the page, and there are two ways on. With a solver key, for the widgets that hand back a token (reCAPTCHA v2, hCaptcha, Turnstile and Friendly Captcha): the agent calls browser_solve_captcha, the solver service you configure gets the page address, the widget (its kind, its site key and whether it is invisible) and your account key, and usually loads the page on its own machines (or has people answer it), the token it returns goes into the page's response field, and the agent submits the form itself. Without a key and without the checkbox click under consent, the result says that no solver key is configured, and the agent hands the step to you with browser_request_human."
   note={[
     "With",
     { code: "--consent full" },
@@ -201,14 +201,14 @@ identity goes.
         when: "With a solver key",
         steps: [
           { does: "The agent calls the captcha tool", detail: [{ code: "browser_solve_captcha" }, "for the widgets that hand back a token: reCAPTCHA v2, hCaptcha, Turnstile and Friendly Captcha"] },
-          { does: "The solver service you configure answers", detail: "It gets the page address and the widget, and usually loads the page on its own machines (or has people answer it)" },
+          { does: "The solver service you configure answers", detail: "It gets the page address, the widget (its kind, its site key and whether it is invisible) and your account key, and usually loads the page on its own machines (or has people answer it)" },
           { does: "Its token goes into the page's response field" },
         ],
         ends: "The agent submits the form itself",
       },
       {
         tone: "you",
-        when: "Without one",
+        when: "Without a key and without the checkbox click under consent",
         steps: [
           { does: "The result says that no solver key is configured", detail: "And asks the agent to hand the step to you" },
           { does: "The agent hands you the step", detail: ["With", { code: "browser_request_human" }] },

@@ -24,8 +24,8 @@ says so, and there is no call to make.
 
 <Figure
   title="When no locator fits, the replay stops at that step and the agent does it"
-  description="Three steps. turno stops the replay at a step when no locator finds exactly one visible element; the steps after it did not run. turno reports the step, each locator and why it did not fit, the steps that did not run and a fresh snapshot. The agent does that step itself."
-  note="The text below also has a replay that stops because the element is not the same one."
+  description="Four steps. turno stops the replay at a step when no locator finds exactly one visible element; the steps after it did not run. turno reports the step, each locator and why it did not fit, the steps that did not run and a fresh snapshot. The agent does that step itself, and calls browser_replay again with from set to the next step and the same params."
+  note={["When the step is a", { code: "browser_login" }, "whose submit was taught, the agent also submits the form itself and goes on from the step after that submit. When no step is left after it, there is no call to make. The text below also has a replay that stops because the element is not the same one."]}
 >
   <Handoff
     parties={[
@@ -43,6 +43,7 @@ says so, and there is no call to make.
       },
       { who: "turno", does: "Reports the step, each locator and why it did not fit", detail: "With the steps that did not run and a fresh snapshot" },
       { who: "agent", does: "Does that step itself" },
+      { who: "agent", does: ["Calls", { code: "browser_replay" }, "again"], detail: ["With", { code: "from" }, "set to the next step and the same params"] },
     ]}
   />
 </Figure>

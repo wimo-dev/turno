@@ -338,7 +338,7 @@ Some sites sign in with a session cookie, one without an expiry. Chrome drops th
 <Figure
   title="A session cookie ends when Chrome closes, unless the identity keeps it"
   description="A site signs in with a session cookie, and then Chrome closes. Two paths. By default, Chrome drops the cookie when it exits, and the identity is signed out at the next start. With --keep-session-cookies true, Chrome writes it to the profile's cookie store and loads it at the next start; the sign-in lasts until the site expires it, or until you sign out."
-  note="For the Chrome turno starts and the login window, not attach mode or another engine. The tabs of the last session do not come back. A Chrome killed less than 30 seconds after a sign-in can still lose it. The text below also has what it costs."
+  note="For the Chrome turno starts and the login window. identity.json refuses it with attach mode, read mode and Camoufox; with the WebKit engine it is accepted and changes nothing. The tabs of the last session do not come back. A Chrome killed less than 30 seconds after a sign-in can still lose it. The text below also has what it costs."
 >
   <Choice
     asks="A site signs in with a session cookie, and then Chrome closes"
@@ -377,16 +377,18 @@ Each captcha, "verify it's you", block or locked-account page the identity meets
 
 <Figure
   title="When a call ends on one of these pages, its result says which way to go"
-  description="A table of pages a tool call can end on, and where its result points. A captcha, with a solver key configured: the agent calls browser_solve_captcha. A page that asks for a one-time code: the result says who types it, browser_login or you. A page that says verify it's you, or a block: it goes to you, with browser_request_human. A site that cannot serve the page right now: the agent tries again later."
-  note={["The result says it in its", { code: "Challenge" }, "section. Nothing is paused. The text above also has a captcha without a solver key, a locked account and a page that says the session ended."]}
+  description="A table of pages a tool call can end on, and where its result points. A captcha, with a solver key configured, or without one for the checkbox click under consent on Chrome: the agent calls browser_solve_captcha. A page that asks for a one-time code: the result says who types it, browser_login or you. A page that says verify it's you, or a block: it goes to you, with browser_request_human. A locked account: the agent stops signing in and tells you, and you also get a notification. A page that says the session ended: browser_login when the vault has the site, and you otherwise. A site that cannot serve the page right now: the agent tries again later."
+  note={["The result says it in its", { code: "Challenge" }, "section. Nothing is paused. Any other captcha goes to you, with", { code: "browser_request_human" }, "."]}
 >
   <Matrix
     label="Pages a call can end on, and where its result points"
     columns={["The page", "Where the result points"]}
     rows={[
-      { name: "A captcha", detail: "With a solver key configured", mark: "agent", who: "The agent", does: { code: "browser_solve_captcha" } },
+      { name: "A captcha", detail: "With a solver key configured, or without one for the checkbox click under consent on Chrome", mark: "agent", who: "The agent", does: { code: "browser_solve_captcha" } },
       { name: "It asks for a one-time code", mark: "either", who: "The result says who types it", does: [{ code: "browser_login" }, "or you"] },
       { name: "“Verify it's you”, or a block", mark: "you", who: "You", does: "It goes to you", through: { code: "browser_request_human" } },
+      { name: "A locked account", mark: "stops", who: "The agent", does: "It stops signing in and tells you", through: "You also get a notification" },
+      { name: "It says the session ended", mark: "either", who: "The agent or you", does: [{ code: "browser_login" }, "when the vault has the site, and you otherwise"] },
       { name: "The site cannot serve it right now", detail: "Its server is down, a gateway timed out, maintenance", mark: "waits", who: "The agent", does: "Try again later" },
     ]}
   />
