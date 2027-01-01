@@ -542,19 +542,23 @@ export function loginTool(): TurnoTool {
         /**
          * The node each secret field's fill went into, by field name, to empty it on a stop: the one
          * its locator finds right before and right after the fill. When those are two nodes, the
-         * page changed as it was filled, and none is noted.
+         * page changed as it was filled, and none is noted: both are kept in `unsure`, to empty
+         * them too, since the value may be in either.
          */
         const nodes = new Map<string, ElementHandle>();
+        const unsure = new Map<string, ElementHandle[]>();
         const keep = async (name: string, locator: Locator, before: ElementHandle | undefined) => {
           const after = before && (await nodeOf(locator));
           if (after && (await sameNode(before, after))) nodes.set(name, after);
+          else if (before) unsure.set(name, after ? [before, after] : [before]);
         };
         /**
          * Empties the secret fields on a stop, and says which of those this call filled it emptied
          * and which it could not. No value. A field this call filled is emptied through the node
          * its fill went into, not found again by its selector, which may find another input now;
-         * one whose node could not be taken is one it could not. Each field not emptied through
-         * its node is also emptied by its selector, as before: it may hold a value the page moved.
+         * only that node says a field was emptied. Each field not emptied through it is also
+         * emptied through the nodes in `unsure` and by its selector, as before, and is one it could
+         * not: the value may be in any of them, or in none.
          */
         const empty = async () => {
           const emptied: string[] = [];
@@ -562,7 +566,10 @@ export function loginTool(): TurnoTool {
           for (const { name, locator } of secretFields) {
             const node = nodes.get(name);
             const done = node !== undefined && (await emptyNode(node));
-            if (!done) await locator.fill("", { timeout: 5_000 }).catch(() => {});
+            if (!done) {
+              for (const other of unsure.get(name) ?? []) await emptyNode(other);
+              await locator.fill("", { timeout: STOP_MS }).catch(() => {});
+            }
             if (filled.includes(name)) (done ? emptied : failed).push(name === "code" ? "one-time code" : name);
           }
           if (!failed.length) return "the filled fields were emptied";
@@ -666,12 +673,16 @@ export function loginTool(): TurnoTool {
         const text = [`### Result`, ...lines].join("\n");
         return { content: [{ type: "text", text }, ...(snapshot?.content ?? [])] };
       } finally {
-        await Promise.all(handles.map((node) => node.dispose().catch(() => {})));
         fill?.end();
+        // Not awaited: a disposal that hangs on a page that stopped answering holds up nothing.
+        void Promise.allSettled(handles.map((node) => node.dispose()));
       }
     },
   };
 }
+
+/** How long each step of emptying a field on a stop may wait: a field that takes no input waits no longer. */
+const STOP_MS = 2_000;
 
 /** Whether two element handles are the same node. */
 async function sameNode(a: ElementHandle, b: ElementHandle): Promise<boolean> {
@@ -685,9 +696,9 @@ async function sameNode(a: ElementHandle, b: ElementHandle): Promise<boolean> {
  */
 async function emptyNode(node: ElementHandle): Promise<boolean> {
   try {
-    await node.fill("", { timeout: 5_000 });
+    await node.fill("", { timeout: STOP_MS });
     if (!(await node.evaluate((n) => n.isConnected))) return false;
-    return (await node.inputValue({ timeout: 2_000 })) === "";
+    return (await node.inputValue({ timeout: STOP_MS })) === "";
   } catch {
     return false;
   }

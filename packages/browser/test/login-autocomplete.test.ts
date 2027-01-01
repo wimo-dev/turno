@@ -122,15 +122,24 @@ function pageOf(inputs: Input[], beforeFill?: (call: number) => void) {
   // As Playwright's: a disabled or read-only input takes no input.
   const editable = (input: Input) => !input.hasAttribute("disabled") && !input.hasAttribute("readonly");
   const detached = (name: string) => new Error(`elementHandle.${name}: Element is not attached to the DOM`);
+  // As Playwright's: an input that is missing or takes no input is waited for until the call's
+  // timeout (on the test's clock).
+  const timedOut = (name: string, o?: { timeout?: number }) => {
+    const timeout = o?.timeout ?? 0;
+    waited += timeout;
+    if (vi.isFakeTimers()) vi.advanceTimersByTime(timeout);
+    return new Error(`locator.${name}: Timeout ${timeout}ms exceeded.`);
+  };
   // An element handle keeps its own node: it does not find an input again, as a locator does.
   const handle = (input: Input | null) => {
     const h = {
       ownerFrame: async () => frame,
-      dispose: async () => void live.delete(h),
-      fill: async (value: string) => {
+      // On a page that stopped answering, a disposal may never return.
+      dispose: () => (hangDispose ? new Promise<void>(() => {}) : Promise.resolve(void live.delete(h))),
+      fill: async (value: string, o?: { timeout?: number }) => {
         beforeFill?.(++fills);
         if (!input?.isConnected) throw detached("fill");
-        if (!editable(input)) throw new Error("elementHandle.fill: Element is not editable");
+        if (!editable(input)) throw timedOut("fill", o);
         input.value = value;
         input.onFill?.();
       },
@@ -153,13 +162,6 @@ function pageOf(inputs: Input[], beforeFill?: (call: number) => void) {
       const input = find()[0];
       if (!input) throw new Error("locator.fill: Timeout 5000ms exceeded.");
       return input;
-    };
-    // As Playwright's: a missing input is waited for until the call's timeout (on the test's clock).
-    const timedOut = (name: string, o?: { timeout?: number }) => {
-      const timeout = o?.timeout ?? 0;
-      waited += timeout;
-      if (vi.isFakeTimers()) vi.advanceTimersByTime(timeout);
-      return new Error(`locator.${name}: Timeout ${timeout}ms exceeded.`);
     };
     const found = (name: string, o?: { timeout?: number }) => {
       const input = find()[0];
@@ -227,6 +229,10 @@ let waited = 0;
 /** The element handles the call took and has not disposed, and how many it took. */
 const live = new Set<object>();
 let taken = 0;
+/** Every element handle's disposal hangs. */
+let hangDispose = false;
+/** The call ended its fill (`fillStarts().end`). */
+let ended = false;
 beforeEach(() => {
   sb = sandbox();
   addIdentity("acct", sb.env);
@@ -235,6 +241,7 @@ beforeEach(() => {
   vi.stubGlobal("document", { querySelectorAll: () => inputs });
 });
 afterEach(() => {
+  hangDispose = false;
   vi.useRealTimers();
   vi.unstubAllGlobals();
   delete (globalThis as Record<string, unknown>).__turnoVaultFilled;
@@ -260,6 +267,7 @@ async function login(
   waited = 0;
   live.clear();
   taken = 0;
+  ended = false;
   const extras = Object.entries(o.extras ?? {});
   const store = memorySecretStore();
   await vaultAdd(
@@ -285,15 +293,17 @@ async function login(
       // The guard's own marking of the fields; holding the page needs a real one.
       guard: { mark: () => {}, markFields: (fields: never) => guard.markFields(fields) },
       store,
-      // The first check, once the page is held, sees no script; the one after the fill does.
-      ...(o.scriptDuringFill
-        ? {
-            fillStarts: () => {
-              let checks = 0;
-              return { scriptRan: () => ++checks > 1, end: () => {} };
-            },
-          }
-        : {}),
+      // With a script of the agent, the first check, once the page is held, sees none; the one
+      // after the fill does.
+      fillStarts: () => {
+        let checks = 0;
+        return {
+          scriptRan: () => o.scriptDuringFill === true && ++checks > 1,
+          end: () => {
+            ended = true;
+          },
+        };
+      },
     },
   };
   try {
@@ -463,7 +473,7 @@ describe("browser_login when the page removes the password input", () => {
     for (const value of [PIN, USERNAME, PASSWORD]) expect(text).not.toContain(value);
   });
 
-  it("names a field whose selector finds 2 inputs when it empties them", async () => {
+  it("names a field whose selector finds 2 inputs when it empties them, and empties the input it filled", async () => {
     const { user, pass, pin, page, extras } = pinPage();
     // As the username is typed, the page drops its password input and adds a second account
     // input before the first: the username's selector finds 2 inputs when it is emptied.
@@ -476,8 +486,9 @@ describe("browser_login when the page removes the password input", () => {
     expect(text).toContain("the pin field was emptied, the username field could not be emptied; check the page");
     expect(text).not.toContain("the filled fields were emptied");
     expect(pin.value).toBe("");
-    // What the username's selector emptied is the new input: the filled one still holds it.
-    expect(user.value).toBe(USERNAME);
+    // Its node changed as it was filled, so nothing confirms it; the input it filled is emptied
+    // through the node found before the fill, not left to the selector, which finds the new one.
+    expect(user.value).toBe("");
   });
 
   it("waits for a removed field no longer than the fill alone did", async () => {
@@ -693,6 +704,59 @@ describe("browser_login stops on a page that moved or replaced an input it fille
     expect([user.value, pass.value, pin.value]).toEqual(["", "", ""]);
     noValue(text);
   });
+
+  it("names the PIN as not emptied when the page replaced its input during its own fill, and empties the new one", async () => {
+    const { user, pass, pin, extras } = telPinPage();
+    const page = [user, pass, pin];
+    // A re-render as the PIN is typed: a new input takes its place and its value.
+    const fresh = new Input({ name: "pin", type: "tel" });
+    pin.onFill = () => {
+      if (pin.value && page.includes(pin)) {
+        fresh.value = pin.value;
+        page.splice(page.indexOf(pin), 1, fresh);
+      }
+    };
+    const { text, error } = await login(page, { extras, submit: true, scriptDuringFill: true });
+    expect(error, text).toBe(true);
+    // The selector empties the new input, and that confirms nothing: it is not the node filled.
+    expect(fresh.value).toBe("");
+    expect(text).toContain(
+      "The username and password fields were emptied, the pin field could not be emptied; check the page",
+    );
+    noValue(text);
+  });
+
+  it("waits no more than 2 s per step for a filled input that takes no input at the stop", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const user = account();
+    const pass = password();
+    const { text, error } = await login([user, pass], {
+      submit: true,
+      scriptDuringFill: true,
+      // Fill 3 empties the username through its node: the page disabled it by then.
+      beforeFill: (call) => {
+        if (call === 3) user.setAttribute("disabled", "");
+      },
+    });
+    expect(error, text).toBe(true);
+    expect(text).toContain("The password field was emptied, the username field could not be emptied; check the page");
+    // Its node's fill, then its selector's fill: 2 s each.
+    expect(waited).toBe(4_000);
+  });
+
+  it.each([
+    ["signs in", false],
+    ["stops", true],
+  ])(
+    "ends its fill when it %s while a disposal hangs",
+    async (_, stops) => {
+      hangDispose = true;
+      const { text, error } = await login([account(), password()], { submit: true, scriptDuringFill: stops });
+      expect(error, text).toBe(stops);
+      expect(ended).toBe(true);
+    },
+    2_000,
+  );
 
   it.each([
     ["signs in", false],
