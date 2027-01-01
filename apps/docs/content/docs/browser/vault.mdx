@@ -214,13 +214,7 @@ Values are matched as typed and in the usual encodings. A value shorter than fou
 <Figure
   title="Where a value was hidden, the agent reads a mark"
   description="Each mark in a line of an example result. [sensitive field] is the value of a password or code field. [vault: mail username] is a value from the vault, here the username of the site mail. [masked:k3Xq9ZpL2w] is a token, a session or a code in a URL; the mark is random. [masked] is a cookie or a stored value that keeps the identity signed in. [redacted] is the value of a credential in a network request."
-  note={[
-    "Values are matched as typed and in the usual encodings. A value shorter than four characters is not matched by value anywhere. A sensitive field still hides it by its kind (its snapshot line reads",
-    { code: "[sensitive field]" },
-    ", and a screenshot covers the field), and so does a request field named like a credential",
-    { code: "([redacted])" },
-    ", but a short vault value anywhere else (a username of three characters in the page's text, say) shows as it is, in a snapshot too. A value the page hashes or encodes some other way is not covered. A screenshot covers the fields that hold a vault value or a secret, not a value the page shows elsewhere.",
-  ]}
+  note="Values are matched as typed and in the usual encodings. A value shorter than four characters is not matched by value anywhere: a sensitive field still hides it by its kind, and so does a request field named like a credential, but a short vault value anywhere else shows as it is, in a snapshot too. A value the page hashes or encodes some other way is not covered. A screenshot covers the fields that hold a vault value or a secret, not a value the page shows elsewhere."
 >
   <Anatomy
     lines={[
