@@ -28,7 +28,8 @@ const TOTP = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
 /** A stand-in input: its attributes, and the value filled into it. */
 class Input {
   readonly tagName = "INPUT";
-  readonly ownerDocument = { location: { origin: ORIGIN } };
+  readonly ownerDocument = { location: { origin: ORIGIN }, querySelectorAll: () => [] };
+  readonly id = "";
   readonly form = null;
   /** Its snapshot ref, for a field the model names. */
   ref?: string;
@@ -103,7 +104,13 @@ function pageOf(inputs: Input[], beforeFill?: (call: number) => void) {
   let fills = 0;
   // An element handle stands for its input in an evaluate argument.
   const handles = new WeakMap<object, Input | null>();
-  const unwrap = (arg: unknown) => (arg && typeof arg === "object" && handles.has(arg) ? handles.get(arg) : arg);
+  const unwrap = (arg: unknown): unknown => {
+    if (!arg || typeof arg !== "object") return arg;
+    if (handles.has(arg)) return handles.get(arg);
+    // A handle in an object argument stands for its input too, as in Playwright.
+    if (Object.getPrototypeOf(arg) !== Object.prototype) return arg;
+    return Object.fromEntries(Object.entries(arg).map(([k, v]) => [k, unwrap(v)]));
+  };
   const handle = (input: Input | null) => {
     const h = { ownerFrame: async () => frame, dispose: async () => {} };
     handles.set(h, input);
@@ -131,7 +138,10 @@ function pageOf(inputs: Input[], beforeFill?: (call: number) => void) {
     return {
       filter: () => locator(find),
       first: () => locator(() => find().slice(0, 1)),
+      nth: (i: number) => locator(() => find().slice(i, i + 1)),
       count: async () => find().length,
+      isVisible: async () => find().length > 0,
+      evaluateAll: async (fn: (els: Input[], arg: unknown) => unknown, arg?: unknown) => fn(find(), unwrap(arg)),
       fill: async (value: string, o?: { timeout?: number }) => {
         beforeFill?.(++fills);
         const input = found("fill", o);
@@ -327,7 +337,7 @@ describe("browser_login when the page removes the password input", () => {
     const { text, error } = await login(page, { extras, submit: true });
     expect(error, text).toBe(true);
     expect(text).toContain("the password field now holds a value this call already filled");
-    expect(text).toContain("nothing was submitted");
+    expect(text).toContain("the filled fields were emptied; nothing was submitted");
     expect(submitted).toBe(false);
     // The PIN input never takes the password, and what the call filled is emptied.
     expect(pin.value).toBe("");
@@ -482,5 +492,51 @@ describe("browser_login when a script of the agent ran during the fill", () => {
     expect(text).toContain(
       "The username and password fields were emptied, the one-time code field could not be emptied; check the page",
     );
+  });
+
+  it("says the filled fields were emptied on a PIN page whose inputs did not change", async () => {
+    // A PIN in a password input before the password: the password goes into the next one.
+    const user = account();
+    const pin = new Input({ name: "pin", type: "password" });
+    pin.ref = "e9";
+    const pass = password();
+    let typed: string | undefined;
+    pass.onFill = () => {
+      typed ??= pass.value;
+    };
+    const { text, error } = await login([user, pin, pass], {
+      extras: { pin: { input: pin, value: PIN } },
+      submit: true,
+      scriptDuringFill: true,
+    });
+    expect(error, text).toBe(true);
+    expect(typed).toBe(PASSWORD);
+    expect(text).toContain("The filled fields were emptied; nothing was submitted.");
+    expect([user.value, pin.value, pass.value]).toEqual(["", "", ""]);
+  });
+
+  it("names an extra field found among all inputs when their count changed", async () => {
+    const user = account();
+    const pass = password();
+    // Found by its name among all the inputs, not named by the model.
+    const pin = new Input({ name: "pin", type: "tel" });
+    const page = [user, pass, pin];
+    // As the username is typed, the page adds an input before the others: the PIN's position moves.
+    let added = false;
+    user.onFill = () => {
+      if (!added) page.unshift(new Input({ name: "remember", type: "checkbox" }));
+      added = true;
+    };
+    const { text, error } = await login(page, {
+      extras: { pin: { input: pin, value: PIN } },
+      submit: true,
+      scriptDuringFill: true,
+    });
+    expect(error, text).toBe(true);
+    expect(text).toContain(
+      "The username and password fields were emptied, the pin field could not be emptied; check the page",
+    );
+    // What the PIN's locator found at the stop is another input: the PIN input keeps it.
+    expect(pin.value).toBe(PIN);
   });
 });

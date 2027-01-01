@@ -695,7 +695,10 @@ describe("a taught sign-in at replay", () => {
     const frame = {
       url: () => url,
       locator: (selector: string) => ({
-        filter: () => ({ first: () => (selector === LOGIN_SELECTORS.code ? { count: async () => 0 } : field) }),
+        filter: () => {
+          const none = selector === LOGIN_SELECTORS.code;
+          return { count: async () => (none ? 0 : 1), first: () => (none ? { count: async () => 0 } : field) };
+        },
       }),
     };
     const page = { url: () => url, frames: () => [frame], waitForLoadState: async () => {} };
