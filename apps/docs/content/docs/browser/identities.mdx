@@ -143,7 +143,7 @@ turno-browser set app --permissions default               # all of them
   title="For each permission: deny it, ask, or grant it to the sites you name"
   description="What each setting does when a site asks. deny, for every site: the request is denied at once, with no prompt. ask, for every site: Chrome's prompt comes back, and in a Chrome with a window the page waits until a person answers it. grant, for the sites you name: that site may use it. A name left out stays as the profile has it."
   note={[
-    'With no setting, a headless Chrome answers some requests by itself (notifications are denied) and leaves others at "prompt". turno sets the permissions each time it opens the identity\'s Chrome, the',
+    "turno sets the permissions each time it opens the identity's Chrome, the",
     { code: "login" },
     "window included, so the setting wins over what the profile remembers.",
   ]}
