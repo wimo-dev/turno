@@ -97,10 +97,7 @@ type PageKind = "page-overflow" | "page-effect" | "page-zoomed";
 export const UNREAD_REFUSAL =
   "turno-browser takes no screenshot of this tab now: it could not read the page's fields within 2 s, so it cannot cover them. Try again once the page answers.";
 
-/**
- * Why a screenshot is refused when a field `browser_login` filled could not be found in time, or
- * its nodes left the page and its selector finds none.
- */
+/** Why a screenshot is refused when a field `browser_login` filled could not be read in time. */
 export const KEPT_REFUSAL =
   "turno-browser takes no screenshot of this tab now: it could not find within 2 s where the fields browser_login filled are drawn, so it cannot cover them. Try again once the page answers, or navigate the tab to another page.";
 
@@ -416,8 +413,7 @@ interface Lost {
 /**
  * Reads every frame of `page` and works out what to cover. Throws `UNREAD_REFUSAL` when the main
  * frame cannot be read, or a child frame to cover whole has no known box, and `KEPT_REFUSAL` when
- * a field `browser_login` filled (`CaptureCover.kept`) cannot be read in time, or none of its
- * nodes is in the page and its selector finds nothing.
+ * a field `browser_login` filled (`CaptureCover.kept`) cannot be read in time.
  */
 async function planOf(page: Page, cover: CaptureCover): Promise<Plan> {
   const deadline = Date.now() + READ_MS;
@@ -556,10 +552,9 @@ async function planOf(page: Page, cover: CaptureCover): Promise<Plan> {
   };
   // The fields browser_login filled, as the browser draws them (the read above does not reach a
   // closed shadow root). A node a fill went into is judged by itself: gone with its frame,
-  // removed from the page, or in it (drawn or not). What the field's selector finds now is
-  // covered too. A field whose nodes are all gone with their frame shows nothing; one with no
-  // node in the page and nothing its selector finds is refused, as turno does not know where its
-  // value is drawn.
+  // removed from the page, or in it (drawn or not); only one in the page can show its value.
+  // What the field's selector finds now is covered too. A field whose nodes are all gone with
+  // their frame shows nothing, and its selector is not asked.
   type Drawn = { frame: Frame; rect: Rect | null };
   const nodeOf = async (node: ElementHandle): Promise<"gone" | "removed" | Drawn> => {
     const frame = await node.ownerFrame().catch(() => null);
@@ -589,7 +584,6 @@ async function planOf(page: Page, cover: CaptureCover): Promise<Plan> {
     if (states.length && states.every((state) => state === "gone")) return [];
     const inPage = states.filter((state): state is Drawn => typeof state === "object");
     const now = await foundBy(field.locator);
-    if (!inPage.length && !now.length) throw new Error(KEPT_REFUSAL);
     return [...inPage, ...now];
   };
   const keptDeadline = Date.now() + READ_MS;

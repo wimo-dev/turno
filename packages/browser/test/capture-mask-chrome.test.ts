@@ -116,6 +116,11 @@ async function site(): Promise<{ url: string; other: string; close(): Promise<vo
           + '<input name="otp" autocomplete="one-time-code" inputmode="numeric" style="top: ${CLOSED_Y[2]}px">'
           + '<button style="position: absolute; left: 10px; top: 160px">Sign in</button></form>';
         root.querySelector("form").addEventListener("submit", (e) => e.preventDefault());
+        // A sign-in that stays in the document: once the code is in, the form goes and a greeting shows.
+        if (location.search === "?signed-in")
+          root.querySelector("[name=otp]").addEventListener("input", (e) => {
+            if (e.target.value.length === 6) setTimeout(() => { document.getElementById("host").remove(); document.body.insertAdjacentHTML("beforeend", "<p>Signed in</p>"); });
+          });
         // A show-password toggle: the password input turns to text as it is filled.
         if (location.search === "?toggle")
           root.querySelector("[name=password]").addEventListener("input", (e) => { e.target.type = "text"; });</script>`);
@@ -860,7 +865,7 @@ describe.skipIf(reason !== undefined)(
       );
     });
 
-    const closedCase = async (query: string) => {
+    const closedCase = async (query: string, removed = false) => {
       const web = await site();
       onTestFinished(() => web.close());
       addIdentity("closed", sb.env);
@@ -883,6 +888,15 @@ describe.skipIf(reason !== undefined)(
       const said = ((login.content ?? []) as Content[]).map((c) => c.text ?? "").join("\n");
       expect(login.isError, said.slice(0, 300)).toBeFalsy();
       expect(said).toMatch(/Filled the username, password and one-time code/);
+      if (removed) {
+        await client.callTool({ name: "browser_wait_for", arguments: { text: "Signed in" } });
+        const signedIn = await shot(client);
+        expect(signedIn.error, signedIn.text).toBe(false);
+        clean(signedIn.text);
+        expect(signedIn.text).not.toMatch(/The image covers/);
+        for (const box of boxes) expect(paintedIn(signedIn.png!, box).hit).toBe(0);
+        return;
+      }
       const got = await shot(client);
       expect(got.error, got.text).toBe(false);
       clean(got.text);
@@ -901,6 +915,10 @@ describe.skipIf(reason !== undefined)(
 
     it("strict off: a password field in a closed shadow root that turns to text as it is filled stays covered", async () => {
       await closedCase("?toggle");
+    });
+
+    it("strict off: the screenshot after a sign-in that removed its closed shadow root form in the same document covers nothing", async () => {
+      await closedCase("?signed-in", true);
     });
   },
 );
@@ -1173,9 +1191,20 @@ it("covers nothing of a field whose nodes went with their frame, and refuses not
   expect(await capturesPlainly(page)).toBe(true);
 });
 
-it("refuses a screenshot when a field browser_login filled cannot be found in time, or has no node in the page and nothing its selector finds", async () => {
+it("covers nothing of the fields a sign-in removed from the page in the same document, and takes the screenshot", async () => {
   const fields: KeptField[] = [];
   const { page, main } = keptPage(() => fields);
+  // The form is gone after the sign-in: its nodes left the page, and the selectors find none.
+  for (const y of [50, 100, 150]) fields.push(keptField([element(main, { x: 40, y, width: 200, height: 30 }, false)]));
+  const png = PNG.sync.read(await page.screenshot());
+  for (const y of [50, 100, 150]) expect(coveredIn(png, { x: 40, y, width: 200, height: 30 }), `y ${y}`).toBe(false);
+  expect(takeCovered(page)).toBeUndefined();
+  expect(await capturesPlainly(page)).toBe(true);
+});
+
+it("refuses a screenshot when a field browser_login filled cannot be read in time", async () => {
+  const fields: KeptField[] = [];
+  const { page } = keptPage(() => fields);
   fields.push(
     keptField([], { elementHandles: () => Promise.reject(new Error("not answering")) } as unknown as Locator),
   );
@@ -1183,9 +1212,6 @@ it("refuses a screenshot when a field browser_login filled cannot be found in ti
   fields.splice(0, 1, keptField([], { elementHandles: () => new Promise(() => {}) } as unknown as Locator));
   await expect(page.screenshot()).rejects.toThrow(KEPT_REFUSAL);
   expect(await capturesPlainly(page)).toBe(false);
-  // Its node left the page, and its selector finds no other.
-  fields.splice(0, 1, keptField([element(main, { x: 40, y: 50, width: 200, height: 30 }, false)]));
-  await expect(page.screenshot()).rejects.toThrow(KEPT_REFUSAL);
   fields.length = 0;
   await expect(page.screenshot()).resolves.toBeInstanceOf(Buffer);
 });
