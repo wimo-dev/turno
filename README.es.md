@@ -217,7 +217,8 @@ lo use para sus propios clientes necesita la autorización de cada cliente para 
 credenciales que usa, y responde por esa autorización y por los términos de cada sitio. No lo
 uses para sortear controles de acceso, muros de pago o límites, para extraer datos a gran
 escala, ni para entrar a cuentas sin la autorización de su dueño. La resolución de captchas solo
-corre con la clave de un servicio que configures tú, y entonces solo para cuentas que tienes
+corre con la clave de un servicio que configures tú o con tu consentimiento, y entonces solo
+para cuentas que tienes
 autorización de usar. Tú respondes por cómo lo usas. El software se entrega "tal cual", sin
 garantía (Licencia Apache 2.0).
 

@@ -215,7 +215,8 @@ runs it for its own customers needs each customer's authorization for the accoun
 credentials it uses, and is responsible for that authorization and for each site's terms. Do not
 use it to get around access controls, paywalls or rate limits, to scrape at scale, or to access
 accounts without their owner's authorization. Captcha solving runs only with a solver key you
-configure, and then only for accounts you are authorized to use. You are responsible for how you
+configure or under your consent, and then only for accounts you are authorized to use. You are
+responsible for how you
 use it. The software is provided "as is", without warranty (Apache License 2.0).
 
 ## This repository
