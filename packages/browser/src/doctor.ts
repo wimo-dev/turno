@@ -676,6 +676,15 @@ function servingRows(id: string, settings: IdentitySettings | undefined, servers
       continue;
     }
     if (sharing !== "session") continue;
+    // The server's --sharing wins over identity.json, so `set --sharing tabs` would not clear it.
+    if (server.sharing !== undefined) {
+      out.push({
+        level: "warn",
+        text: `[server.${server.name}] in mcp.toml lets several sessions in (exclusive = false), but its args serve one at a time (--sharing session), so those sessions share one current tab`,
+        manual: `in mcp.toml, change --sharing session to --sharing tabs in the args of [server.${server.name}], or remove it so the identity's own sharing applies, then run turno mcp sync`,
+      });
+      continue;
+    }
     out.push({
       level: "warn",
       text: `[server.${server.name}] in mcp.toml lets several sessions in (exclusive = false), but this identity serves one at a time ("sharing": "session"${settings?.sharing === undefined ? ", the default in attach mode" : ""}), so those sessions share one current tab`,

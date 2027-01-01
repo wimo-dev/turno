@@ -17,14 +17,15 @@ import { identityStateDir } from "./ids.js";
  * The lookup is one HTTPS GET to `GEO_ENDPOINT` (GeoJS: no key, no cookies, no access logs by its
  * privacy policy) with no cookie, no identity name and no header but Host and a generic user
  * agent; only the country, the time zone and the exit point to two decimals (about 1 km, for
- * identity.json `geolocation: "exit"`) are kept, in the identity's state folder, for a day per
- * proxy. `TURNO_BROWSER_EXIT_CHECK=0` turns it off. A local GeoIP database was not used: the
+ * identity.json `geolocation: "exit"`) are kept, in the identity's state folder, for a day: one
+ * answer per identity, for the last proxy, so another proxy asks again. `TURNO_BROWSER_EXIT_CHECK=0`
+ * turns it off. A local GeoIP database was not used: the
  * free ones need an account key or weigh tens of megabytes and go stale within a month.
  */
 
 const GEO_ENDPOINT = "https://get.geojs.io/v1/ip/geo.json";
 
-/** How long a lookup is kept per proxy. */
+/** How long the lookup for the last proxy is kept. */
 const TTL_MS = 24 * 60 * 60 * 1000;
 
 const FILE = "exit-geo.json";
@@ -469,7 +470,7 @@ export async function lookupExit(proxy: ExitProxy, timeoutMs = 5000, endpoint = 
 }
 
 /**
- * Looks the exit up (once a day per proxy) and returns the mismatches; nothing when the check is
+ * Looks the exit up (once a day for the last proxy) and returns the mismatches; nothing when the check is
  * off or the lookup fails (a failed lookup is not a mismatch). For the launch: it never throws.
  */
 export async function checkExit(

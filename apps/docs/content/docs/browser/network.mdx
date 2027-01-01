@@ -285,7 +285,7 @@ turno passes Chrome no proxy switch unless the identity or the server sets one, 
 
 ### Where the proxy exits
 
-With a proxy in use, the identity's, the server's or the system's, sites see the proxy's address, and a time zone or language from another country next to it is a difference a site can read. When the browser starts, turno asks [GeoJS](https://www.geojs.io/) for the exit's country and time zone, through the proxy, once a day per proxy, and compares them with the identity's time zone and locale. A mismatch shows in the next tool result, in the server's log and in `show`, `status` and `doctor`, with the value that would match:
+With a proxy in use, the identity's, the server's or the system's, sites see the proxy's address, and a time zone or language from another country next to it is a difference a site can read. When the browser starts, turno asks [GeoJS](https://www.geojs.io/) for the exit's country and time zone, through the proxy, and compares them with the identity's time zone and locale. The answer for the last proxy is kept for a day, so another proxy asks again ([what is kept](/docs/browser/what-leaves-your-machine#the-proxy-exit-check)). A mismatch shows in the next tool result, in the server's log and in `show`, `status` and `doctor`, with the value that would match:
 
 ```text
 warning: the proxy exits in DE (Europe/Berlin), but the identity's time zone is America/New_York: set --timezone Europe/Berlin

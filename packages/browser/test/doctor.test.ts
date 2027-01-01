@@ -667,6 +667,22 @@ describe("browser doctor: mcp.toml against the identity's sharing", () => {
     });
   });
 
+  it("names the server's --sharing session, and changing it in mcp.toml, when that flag sets it", async () => {
+    addIdentity("work", sb.env);
+    const fromFlag = {
+      area: "identity work",
+      level: "warn",
+      text: "[server.browser-work] in mcp.toml lets several sessions in (exclusive = false), but its args serve one at a time (--sharing session), so those sessions share one current tab",
+      manual:
+        "in mcp.toml, change --sharing session to --sharing tabs in the args of [server.browser-work], or remove it so the identity's own sharing applies, then run turno mcp sync",
+    };
+    // No "sharing" in identity.json: the flag, not the attach mode default, serves one session.
+    expect(await warned([shared({ sharing: "session" })])).toEqual(fromFlag);
+    // identity.json says tabs, which `set --sharing tabs` would write again: the flag still wins.
+    writeIdentitySettings("work", { sharing: "tabs" }, sb.env);
+    expect(await warned([shared({ sharing: "session" })])).toEqual(fromFlag);
+  });
+
   it("says nothing for exclusive servers, one server per session, --sharing tabs, or another identity", async () => {
     addIdentity("work", sb.env);
     writeIdentitySettings("work", { sharing: "session" }, sb.env);

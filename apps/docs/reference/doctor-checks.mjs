@@ -370,7 +370,14 @@ export const DOCTOR_CHECKS = [
     source: BROWSER,
     match: "lets several sessions in (exclusive = false), but this identity serves one at a time",
     title: "Several sessions share one tab",
-    why: 'mcp.toml runs the identity\'s server with exclusive = false, so mcpd lets every agent session in at once, but the identity serves one session at a time ("sharing": "session", from the identity, from the server\'s --sharing in mcp.toml, or the default in attach mode). Those sessions then share one current tab: one agent\'s navigation replaces the page another is reading. Either give each session its own tabs (the fix below, which keeps exclusive = false), or set exclusive = true for that server in mcp.toml and run turno mcp sync, so sessions take turns.',
+    why: 'mcp.toml runs the identity\'s server with exclusive = false, so mcpd lets every agent session in at once, but the identity serves one session at a time ("sharing": "session", from the identity or the default in attach mode). Those sessions then share one current tab: one agent\'s navigation replaces the page another is reading. Either give each session its own tabs (the fix below, which keeps exclusive = false), or set exclusive = true for that server in mcp.toml and run turno mcp sync, so sessions take turns.',
+  },
+  {
+    id: "browser-sharing-flag-not-exclusive",
+    source: BROWSER,
+    match: "but its args serve one at a time (--sharing session)",
+    title: "Several sessions share one tab (--sharing in mcp.toml)",
+    why: "mcp.toml runs the identity's server with exclusive = false, so mcpd lets every agent session in at once, but the server's args carry --sharing session, which serves one session at a time and wins over the identity's own sharing. Those sessions then share one current tab: one agent's navigation replaces the page another is reading. turno browser set <id> --sharing tabs does not clear this, because the flag wins. Either change the flag as below, or set exclusive = true for that server in mcp.toml and run turno mcp sync, so sessions take turns.",
   },
   {
     id: "browser-capture-cover-off",

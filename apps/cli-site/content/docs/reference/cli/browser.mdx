@@ -36,7 +36,7 @@ Usage:
       [--side-panel true|false] [--keep-session-cookies true|false]
       [--permissions <name>=grant@<site>|deny|ask|default,...] [--sharing
       session|tabs] [--tab-lock-wait <duration>] [--tab-lock-release <duration>]
-      [--tab-lock-ended keep|close] [--engine chrome|lightpanda|webkit]
+      [--tab-lock-ended keep|close] [--engine chrome|lightpanda|camoufox|webkit]
       [--attach auto|<dir>|<url>] [--record-flows true|false] [--record-traces
       true|false] [--record-screenshots true|false] [--record-max-size <size>]
       [--no-record] [--act] [--act-sampling true|false] [--act-provider
@@ -295,7 +295,7 @@ Usage:
       [--side-panel true|false] [--keep-session-cookies true|false]
       [--permissions <name>=grant@<site>|deny|ask|default,...] [--sharing
       session|tabs] [--tab-lock-wait <duration>] [--tab-lock-release <duration>]
-      [--tab-lock-ended keep|close] [--engine chrome|lightpanda|webkit]
+      [--tab-lock-ended keep|close] [--engine chrome|lightpanda|camoufox|webkit]
       [--attach auto|<dir>|<url>] [--record-flows true|false] [--record-traces
       true|false] [--record-screenshots true|false] [--record-max-size <size>]
       [--no-record] [--act] [--act-sampling true|false] [--act-provider
@@ -721,7 +721,7 @@ Usage:
     agent (confirm)
 
 The vault keeps a username, a password, optionally a TOTP secret and up to 8 extra
-fields (--field <name>: a PIN, an account code; --field <name>:choice: a profile to choose) per site for one browser identity, only in the secret store (the macOS Keychain or the Linux Secret Service).
+fields (--field <name>: a PIN, an account code; --field <name>:choice: a profile to choose) per site for one browser identity, only in the secret store (the macOS Keychain, the Linux Secret Service, or DPAPI-encrypted files on Windows).
 The browser_login tool fills them into the site's sign-in page without the agent seeing them,
 and only on the origins given with --url. In a terminal the username is asked, and the password
 and the TOTP secret with hidden prompts. From a pipe, --username-stdin reads the username from

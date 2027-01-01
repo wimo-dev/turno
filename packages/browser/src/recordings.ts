@@ -14,13 +14,15 @@ import { parseSize } from "./units.js";
 
 /**
  * Recordings of an identity's browser sessions (identity.json `record.traces`,
- * `record.screenshots`, on by default as `defaults.ts` resolves them): a Playwright trace (DOM
+ * `record.screenshots`, as `defaults.ts` resolves them): a Playwright trace (DOM
  * snapshots, network, a screencast) and a screenshot after each action, in one folder per browser
  * session under `<state>/browser/identities/<id>/recordings/`. The folders together stay under
  * `record.maxSize` (200MB by default): the oldest go first.
  *
- * By default a trace is kept only when a step in it failed (`traces: "failed"`): the trace of a
- * task that worked is deleted when it is saved, so the disk holds the ones worth opening.
+ * By default screenshots are on and traces are off: while Playwright traces in patchright, Chrome
+ * loads no image or frame from another site (`defaults.ts`). `traces: true` keeps every trace.
+ * With `traces: "failed"` a trace is kept only when a step in it failed: the trace of a task that
+ * worked is deleted when it is saved.
  * While the agent records a trace or a video of its own (the devtools capability), turno's trace
  * steps aside: both would use the same Playwright tracer.
  *

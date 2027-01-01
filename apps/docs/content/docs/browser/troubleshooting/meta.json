@@ -52,6 +52,7 @@
     "agent-registration-lost",
     "attach-not-listening",
     "sharing-not-exclusive",
+    "sharing-flag-not-exclusive",
     "capture-cover-off",
     "stray-lightpanda",
     "smoke-launch-failed",

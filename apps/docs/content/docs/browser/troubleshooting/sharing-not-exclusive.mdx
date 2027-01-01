@@ -18,7 +18,7 @@ It is a warning; warnings do not change the exit code. Words in angle brackets s
 
 ## Why it happens
 
-mcp.toml runs the identity's server with exclusive = false, so mcpd lets every agent session in at once, but the identity serves one session at a time ("sharing": "session", from the identity, from the server's --sharing in mcp.toml, or the default in attach mode). Those sessions then share one current tab: one agent's navigation replaces the page another is reading. Either give each session its own tabs (the fix below, which keeps exclusive = false), or set exclusive = true for that server in mcp.toml and run turno mcp sync, so sessions take turns.
+mcp.toml runs the identity's server with exclusive = false, so mcpd lets every agent session in at once, but the identity serves one session at a time ("sharing": "session", from the identity or the default in attach mode). Those sessions then share one current tab: one agent's navigation replaces the page another is reading. Either give each session its own tabs (the fix below, which keeps exclusive = false), or set exclusive = true for that server in mcp.toml and run turno mcp sync, so sessions take turns.
 
 ## Fix
 

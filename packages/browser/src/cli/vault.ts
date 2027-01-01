@@ -493,7 +493,7 @@ and so does an agent session, whatever the flags say: it runs only in your own t
 --dry-run makes every check of the real export and lists the files it would write.`;
 
 const FOOTER = `The vault keeps a username, a password, optionally a TOTP secret and up to 8 extra
-fields (--field <name>: a PIN, an account code; --field <name>:choice: a profile to choose) per site for one browser identity, only in the secret store (the macOS Keychain or the Linux Secret Service).
+fields (--field <name>: a PIN, an account code; --field <name>:choice: a profile to choose) per site for one browser identity, only in the secret store (the macOS Keychain, the Linux Secret Service, or DPAPI-encrypted files on Windows).
 The browser_login tool fills them into the site's sign-in page without the agent seeing them,
 and only on the origins given with --url. In a terminal the username is asked, and the password
 and the TOTP secret with hidden prompts. From a pipe, --username-stdin reads the username from
