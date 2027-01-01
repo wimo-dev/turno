@@ -67,31 +67,6 @@ snapshot and answers with what the reader needs:
   stretches that stayed);
 - `{ kind: "unchanged", snapshot }` when nothing changed.
 
-<Figure
-  title="After the first snapshot, the tracker answers with what changed, or with the whole page again"
-  description="What next answers with. The whole compact page, for the first snapshot, a new URL, whole: true, or changes that are more than half of the compact page. Otherwise, the changes: the elements changed or added and the refs removed. When nothing changed, it answers that, with kind unchanged."
-  note={[
-    "Each of the three answers also has",
-    { code: "snapshot" },
-    ", which is always the whole compact page.",
-    { code: "reset()" },
-    "forgets the page, so the next snapshot comes whole.",
-  ]}
->
-  <Choice
-    first={[
-      {
-        name: "The whole compact page",
-        when: { code: 'kind: "whole"' },
-        detail: ["For the first snapshot, a new URL,", { code: "whole: true" }, ", or changes that are more than half of the compact page"],
-      },
-      { name: "The changes", when: { code: 'kind: "changes"' }, detail: "The elements changed or added and the refs removed" },
-    ]}
-    next="Otherwise"
-    otherwise={{ name: "Nothing changed", when: { code: 'kind: "unchanged"' } }}
-  />
-</Figure>
-
 `snapshot` is always the whole compact page, and the changes applied to the page the reader holds
 give it exactly. `reset()` forgets the page, so the next snapshot comes whole.
 `snapshotDelta(before, after)` is the comparison itself, on two compact snapshots, for a program

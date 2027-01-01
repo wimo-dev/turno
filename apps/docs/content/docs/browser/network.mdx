@@ -81,7 +81,7 @@ turno-browser show work   # the budgets, and what they cover
 
 <Figure
   title="With a pace, a navigation waits for its slot for at most 60 s in all, or is stopped"
-  description="What a pace does with a navigation or a page's request, by its slot. When the slot is at most 60 s away, it is held: it waits for its slot, for at most 60 s in all. When the slot is further away, it is stopped at once with PACE_LIMIT. When the slot moves past that limit during a wait, it is stopped when that wait ends."
+  description="What a pace does with a navigation or a page's request, by its slot. When the slot is at most 60 s away, the navigation or request is held: it waits for its slot, for at most 60 s in all. When the slot is further away, the navigation or request is stopped at once with PACE_LIMIT. When the slot moves past that limit during a wait, the navigation or request is stopped when that wait ends."
   note="No pace is set by default. A page's fetch/XHR requests are paced when their URL matches a budget. Images, scripts and other requests are not paced. The text also has the requests the agent's script starts."
 >
   <Matrix

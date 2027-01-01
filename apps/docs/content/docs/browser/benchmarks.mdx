@@ -225,7 +225,7 @@ One click on a page whose text changes in every frame, with `bench/browser/wait-
 <Figure
   title="With pages that change in every frame, a click came back sooner in 0.20.0 than in 0.19.0"
   description="How long one click took, as the median of nine clicks per case, on one scale. A link to a page that changes every frame: 11,166 ms in 0.19.0, 705 ms in 0.20.0. One quick request, the page changes every frame: 6,135 ms in 0.19.0, 236 ms in 0.20.0. No request, the page changes every frame: 635 ms in 0.19.0, 220 ms in 0.20.0."
-  note="The median of nine clicks per case, on the same devbox, 2026-12-19, with Chrome 159 headless. On a calm page the two are close: 252 ms and 236 ms with one quick request, 266 ms and 256 ms for a link."
+  note="The median of nine clicks per case, the two builds on the same devbox, 2026-12-19, with Chrome 159 headless. On a calm page: 252 ms in 0.19.0 and 236 ms in 0.20.0 with one quick request, 266 ms and 256 ms for a link."
 >
   <TimeScale
     scale={{ lasts: 11166 }}
