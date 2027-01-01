@@ -10,7 +10,7 @@ import { Redactor, VaultGuard } from "../src/redact.js";
 import { readChallenges, readSolves, recordChallenge, recordSolve, reputationReport } from "../src/reputation.js";
 import { addIdentity } from "../src/identities.js";
 import { writeIdentitySettings } from "../src/settings.js";
-import { plannerSource, resetPlanners } from "../src/native-core.js";
+import { type AddonOutline, plannerSource, resetPlanners } from "../src/native-core.js";
 import type { CaptchaLocalSettings } from "../src/captcha-local.js";
 import type { StockAccess } from "../src/tools.js";
 import type { McpConfig } from "../src/upstream.js";
@@ -413,6 +413,8 @@ describe("a page with two widgets", () => {
     // The solver from the environment, as a person without a captcha group in identity.json
     // would set it: GeeTest's own solver reads only the environment, and only with no group.
     envSolver = false,
+    // The outline's state the tool reads, for a case that pins a sentence without the real addon.
+    outline?: () => AddonOutline,
   ) {
     const calls: { kind: string; siteKey: string }[] = [];
     const cloudflare: string[] = [];
@@ -528,7 +530,7 @@ describe("a page with two widgets", () => {
       },
       lines: () => readSolves("shop", sb.env).map((s) => s.widget),
       handle: () =>
-        solveCaptchaTool().handle(
+        solveCaptchaTool(outline ? { captchaOutline: () => outline() } : {}).handle(
           {
             config: {} as McpConfig,
             clientInfo: { cwd: "/", clientName: "t" },
@@ -776,20 +778,44 @@ describe("a page with two widgets", () => {
     expect(plain.cloudflare.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("names the native addon, and how to build it, when GeeTest is held back for it", async () => {
-    // The GeeTest branch needs the addon that reads the slide's outline: its refusal says so and
-    // points at the command. The lane is told the addon is off, so the case checks the same thing
-    // wherever it runs, loaded or not.
+  it("says why the outline is missing, one sentence per case, with nothing read from the host", async () => {
+    // The tool takes the outline as data, so each of the four the helper can give gets its own
+    // sentence here, in any lane; the addon's real state is not asked for at all.
     const before = process.env.TURNO_BROWSER_NATIVE;
     process.env.TURNO_BROWSER_NATIVE = "off";
     resetPlanners();
     try {
-      const tool = pageWith([{ kind: "geetest", siteKey: "geetest" }], "", { geetest: "on" });
-      const res = await tool.handle();
-      const text = (res.content[0] as { text: string }).text;
-      expect(tool.lines()).not.toContain("geetest");
-      expect(text).toMatch(/a geetest check is on the page/);
-      expect(text).toMatch(/its outline needs the native addon \(pnpm native:build\)/);
+      const expectations: [AddonOutline, string][] = [
+        [{ kind: "no-package" }, "its outline needs the native addon, and this platform has none to load"],
+        [
+          { kind: "install", target: "turno-browser-native-linux-arm64" },
+          "its outline needs the native addon; install turno-browser-native-linux-arm64",
+        ],
+        [
+          { kind: "not-loaded", reason: "the bytes do not match" },
+          "its outline needs the native addon (the bytes do not match)",
+        ],
+        [{ kind: "build" }, "its outline needs the native addon (not built); build it with pnpm native:build"],
+      ];
+      for (const [given, sentence] of expectations) {
+        const tool = pageWith(
+          [{ kind: "geetest", siteKey: "geetest" }],
+          "",
+          { geetest: "on" },
+          undefined,
+          "keychain:s",
+          "",
+          false,
+          false,
+          false,
+          () => given,
+        );
+        const res = await tool.handle();
+        const text = (res.content[0] as { text: string }).text;
+        expect(tool.lines()).not.toContain("geetest");
+        expect(text).toContain(`a geetest check is on the page`);
+        expect(text).toContain(sentence);
+      }
     } finally {
       if (before === undefined) delete process.env.TURNO_BROWSER_NATIVE;
       else process.env.TURNO_BROWSER_NATIVE = before;

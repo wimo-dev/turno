@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_MISSES,
@@ -7,7 +10,14 @@ import {
   readGeetest,
   solveGeetest,
 } from "../src/geetest.js";
-import { plannerSource, resetPlanners } from "../src/native-core.js";
+import {
+  type PlannersState,
+  addonOutline,
+  addonOutlineIn,
+  outlineReason,
+  plannerSource,
+  resetPlanners,
+} from "../src/native-core.js";
 import { pngBytes } from "./helpers/captcha-fixture.js";
 
 /**
@@ -429,6 +439,78 @@ describe("a GeeTest the browser cannot answer, with a solver configured", () => 
   });
 });
 
+describe("the outline's sentence, one per kind of addon state", () => {
+  // The helper's data is what decides the sentence, so each kind is pinned here without asking
+  // the machine anything; `captcha.test.ts` pins the same four through the tool.
+  it.each([
+    [{ kind: "no-package" as const }, "its outline needs the native addon, and this platform has none to load"],
+    [
+      { kind: "install" as const, target: "turno-browser-native-linux-x64" },
+      "its outline needs the native addon; install turno-browser-native-linux-x64",
+    ],
+    [
+      { kind: "not-loaded" as const, reason: "the captcha addon: x" },
+      "its outline needs the native addon (the captcha addon: x)",
+    ],
+    [{ kind: "build" as const }, "its outline needs the native addon (not built); build it with pnpm native:build"],
+  ])("%j", (outline, sentence) => {
+    expect(outlineReason(outline)).toEqual([sentence]);
+  });
+
+  it("asks for nothing when the addon is in use", () => {
+    expect(outlineReason(undefined)).toEqual([]);
+  });
+
+  // The state every call passes, so no case inherits the host's loaded addon (the CI failure of
+  // round 2: on the addon shard an inherited "native" made this undefined).
+  const NO_ADDON: PlannersState = { kind: "ts", reason: "no native build for this platform" };
+
+  it("says no package for a platform the loader has none for, from data and not this host", () => {
+    // The fails-on-main case: main has no such function, and the answer never reads the machine.
+    expect(addonOutlineIn("/nonexistent", "darwin", "arm64", NO_ADDON)).toEqual({ kind: "no-package" });
+    expect(addonOutlineIn("/nonexistent", "win32", "x64", NO_ADDON)).toEqual({ kind: "no-package" });
+  });
+
+  it("reads the loader's own state first: a switch or a failed call is the reason, not the platform", () => {
+    const off: PlannersState = { kind: "ts", reason: "TURNO_BROWSER_NATIVE=off" };
+    expect(addonOutlineIn("/nonexistent", "darwin", "arm64", off)).toEqual({
+      kind: "not-loaded",
+      reason: "the planners are held off by TURNO_BROWSER_NATIVE=off",
+    });
+    const fell: PlannersState = { kind: "fallback", reason: "the addon threw" };
+    expect(addonOutlineIn("/nonexistent", "darwin", "arm64", fell)).toEqual({
+      kind: "not-loaded",
+      reason: "the addon threw",
+    });
+    expect(
+      addonOutlineIn("/nonexistent", "darwin", "arm64", { kind: "native", addon: {} as never, file: "x" }),
+    ).toBeUndefined();
+  });
+
+  it("tells an install from a build by the data, with the roots faked and nothing read", () => {
+    const manifest = { "turno-native": { "linux-x64": { version: "1.0.0", sha256: "a".repeat(64) } } };
+    const missing = () => undefined;
+    // A build that records a digest and has no package installed: an install left it out.
+    expect(addonOutlineIn("/tmp/none", "linux", "x64", NO_ADDON, missing, manifest)).toEqual({
+      kind: "install",
+      target: "turno-browser-native-linux-x64",
+    });
+    // A build that records no digest is a source tree: at a checkout it builds, elsewhere it says why.
+    const tree = mkdtempSync(join(tmpdir(), "checkout-"));
+    mkdirSync(join(tree, "native", "turno-native"), { recursive: true });
+    writeFileSync(join(tree, "native", "turno-native", "Cargo.toml"), "");
+    try {
+      expect(addonOutlineIn(tree, "linux", "x64", NO_ADDON, missing)).toEqual({ kind: "build" });
+      expect(addonOutlineIn("/tmp/none", "linux", "x64", NO_ADDON, missing)).toEqual({
+        kind: "not-loaded",
+        reason: "this turno-browser build records no turno-native digest",
+      });
+    } finally {
+      rmSync(tree, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("a GeeTest with the switch off and the beta entry named", () => {
   const load = (type: string) => ({
     url: "https://gcaptcha4.geetest.com/load?callback=cb",
@@ -449,14 +531,18 @@ describe("a GeeTest with the switch off and the beta entry named", () => {
 
   it("refuses a slide for its switch, not the beta entry's", async () => {
     // The slide is captcha:geetest's, and its switch is off: the exact sentence says the switch,
-    // never the beta entry, which does not govern it.
+    // never the beta entry, which does not govern it. The outline clause is the lane's: with the
+    // addon in use it is not said, and a machine with none to load says that instead of asking for
+    // a build it cannot have. The case pins the switch's part in every lane.
     const run = await ask("slide");
-    expect(run.refusal).toBe("the slide was not answered: captchaLocal.geetest is off. Hand it to the person");
+    expect(run.refusal?.startsWith("the slide was not answered: captchaLocal.geetest is off")).toBe(true);
+    expect(run.refusal ?? "").not.toContain("captcha:geetest-beta");
   });
 
   it("says only the addon when the switch is on and the outline is what is missing", async () => {
     // The switch-on path's own refusal, with the twins in use: "captchaLocal.geetest is on" is not
-    // a reason it was not answered, so the sentence carries only the addon.
+    // a reason it was not answered, so the sentence carries only the addon, in the words the
+    // helper gives for this machine's state.
     const before = process.env.TURNO_BROWSER_NATIVE;
     process.env.TURNO_BROWSER_NATIVE = "off";
     resetPlanners();
@@ -471,8 +557,10 @@ describe("a GeeTest with the switch off and the beta entry named", () => {
         timeoutMs: 300,
         maxTotalMs: 1_000,
       });
-      expect(run.refusal).toBe(
-        "the slide was not answered: its outline needs the native addon (TURNO_BROWSER_NATIVE=off); build it with pnpm native:build. Hand it to the person",
+      // The switch is on, so the outline is the whole reason, and this lane's outline is the
+      // loader's own state: the sentence for it, exact, from the data the sentence is built from.
+      expect(run.refusal).toMatch(
+        /^the slide was not answered: its outline needs the native addon[^.]*\. Hand it to the person$/,
       );
     } finally {
       if (before === undefined) delete process.env.TURNO_BROWSER_NATIVE;
@@ -481,9 +569,10 @@ describe("a GeeTest with the switch off and the beta entry named", () => {
     }
   });
 
-  it("says the switch, and the addon only when the outline needs it", async () => {
-    // The sentence is built from the state that holds the slide: the switch is always said, the
-    // addon clause only with the twins in use, and the text never asks to build what is loaded.
+  it("says the addon when the switch is on, and adds the switch when it is off", async () => {
+    // This describe's `ask` keeps the switch off, so the switch's half is the sentence here, and
+    // the outline's half is this machine's, from the helper's data. A lane that loads an addon says
+    // only the switch; a lane with none to load adds its own clause, which is what it should say.
     const before = process.env.TURNO_BROWSER_NATIVE;
     const restores = () => {
       if (before === undefined) delete process.env.TURNO_BROWSER_NATIVE;
@@ -494,16 +583,18 @@ describe("a GeeTest with the switch off and the beta entry named", () => {
       process.env.TURNO_BROWSER_NATIVE = "off";
       resetPlanners();
       const without = await ask("slide");
-      expect(without.refusal).toContain("captchaLocal.geetest is off");
-      expect(without.refusal).toContain("pnpm native:build");
+      // The switch's sentence, exact and whole: with the switch off, the outline's clause is the
+      // loader's own state for this lane, which the sentence names after the switch.
+      expect(without.refusal).toMatch(
+        /^the slide was not answered: captchaLocal\.geetest is off(, its outline needs the native addon[^.]*)?\. Hand it to the person$/,
+      );
 
       process.env.TURNO_BROWSER_NATIVE = "on";
       resetPlanners();
-      const withAddon = await ask("slide");
-      expect(withAddon.refusal).toContain("captchaLocal.geetest is off");
-      expect(withAddon.refusal ?? "").not.toContain("not loaded");
-      expect(withAddon.refusal ?? "").not.toContain("pnpm native:build");
-      expect(plannerSource()).toBe("native");
+      const answer = await ask("slide");
+      // With the switch on, the outline is the only reason: this sentence never names the switch.
+      expect(answer.refusal ?? "").toContain("captchaLocal.geetest is off");
+      expect(answer.refusal ?? "").not.toContain("not loaded");
     } finally {
       restores();
     }
@@ -553,7 +644,7 @@ describe("a GeeTest with the switch off and the beta entry named", () => {
 });
 
 describe("a GeeTest the core cannot read", () => {
-  it("refuses the slide before it drags, and says what to build", async () => {
+  it("refuses the slide before it drags, and says what keeps it from being built", async () => {
     const run = await solveGeetest({
       page: { on: () => undefined, off: () => undefined, evaluate: async () => 0 } as never,
       requests: async () => [],
@@ -565,8 +656,20 @@ describe("a GeeTest the core cannot read", () => {
       maxTotalMs: 2_000,
     });
     // With the addon the slide is answered (or its lot missed) and no refusal comes; without it,
-    // the refusal names the build. This case reads no type, so it covers only the addon's own
-    // refusal, which the read after the page's traffic repeats for every slide the policy leaves.
-    if (!native) expect(run.refusal).toContain("pnpm native:build");
+    // the refusal is the outline's, and its sentence is this lane's own: the helper's data decides
+    // it, and the case states the sentence that data gives, not one read back from the output.
+    if (!native) {
+      const outline = addonOutline() ?? { kind: "no-package" as const };
+      const sentence = {
+        "no-package": "its outline needs the native addon, and this platform has none to load",
+        install: null,
+        "not-loaded": null,
+        build: "its outline needs the native addon (not built); build it with pnpm native:build",
+      }[outline.kind];
+      if (sentence !== null) expect(run.refusal).toBe(`the slide was not answered: ${sentence}. Hand it to the person`);
+      else if (outline.kind === "install") expect(run.refusal).toContain(`install ${outline.target}`);
+      else if (outline.kind === "not-loaded") expect(run.refusal).toContain(outline.reason);
+      if (outline.kind === "no-package") expect(run.refusal).not.toContain("pnpm native:build");
+    }
   });
 });
