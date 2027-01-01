@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { browserPaths as paths, replaceFileSync } from "turno-core/paths";
 import { type ActSettings, type CaptchaSettings, actProblems, captchaProblems } from "./opt-in-settings.js";
 import { parseAttachTarget } from "./engine-attach.js";
@@ -972,6 +972,23 @@ export function readIdentitySettings(id: string, env: NodeJS.ProcessEnv = proces
       `identity.json of "${id}" (${path}) ${problems[0]!.startsWith("is ") ? problems[0] : `is invalid: ${problems.join("; ")}`}`,
     );
   return settings;
+}
+
+/**
+ * The extension folders another identity's identity.json names, read without the file's other
+ * checks: the file guard keeps them for every identity (`privateFileRefusal`), and a file this
+ * build cannot read (one from a newer turno-browser) must neither stop the calls of the identity
+ * in use nor lose its folders. None when the file is missing, cannot be read or is not JSON.
+ */
+export function namedExtensionFolders(id: string, env: NodeJS.ProcessEnv = process.env): string[] {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(identitySettingsPath(id, env), "utf8"));
+  } catch {
+    return [];
+  }
+  const list = typeof raw === "object" && raw !== null ? (raw as { extensions?: unknown }).extensions : undefined;
+  return Array.isArray(list) ? list.filter((d): d is string => typeof d === "string" && isAbsolute(d)) : [];
 }
 
 /**

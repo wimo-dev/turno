@@ -206,7 +206,7 @@ import {
 import { type SessionView, TabSharing, hasWindow, settledWithin, viewConfig } from "./sharing.js";
 import { DEFAULT_TAB_LOCKS, DIRECT_SESSION, type TabLockPolicy } from "./tab-locks.js";
 import { identityIdsWithSettings } from "./identities.js";
-import { type HealthCheck, type IdentitySettings, readIdentitySettings } from "./settings.js";
+import { type HealthCheck, type IdentitySettings, namedExtensionFolders, readIdentitySettings } from "./settings.js";
 import {
   DEFAULT_CAPS,
   type DefaultsContext,
@@ -2950,9 +2950,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (code) return code;
     // With or without a policy: no file argument reaches turno's own folders.
     const env = identity?.env ?? process.env;
-    // Every identity's extension folders, as turno's own folders are kept for every identity.
+    // Every identity's extension folders, as turno's own folders are kept for every identity. Only
+    // the file of the identity in use must be valid: another's may be from a newer turno-browser.
     const extensions = () =>
-      identityIdsWithSettings(env).flatMap((id) => readIdentitySettings(id, env)?.extensions ?? []);
+      identityIdsWithSettings(env).flatMap((id) =>
+        id === identity?.id ? (readIdentitySettings(id, env)?.extensions ?? []) : namedExtensionFolders(id, env),
+      );
     const outside = workspaceRefusal(args);
     if (outside) return outside;
     const file = privateFileRefusal(name, workspaceArgs(args), this.info().cwd, env, extensions);
