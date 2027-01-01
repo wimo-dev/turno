@@ -34,6 +34,8 @@ class Input {
   /** Its snapshot ref, for a field the model names. */
   ref?: string;
   value = "";
+  /** Its isEditable read fails, as on a page that closed. */
+  editableFails?: boolean;
   /** Runs once a value is filled in, as a page reacting to typing would. */
   onFill?: () => void;
   readonly attrs: Map<string, string>;
@@ -160,7 +162,11 @@ function pageOf(inputs: Input[], beforeFill?: (call: number) => void) {
         submitted = true;
       },
       inputValue: async (o?: { timeout?: number }) => found("inputValue", o).value,
-      isEditable: async (o?: { timeout?: number }) => editable(found("isEditable", o)),
+      isEditable: async (o?: { timeout?: number }) => {
+        const input = found("isEditable", o);
+        if (input.editableFails) throw new Error("locator.isEditable: Target page, context or browser has been closed");
+        return editable(input);
+      },
       elementHandle: async () => (find()[0] ? handle(find()[0]!) : null),
       // The form of a field: none, as in a page whose sign-in has no form.
       evaluateHandle: async () => handle(null),
@@ -584,6 +590,43 @@ describe("browser_login on a second step that keeps the username input, locked",
     const pass = password();
     const { text, error } = await login([user, pass], { submit: true });
     expect(error, text).toBe(false);
+    expect(pass.value).toBe(PASSWORD);
+    expect(submitted).toBe(true);
+    expect(text).not.toContain(USERNAME.toUpperCase());
+  });
+
+  it("overwrites an editable username input prefilled with another username, as before", async () => {
+    const user = account();
+    user.value = "bob@example.com";
+    const pass = password();
+    const { text, error } = await login([user, pass], { submit: true });
+    expect(error, text).toBe(false);
+    expect(text).toContain("Filled the username and password");
+    expect(user.value).toBe(USERNAME);
+    expect(pass.value).toBe(PASSWORD);
+    expect(submitted).toBe(true);
+  });
+
+  it("fills an editable username input prefilled with the username, and says it filled it", async () => {
+    const user = account();
+    user.value = USERNAME;
+    const pass = password();
+    const { text, error } = await login([user, pass], { submit: true });
+    expect(error, text).toBe(false);
+    expect(text).toContain("Filled the username and password");
+    expect(text).not.toContain("Not filled: the username");
+    expect(pass.value).toBe(PASSWORD);
+  });
+
+  it("fills the username as before when its isEditable read fails", async () => {
+    const user = account();
+    user.value = USERNAME;
+    user.editableFails = true;
+    const pass = password();
+    const { text, error } = await login([user, pass], { submit: true });
+    expect(error, text).toBe(false);
+    expect(text).toContain("Filled the username and password");
+    expect(user.value).toBe(USERNAME);
     expect(pass.value).toBe(PASSWORD);
     expect(submitted).toBe(true);
   });

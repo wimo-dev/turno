@@ -257,11 +257,16 @@ async function findField(frames: Frame[], field: Field, skip: Locator[] = []): P
 
 /**
  * What a field holds when it takes no input (disabled or read-only), or undefined when it takes
- * input or cannot be read. Only its value comes out of the page; nothing goes in.
+ * input or cannot be read (a read that fails, a locator without the method): then it is filled
+ * as before. Only its value comes out of the page; nothing goes in.
  */
 async function lockedValue(locator: Locator): Promise<string | undefined> {
-  if (await locator.isEditable({ timeout: 2_000 }).catch(() => true)) return undefined;
-  return await locator.inputValue({ timeout: 2_000 }).catch(() => undefined);
+  try {
+    if (await locator.isEditable({ timeout: 2_000 })) return undefined;
+    return await locator.inputValue({ timeout: 2_000 });
+  } catch {
+    return undefined;
+  }
 }
 
 /** A field the model named: a snapshot ref or a selector, checked like a found one. */
@@ -438,9 +443,15 @@ export function loginTool(): TurnoTool {
         const skipped: string[] = [];
         // On a later step of a sign-in, the username input may stay on the page disabled or
         // read-only, holding the username the first step took: it cannot be filled, and is left
-        // as it is. Read in Node, so no value goes into the page. One that holds another username
-        // stops the call: the password goes only with the vault's username, as when it is filled.
-        // One that holds nothing is filled as before, and that fill fails.
+        // as it is. Read in Node, so no value goes into the page. One that holds nothing is
+        // filled as before, and that fill fails.
+        // One that holds another username stops the call with nothing filled: the password goes
+        // only with the vault's username, as when it is filled. An input locked at this check and
+        // enabled later stops too, where the fill would have waited and overwritten it; the stop
+        // fills nothing, so it is kept.
+        // The match is trimmed and ignores case: sites echo a username back in another case (a
+        // user ID in capitals). A site that tells two accounts apart by case alone is a rare case,
+        // accepted here.
         const username = fields.get("username");
         const held = username ? await lockedValue(username) : undefined;
         if (held?.trim()) {
