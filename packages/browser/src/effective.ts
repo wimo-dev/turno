@@ -3,6 +3,8 @@ import { resolveActFallback } from "./act-chain.js";
 import { captchaKeyOf } from "./captcha.js";
 import { type EffectiveSettings, resolveDefaults, systemLocale } from "./defaults.js";
 import { type Presented, exitReport } from "./exit-geo.js";
+import { extractEngine, webkitProfileRefused } from "./argv.js";
+import type { ServedIdentity } from "./doctor.js";
 import { engineChoice } from "./engine.js";
 import { readDetectedHealth } from "./health-detect.js";
 import { type IdentitySettings, readIdentitySettings, systemTimezone } from "./settings.js";
@@ -64,6 +66,44 @@ export function effectiveSettings(id: string, options: EffectiveOptions = {}): E
     ...(vault?.chosen ? { vaultSubmit: vault.submit } : {}),
     ...(system !== undefined ? { systemProxy: system } : {}),
   });
+}
+
+/**
+ * The engines an identity starts on, as a launch picks them. An mcp.toml server of it starts it
+ * from its own `--engine` or `--attach` and its own environment (mcpd passes a server only a few
+ * basic variables of its own, never TURNO_BROWSER_*), else identity.json `engine`; a WebKit start
+ * that `buildArgv` refuses (no `--isolated`, or a `--user-data-dir`) does not count. The command's
+ * `env` starts it too (`do`, `background start` and `login` run it from there, as
+ * `effectiveSettings` reads it), except WebKit next to mcp.toml servers: those commands never pass
+ * `--isolated`, so that start is refused. A choice that does not resolve is left out: `show` and
+ * `doctor` report it.
+ */
+export function launchEngines(
+  settings: IdentitySettings | undefined,
+  env: NodeJS.ProcessEnv,
+  served: readonly Pick<ServedIdentity, "args" | "env">[] = [],
+): string[] {
+  const engines = new Set<string>();
+  // `webkit`: whether a WebKit choice counts as is ("yes"), never ("no"), or as buildArgv allows it.
+  const pick = (args: readonly string[], startEnv: NodeJS.ProcessEnv, webkit: "yes" | "no" | "checked") => {
+    try {
+      const { engineFlags, rest } = extractEngine([...args]);
+      const kind = engineChoice(engineFlags ?? {}, settings, startEnv).kind;
+      const engine = kind === "default" ? "chrome" : kind;
+      if (
+        engine === "webkit" &&
+        (webkit === "no" || (webkit === "checked" && webkitProfileRefused(rest, startEnv, true)))
+      )
+        return;
+      engines.add(engine);
+    } catch {
+      /* reported by show and doctor */
+    }
+  };
+  // Without mcp.toml servers the command's own start is the one to report, WebKit included.
+  pick([], env, served.length ? "no" : "yes");
+  for (const v of served) pick(v.args ?? [], { ...v.env }, "checked");
+  return [...engines];
 }
 
 /** The proxy an identity's traffic goes through, as `show` and `status` report it; undefined: none. */

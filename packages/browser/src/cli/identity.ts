@@ -30,7 +30,7 @@ import {
 } from "../defaults.js";
 import { describePermissions, parsePermissions } from "../permissions.js";
 import { type PaceSettings, describePace, paceMatch } from "../pace.js";
-import { effectiveSettings, exitProblems, proxyInUse } from "../effective.js";
+import { effectiveSettings, exitProblems, launchEngines, proxyInUse } from "../effective.js";
 import { sessionCookieSummary } from "../session-cookies-summary.js";
 import { keepSessionCookiesNoEffect } from "../session-cookies.js";
 import { findCamoufox } from "../engine-camoufox.js";
@@ -103,7 +103,7 @@ export const SHOW_JSON = jsonOutput([
   "captureCover",
 ]);
 /** `set --json`: what changed, or would. */
-export const SET_JSON = jsonOutput(["id", "settingsFile", "dryRun", "changes", "settings"]);
+export const SET_JSON = jsonOutput(["id", "settingsFile", "dryRun", "changes", "settings", "warnings"]);
 /** `doctor --json`: the shape of `turno doctor --json`. */
 export const DOCTOR_JSON = jsonOutput(["ok", "counts", "checks", "fixed"]);
 /** `reputation --json`: one element per identity. */
@@ -934,11 +934,17 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
   const health = m.readHealth(id, io.env);
   const login = m.readLoginRecord(id, io.env);
   const effective = effectiveSettings(id, { env: io.env });
-  const sessionCookies = sessionCookieSummary(id, io.env, settings, c.names.browser);
   const servers = serverViews(id, io.env);
-  // The mcp.toml servers that run this identity, when the host reads mcp.toml: their `--nearest`
-  // and the driver patches they turn on.
+  // The mcp.toml servers that run this identity, when the host reads mcp.toml: their `--nearest`,
+  // the driver patches they turn on and the engine each one starts.
   const served = c.host.servers?.(io.env).filter((v) => v.identity === id);
+  const sessionCookies = sessionCookieSummary(
+    id,
+    io.env,
+    settings,
+    c.names.browser,
+    launchEngines(settings, io.env, served),
+  );
   const nearestOn = served?.filter((v) => nearestSetting(v.nearest, {})).map((v) => v.name);
   const patches = driverPatchesOf(served);
   const changeWaitsOn = served?.filter((v) => changeWaitsSetting(v.changeWaits, {})).map((v) => v.name);
@@ -1792,6 +1798,22 @@ export async function set(c: Ctx, id: string, args: string[], io: Io): Promise<n
     if ((err as Error).name === "IdentityError") return fail(flagMessage((err as Error).message));
     throw err;
   }
+  // Written as asked, with the reason it does nothing on an engine this identity starts on: from
+  // identity.json, TURNO_BROWSER_WEBKIT, or an mcp.toml server's own --engine.
+  const noEffect =
+    patch.keepSessionCookies !== undefined || patch.engine !== undefined
+      ? keepSessionCookiesNoEffect(
+          launchEngines(
+            settings,
+            io.env,
+            c.host.servers?.(io.env).filter((v) => v.identity === id),
+          ).includes("webkit")
+            ? "webkit"
+            : undefined,
+          settings,
+        )
+      : undefined;
+  const warnings = noEffect ? [noEffect] : [];
   if (bool(p, "json")) {
     emit(io, p, SET_JSON, {
       id: `browser:${id}`,
@@ -1799,11 +1821,13 @@ export async function set(c: Ctx, id: string, args: string[], io: Io): Promise<n
       dryRun,
       changes: patch,
       settings,
+      warnings,
     });
     return Exit.ok;
   }
   if (dryRun) {
     io.out(`(dry run) would update identity.json of "${id}": ${JSON.stringify(patch)}`);
+    for (const w of warnings) io.out(style(io).note("warn", w));
     return Exit.ok;
   }
   io.out(`updated identity.json of "${id}"; the next Chrome start of browser-${id} uses it\n`);
@@ -1812,12 +1836,7 @@ export async function set(c: Ctx, id: string, args: string[], io: Io): Promise<n
   const sharing = patch.sharing !== undefined ? c.host.sharingNote?.(id, settings.sharing) : undefined;
   if (sharing) io.out(`\n${sharing}`);
   for (const note of optInNotes(c, id, patch)) io.out(style(io).note("warn", note));
-  // Written as asked, with the reason it does nothing on this identity's engine.
-  const noEffect =
-    patch.keepSessionCookies !== undefined || patch.engine !== undefined
-      ? keepSessionCookiesNoEffect(settings.engine, settings)
-      : undefined;
-  if (noEffect) io.out(style(io).note("warn", noEffect));
+  for (const w of warnings) io.out(style(io).note("warn", w));
   // The warning each switch that went on carries, printed with the value it wrote.
   for (const [kind, mode] of Object.entries(patch.captchaLocal ?? {})) {
     if (mode === "off") continue;

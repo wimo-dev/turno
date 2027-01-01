@@ -1,5 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { dirname } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Engine, type LaunchRequest, createEngine } from "../src/engine.js";
 import { createHost, serve } from "../src/host.js";
@@ -82,31 +83,58 @@ describe("engine refusals in the host", () => {
     }
   });
 
-  it("says at a WebKit start that keepSessionCookies has no effect there, and starts as before", async () => {
+  it("says at a WebKit start that keepSessionCookies has no effect there, and only the refusal when it refuses", async () => {
     const cfg = await config();
     const lines: string[] = [];
     vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
       lines.push(String(chunk));
       return true;
     });
-    const start = (id: string) =>
-      createEngine(cfg, { engine: "webkit" }).launch({
-        config: cfg,
+    const warned = () => lines.filter((l) => l.includes("keepSessionCookies"));
+    const start = (id: string, over: Partial<McpConfig["browser"]> = {}, env = sb.env) => {
+      const config = { ...cfg, browser: { ...cfg.browser, ...over } };
+      return createEngine(config, { engine: "webkit" }).launch({
+        config,
         title: "test",
         clientInfo: { cwd: sb.home, clientName: "test" },
         cliOptions: {},
-        identity: { id, env: sb.env },
+        identity: { id, env },
       });
+    };
     writeIdentitySettings("kept", { keepSessionCookies: true }, sb.env);
+    // Refused by WebKit (a persistent profile, no driver) or by the host (a clash): only the refusal.
     await expect(start("kept")).rejects.toThrow(/WebKit.*persistent profile/);
-    const warned = lines.filter((l) => l.includes("keepSessionCookies"));
-    expect(warned).toEqual([
+    expect(warned()).toEqual([]);
+    const isolated = { userDataDir: undefined, isolated: true };
+    await expect(start("kept", isolated)).rejects.toThrow(/WebKit needs external playwright-core/);
+    expect(warned()).toEqual([]);
+    writeIdentitySettings("clash", { keepSessionCookies: true, permissions: { notifications: "deny" } }, sb.env);
+    await expect(start("clash", isolated)).rejects.toThrow(/permissions/);
+    expect(warned()).toEqual([]);
+
+    // A start that goes through says it once. The driver here opens a context and no browser.
+    const cache = ".cache/turno/webkit/node_modules/playwright-core";
+    const version = upstream().version;
+    const manifest = sb.write(`${cache}/package.json`, JSON.stringify({ name: "playwright-core", version }));
+    const binary = sb.write("browser/webkit", "");
+    sb.write(
+      `${cache}/lib/coreBundle.js`,
+      `exports.registry = { registry: { findExecutable: () => ({ executablePath: () => ${JSON.stringify(binary)} }) } };`,
+    );
+    sb.write(
+      `${cache}/index.js`,
+      "exports.webkit = { launch: async () => ({ newContext: async () => ({}), close: async () => {}, once: () => {}, isConnected: () => true }) };",
+    );
+    const driver = { ...sb.env, TURNO_PLAYWRIGHT_CORE: dirname(manifest) };
+    const launched = await start("kept", isolated, driver);
+    await launched.close();
+    expect(warned()).toEqual([
       'turno-browser-mcp: keepSessionCookies has no effect with engine "webkit": WebKit does not keep session cookies across restarts, so the setting changes nothing there\n',
     ]);
     lines.length = 0;
     writeIdentitySettings("plain", { keepSessionCookies: false }, sb.env);
-    await expect(start("plain")).rejects.toThrow(/WebKit.*persistent profile/);
-    expect(lines.filter((l) => l.includes("keepSessionCookies"))).toEqual([]);
+    await (await start("plain", isolated, driver)).close();
+    expect(warned()).toEqual([]);
   });
 
   it("refuses a stock tool before the browser launches", async () => {

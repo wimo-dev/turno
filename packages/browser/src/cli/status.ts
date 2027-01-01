@@ -10,7 +10,7 @@ import { vaultSummary } from "../vault.js";
 import type { Ctx } from "./context.js";
 import { type ActKey, describeAct } from "../act-chain.js";
 import { type Effective, type EffectiveSettings, SAID_APART, defaultLines } from "../defaults.js";
-import { effectiveSettings, exitProblems, proxyInUse } from "../effective.js";
+import { effectiveSettings, exitProblems, launchEngines, proxyInUse } from "../effective.js";
 import { type SystemProxy, systemProxy } from "../system-proxy.js";
 import { cursorModeOf, paletteOf, presenceOf } from "../presence.js";
 import { captchaJson, describePolicy, localTime, serverLine } from "./identity.js";
@@ -143,6 +143,8 @@ export async function status(c: Ctx, args: string[], io: Io): Promise<number> {
     read ??= { value: systemProxy(process.platform, env) };
     return read.value;
   };
+  // The mcp.toml servers, when the host reads mcp.toml: the engine each one starts.
+  const served = c.host.servers?.(env) ?? [];
   for (const id of ids) {
     const { path, settings, problems } = m.checkIdentitySettings(id, env);
     const holder = m.inUseBy(id, env);
@@ -151,7 +153,19 @@ export async function status(c: Ctx, args: string[], io: Io): Promise<number> {
     const login = m.readLoginRecord(id, env);
     const vault = vaultSummary(id, env);
     const cookies = await cookieHosts(m.identityDir(id, env), inUse);
-    const session = problems.length ? undefined : sessionCookieSummary(id, env, settings, c.names.browser);
+    const session = problems.length
+      ? undefined
+      : sessionCookieSummary(
+          id,
+          env,
+          settings,
+          c.names.browser,
+          launchEngines(
+            settings,
+            env,
+            served.filter((v) => v.identity === id),
+          ),
+        );
     identities.push({
       id,
       profile: tildify(m.identityDir(id, env), env),

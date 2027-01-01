@@ -154,6 +154,18 @@ function hasFlag(args: string[], flag: string): boolean {
   return args.some((a) => a === flag || a.startsWith(`${flag}=`));
 }
 
+/**
+ * Whether a WebKit start with these server args is refused for a persistent profile
+ * (`WEBKIT_PROFILE`): a `--user-data-dir`, or an identity without `--isolated`.
+ */
+export function webkitProfileRefused(args: readonly string[], env: NodeJS.ProcessEnv, identity: boolean): boolean {
+  return (
+    hasFlag([...args], "--user-data-dir") ||
+    !!env.PLAYWRIGHT_MCP_USER_DATA_DIR ||
+    (identity && !hasFlag([...args], "--isolated"))
+  );
+}
+
 function hasAny(args: string[], flags: string[]): boolean {
   return flags.some((f) => hasFlag(args, f));
 }
@@ -474,12 +486,7 @@ export function buildArgv(rawArgs: string[], options: BuildOptions = {}): BuiltA
   if (webkit) {
     if (settings?.attach || external || env.PLAYWRIGHT_MCP_CDP_ENDPOINT || env.PLAYWRIGHT_MCP_EXTENSION)
       throw new Error(WEBKIT_ATTACH);
-    if (
-      hasFlag(args, "--user-data-dir") ||
-      env.PLAYWRIGHT_MCP_USER_DATA_DIR ||
-      (identity && !hasFlag(args, "--isolated"))
-    )
-      throw new Error(WEBKIT_PROFILE);
+    if (webkitProfileRefused(args, env, !!identity)) throw new Error(WEBKIT_PROFILE);
     if (hasFlag(args, "--browser") || hasFlag(args, "--executable-path"))
       throw new Error("The WebKit engine uses its own browser executable.");
     if (!hasFlag(args, "--isolated")) args.push("--isolated");

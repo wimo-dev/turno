@@ -1,0 +1,5 @@
+---
+"turno-browser": patch
+---
+
+`keepSessionCookies` on WebKit is said the same way everywhere. `show` and `status` say on the session cookies line that the setting has no effect with WebKit. `turno-browser set`, `show` and `status` read the engine the way the identity starts. Each mcp.toml server starts it on identity.json `engine`, or on that server's own `--engine webkit` or `TURNO_BROWSER_WEBKIT=on`, and a WebKit server counts only with `--isolated` and no `--user-data-dir`. `do`, `background start` and `login` start it from the shell, with identity.json `engine` or `TURNO_BROWSER_WEBKIT=on` there; next to mcp.toml servers a WebKit start from the shell does not count, since those commands do not pass `--isolated`. When the identity starts on Chrome somewhere and on WebKit elsewhere, `show` and `status` say both. With attach mode, read mode or Camoufox picked by a server flag, `show` and `status` say the setting applies only to the Chrome turno starts. `set --json` carries the line in a new `warnings` list, and `set --dry-run` prints it. A WebKit start writes the line only once it goes through, so a refused start shows only its refusal.

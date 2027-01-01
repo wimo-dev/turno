@@ -69,8 +69,10 @@ requests it rewrote or left unchanged, and why. `browser_unroute` says how many 
 ## A pace for your own sessions on a site
 
 None by default. A budget caps the requests to a host and path in any window, and the default
-sets the time between two requests the agent drives to one site, give or take the share after `~`
-(`3s~30%`: about 3 seconds, give or take 30 percent, so a gap can be shorter than 3 seconds):
+sets the time between two requests the agent drives to one site, varied by the share after `~`.
+Each gap varies by up to the share either way, and a request that waits for its slot can wait up to
+the share longer (`3s~30%`: a gap of 2.1 to 3.9 seconds, so it can be shorter than 3 seconds, and a
+request held right after another waits up to 4.8 seconds):
 
 ```sh
 turno-browser set work --pace 'example.com/search/*=6/1m' --pace-default 3s~30%
