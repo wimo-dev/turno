@@ -519,7 +519,8 @@ and holds no write token; publish already went on without it, and its run says w
 published tarballs install and start on macOS. Its run is titled
 `release smoke on macOS for run <run>`, and ci-retry reruns it, up to the third attempt, when it
 gets no runner in turn, as it does a release run: at most two reruns, three attempts in all (the
-`run_attempt < 3` condition of its `standalone-retry` job, and `MAX_ATTEMPTS` in the script). A
+`run_attempt < 3` condition of its `standalone-retry` job, and `MAX_ATTEMPTS` in the script). If
+a late run got no runner and no retry came, rerun it by hand from Actions ("Re-run failed jobs"). A
 failure there comes after the version is on npm, and is handled as a broken release: revert the
 change and ship a patch. It is dispatched only for a run whose tag job tagged the release: a run
 that stopped or was cancelled before it published has no tags, and ci-retry neither dispatches

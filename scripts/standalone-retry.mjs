@@ -144,6 +144,7 @@ export function decideStandalone({ repo, run, attempt, api }) {
   }
   if (run.path === RELEASE && cuts.every((name) => name === MACOS_SMOKE)) {
     const title = lateSmokeTitle(run.id);
+    // One page: it lists the newest dispatches first, and this runs minutes after the release run.
     const query = "event=workflow_dispatch&per_page=100";
     const earlier = api(`repos/${repo}/actions/workflows/${LATE_SMOKE_FILE}/runs?${query}`).workflow_runs.filter(
       (other) => other.display_title === title && other.path === LATE_SMOKE,

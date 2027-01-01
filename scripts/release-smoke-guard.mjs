@@ -233,9 +233,20 @@ export function checkSmoke(source) {
  * only runs on Linux.
  */
 export const LATE_SMOKE_GROUP = "release-smoke-macos-${{ inputs.run-id }}";
+// The step that checks the dispatch's inputs, script included: it reads them only through env,
+// and a job that fails it runs nothing with them. Pinned here because the release build runs the
+// guards but not the script tests.
 const LATE_INPUTS = {
   name: "A release run and a commit",
   env: { RUN: "${{ inputs.run-id }}", SHA: "${{ inputs.sha }}" },
+  run: [
+    `case "$RUN" in '' | *[!0-9]*) echo "::error::run-id must be a run id, got '$RUN'"; exit 1 ;; esac`,
+    'if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then',
+    `  echo "::error::sha must be a full commit sha, got '$SHA'"`,
+    "  exit 1",
+    "fi",
+    "",
+  ].join("\n"),
 };
 
 export function checkLateSmoke(releaseSource, lateSource) {
@@ -263,7 +274,9 @@ export function checkLateSmoke(releaseSource, lateSource) {
   const smoke = release.jobs["smoke-macos"];
   if (job.name !== SMOKE_MACOS_JOB || job["runs-on"] !== smoke["runs-on"])
     throw new Error(`${where} smoke-macos must be "${SMOKE_MACOS_JOB}" on ${smoke["runs-on"]}`);
-  for (const key of SHAPED)
+  // An environment or a job-level group is refused too: the job needs neither, and a group could
+  // be the release's.
+  for (const key of [...SHAPED, "environment", "concurrency"])
     if (key !== "runs-on" && job[key] !== undefined) throw new Error(`${where} smoke-macos may not set ${key}`);
   if (
     !isDeepStrictEqual(job.permissions, { actions: "read", contents: "read" }) ||
@@ -279,6 +292,10 @@ export function checkLateSmoke(releaseSource, lateSource) {
     throw new Error(`${where} must start with the step "${LATE_INPUTS.name}", with only name, env and run`);
   if (!isDeepStrictEqual(inputs.env, LATE_INPUTS.env))
     throw new Error(`${where} step "${LATE_INPUTS.name}" must have env: ${JSON.stringify(LATE_INPUTS.env)}`);
+  if (typeof inputs.run !== "string" || inputs.run.includes("${{"))
+    throw new Error(`${where} step "${LATE_INPUTS.name}" must read the inputs through env, not \${{ }} in its script`);
+  if (inputs.run !== LATE_INPUTS.run)
+    throw new Error(`${where} step "${LATE_INPUTS.name}" must run exactly: ${JSON.stringify(LATE_INPUTS.run)}`);
   const { if: _, ...files } = release.jobs.build.steps.find((step) => step?.id === "files");
   const expected = smoke.steps
     .filter((step) => !(typeof step?.uses === "string" && step.uses.startsWith(HARDEN)))

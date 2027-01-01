@@ -491,6 +491,11 @@ test("the late macOS smoke stays outside the release concurrency group", () => {
     ["          SHA: ${{ inputs.sha }}\n", "          SHA: ${{ inputs.sha }}\n          T: ${{ secrets.T }}\n"],
     ["    runs-on: macos-latest\n", "    runs-on: macos-latest\n    continue-on-error: true\n"],
     ["    runs-on: macos-latest\n", "    runs-on: ubuntu-latest\n"],
+    ["    runs-on: macos-latest\n", "    runs-on: macos-latest\n    environment: release\n"],
+    [
+      "    runs-on: macos-latest\n",
+      "    runs-on: macos-latest\n    concurrency:\n      group: release-${{ github.ref }}\n",
+    ],
   ])
     assert.throws(() => checkLateSmoke(workflow, late.replace(from, to)), undefined, to);
 });
@@ -516,6 +521,15 @@ test("the late macOS smoke runs the release smoke's steps, and drifts with them 
   );
   const verify = "FILES: ${{ steps.files.outputs.files }}";
   assert.throws(() => checkLateSmoke(workflow, late.replace(verify, "FILES: '[]'")), /step 6/);
+});
+
+test("the guard holds the input check's script, which reads the inputs only through env", () => {
+  const script = /( {8}run: \|\n)( {10}case "\$RUN"[\s\S]*? {10}fi\n)/.exec(late);
+  assert.ok(script, "the input check's script");
+  const swap = (text) => late.replace(script[0], `${script[1]}${text}`);
+  assert.throws(() => checkLateSmoke(workflow, swap("          true\n")), /must run exactly/);
+  const injected = script[0].replace("got '$SHA'", "got '${{ inputs.sha }}'");
+  assert.throws(() => checkLateSmoke(workflow, late.replace(script[0], injected)), /through env/);
 });
 
 test("the late macOS smoke takes a run id and a full commit sha, and nothing else", () => {
