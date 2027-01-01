@@ -103,10 +103,9 @@ you name takes effect at the next start.
 What the model gets and can do is fixed by turno, not by the model:
 
 - The instruction and an accessibility snapshot of the current tab. Vault values of 4 characters
-  or more are hidden from it. On the page, password and one-time code fields are masked whatever
-  their length, and the values of card fields and of other fields named like a secret (a PIN, a
-  CVC, a token) are hidden when they are 4 characters or more. An instruction that holds a hidden
-  value is refused: sign-ins go through `browser_login`.
+  or more are hidden from it, and so are the values of password, one-time code and card fields on
+  the page; password and one-time code fields are masked whatever their length. An instruction
+  that holds a hidden value is refused: sign-ins go through `browser_login`.
 - It answers with one call at a time from a short list: `browser_click`, `browser_type`,
   `browser_fill_form`, `browser_select_option`, `browser_press_key`, `browser_hover`,
   `browser_drag`, `browser_wait_for`, `browser_navigate_back`. It has no call that goes to a URL
