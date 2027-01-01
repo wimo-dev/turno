@@ -1,13 +1,13 @@
 ---
 title: turno 0.15.2
-description: "turno 0.15.2 goes with turno-browser 0.33.0."
+description: "turno help environment lists TURNO_BROWSER_CBOR_PIPE, the setting of turno-browser 0.33.0's CBOR pipe."
 product: cli
 version: 0.15.2
 date: 2027-01-01
 with: ["turno-browser@0.33.0"]
 ---
 
-It goes with [turno-browser 0.33.0](https://turno.wimo.dev/releases/browser/0-33-0).
+`turno help environment` lists `TURNO_BROWSER_CBOR_PIPE`, the setting of the CBOR pipe that turno-browser 0.33.0 adds. It is the one change of turno's own in this version. It goes with [turno-browser 0.33.0](https://turno.wimo.dev/releases/browser/0-33-0), whose page has the CBOR pipe, the `browser_login` fixes and the other browser changes.
 
 ## Upgrade
 
@@ -17,6 +17,11 @@ It goes with [turno-browser 0.33.0](https://turno.wimo.dev/releases/browser/0-33
 
 </Upgrade>
 
+## Changes
+
+- **`TURNO_BROWSER_CBOR_PIPE` in the help**: [`turno help environment`](/docs/reference/environment#how-turno-behaves) lists it: `on` makes turno-browser speak to Chrome over its launch pipe in Chrome's own CBOR form instead of JSON, for Google Chrome, Chrome for Testing and Chromium only, from the first major it was checked with. It is off by default, and `turno-browser-mcp --cbor-pipe` wins over it.
+
 ## Links
 
 - Full changelog: [turno-cli](https://github.com/wimo-dev/turno-browser/blob/turno-cli%400.15.2/packages/turno/CHANGELOG.md).
+- [turno-browser 0.33.0](https://turno.wimo.dev/releases/browser/0-33-0)
