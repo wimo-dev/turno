@@ -139,6 +139,29 @@ turno-browser set app --permissions default               # all of them
 
 `deny` answers a request at once with no prompt, `grant@<site>` (`{ "grant": ["https://maps.example"] }` in `identity.json`, one entry per site) lets that site use it, and `ask` brings Chrome's prompt back, taking back an earlier grant or denial the profile kept. A name left out stays as the profile has it. turno sets them through Chrome's DevTools protocol each time it opens the identity's Chrome, the `login` window included, so the setting wins over what the profile remembers. `turno-browser show` lists them. A grant has no form for every site: any page the agent opens could then read the clipboard (the system's, in a Chrome with a window) or use the camera and microphone. They do not go with attach mode (your Chrome keeps the permissions you gave it), the Lightpanda and Camoufox engines, or a browser turno does not launch itself (`--isolated`, `--cdp-endpoint`, `--extension`): the server refuses to start rather than leave them unset.
 
+<Figure
+  title="For each permission: deny it, ask, or grant it to the sites you name"
+  description="What each setting does when a site asks. deny, for every site: the request is denied at once, with no prompt. ask, for every site: Chrome's prompt comes back, and in a Chrome with a window the page waits until a person answers it. grant, for the sites you name: that site may use it. A name left out stays as the profile has it."
+  note={[
+    "turno sets them each time it opens the identity's Chrome, the",
+    { code: "login" },
+    "window included, so the setting wins over what the profile remembers. With",
+    { code: "--geolocation exit" },
+    ", every site is denied the location when no proxy is in use, when the lookup is off, or when it fails.",
+  ]}
+>
+  <Matrix
+    label="What each permission setting does when a site asks"
+    columns={["What you set", "When a site asks"]}
+    rows={[
+      { name: { code: "deny" }, detail: "For every site", mark: "stops", who: "Denied", does: "At once, with no prompt" },
+      { name: { code: "ask" }, detail: "For every site", mark: "you", who: "Chrome's prompt", does: "In a Chrome with a window, the page waits until a person answers it" },
+      { name: { code: "grant@<site>" }, detail: "For the sites you name", mark: "allows", who: "Granted", does: "That site may use it" },
+      { name: "A name left out", mark: "leaves", who: "Not set", does: "It stays as the profile has it" },
+    ]}
+  />
+</Figure>
+
 ## Geolocation
 
 `--geolocation` (format 18) sets where the identity's pages are told they are, in the agent's Chrome and the `login` window, for the sites `--permissions` lets ask; it grants nothing by itself. Only you set it, from your own terminal: an agent session can neither set nor remove it, since it decides what sites learn of where you are. While it is set, `browser_run_code_unsafe` is refused, since code run there could grant any site the location; and a server where that tool already ran opens no Chrome for the identity until it restarts or `--geolocation none` removes the setting. A Chrome already open keeps the settings it started with: `geolocation` applies at the next launch.

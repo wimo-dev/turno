@@ -23,6 +23,23 @@ form itself and goes on from the step after that submit. When no step is left af
 says so, and there is no call to make.
 
 <Figure
+  title="On replay, a step looks for its element up to four ways, in order"
+  description="The four ways, and the order they are tried in: Playwright's own locator; the role and accessible name, which an element without an accessible name does not have; the visible text, which a field does not have; a CSS path. The step goes on to the next one when a locator does not find exactly one visible element. When none does, the replay stops."
+  note="A step keeps fewer when one does not apply. Before a replayed step runs, the element its locator found must also match the fingerprint the step keeps; otherwise the step does not run. The snapshot ref is kept for reading only."
+>
+  <Choice
+    first={[
+      { name: "Playwright's own locator" },
+      { name: "Role and accessible name", detail: "Not for an element without an accessible name" },
+      { name: "Visible text", detail: "Not for a field" },
+      { name: "A CSS path" },
+    ]}
+    next="If it does not find exactly one visible element"
+    otherwise={{ name: "The replay stops" }}
+  />
+</Figure>
+
+<Figure
   title="When no locator fits, the replay stops at that step and the agent does it"
   description="Four steps. turno stops the replay at a step when no locator finds exactly one visible element; the steps after it did not run. turno reports the step, each locator and why it did not fit, the steps that did not run and a fresh snapshot. The agent does that step itself, and calls browser_replay again with from set to the next step and the same params."
   note={["When the step is a", { code: "browser_login" }, "whose submit was taught, the agent also submits the form itself and goes on from the step after that submit. When no step is left after it, there is no call to make. The text below also has a replay that stops because the element is not the same one."]}
@@ -252,6 +269,57 @@ neither the filled form nor the request that sends it is traced, and no screensh
 that page. Each saved trace is then searched for those values and deleted if it holds one. There
 is no video recording, because a video cannot leave a sign-in out. A trace still holds what the
 pages showed and their cookies: treat the folder like the profile itself.
+
+<Figure
+  title="With traces on, the trace stops before the vault fills a form, and starts again after the page has navigated away"
+  description="Three rows over the same time. The page: before the fill, while it holds the value, and once it has navigated away. The trace: it records; before the fill it is stopped and saved; it starts again only after every page that holds the value has navigated away. The screenshots: one after each action; none of the page that holds the value; one after each action again."
+  note={[
+    "Traces are off by default; screenshots are on, except in attach mode and read mode. The same holds before a value goes into a password field, or a replay types a sensitive parameter. Each saved trace is then searched for those values and deleted if it holds one. A trace still holds what the pages showed and their cookies.",
+  ]}
+>
+  <TimeScale
+    scale={{ lasts: 3 }}
+    lanes={[
+      {
+        name: "The page",
+        bars: [
+          {
+            stretches: [
+              { lasts: 1, says: "Before the fill" },
+              { lasts: 1, says: "Holds the value" },
+              { lasts: 1, says: "Has navigated away" },
+            ],
+          },
+        ],
+      },
+      {
+        name: "The trace",
+        detail: "It starts again only after every page that holds the value has navigated away",
+        bars: [
+          {
+            stretches: [
+              { lasts: 1, tone: "agent", says: "Records" },
+              { lasts: 1, says: "Stopped and saved" },
+              { lasts: 1, tone: "agent", says: "Starts again" },
+            ],
+          },
+        ],
+      },
+      {
+        name: "The screenshots",
+        bars: [
+          {
+            stretches: [
+              { lasts: 1, tone: "agent", says: "After each action" },
+              { lasts: 1, says: "None of that page" },
+              { lasts: 1, tone: "agent", says: "After each action" },
+            ],
+          },
+        ],
+      },
+    ]}
+  />
+</Figure>
 
 The agent's own devtools tools (`browser_start_tracing`, `browser_start_video`) are listed by
 default too, except in [attach mode](/docs/browser/engines#attach-to-your-chrome). While the agent records with them, turno's trace steps aside (both use the same
