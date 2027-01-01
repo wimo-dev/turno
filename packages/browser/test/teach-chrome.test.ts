@@ -300,6 +300,22 @@ describe.skipIf(reason)(`teach mode with a real Chrome${reason ? ` (skipped: ${r
     expect(readFileSync(file, "utf8")).not.toMatch(/Sso-c0de|Fr4g/);
   }, 60_000);
 
+  it("keeps no default for a password field shown as plain text", async () => {
+    const { flow, reports, views } = await teach("shown", async (page) => {
+      const field = page.getByLabel("Password");
+      await field.evaluate((el) => {
+        el.setAttribute("name", "entry");
+        el.setAttribute("type", "text");
+      });
+      await field.fill("apricot");
+      await page.keyboard.press("Tab");
+    });
+    expect(flow.params).toHaveLength(1);
+    expect("default" in flow.params[0]!).toBe(false);
+    expect(flow.params[0]!.sensitive).toBe(true);
+    expect([...reports, views].some((text) => text.includes("apricot"))).toBe(false);
+  }, 60_000);
+
   it("never writes a password the person typed: not in the flow, not in what the panel shows", async () => {
     const { file, views } = await teach("sign-in", async (page) => {
       await page.getByLabel("Name").click();
