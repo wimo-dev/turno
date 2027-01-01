@@ -61,18 +61,34 @@ describe("patchright's failed report of a service worker", () => {
   const run = (how: string, flags: string[] = []) => {
     const code = `import { relayRejections } from ${JSON.stringify(relay)};
       const seen = [];
+      const app = [];
+      const caught = [];
+      const turn = () => new Promise((resolve) => setImmediate(resolve));
       // As upstream's Context does: its own listener on the process, taken off in dispose.
-      const context = { _onUnhandledRejection: (reason) => seen.push(reason.message), dispose: async () => {} };
-      process.on("unhandledRejection", context._onUnhandledRejection);
-      relayRejections(context);
+      const open = () => {
+        const context = { _onUnhandledRejection: (reason) => seen.push(reason.message), dispose: async () => {} };
+        process.on("unhandledRejection", context._onUnhandledRejection);
+        relayRejections(context);
+        return context;
+      };
+      const context = open();
       const race = Object.assign(new Error("Assertion error"), { stack: ${JSON.stringify(RACE_STACK)} });
       const how = process.argv[1];
       if (how !== "live") await context.dispose();
       // An embedding app's own listener, put on after the last session is gone.
-      if (how === "guarded") process.on("unhandledRejection", () => {});
-      Promise.reject(how === "other" || how === "guarded" ? new Error("boom") : race);
+      if (how === "guarded") process.on("unhandledRejection", (reason) => app.push(reason.message));
+      // An app that keeps running on an uncaught exception, so the relay's hand back is survived.
+      if (how === "again") process.on("uncaughtException", (error) => caught.push(error.message));
+      Promise.reject(["other", "guarded", "again"].includes(how) ? new Error("boom") : race);
       if (how === "live") Promise.reject(new Error("boom"));
-      setImmediate(() => console.log(JSON.stringify(seen)));`;
+      await turn();
+      if (how === "again") {
+        // The relay came off with the hand back: a new session puts it on again.
+        await open().dispose();
+        Promise.reject(race);
+        await turn();
+      }
+      console.log(JSON.stringify({ seen, app, caught }));`;
     return spawnSync(process.execPath, [...flags, "--input-type=module", "-e", code, how], { encoding: "utf8" });
   };
 
@@ -87,19 +103,29 @@ describe("patchright's failed report of a service worker", () => {
 
   it("leaves any other rejection to Node's own mode, or to another listener, once no session is left", () => {
     // With --unhandled-rejections=warn, Node alone prints a warning and keeps running.
+    // With --unhandled-rejections=warn, Node alone prints one warning and keeps running.
     const warn = run("other", ["--unhandled-rejections=warn"]);
     expect(warn.status, warn.stderr).toBe(0);
-    expect(warn.stderr).toContain("boom");
-    // A listener of the app's own handles it: nothing is printed and the process runs on.
+    expect(warn.stderr.match(/UnhandledPromiseRejectionWarning: Error: boom/g), warn.stderr).toHaveLength(1);
+    // A listener of the app's own handles it, once: nothing is printed and the process runs on.
     const guarded = run("guarded");
     expect(guarded.status, guarded.stderr).toBe(0);
     expect(guarded.stderr).not.toContain("boom");
+    expect(JSON.parse(guarded.stdout.trim()).app).toEqual(["boom"]);
+  });
+
+  it("is on again for the next session after it gave a rejection back to Node", () => {
+    const again = run("again");
+    expect(again.status, again.stderr).toBe(0);
+    // The hand back reached the app's uncaughtException listener once; the race after it did not.
+    expect(JSON.parse(again.stdout.trim()).caught).toEqual(["boom"]);
+    expect(again.stderr).toContain("dropped patchright's Assertion error in reportServiceWorker");
   });
 
   it("reaches no session, where every other rejection still does", () => {
     const live = run("live");
     expect(live.status, live.stderr).toBe(0);
-    expect(JSON.parse(live.stdout.trim())).toEqual(["boom"]);
+    expect(JSON.parse(live.stdout.trim()).seen).toEqual(["boom"]);
   });
 });
 
