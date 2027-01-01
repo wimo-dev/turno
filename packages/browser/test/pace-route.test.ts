@@ -1,4 +1,5 @@
 import { chmodSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
+import { MAX_HOLD_MS } from "../src/pace-core.js";
 import { PaceGate } from "../src/pace-gate.js";
 import { sandbox } from "./helpers/sandbox.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -177,11 +178,11 @@ it("charges an early wake against the original deadline", async ({ onTestFinishe
   expect(go).not.toHaveBeenCalled();
 });
 
-function traffic(home: string, window = "10s") {
+function traffic(home: string, window = "10s", shared = "3s") {
   const gate = new PaceGate(
     {
       budgets: [
-        { match: "site.test/*", limit: 1, window: "3s" },
+        { match: "site.test/*", limit: 1, window: shared },
         { match: "site.test/x/e", limit: 1, window },
         { match: "other.test", limit: 1, window: "3s" },
       ],
@@ -217,6 +218,28 @@ it("lets a timer wake two milliseconds past its deadline", async ({ onTestFinish
   const result = route.charge(request, URL, go);
   vi.advanceTimersByTime(3002);
   expect(await result).toBeUndefined();
+  expect(go).toHaveBeenCalledOnce();
+});
+
+it("shares one hold across a navigation and its rewrite", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { navigate, route, go } = traffic(sb.home, "118s", "59s");
+  await navigate("/e");
+  const charge = vi.spyOn(route, "charge");
+  const start = Date.now();
+  const navigation = navigate("/c", true);
+  await vi.advanceTimersByTimeAsync(59_000);
+  expect(charge).toHaveBeenCalledOnce();
+  const result = charge.mock.results[0]!.value.then((error: string | undefined) => ({
+    error,
+    held: Date.now() - start,
+  }));
+  await vi.runAllTimersAsync();
+  await navigation;
+  const { error, held } = await result;
+  expect(held).toBeLessThanOrEqual(MAX_HOLD_MS);
+  expect(error).toMatch(/^PACE_LIMIT/);
   expect(go).toHaveBeenCalledOnce();
 });
 

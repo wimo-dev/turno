@@ -540,7 +540,7 @@ export class PaceRoute {
       // A rule's handler runs once the pace's returned, so `pass` has stamped the hand-off by now;
       // checked before the new slot is taken, so a refusal leaves no slot behind.
       if (by.prior && by.prior.released === undefined) throw new Error(UNCOUNTED);
-      const slot = this.gate.reserve(to, by.agent, by.maxWaitMs, by.paid);
+      const slot = this.gate.reserve(to, by.agent, by.maxWaitMs, by.paid, by.prior?.deadline);
       if (by.prior && slot) this.gate.requeue(by.prior, slot.at);
       error = await this.pass(to, slot, by.session, request, go, by.prior);
     } catch (e) {

@@ -132,11 +132,14 @@ export class PaceGate {
     maxWaitMs = MAX_HOLD_MS,
     /** The URLs already charged for this request: only the budgets none of them matched, and no default gap. */
     except?: readonly string[],
+    priorDeadline?: number,
   ): Reservation | undefined {
     const u = URL.parse(url);
     if (u?.protocol !== "http:" && u?.protocol !== "https:") return undefined;
     const now = this.now();
-    const deadline = performance.now() + Math.min(maxWaitMs, MAX_HOLD_MS);
+    const start = performance.now();
+    if (priorDeadline !== undefined) maxWaitMs = Math.min(maxWaitMs, Math.max(0, priorDeadline - start));
+    const deadline = start + Math.min(maxWaitMs, MAX_HOLD_MS);
     const result = decide(this.state, {
       now,
       url,
