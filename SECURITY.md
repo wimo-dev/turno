@@ -533,9 +533,11 @@ What it costs:
 
 ### Recordings and flows
 
-Off by default. `browser_record` saves a flow (the agent's tool calls and the elements they
-targeted) and identity.json `record` saves every session as a flow, a Playwright trace (only with `--record-traces true`: traces are not recorded by default) and a
-screenshot per action. Flows are files of mode 600 under `~/.local/share/turno/browser/flows/`;
+`browser_record` saves a flow (the agent's tool calls and the elements they targeted) when the
+agent asks. identity.json `record` saves every session of an identity as a flow and a screenshot
+per action, both on by default (`--record-flows false` and `--record-screenshots false` turn them
+off), and as a Playwright trace only with `--record-traces true`: traces are not recorded by
+default. Flows are files of mode 600 under `~/.local/share/turno/browser/flows/`;
 traces and screenshots are under the identity's state folder, capped in size.
 
 - A flow keeps typed text as parameters. A sensitive parameter keeps no value: a password,
