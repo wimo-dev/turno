@@ -56,9 +56,10 @@ async function paced(pace: PaceSettings, exempt?: (page: Page, url: string) => b
     r.fulfill({ contentType: "text/html", headers, body: "<title>site</title>" }),
   );
   const gate = new PaceGate(pace, `${home.home}/state/pace-${Math.random()}.json`);
-  const route = await new PaceRoute(context, gate, () => "s", undefined, exempt).install();
+  const caller = vi.fn(() => "s");
+  const route = await new PaceRoute(context, gate, caller, undefined, exempt).install();
   page = await context.newPage();
-  return { gate, route };
+  return { gate, route, caller };
 }
 
 const took = async (go: () => Promise<unknown>, t0 = Date.now()) => (await go(), Date.now() - t0);
@@ -278,13 +279,15 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
   });
 
   it("forgets what `before` let go for a session at the end of its call, and only that session's", async () => {
-    const { route } = await paced({ budgets: [{ match: "site.test", limit: 2, window: "1h" }] });
+    const { route, caller } = await paced({ budgets: [{ match: "site.test", limit: 2, window: "1h" }] });
     expect([await route.before("http://site.test/p", "s"), await route.before("http://site.test/q", "t")]).toEqual([
       undefined,
       undefined,
     ]);
     route.take("s");
+    caller.mockReturnValue("t");
     await page.goto("http://site.test/q");
+    caller.mockReturnValue("s");
     await expect(page.goto("http://site.test/p")).rejects.toThrow(/ERR_ABORTED/);
     // A new tab's first navigation comes before its frame: it goes, as the page's own.
     await page.setContent('<a target="_blank" href="http://other.test/new">new</a>');

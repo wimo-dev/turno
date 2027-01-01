@@ -177,8 +177,8 @@ export class PaceRoute {
   >();
   /** A navigation the policy's guard stops after this route (in Chrome): it takes no slot and is never held. */
   stopped: (url: string) => boolean = () => false;
-  /** Navigations `before` waited for (the URL the browser requests: no fragment), with their session. */
-  private readonly paid = new Map<string, { session: string; slot?: Reservation }>();
+  /** Each session can prepay one navigation in its current step. */
+  private readonly paid = new Map<string, { url: string; newTab: boolean; slot?: Reservation }>();
 
   constructor(
     private readonly context: BrowserContext,
@@ -262,11 +262,16 @@ export class PaceRoute {
     if (old) await this.context.unroute("**", old);
   }
 
+  /** A step served from history or within the document may have made no request. */
+  endStep(session: string): void {
+    this.paid.delete(session);
+  }
+
   /** What the pace held or stopped for `session`'s call or between calls, oldest first, as the call ends. */
   take(session: string): PaceEvent[] {
     const out = this.events.filter((e) => e.session === undefined || e.session === session);
     this.events = this.events.filter((e) => !out.includes(e));
-    for (const [url, paidBy] of this.paid) if (paidBy.session === session) this.paid.delete(url);
+    this.endStep(session);
     return out;
   }
 
@@ -275,17 +280,17 @@ export class PaceRoute {
    * slot here, so the navigation's own timeout does not count the hold, and the route lets it go
    * uncounted. The call's error when it may not go.
    */
-  async before(url: string, session: string): Promise<string | undefined> {
+  async before(url: string, session: string, newTab = false): Promise<string | undefined> {
     const u = URL.parse(url) ?? URL.parse(`${url.startsWith("localhost") ? "http" : "https"}://${url}`);
     if (!u) return undefined;
     u.hash = "";
     u.pathname = u.pathname.replaceAll("|", "%7C"); // As Chrome requests it.
     const refused = this.gate.refuse?.(u.href);
     // What a step before this one paid for went, or never asked (a page from the back/forward cache).
-    for (const [url, paidBy] of this.paid) if (paidBy.session === session) this.paid.delete(url);
+    this.endStep(session);
     if (refused) return refused;
     const slot = this.gate.reserve(u.href, true);
-    const go = () => void this.paid.set(u.href, { session, slot });
+    const go = () => void this.paid.set(session, { url: u.href, slot, newTab });
     return this.pass(u.href, slot, session, undefined, go);
   }
 
@@ -312,6 +317,18 @@ export class PaceRoute {
     return same ? undefined : history?.entries[history.currentIndex - 1]?.url;
   }
 
+  // A new tab can request its first URL before it has a frame or a session lock.
+  // Only an unambiguous tabs new payment can identify the session in that gap.
+  private openingSession(url: string): string | undefined {
+    let owner: string | undefined;
+    for (const [session, payment] of this.paid) {
+      if (!payment.newTab || payment.url !== url) continue;
+      if (owner !== undefined) return undefined;
+      owner = session;
+    }
+    return owner;
+  }
+
   private async route(route: Route): Promise<void> {
     const request = route.request();
     const url = request.url();
@@ -320,17 +337,20 @@ export class PaceRoute {
     const navigation = isMainFrameNavigation(request);
     if (navigation && this.stopped(url)) return void (await route.fallback().catch(() => {}));
     const page = pageOf(request);
-    const session = page && this.caller(page);
+    const session = (page && this.caller(page)) ?? (navigation ? this.openingSession(url) : undefined);
     const fetched = !navigation && ["fetch", "xhr"].includes(request.resourceType());
     try {
       // Only a budget or a gap tells the agent's request from the page's: with none, none waits for Chrome.
       const scripted = fetched && this.gate.paces && (await this.scripted(url.split("#")[0]!, page));
       const refused = navigation || fetched ? this.gate.refuse?.(url) : undefined;
       if (refused) return await this.stop(route, refused, session, seen);
-      const prior = navigation ? this.paid.get(url)?.slot : undefined;
+      const payment = navigation && session !== undefined ? this.paid.get(session) : undefined;
+      const prepaid = payment?.url === url;
+      const prior = prepaid ? payment.slot : undefined;
+      if (prepaid && session !== undefined) this.paid.delete(session);
       let slot: Reservation | undefined;
       // Uncounted: what `before` waited for, and the guard's way back to a tab's last allowed page.
-      if (navigation && !this.paid.delete(url) && !(page && this.exempt(page, url)))
+      if (navigation && !prepaid && !(page && this.exempt(page, url)))
         slot = this.gate.reserve(url, session !== undefined);
       // The agent's script is never held (past its slot, PACE_LIMIT at once); a page's own request is.
       else if (fetched) slot = this.gate.reserve(url, scripted, scripted ? 0 : undefined);
@@ -384,7 +404,11 @@ export class PaceRoute {
         // reserve already checked the first sleep. Recheck only if the slot moved or the timer woke early.
         if (!slot.taken || ((waited || until > slot.at) && performance.now() + remaining > slot.deadline)) {
           const next = `in ${Math.ceil(remaining / 1000)}s (${new Date(until).toISOString()})`;
-          return `PACE_LIMIT: ${where(url)} waits for ${slot.why}; its next slot is ${next}`;
+          const shared =
+            slot.rewriteWaitMs === undefined
+              ? ""
+              : `. The rewrite had ${Math.floor(slot.rewriteWaitMs) / 1000} s left of 60 s in all. The rest went to the first URL`;
+          return `PACE_LIMIT: ${where(url)} waits for ${slot.why}; its next slot is ${next}${shared}`;
         }
         waited = true;
         if (!(await this.wait(request, { session, agent: session !== undefined, until }, Math.ceil(remaining))))
@@ -540,7 +564,7 @@ export class PaceRoute {
       // A rule's handler runs once the pace's returned, so `pass` has stamped the hand-off by now;
       // checked before the new slot is taken, so a refusal leaves no slot behind.
       if (by.prior && by.prior.released === undefined) throw new Error(UNCOUNTED);
-      const slot = this.gate.reserve(to, by.agent, by.maxWaitMs, by.paid);
+      const slot = this.gate.reserve(to, by.agent, by.maxWaitMs, by.paid, by.prior?.deadline);
       if (by.prior && slot) this.gate.requeue(by.prior, slot.at);
       error = await this.pass(to, slot, by.session, request, go, by.prior);
     } catch (e) {

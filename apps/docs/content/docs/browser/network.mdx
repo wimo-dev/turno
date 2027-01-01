@@ -51,7 +51,7 @@ A route that only changes headers passes the request on to the routes and rewrit
 
 `browser_route_rewrite` sends the HTTP requests a pattern matches to another URL of the same site, with no user name or password in it,
 inside Chrome; a request it would take to another site or from https to http goes on unchanged. A rule is a route with a body of its own for
-[the vault's guards](/docs/browser/vault), the pace holds its requests by their original URL and then by the URL a rule, or the last of rules in a row, sends them to, for the budgets the original did not match (a request held by both waits for both; a URL it only passes through between rules is not paced), and `browser_unroute` removes it, as does the end of its session. Chrome only, not in attach mode, and left out with the `network` capability or policy feature.
+[the vault's guards](/docs/browser/vault), the pace holds its requests by their original URL and then by the URL a rule, or the last of rules in a row, sends them to, for the budgets the original did not match (a request held by both waits for both, within the same 60 s in all. Past that limit, it is stopped with `PACE_LIMIT`; a URL it only passes through between rules is not paced), and `browser_unroute` removes it, as does the end of its session. Chrome only, not in attach mode, and left out with the `network` capability or policy feature.
 
 It can also set or remove request headers (`null` removes one; never `Cookie`, `Authorization`,
 `Proxy-Authorization` or `Host`; a name must be a header name and a value holds no line break) and change
@@ -107,9 +107,10 @@ turno-browser show work   # the budgets, and what they cover
   runs. Two servers connected to the same browser count requests separately.
 - **Held, or stopped.** A navigation or a page's request whose slot is at most 60 s away waits for
   it, for at most 60 s in all. One whose slot is further away is stopped at once with `PACE_LIMIT`,
-  and one whose slot moves past that while it waits is stopped then. `browser_navigate`, `browser_tabs` `new` with a URL, a batch's, a
+  and one whose slot moves past that limit during a wait is stopped when that wait ends. `browser_navigate`, `browser_tabs` `new` with a URL, a batch's, a
   flow's or a replay's navigation and `browser_navigate_back` wait before they go, so the navigation
-  timeout never counts the wait. `browser_navigate_back` counts its page even when Chrome shows it
+  timeout never counts the wait for the URL the call asks for. The wait for a rule's new URL happens
+  during the navigation and counts toward that timeout. `browser_navigate_back` counts its page even when Chrome shows it
   from its back/forward cache, and not when it stays in its document (a `#` or a `history.pushState`
   away), where Chrome requests nothing. Forward and reload, by a key or a script, are held as they go
   when Chrome requests the page; one Chrome shows from its back/forward cache is not counted.

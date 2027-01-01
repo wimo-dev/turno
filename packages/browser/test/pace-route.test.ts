@@ -1,4 +1,5 @@
 import { chmodSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
+import { MAX_HOLD_MS } from "../src/pace-core.js";
 import { PaceGate } from "../src/pace-gate.js";
 import { sandbox } from "./helpers/sandbox.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -177,21 +178,26 @@ it("charges an early wake against the original deadline", async ({ onTestFinishe
   expect(go).not.toHaveBeenCalled();
 });
 
-function traffic(home: string, window = "10s") {
+function traffic(home: string, window = "10s", shared = "3s") {
   const gate = new PaceGate(
     {
       budgets: [
-        { match: "site.test/*", limit: 1, window: "3s" },
+        { match: "site.test/*", limit: 1, window: shared },
         { match: "site.test/x/e", limit: 1, window },
         { match: "other.test", limit: 1, window: "3s" },
       ],
     },
     `${home}/pace.json`,
   );
-  const route = new PaceRoute({ once() {}, on() {}, off() {} } as never, gate, () => undefined);
+  const caller = vi.fn<() => string | undefined>(() => "s");
+  const route = new PaceRoute({ once() {}, on() {}, off() {} } as never, gate, caller);
   const go = vi.fn();
   const navigate = (path: string, rewrite = false) => {
-    const request = { url: () => URL + path, isNavigationRequest: () => true } as never;
+    const request = {
+      url: () => URL + path,
+      isNavigationRequest: () => true,
+      frame: () => ({ parentFrame: () => null, page: () => ({}) }),
+    } as never;
     // As Playwright: the next handler runs only once this one returned.
     const fallback = async () => {
       await Promise.resolve();
@@ -203,7 +209,7 @@ function traffic(home: string, window = "10s") {
       abort: async () => {},
     } as never);
   };
-  return { gate, route, go, navigate };
+  return { gate, route, go, navigate, caller };
 }
 
 it("lets a timer wake two milliseconds past its deadline", async ({ onTestFinished }) => {
@@ -217,6 +223,92 @@ it("lets a timer wake two milliseconds past its deadline", async ({ onTestFinish
   const result = route.charge(request, URL, go);
   vi.advanceTimersByTime(3002);
   expect(await result).toBeUndefined();
+  expect(go).toHaveBeenCalledOnce();
+});
+
+it("uses a new tab's prepaid slot before the tab has an owner", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { route, navigate, go, caller } = traffic(sb.home);
+  caller.mockReturnValue(undefined);
+  await route.before(URL, "s", true);
+  const navigation = navigate("");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(go).toHaveBeenCalledOnce();
+  await navigation;
+});
+
+it("leaves another session's prepaid slot for its own request", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { route, navigate, go, caller } = traffic(sb.home);
+  await route.before(URL, "t", true);
+  const navigation = navigate("");
+  await vi.advanceTimersByTimeAsync(2999);
+  expect(go).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  await navigation;
+  caller.mockReturnValue("t");
+  await navigate("");
+  expect(go).toHaveBeenCalledTimes(2);
+});
+
+it("gives a later click its own wait after a step made no request", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { route, navigate, go, gate } = traffic(sb.home);
+  await route.before(URL + "#section", "s");
+  route.endStep("s");
+  await vi.advanceTimersByTimeAsync(MAX_HOLD_MS + 1);
+  gate.release(gate.reserve(URL + "/e", false)!);
+  await vi.advanceTimersByTimeAsync(5000);
+  const click = navigate("", true);
+  await vi.advanceTimersByTimeAsync(4999);
+  expect(go).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  await click;
+  expect(go).toHaveBeenCalledOnce();
+  expect(route.take("s").some((event) => event.error)).toBe(false);
+});
+
+it("keeps the active step's deadline when another session prepays the same URL", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { route, navigate, go } = traffic(sb.home, "62s");
+  await navigate("/e");
+  const first = route.before(URL, "s");
+  await vi.advanceTimersByTimeAsync(3000);
+  await first;
+  const second = route.before(URL, "other");
+  await vi.advanceTimersByTimeAsync(3000);
+  await second;
+  const navigation = navigate("", true);
+  await vi.runAllTimersAsync();
+  await navigation;
+  expect(go).toHaveBeenCalledOnce();
+  expect(route.take("s").some((event) => event.error?.startsWith("PACE_LIMIT"))).toBe(true);
+});
+
+it("shares one hold across a navigation and its rewrite", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { navigate, route, go } = traffic(sb.home, "118s", "59s");
+  await navigate("/e");
+  const charge = vi.spyOn(route, "charge");
+  const start = Date.now();
+  const navigation = navigate("/c", true);
+  await vi.advanceTimersByTimeAsync(59_000);
+  expect(charge).toHaveBeenCalledOnce();
+  const result = charge.mock.results[0]!.value.then((error: string | undefined) => ({
+    error,
+    held: Date.now() - start,
+  }));
+  await vi.runAllTimersAsync();
+  await navigation;
+  const { error, held } = await result;
+  expect(held).toBeLessThanOrEqual(MAX_HOLD_MS);
+  expect(error).toMatch(/^PACE_LIMIT/);
+  expect(error).toContain("1 s left of 60 s in all. The rest went to the first URL");
   expect(go).toHaveBeenCalledOnce();
 });
 
