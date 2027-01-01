@@ -8,6 +8,35 @@ the identity's Chrome, as you always would, and turno-browser writes each step d
 runs it with `browser_replay`, and you with `turno-browser replay`, the same way as a flow the agent
 recorded itself.
 
+<Figure
+  title="You do a task once, and the agent runs it again as a flow"
+  description="You press Teach a flow in the side panel, give the flow a name and press Start. You do the task in the window of the identity's Chrome, and each step shows in the panel as you go. You press Stop and review the steps: you can rename the element of a step that has one, choose how a typed value you can keep is kept, and remove any step. You press Save flow; Discard drops it. The agent then runs the flow with browser_replay."
+  note={[
+    "In turno's own Chrome only, with the live view on. Input inside a frame, a click with another mouse button, drag and drop, and hovering are not written down. A flow holds at most 200 steps. You run it with",
+    { code: "turno-browser replay" },
+    ". The text also has how to start it from the shell.",
+  ]}
+>
+  <Handoff
+    parties={[
+      { id: "you", name: "You", tone: "you" },
+      { id: "agent", name: "The agent", tone: "agent" },
+    ]}
+    steps={[
+      { who: "you", does: "Press Teach a flow in the side panel, and give the flow a name", button: "Start" },
+      { who: "you", does: "Do the task in the window of the identity's Chrome", detail: "Each step shows in the panel as you go" },
+      {
+        who: "you",
+        does: "Press Stop and review the steps",
+        detail: "Rename the element of a step that has one, choose how a typed value you can keep is kept, and remove any step",
+        button: "Stop",
+      },
+      { who: "you", does: "Save it as a flow", detail: "Discard drops it", button: "Save flow" },
+      { who: "agent", does: ["Runs the flow with", { code: "browser_replay" }] },
+    ]}
+  />
+</Figure>
+
 ## Start it
 
 From the [side panel](/docs/browser/live-view#the-side-panel-in-the-agents-window): press **Teach a

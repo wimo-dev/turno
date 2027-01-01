@@ -4,13 +4,13 @@ import { Orb } from "@/components/brand/orb";
 
 /**
  * One of the parties of a handoff: `id` is what its steps name, `name` is what the reader reads.
- * Besides the agent and the person, a step can be turno's own (the orb without the agent's cursor)
- * or a site's (a browser window).
+ * Besides the agent and the person, a step can be turno's own (the orb without the agent's cursor),
+ * a site's (a browser window) or a program's (a terminal window).
  */
 export interface Party {
   id: string;
   name: Words;
-  tone: Tone | "turno" | "site";
+  tone: Tone | "turno" | "site" | "program";
 }
 
 /** One of the things a step goes through, in order, and how it went: it ran, it stopped the rest, or its turn never came. */
@@ -119,11 +119,15 @@ function Turns({ turns }: { turns: Turn[] }) {
 
 function Mark({ tone }: { tone: Party["tone"] }) {
   if (tone === "turno") return <Orb size={36} cursor={false} dial={false} />;
-  if (tone !== "site") return <Who tone={tone} size={36} />;
+  if (tone !== "site" && tone !== "program") return <Who tone={tone} size={36} />;
   return (
     <svg className={k.window} viewBox="0 0 36 36" fill="none" aria-hidden="true" focusable="false">
       <rect width="36" height="36" rx="12" />
-      <path d="M8 13h20M8 13v-1a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3z" />
+      {tone === "site" ? (
+        <path d="M8 13h20M8 13v-1a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3z" />
+      ) : (
+        <path d="M11 9h14a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3V12a3 3 0 0 1 3-3zM12.5 15l3 3-3 3M18.5 21.5h5" />
+      )}
     </svg>
   );
 }

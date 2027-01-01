@@ -493,3 +493,28 @@ Use `turno-browser relay test` to check the connection. For real person steps, e
 - **At the machine** keeps the step open and extends its wait up to the person-step limit.
 - **Skip** ends the step and tells the agent to leave the action for you.
 - **Stop** ends the step and refuses browser calls on that server until you resume at the machine. Use Resume in the live view or `turno-browser resume <id>` from your terminal.
+
+<Figure
+  title="From the notice, you can keep the step open, skip it or stop"
+  description="A person-step notice goes to your ntfy server. It shows your machine label, the remaining wait, a short reference and three buttons. At the machine keeps the step open and extends its wait up to the person-step limit. Skip ends the step and tells the agent to leave the action for you. Stop ends the step and refuses browser calls on that server until you resume at the machine."
+  note={[
+    "For an owned browser with the live view enabled and the relay on, with",
+    { code: "--relay on" },
+    "or",
+    { code: "TURNO_BROWSER_RELAY=on" },
+    ". The relay server and anyone who can read the announcement topic can see its reply codes.",
+  ]}
+>
+  <Choice
+    notice={{
+      name: "A person-step notice",
+      detail: "It goes to your ntfy server",
+      shows: ["Your machine label", "The remaining wait", "A short reference"],
+    }}
+    taps={[
+      { button: "At the machine", does: "Keeps the step open", detail: "And extends its wait up to the person-step limit" },
+      { button: "Skip", does: "Ends the step", detail: "And tells the agent to leave the action for you" },
+      { button: "Stop", does: "Ends the step", detail: "And refuses browser calls on that server until you resume at the machine" },
+    ]}
+  />
+</Figure>

@@ -16,7 +16,7 @@ export interface SharedIdentity {
 
 /** One identity with its sessions by name, each with its own color and mark: three at most. */
 export interface NamedSessions extends SharedIdentity {
-  sessions: string[];
+  sessions: Words[];
 }
 
 /** One of two identities. Its sessions are only drawn, so it takes how many: three at most in a figure. */
@@ -38,14 +38,24 @@ export interface Refusal {
   says: Words;
 }
 
+/** What ends, and what goes on after it. */
+export interface Lasting {
+  ends: Words;
+  lasts: Words;
+}
+
+/** What is said under the browser: what a session cannot do there, or what goes on when one ends. */
+type Under = { refuses: Refusal } | { stays: Lasting };
+
 /**
  * Agent sessions on one identity's browser, each in its own tabs. A session has a color and a
  * mark (a dot, a ring, a half), the same on its name and on its tabs, so color alone never says
  * whose tab it is. With one identity the sessions stand over the browser and reach it `through` a
- * server; with two, the identities stand side by side with an edge between them.
+ * server, and under it stands what a session cannot do there (`refuses`) or what goes on when one
+ * ends (`stays`); with two, the identities stand side by side with an edge between them.
  */
-export function Sessions(props: { on: NamedSessions; through: Through; refuses: Refusal } | { apart: [CountedSessions, CountedSessions]; edge: Words }) {
-  if ("on" in props) return <OneBrowser on={props.on} through={props.through} refuses={props.refuses} />;
+export function Sessions(props: ({ on: NamedSessions; through: Through } & Under) | { apart: [CountedSessions, CountedSessions]; edge: Words }) {
+  if ("on" in props) return <OneBrowser {...props} />;
   const [first, second] = props.apart;
   return (
     <div className={k.sides}>
@@ -56,7 +66,7 @@ export function Sessions(props: { on: NamedSessions; through: Through; refuses: 
   );
 }
 
-function OneBrowser({ on, through, refuses }: { on: NamedSessions; through: Through; refuses: Refusal }) {
+function OneBrowser({ on, through, ...under }: { on: NamedSessions; through: Through } & Under) {
   return (
     <div className={on.identity ? `${k.shared} ${paletteOf(on.identity)}` : k.shared}>
       <Names sessions={on.sessions} />
@@ -70,8 +80,8 @@ function OneBrowser({ on, through, refuses }: { on: NamedSessions; through: Thro
         <span className={k.detail}>{say(on.tabs)}</span>
       </div>
       <div className={k.refuses}>
-        <span className={k.does}>{say(refuses.does)}</span>
-        <Outcome how="stops">{say(refuses.says)}</Outcome>
+        <span className={k.does}>{say("stays" in under ? under.stays.ends : under.refuses.does)}</span>
+        {"stays" in under ? <Outcome how="done">{say(under.stays.lasts)}</Outcome> : <Outcome how="stops">{say(under.refuses.says)}</Outcome>}
       </div>
     </div>
   );
@@ -112,13 +122,14 @@ function Head({ of }: { of: SharedIdentity }) {
   );
 }
 
-function Names({ sessions }: { sessions: string[] }) {
+function Names({ sessions }: { sessions: Words[] }) {
   return (
     <ul role="list" className={k.names}>
       {sessions.map((name, i) => (
-        <li key={name} className={k.session} data-session={i}>
+        // The sessions of a figure never change order, so the index is a stable key.
+        <li key={i} className={k.session} data-session={i}>
           <Badge />
-          <span className={k.does}>{name}</span>
+          <span className={k.does}>{say(name)}</span>
         </li>
       ))}
     </ul>
