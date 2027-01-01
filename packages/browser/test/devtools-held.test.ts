@@ -38,12 +38,12 @@ describe("devtools starts while a page or the browser is held", () => {
   });
 
   it("counts a start that passed its checks as a recording, for browser_login and browser_request_human", () => {
-    const running = { devtools: new Set<string>(), devtoolsStarting: new Map<string, number>() };
+    const running = { devtools: new Map<string, Set<string>>(), devtoolsStarting: new Map<string, number>() };
     expect(devtoolsNow(running)).toBeUndefined();
     running.devtoolsStarting.set("a trace", 1);
     expect(devtoolsNow(running)).toBe("a trace");
     running.devtoolsStarting.clear();
-    running.devtools.add("a video");
+    running.devtools.set("a video", new Set(["session"]));
     expect(devtoolsNow(running)).toBe("a video");
   });
 
