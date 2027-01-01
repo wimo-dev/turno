@@ -63,6 +63,7 @@ export function getMDXComponents(components?: MDXComponents) {
     IdentityProfiles,
     TabLifecycle,
     TabMemory,
+    // No page shows it now; it stays so that an MDX page that names it keeps working.
     VaultSignIn,
     SnapshotTokens,
     FlowReplay,

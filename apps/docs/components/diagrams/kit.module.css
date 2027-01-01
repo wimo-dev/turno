@@ -1,9 +1,10 @@
 /*
- * The kit of the docs figures: the words, the marks and the three forms (Handoff, Boundary and
- * TimeScale) that go inside a Figure. The card, its title and its hidden description are in
- * diagram.module.css. A box is a fill, never a line; the one line that parts two things is the
- * edge of a boundary. The identity's colors belong to the agent, amber to the person, always
- * under dark ink. Each form answers to the width of the card, so it also works in a narrow column.
+ * The kit of the docs figures: the card, the words, the marks and the three forms (Handoff,
+ * Boundary and TimeScale) that go inside a Figure. Nothing here leans on diagram.module.css, whose
+ * card is the one of the diagrams that carry their own words. A box is a fill, never a line; the
+ * one line that parts two things is the edge of a boundary. The identity's colors belong to the
+ * agent, amber to the person, always under dark ink. Each form answers to the width of the card,
+ * so it also works in a narrow column.
  */
 
 /* The card of a Figure -------------------------------------------------------------------- */
@@ -15,8 +16,17 @@
   --sun-ink: #2b1a00;
   /* What lies on the card: a wash of amber for the person's part. */
   --sun-wash: color-mix(in srgb, var(--sun) 20%, var(--card));
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 28px 0 0;
   padding: 28px;
   border-radius: var(--r-card);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font: 400 13px/1.4 var(--sans);
 }
 /* On the night page the card is lit from its top edge. */
 :global(.dark) .figure {
@@ -24,18 +34,19 @@
     inset 0 1px 0 var(--sheen),
     var(--shadow);
 }
-.figure > :first-child {
-  margin-bottom: 26px;
-  font-size: 23px;
-  line-height: 1.15;
+.title {
+  margin: 0 0 26px;
+  color: var(--ink);
+  font: 600 23px/1.15 var(--display);
   letter-spacing: -0.03em;
+  text-wrap: balance;
 }
 @media (max-width: 767px) {
   .figure {
     padding: 22px 18px;
     border-radius: 20px;
   }
-  .figure > :first-child {
+  .title {
     margin-bottom: 22px;
     font-size: 21px;
   }
@@ -688,7 +699,7 @@
   .span .words {
     grid-area: 3 / 1;
     align-content: start;
-    padding: 13px 10px 0 0;
+    padding: 13px 20px 0 0;
   }
   .span[data-measured] .stretch {
     background: linear-gradient(90deg, var(--sun), color-mix(in srgb, var(--sun) 36%, #fff));

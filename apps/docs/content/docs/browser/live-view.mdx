@@ -182,8 +182,6 @@ works, or in the agent's Chrome window itself, the agent's next call waits for y
   does not move the focus. The listeners live in Playwright's isolated world, so the page's own
   scripts cannot see them, and they add nothing to the page.
 
-While you can see the browser, [the agent cursor](/docs/browser/agent-cursor) shows where the agent is on the page. During a pause, at the `visual` and `balanced` levels, its light turns a faint sun and stands still, and the notch says `You have the controls`.
-
 <Figure
   title="Touch the page and the browser is yours"
   description="The agent works until you click, type or scroll. Then you have the controls and the agent's next call waits. 5 seconds after your last input the browser goes back to the agent, which is told what changed."
@@ -198,6 +196,8 @@ While you can see the browser, [the agent cursor](/docs/browser/agent-cursor) sh
     ]}
   />
 </Figure>
+
+While you can see the browser, [the agent cursor](/docs/browser/agent-cursor) shows where the agent is on the page. During a pause, at the `visual` and `balanced` levels, its light turns a faint sun and stands still, and the notch says `You have the controls`.
 
 What a pause does:
 
@@ -344,13 +344,13 @@ dialog. You check it and click; the result tells the agent whether your own clic
   title="The agent fills in everything; the last click is yours"
   description="By default, when the agent clicks a button that buys, such as Pay $95.50, turno does not click. The agent is told to fill in everything else and ask you with browser_request_human. The banner shows the order's total; you check it and click. The agent is told whether your own click landed on it."
   note={[
-    "This is the default. ",
+    "This is the default.",
     { code: "--last-click false" },
-    " lets the agent make these clicks, and so does ",
+    "lets the agent make these clicks, and so does",
     { code: "--consent full" },
-    " unless ",
+    "unless",
     { code: "--last-click true" },
-    " is set. Read mode does not check.",
+    "is set. Read mode does not check. The check does not see a key press that submits a form, or a click through the script tools.",
   ]}
 >
   <Handoff

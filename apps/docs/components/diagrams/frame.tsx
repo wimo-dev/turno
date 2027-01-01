@@ -16,21 +16,23 @@ function Card({
   description,
   note,
   classes,
+  titleClass,
   children,
 }: {
   title: string;
   description?: string;
   note?: Words;
   classes: (string | undefined)[];
+  titleClass?: string;
   children: ReactNode;
 }) {
   const id = useId();
   return (
-    <figure className={["not-prose", "tb-stg", s.fig, ...classes].filter(Boolean).join(" ")} aria-labelledby={`${id}-t`}>
-      <div id={`${id}-t`} className={s.fk}>
+    <figure className={["not-prose", "tb-stg", ...classes].filter(Boolean).join(" ")} aria-labelledby={`${id}-t`}>
+      <div id={`${id}-t`} className={titleClass}>
         {openHyphens(title)}
       </div>
-      {description ? <p className={s.sr}>{description}</p> : null}
+      {description ? <p className="tb-sr">{description}</p> : null}
       {children}
       {note ? <p className={k.note}>{say(note)}</p> : null}
     </figure>
@@ -42,7 +44,8 @@ function Card({
  * language passes its own: `title` says the idea, `description` says in two or three sentences
  * what the drawing says, in its order, and `note` is a visible line under the drawing, for what
  * holds only under a condition. `identity` puts the figure in that identity's colors. Inside go
- * the pieces of the kit: Handoff, Boundary or TimeScale.
+ * the pieces of the kit: Handoff, Boundary or TimeScale. Its styles are all in kit.module.css: it
+ * shares no class with DiagramFrame, so the order the two stylesheets load in does not matter.
  */
 export function Figure({
   title,
@@ -58,7 +61,7 @@ export function Figure({
   children: ReactNode;
 }) {
   return (
-    <Card title={title} description={description} note={note} classes={[k.figure, identity && paletteOf(identity)]}>
+    <Card title={title} description={description} note={note} titleClass={k.title} classes={[k.figure, identity && paletteOf(identity)]}>
       {children}
     </Card>
   );
@@ -83,7 +86,7 @@ export function DiagramFrame({
   children: ReactNode;
 }) {
   return (
-    <Card title={title} description={description} classes={[bars ? "tb-bars" : undefined, palette]}>
+    <Card title={title} description={description} titleClass={s.fk} classes={[s.fig, bars ? "tb-bars" : undefined, palette]}>
       {children}
     </Card>
   );

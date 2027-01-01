@@ -13,7 +13,8 @@ type Word = string | { code: string };
 
 /**
  * Words of a figure, as the page writes them. `{ code: "--last-click" }` is what a machine writes:
- * it is set in mono and never translated. A list mixes both.
+ * it is set in mono and never translated. A list mixes both, and its parts are joined with a
+ * space, except before a mark such as a period or a comma: no part needs a space at its ends.
  */
 export type Words = Word | Word[];
 
@@ -30,6 +31,7 @@ export function say(words: Words, display = false): ReactNode {
   return list.map((word, i) => (
     // The words of a label never change order, so the index is a stable key.
     <Fragment key={i}>
+      {i > 0 && !(typeof word === "string" && /^[.,;:!?)]/.test(word)) ? " " : null}
       {typeof word === "string" ? (
         display ? (
           openHyphens(word)
