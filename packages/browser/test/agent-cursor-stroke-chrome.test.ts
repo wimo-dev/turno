@@ -53,15 +53,18 @@ type Slice = { steps: number; looks: number; via: "idle" | "task" | "timer" };
 
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
 
-// The most the glide test's paired click median may be (#1071). A hosted runner has a budget from the
-// medians this test logs there after #1098. Every logged run of the test is one sample, in every
-// distinct job log of every attempt, a retry in the same job included: ubuntu-latest, 30, median 13.7
-// ms and max 67.1; macos-15-intel, 30, median 10.3 and max 58.2. Each is that max times 1.6, rounded up
-// to 10 ms, as for the CDP pin wait. Every other runner (the devbox, Windows, turno-macos-air, a
-// laptop) keeps 35 ms. The test stays on the quarantine list, so its one retry stays.
+// The most the glide test's paired click median may be, per CI runner label (#1071). Every logged run
+// of the test is one sample, in every distinct job log of every attempt, a retry in the same job
+// included. Two reads of the ci runs after #1098, without overlap: the one #1071 reports (the devbox
+// 26 samples, max 28.0 ms; ubuntu-latest 30, max 67.1; macos-15-intel 30, max 58.2) and the later one
+// (the devbox 123, median 7.3 and max 75.0, 4 of them over 35; ubuntu-latest 71, median 8.8 and max
+// 93.0; macos-15-intel 22, median 16.5 and max 65.1). Each budget is the larger max times 1.6, rounded
+// up to 10 ms. Every other runner (Windows, turno-macos-air, a laptop) keeps 35 ms. A busy enough CPU
+// still goes past any of them, so the test keeps its quarantine entry and its one retry (#1267).
 const GLIDE_PAIRED_BUDGET_MS: Record<string, number> = {
-  "ubuntu-latest": 110,
-  "macos-15-intel": 100,
+  "turno-linux-self-hosted": 120,
+  "ubuntu-latest": 150,
+  "macos-15-intel": 110,
 };
 const runner = process.env.CI_LINUX_RUNNER ?? process.env.CI_MACOS_RUNNER;
 const glideBudget = (runner === undefined ? undefined : GLIDE_PAIRED_BUDGET_MS[runner]) ?? 35;

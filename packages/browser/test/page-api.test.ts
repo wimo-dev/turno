@@ -345,6 +345,10 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
       "/": `<button onclick="fetch('/api').then(() => { document.getElementById('o').textContent = 'done'; })">Go</button><p id="o"></p>${BUSY}`,
     });
     await page.goto("https://app.test/");
+    // The utility world is made on its first script: made now, the sample starts in time. Made by
+    // the sample itself on a loaded runner, it took over 100 ms, the sample was not trusted, and
+    // the page's own changes all counted until the ceiling.
+    await page.evaluate(() => 0);
     const reports: SettleReport[] = [];
     await settleAfter(page, () => page.click("button"), { onReport: (r) => reports.push(r) });
     // What the test stands on: the sample before the click saw the click's input after two

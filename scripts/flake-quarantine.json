@@ -9,16 +9,9 @@
   {
     "file": "packages/browser/test/agent-cursor-stroke-chrome.test.ts",
     "name": "the stroke with a real Chrome > at visual strokes from the glide on an article of about 8,100 elements, adding no wait to the click",
-    "tracking": "https://github.com/wimo-dev/turno-browser/issues/665",
+    "tracking": "https://github.com/wimo-dev/turno-browser/issues/1267",
     "pr": null,
-    "added": "2026-12-29"
-  },
-  {
-    "file": "packages/browser/test/page-api.test.ts",
-    "name": "turno-browser/page on a real Chrome > ends a click on a page that changes every frame as soon as the click's own request and DOM change are done",
-    "tracking": "https://github.com/wimo-dev/turno-browser/issues/665",
-    "pr": null,
-    "added": "2026-12-29"
+    "added": "2027-01-01"
   },
   {
     "file": "packages/browser/test/step-reports-chrome.test.ts",

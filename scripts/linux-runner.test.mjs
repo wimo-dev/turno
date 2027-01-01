@@ -342,11 +342,11 @@ test("route: the measured Chrome timing budgets follow the job's own runner", ()
     new URL("../packages/browser/test/agent-cursor-stroke-chrome.test.ts", import.meta.url),
     "utf8",
   );
-  // The glide test's paired click median has a budget per hosted runner label in the same way, and
-  // every other runner keeps main's 35 ms (#1071).
+  // The glide test's paired click median has a budget per CI runner label in the same way, the
+  // devbox's included, and every other runner keeps 35 ms (#1071).
   budgetGuard(stroke, {
     table: "GLIDE_PAIRED_BUDGET_MS",
-    budgets: { "ubuntu-latest": 110, "macos-15-intel": 100 },
+    budgets: { [LABEL]: 120, "ubuntu-latest": 150, "macos-15-intel": 110 },
     pick: "const glideBudget = (runner === undefined ? undefined : GLIDE_PAIRED_BUDGET_MS[runner]) ?? 35;\n",
     log: "`stroke on ${stroked.elements} elements: ",
     check: "    expect(pairedMedian).toBeLessThanOrEqual(glideBudget);\n",
