@@ -181,7 +181,7 @@ TURNO_BROWSER_CAPTCHA_KEY in the environment`). `show`, `status` and `doctor` sa
 identity goes.
 
 <Figure
-  title="With a solver key the captcha goes to the solver; without one it comes to you"
+  title="With a solver key, a widget that hands back a token goes to the solver; without a key, a captcha comes to you"
   description="A captcha is on the page, and there are two ways on. With a solver key, for the widgets that hand back a token (reCAPTCHA v2, hCaptcha, Turnstile and Friendly Captcha): the agent calls browser_solve_captcha, the solver service you configure gets the page address and the widget and usually loads the page on its own machines (or has people answer it), the token it returns goes into the page's response field, and the agent submits the form itself. Without a key, the result says that no solver key is configured, and the agent hands the step to you with browser_request_human."
   note={[
     "With",
