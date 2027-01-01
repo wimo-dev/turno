@@ -29,20 +29,24 @@ turno-browser set work --egress rotation=round-robin --egress row=office --egres
 ```
 
 - `round-robin` takes the next exit on every new start.
-- `sticky` keeps one exit for `sticky-ttl` (default 30 minutes), then moves on.
+- `sticky` keeps one exit for `sticky-ttl` (default 30 minutes); after that, a new start takes the
+  first usable exit of its rows.
 - `on-demand` keeps the exit it had.
 
-The rotation moves on each new start. Each of these is one, and takes the next exit:
+A rotation chooses an exit on each new start, and only round-robin then moves to the next one.
+Each of these is a new start:
 
 - the first browser of a background server, whatever started it: `turno-browser do`, an agent
   through `turno-browser-mcp --connect`, or `turno-browser teach` when no server runs;
 - a hand login (`turno-browser login`);
 - a CDP endpoint (`turno-browser cdp`, experimental).
 
-Nothing else moves it, and the agent's client name never decides. An agent's own server takes the
-exit the rotation is on and keeps it for its whole lifetime, so one scenario stays on one network. A
+Nothing else moves it, and the agent's client name never decides. An agent's own server takes an
+exit without moving the rotation (with round-robin, the one the last start took, while it can be
+used) and keeps it for its whole lifetime, so one scenario stays on one network. A
 background server keeps the exit of its first browser for every `do` call it serves, for an agent
-that joins it, and for a browser it opens again after the idle limit or a crash; teach inside a
+that joins it, and for a browser it opens again once the last one closed at its idle limit or
+crashed; teach inside a
 running browser keeps it too. A bench walks the exits by starting a
 server again. No environment variable picks a row: what a launch takes
 comes from the identity's rotation alone.
@@ -80,8 +84,8 @@ server's row can no longer be used (disabled, removed, out of the identity's row
 budget, outside `egress.kind` or the role asked for, or the identity has no `egress` any more), or
 the identity moved to an engine that carries no exit (WebKit, read mode, attach), the server's next
 browser fails and names the exit; it never moves to another row, and never goes out
-through the identity's own `proxy` or directly. Stop the server and start it again to take the next
-exit.
+through the identity's own `proxy` or directly. Stop the server and start it again to choose an
+exit again: with round-robin, a background server's new start takes the next exit.
 
 `turno-browser-mcp --connect` starts the background server again when that server exited at its idle
 limit, so one agent session can span two starts and two exits.

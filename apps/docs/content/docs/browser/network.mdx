@@ -69,7 +69,8 @@ requests it rewrote or left unchanged, and why. `browser_unroute` says how many 
 ## A pace for your own sessions on a site
 
 None by default. A budget caps the requests to a host and path in any window, and the default
-sets the least time between two requests the agent drives to one site:
+sets the time between two requests the agent drives to one site, give or take the share after `~`
+(`3s~30%`: about 3 seconds, give or take 30 percent, so a gap can be shorter than 3 seconds):
 
 ```sh
 turno-browser set work --pace 'example.com/search/*=6/1m' --pace-default 3s~30%
@@ -86,8 +87,9 @@ turno-browser show work   # the budgets, and what they cover
   fails too, which the server also prints to its stderr.
   In attach mode or with your own browser, turno does not lock the identity while the browser
   runs. Two servers connected to the same browser count requests separately.
-- **Held, or stopped.** A navigation or a page's request waits for its slot, up to 60 s; past that it
-  is stopped with `PACE_LIMIT`. `browser_navigate`, `browser_tabs` `new` with a URL, a batch's, a
+- **Held, or stopped.** A navigation or a page's request whose slot is at most 60 s away, and no
+  further than what is left of the call's wait, waits for it. One whose slot is further away is
+  stopped at once with `PACE_LIMIT`, without waiting. `browser_navigate`, `browser_tabs` `new` with a URL, a batch's, a
   flow's or a replay's navigation and `browser_navigate_back` wait before they go, so the navigation
   timeout never counts the wait. `browser_navigate_back` counts its page even when Chrome shows it
   from its back/forward cache, and not when it stays in its document (a `#` or a `history.pushState`

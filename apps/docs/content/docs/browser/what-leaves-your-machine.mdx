@@ -3,7 +3,7 @@ title: "What leaves your machine"
 description: "Every way data goes from turno-browser to somewhere else: what is off by default, what you turn on, and what stays Chrome's own."
 ---
 
-turno-browser runs on your machine, as your user. It has no account, no server of its own and no telemetry: no part of it reports usage, errors or anything else to the turno project or to anyone. Besides the sites you open in the browser, data leaves your machine only through what this page lists: some features turn on by themselves when something is there to answer them, the rest stay off until you turn them on or run them, and code the agent runs in the server, or a browser you point the server at, sends what it is told to.
+turno-browser runs on your machine, as your user. It has no account, no server of its own and no telemetry: no part of it reports usage, errors or anything else to the turno project or to anyone. Besides the sites you open in the browser, and the tool results (snapshots, page text, screenshots) that go back to your agent's client, which passes them to its model, data leaves your machine only through what this page lists: some features turn on by themselves when something is there to answer them, the rest stay off until you turn them on or run them, and code the agent runs in the server, or a browser you point the server at, sends what it is told to. A server without an identity that you start with `--port` and a `--host` other than a loopback address takes tool calls from beyond your machine.
 
 <Figure
   title="Where data goes when it leaves your machine"
@@ -108,9 +108,14 @@ When an identity's traffic goes through a proxy (its own, the server's or the sy
 
 - **Recordings**: flows stay in turno's data folder (`~/.local/share/turno/browser/flows/<id>/`), and traces and screenshots in the identity's state folder (`~/.local/state/turno/browser/identities/<id>/recordings/`). Flows and screenshots are on by default, under a disk cap, and no screenshot is taken of a page a vault sign-in or a secret went into, until it navigates away; traces are off unless identity.json turns them on.
 - **The reputation log**: challenges and captcha attempts are written locally, with the host name, never a token or a key.
+- **The live view**, on by default for a server with an identity, is served on `127.0.0.1` only, on a random port, to a browser that holds a random per-process cookie. The background server listens on a Unix socket in a folder only your user can enter, or on `127.0.0.1` with a per-server token. See [Security and privacy](/docs/security#the-browser-package).
+
+## Files you export
+
+Both are files on your disk, and they go wherever you copy them.
+
 - **Session exports**: `turno-browser export` writes an encrypted file on your disk; it goes wherever you copy it. It holds vault credentials only with `--with-vault`: then the file and its passphrase together sign in to every site in the vault, and after the import both copies of each passkey sign in.
 - **Passkey exports**: `turno-browser vault passkey export` writes a site's passkeys, private keys included, to a file you name: a password-protected Bitwarden export, or KeePassXC `.passkey` files in the clear. Only you run it; no MCP tool exports a passkey. Whoever holds the file (and its password) can sign in with them, and both copies sign in until you remove one; some sites may flag a clone when the two sign counts diverge.
-- **The live view**, on by default for a server with an identity, is served on `127.0.0.1` only, on a random port, to a browser that holds a random per-process cookie. The background server listens on a Unix socket in a folder only your user can enter, or on `127.0.0.1` with a per-server token. See [Security and privacy](/docs/security#the-browser-package).
 
 ## Chrome's own traffic
 
