@@ -71,7 +71,7 @@ Every claim about another project comes from its own docs or repository, checked
 
 | | |
 |---|---|
-| **turno-browser** | An agent saves what it did as a flow and replays it later; typed text becomes parameters, and sensitive ones are asked again or read from the secret store. Screenshots are on by default under a disk cap. A Playwright trace of each browser session is off by default (while it records, Chrome loads no image or frame from another site) and `--record-traces true` keeps every one. There is no video. |
+| **turno-browser** | An agent saves what it did as a flow and replays it later; typed text becomes parameters, and sensitive ones are asked again or read from the secret store. Screenshots are on by default under a disk cap, except in attach or read mode, with WebKit and without an identity. A Playwright trace of each browser session is off by default (while it records, Chrome loads no image or frame from another site) and `--record-traces true` keeps every one. There is no video. |
 | Playwright MCP | Records what you do by hand as Playwright code, and records traces and video (opt-in tools). |
 | chrome-devtools-mcp | Performance traces with insights, and screencast video. |
 | browser-use | Recordings in Browser Use Cloud. |

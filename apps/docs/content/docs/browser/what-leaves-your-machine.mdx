@@ -106,7 +106,7 @@ When an identity's traffic goes through a proxy (its own, the server's or the sy
 
 ## What never leaves
 
-- **Recordings**: flows stay in turno's data folder (`~/.local/share/turno/browser/flows/<id>/`), and traces and screenshots in the identity's state folder (`~/.local/state/turno/browser/identities/<id>/recordings/`). Flows and screenshots are on by default, under a disk cap, and no screenshot is taken of a page a vault sign-in or a secret went into, until it navigates away; traces are off unless identity.json turns them on.
+- **Recordings**: flows stay in turno's data folder (`~/.local/share/turno/browser/flows/<id>/`), and traces and screenshots in the identity's state folder (`~/.local/state/turno/browser/identities/<id>/recordings/`). Flows and screenshots are on by default, under a disk cap, except with WebKit and without an identity (screenshots also not in attach or read mode), and no screenshot is taken of a page a vault sign-in or a secret went into, until it navigates away; traces are off unless identity.json turns them on.
 - **The reputation log**: challenges and captcha attempts are written locally, with the host name, never a token or a key.
 - **The live view**, on by default for a server with an identity, is served on `127.0.0.1` only, on a random port, to a browser that holds a random per-process cookie. The background server listens on a Unix socket in a folder only your user can enter, or on `127.0.0.1` with a per-server token. See [Security and privacy](/docs/security#the-browser-package).
 

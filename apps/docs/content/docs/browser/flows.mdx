@@ -147,7 +147,7 @@ cannot be read within 2 s.
 
 <FlowReplay />
 
-With `record.flows` (on by default) the identity also keeps an action cache: the fingerprint of
+With `record.flows` (on by default, except with WebKit and without an identity) the identity also keeps an action cache: the fingerprint of
 every element an action worked on, by page and by the selectors that name it, in
 `~/.local/share/turno/browser/action-cache/<id>.json` (mode 600, at most 2,000 entries). A later
 action that names an element by a selector instead of a ref (a step of `browser_batch`, a
@@ -231,7 +231,7 @@ turno-browser set work --record-traces false --record-max-size 500MB
 ```
 
 - `flows` saves every session's actions as a flow named `auto-<time>`; the newest 20 are kept. On
-  by default.
+  by default, except with the WebKit engine and without an identity.
 - `traces` records a Playwright trace (DOM snapshots, network, a screencast) of each browser
   session. Off by default: while Playwright traces, Chrome driven through patchright loads
   no image or frame from another site, so a trace would change the pages it records.
