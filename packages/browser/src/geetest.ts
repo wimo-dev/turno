@@ -104,8 +104,11 @@ export interface GeetestRun {
   readonly refusal?: string;
   /** The outcome, once the puzzle is answered. */
   readonly verdict?: GeetestVerdict;
-  /** What the solver answered when the local answer did not apply. */
-  readonly solver?: { token: string };
+  /**
+   * The refusal needs no wrapper: it names what the person can do, and the caller shows it as it
+   * is. Set on every refusal this call decides for itself.
+   */
+  readonly final?: true;
 }
 
 /** The settings of `identity.json` this file reads, as `captcha-local.ts` resolves them. */
@@ -147,10 +150,43 @@ function isGeetestTraffic(url: string): boolean {
   return url.includes(GEETEST_TRAFFIC);
 }
 
+/** The v3 API hosts, exact: `api.geetest.com` and its v6 host, and the `geevisit` fallback. */
+const V3_API_HOSTS = ["api.geetest.com", "apiv6.geetest.com", "api.geevisit.com"];
+
+/** The traffic of a GeeTest v3 page: its API's `get.php`/`gettype.php`, a `gt` and `challenge`
+ * pair on the v3 API, or the `gt.js` loader the static host serves before any of them. */
+function isGeetestV3Traffic(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    if (V3_API_HOSTS.includes(parsed.hostname)) {
+      if (parsed.pathname.endsWith("/get.php") || parsed.pathname.endsWith("/gettype.php")) return true;
+      return Boolean(parsed.searchParams.get("gt") && parsed.searchParams.get("challenge"));
+    }
+    return parsed.hostname === "static.geetest.com" && parsed.pathname.endsWith("/static/js/gt.js");
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether the tab's own requests are a v3 GeeTest's, which this browser does not answer. The tool
+ * asks before it decides whether a slide could be played, since the answer does not depend on it.
+ */
+export async function isGeetestV3(urls: readonly string[]): Promise<boolean> {
+  return urls.some(isGeetestV3Traffic);
+}
+
+/** The same check over a request list, for this file's own path. */
+async function isGeetestV3FromRequests(requests: GeetestOptions["requests"]): Promise<boolean> {
+  const list = await requests?.().catch(() => [] as readonly TabRequest[]);
+  return isGeetestV3((list ?? []).map((request) => request.url));
+}
+
 /**
  * Answers one GeeTest slide. It listens to the page's network, waits for the challenge the page
  * asks for, and answers it with a drag if the person turned the switch on; every other case is
- * handed to the configured solver, when there is one. Nothing is sent outside this browser.
+ * refused, naming what the person can do. No solver task is sent for any GeeTest type: its answer
+ * cannot be handed to the page yet. Nothing is sent outside this browser.
  */
 export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun> {
   const { page, identity, settings, input } = options;
@@ -166,12 +202,21 @@ export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun>
   // own timeout.
   const overallMs = options.maxTotalMs ?? MISSES_END_MS;
   const overallStart = Date.now();
-  const betaRefusal = "the identity's policy names captcha:geetest-beta, and this challenge is one of the beta types";
-  if (options.budgetExhausted) return { refusal: options.budgetExhausted };
+  // The entry is named, and the hand-off is the step that works: this browser answers no beta
+  // type, so removing the entry would only buy the loop and the refusal after it.
+  const betaRefusal =
+    "the identity's policy names captcha:geetest-beta, and this challenge is one of the beta types, which this browser does not answer. Hand it to the person with browser_request_human";
+  if (options.budgetExhausted) return { refusal: options.budgetExhausted, final: true };
+  // A v3 GeeTest is not a challenge this browser answers at all, whatever the machine has: the
+  // page's own traffic says so, and it is read before anything asks for a build.
+  if (await isGeetestV3FromRequests(options.requests))
+    return {
+      refusal: "this is GeeTest v3, which this browser does not answer. Hand it to the person",
+      final: true,
+    };
   // The slide's answer is the core's outline scan: without the addon there is no answer to play,
   // and a drag with no distance is refused before it starts rather than tried and dropped.
-  if (allowed && plannerSource() !== "native") return { refusal: slideRefusal(settings) };
-
+  if (allowed && plannerSource() !== "native") return { refusal: slideRefusal(settings), final: true };
   // What the page asked for while it loaded, from the tab's own requests, before new listeners.
   // A body that cannot be read here leaves nothing known, which is the refusal this branch had.
   const early = options.requests ? await earlyChallenge(options.requests).catch(() => undefined) : undefined;
@@ -181,9 +226,12 @@ export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun>
   // entry that does not govern it.
   if (!allowed && !(await solverFor(identity, settings.captcha))) {
     const known = early?.type;
-    if (betaRefused && known !== undefined && known !== "slide") return { refusal: betaRefusal };
-    if (known === "slide") return { refusal: slideRefusal(settings) };
-    return { refusal: betaRefused ? betaRefusal : "captchaLocal.geetest is off and no solver is configured" };
+    if (betaRefused && known !== undefined && known !== "slide") return { refusal: betaRefusal, final: true };
+    if (known === "slide") return { refusal: slideRefusal(settings), final: true };
+    return {
+      refusal: betaRefused ? betaRefusal : "captchaLocal.geetest is off and no solver is configured",
+      final: true,
+    };
   }
   /**
    * Why the slide is not played, from the state that keeps it, and only from what keeps it: a
@@ -229,13 +277,20 @@ export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun>
     // solver, with the entry named; a slide is not one of them and keeps its own path. It reads
     // the same last challenge the loop does, so a type learned on a refresh is refused here too.
     const arrived = lastChallenge(challengeReading, seen, early);
-    // A challenge with no type is not one the policy can decide: it goes on to the solver's
-    // path, and an answer there would be the page's own traffic, not a beta type guessed.
-    if (betaRefused && arrived?.type !== undefined && arrived.type !== "slide") return { refusal: betaRefusal };
-    const solver = await solverFor(identity, settings.captcha);
-    if (!solver) return { verdict };
-    const solved = await solver.solve({ widget: { kind: "turnstile", siteKey: "" }, pageUrl: page.url() });
-    return { verdict, solver: solved };
+    // A challenge with no type is not one the policy can decide: the path below refuses it as
+    // the page's own traffic, never as a beta type guessed.
+    if (betaRefused && arrived?.type !== undefined && arrived.type !== "slide")
+      return { refusal: betaRefusal, final: true };
+    // A slide the loop read and did not answer keeps the answer the loop gave: the browser does
+    // answer slides, and "not answered by this browser" is what the caller already says for it.
+    if (arrived?.type === "slide" || arrived === undefined) return { verdict };
+    // Here is where a task used to be sent, and none is, configured solver or not: GeeTest v4's
+    // site reads the challenge's values from its own object, and nothing here can give it one.
+    return {
+      refusal:
+        "this browser did not answer this GeeTest challenge, and a solver's answer cannot be handed to the page yet. Hand it to the person",
+      final: true,
+    };
   } finally {
     page.off("response", onResponse);
   }

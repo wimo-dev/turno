@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_MISSES,
   type TabRequest,
@@ -85,6 +85,17 @@ describe("reading a GeeTest verdict", () => {
  * A page stand-in for the solver: no network events (`on`/`off` do nothing) and a slider that a
  * drag moves. The tab's requests are given to the solver instead, as captcha.ts gives them.
  */
+// No case may depend on whoever runs it: the solver pair comes from the environment unless a case
+// sets its own, and an ambient pair would turn a loop case into the hand-off refusal (the #1229
+// lesson with DISPLAY). Each case that wants a solver names one.
+beforeEach(() => {
+  vi.stubEnv("TURNO_BROWSER_CAPTCHA_ENDPOINT", "");
+  vi.stubEnv("TURNO_BROWSER_CAPTCHA_KEY", "");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 function fakePage() {
   const drags: { down: boolean; x: number }[] = [];
   let down = false;
@@ -130,97 +141,161 @@ function slideImages(): { bg: string; slice: string } {
 // front, on purpose, so these cases run only where `pnpm native:build` ran (as the oracle does).
 const native = plannerSource() === "native";
 
-describe.runIf(native)("a GeeTest answered from the tab's own requests", () => {
-  const call = (requests: TabRequest[]) =>
-    solveGeetest({
-      page: fakePage().page as never,
-      requests: async () => requests,
-      context: {} as never,
-      input: { remember: () => undefined } as never,
-      identity: { id: "slide", env: {} },
-      settings: { consent: "full", captchaLocal: { geetest: "on" } },
-      timeoutMs: 300,
-      maxTotalMs: 1_500,
-    });
-  const load = (type: string) => ({
-    url: "https://gcaptcha4.geetest.com/load?callback=cb",
-    body: async () => {
-      const { bg, slice } = slideImages();
-      return `cb({"status":"success","data":{"captcha_type":"${type}","lot_number":"l","bg":"${bg}","slice":"${slice}"}})`;
-    },
-  });
-
-  it("tries the loaded challenge before asking for a new one", async () => {
-    // The tab's own button geometry stands in for the answer: what this proves is that the
-    // challenge read from the loaded page is the one answered.
-    const { page, drags } = fakePage();
-    const run = await solveGeetest({
-      page: page as never,
-      requests: async () => [{ url: "https://example.com/signup" }, load("slide")],
-      context: {} as never,
-      input: { remember: () => undefined } as never,
-      identity: { id: "slide", env: {} },
-      settings: { consent: "full", captchaLocal: { geetest: "on" } },
-      timeoutMs: 2_000,
-    });
-    expect(run.verdict).toEqual({ state: "asked-again" });
-    expect(drags.length).toBeGreaterThan(2);
-    expect(drags.some((d) => d.down)).toBe(true);
-  });
-
-  it("reads the verdict from a verify the tab holds", async () => {
-    const run = await call([
-      load("slide"),
-      {
-        url: "https://gcaptcha4.geetest.com/verify",
-        body: async () => 'cb({"status":"success","data":{"result":"success"}})',
-      },
-    ]);
-    expect(run.verdict).toEqual({ state: "passed" });
-  });
-
-  it("tries the fresh lot a refused drag brings, and gives up after three misses", async () => {
-    // The page keeps asking for a new lot and keeps refusing: three drags, then the refusal stands.
-    const loads: { url: string; body: () => Promise<string> }[] = [load("slide")];
-    let verifies = 0;
-    const requests = [
-      ...loads,
-      {
-        url: "https://gcaptcha4.geetest.com/verify",
-        body: async () => 'cb({"status":"success","data":{"result":"fail"}})',
-      },
-    ];
-    const next = async () => {
-      verifies += 1;
-      // Each new lot is a lot number of its own, as the widget asks for a new one.
-      const fresh = load("slide");
-      const body = fresh.body;
-      fresh.body = async () => (await body()).replace('"lot_number":"l"', `"lot_number":"l${verifies}"`);
-      requests.splice(1, 0, fresh);
-      return requests;
-    };
-    const { page } = fakePage();
-    const run = await solveGeetest({
-      page: page as never,
-      requests: next,
-      context: {} as never,
-      input: { remember: () => undefined } as never,
-      identity: { id: "slide", env: {} },
-      settings: { consent: "full", captchaLocal: { geetest: "on" } },
-      timeoutMs: 50,
-      maxTotalMs: 3_000,
-    });
-    expect(run.verdict).toEqual({ state: "failed" });
-    // The page asked for fresh lots and the loop read them before giving up.
-    expect(verifies).toBeGreaterThan(1);
-    expect(MAX_MISSES).toBe(3);
-  });
-
-  it("does not answer the beta types, which go to a solver", async () => {
-    const run = await call([load("nine")]);
-    expect(run.verdict).toEqual({ state: "asked-again" });
+describe("a GeeTest the browser does not answer", () => {
+  // v3 is decided from the page's own traffic, before any addon check, so this runs in every lane.
+  it("names a v3 GeeTest for what it is, and sends nothing", async () => {
+    const realFetch = globalThis.fetch;
+    let asked = 0;
+    globalThis.fetch = (async () => {
+      asked += 1;
+      throw new Error("no request may be sent");
+    }) as typeof fetch;
+    try {
+      const run = await solveGeetest({
+        page: fakePage().page as never,
+        requests: async () => [
+          { url: "https://api.geetest.com/get.php?gt=0123456789abcdef0123456789abcdef&challenge=abc" },
+        ],
+        context: {} as never,
+        input: { remember: () => undefined } as never,
+        identity: { id: "slide", env: {} },
+        settings: { consent: "full", captchaLocal: { geetest: "on" } },
+        timeoutMs: 300,
+        maxTotalMs: 1_500,
+      });
+      expect(run.refusal).toBe("this is GeeTest v3, which this browser does not answer. Hand it to the person");
+      // The marker, not the text, is what keeps the caller from wrapping it again (B1).
+      expect(run.final).toBe(true);
+      expect(asked).toBe(0);
+    } finally {
+      globalThis.fetch = realFetch;
+      resetPlanners();
+    }
   });
 });
+
+describe.runIf(native)(
+  "a GeeTest answered from the tab's own requests (addon lane: runs where pnpm native:build ran)",
+  () => {
+    const call = (requests: TabRequest[]) =>
+      solveGeetest({
+        page: fakePage().page as never,
+        requests: async () => requests,
+        context: {} as never,
+        input: { remember: () => undefined } as never,
+        identity: { id: "slide", env: {} },
+        settings: { consent: "full", captchaLocal: { geetest: "on" } },
+        timeoutMs: 300,
+        maxTotalMs: 1_500,
+      });
+    const load = (type: string) => ({
+      url: "https://gcaptcha4.geetest.com/load?callback=cb",
+      body: async () => {
+        const { bg, slice } = slideImages();
+        return `cb({"status":"success","data":{"captcha_type":"${type}","lot_number":"l","bg":"${bg}","slice":"${slice}"}})`;
+      },
+    });
+
+    it("tries the loaded challenge before asking for a new one", async () => {
+      // The tab's own button geometry stands in for the answer: what this proves is that the
+      // challenge read from the loaded page is the one answered.
+      const { page, drags } = fakePage();
+      // No solver named: a slide keeps the loop's answer with or without one (its own case below),
+      // and naming none keeps this case to the loop alone.
+      const run = await solveGeetest({
+        page: page as never,
+        requests: async () => [{ url: "https://example.com/signup" }, load("slide")],
+        context: {} as never,
+        input: { remember: () => undefined } as never,
+        identity: { id: "slide", env: {} },
+        settings: { consent: "full", captchaLocal: { geetest: "on" } },
+        timeoutMs: 2_000,
+      });
+      expect(run.verdict).toEqual({ state: "asked-again" });
+      expect(drags.length).toBeGreaterThan(2);
+      expect(drags.some((d) => d.down)).toBe(true);
+    });
+
+    it("reads the verdict from a verify the tab holds", async () => {
+      const run = await call([
+        load("slide"),
+        {
+          url: "https://gcaptcha4.geetest.com/verify",
+          body: async () => 'cb({"status":"success","data":{"result":"success"}})',
+        },
+      ]);
+      expect(run.verdict).toEqual({ state: "passed" });
+    });
+
+    it("tries the fresh lot a refused drag brings, and gives up after three misses", async () => {
+      // The page keeps asking for a new lot and keeps refusing: three drags, then the refusal stands.
+      const loads: { url: string; body: () => Promise<string> }[] = [load("slide")];
+      let verifies = 0;
+      const requests = [
+        ...loads,
+        {
+          url: "https://gcaptcha4.geetest.com/verify",
+          body: async () => 'cb({"status":"success","data":{"result":"fail"}})',
+        },
+      ];
+      const next = async () => {
+        verifies += 1;
+        // Each new lot is a lot number of its own, as the widget asks for a new one.
+        const fresh = load("slide");
+        const body = fresh.body;
+        fresh.body = async () => (await body()).replace('"lot_number":"l"', `"lot_number":"l${verifies}"`);
+        requests.splice(1, 0, fresh);
+        return requests;
+      };
+      const { page } = fakePage();
+      const run = await solveGeetest({
+        page: page as never,
+        requests: next,
+        context: {} as never,
+        input: { remember: () => undefined } as never,
+        identity: { id: "slide", env: {} },
+        settings: { consent: "full", captchaLocal: { geetest: "on" } },
+        timeoutMs: 50,
+        maxTotalMs: 3_000,
+      });
+      expect(run.verdict).toEqual({ state: "failed" });
+      // The page asked for fresh lots and the loop read them before giving up.
+      expect(verifies).toBeGreaterThan(1);
+      expect(MAX_MISSES).toBe(3);
+    });
+
+    it("refuses a beta type at the point where a task used to be sent, and sends none", async () => {
+      // The switch is on and the addon is loaded, so the call reaches the task's point; there it
+      // refuses, and nothing is fetched. Main sent a Turnstile task with an empty key from here.
+      const realFetch = globalThis.fetch;
+      const asked: string[] = [];
+      globalThis.fetch = (async (url: string | URL) => {
+        asked.push(String(url));
+        throw new Error("no request may be sent");
+      }) as typeof fetch;
+      const env = { TURNO_BROWSER_CAPTCHA_ENDPOINT: "https://s.example.com", TURNO_BROWSER_CAPTCHA_KEY: "k" };
+      try {
+        const run = await solveGeetest({
+          page: fakePage().page as never,
+          requests: async () => [load("nine")],
+          context: {} as never,
+          input: { remember: () => undefined } as never,
+          identity: { id: "slide", env },
+          settings: { consent: "full", captchaLocal: { geetest: "on" } },
+          timeoutMs: 300,
+          maxTotalMs: 1_500,
+        });
+        expect(run.refusal).toBe(
+          "this browser did not answer this GeeTest challenge, and a solver's answer cannot be handed to the page yet. Hand it to the person",
+        );
+        expect(run.final).toBe(true);
+        expect(asked).toEqual([]);
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    });
+  },
+);
 
 describe("the piece's place in the frame", () => {
   it("reads the slice's top against the window's, and zero without them", async () => {
@@ -257,10 +332,9 @@ describe("a beta GeeTest the policy names", () => {
       timeoutMs: 300,
       maxTotalMs: 1_500,
     });
-    // The refusal names the policy, and no solver answer came back: the refusal returns before the
-    // solver is reached.
+    // The refusal names the policy, and it is final: the caller shows it as it is.
     expect(run.refusal).toContain("captcha:geetest-beta");
-    expect(run.solver).toBeUndefined();
+    expect(run.final).toBe(true);
   });
 
   it("keeps a slide with only the beta types named", async () => {
@@ -276,9 +350,9 @@ describe("a beta GeeTest the policy names", () => {
       maxTotalMs: 1_500,
     });
     expect(run.refusal ?? "").not.toContain("captcha:geetest-beta");
-    // The control: the slide went on to the solver, so the beta case's silence above means the
-    // refusal, not a path that never reached a solver at all. The env solver is one HTTP call
-    // away, and it is answered here.
+    // The control: with a solver named, the slide reaches the path where a task used to be sent,
+    // so the beta case's silence above is a refusal and not a path that never got there. A slide
+    // the loop read keeps the loop's own answer there, and no task goes out.
     const asked: string[] = [];
     const realFetch = globalThis.fetch;
     globalThis.fetch = (async (url: string | URL) => {
@@ -308,7 +382,47 @@ describe("a beta GeeTest the policy names", () => {
         maxTotalMs: 1_500,
       });
       expect(control.refusal ?? "").not.toContain("captcha:geetest-beta");
-      expect(asked.some((url) => url.includes("createTask"))).toBe(true);
+      expect(control.refusal).toBeUndefined();
+      expect(control.verdict).toEqual({ state: "asked-again" });
+      expect(asked).toEqual([]);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+});
+
+describe("a GeeTest the browser cannot answer, with a solver configured", () => {
+  let asked: string[] = [];
+  const realFetch = globalThis.fetch;
+  const standIn = () =>
+    (async (url: string | URL) => {
+      asked.push(String(url));
+      const body = String(url).includes("createTask")
+        ? { errorId: 0, taskId: 1 }
+        : { errorId: 0, status: "ready", solution: { gRecaptchaResponse: "t" } };
+      return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+  const env = { TURNO_BROWSER_CAPTCHA_ENDPOINT: "https://s.example.com", TURNO_BROWSER_CAPTCHA_KEY: "k" };
+
+  it("names a v3 GeeTest for what it is, and sends nothing", async () => {
+    asked = [];
+    globalThis.fetch = standIn();
+    try {
+      const run = await solveGeetest({
+        page: { on: () => undefined, off: () => undefined, evaluate: async () => 0 } as never,
+        requests: async () => [
+          { url: "https://api.geetest.com/get.php?gt=0123456789abcdef0123456789abcdef&challenge=abc" },
+        ],
+        context: {} as never,
+        input: { remember: () => undefined } as never,
+        identity: { id: "slide", env },
+        // No switch: the slide is not played, and the version is named before anything else.
+        settings: {},
+        timeoutMs: 300,
+        maxTotalMs: 1_000,
+      });
+      expect(run.refusal).toContain("this is GeeTest v3, which this browser does not answer");
+      expect(asked).toEqual([]);
     } finally {
       globalThis.fetch = realFetch;
     }
@@ -432,7 +546,9 @@ describe("a GeeTest with the switch off and the beta entry named", () => {
       maxTotalMs: 1_000,
     });
     expect(run.refusal).toContain("captchaLocal.geetest is off");
-    expect(calls).toEqual({ on: 0, off: 0, evaluate: 0, requests: 1 });
+    // The v3 check reads the page's own traffic first (this page has none), then the switch: two
+    // reads, and still no listener, no wait and no click.
+    expect(calls).toEqual({ on: 0, off: 0, evaluate: 0, requests: 2 });
   });
 });
 
