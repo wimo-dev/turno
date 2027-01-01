@@ -315,6 +315,53 @@ describe("a beta GeeTest the policy names", () => {
   });
 });
 
+describe("a GeeTest with the switch off and the beta entry named", () => {
+  const load = (type: string) => ({
+    url: "https://gcaptcha4.geetest.com/load?callback=cb",
+    body: async () => `cb({"status":"success","data":{"captcha_type":"${type}","lot_number":"l"}})`,
+  });
+  const ask = (type: string) =>
+    solveGeetest({
+      page: { on: () => undefined, off: () => undefined, evaluate: async () => 0 } as never,
+      requests: async () => [load(type)],
+      context: {} as never,
+      input: { remember: () => undefined } as never,
+      identity: { id: "slide", env: {} },
+      settings: { consent: "full", captchaLocal: { geetest: "off" } },
+      policy: ["captcha:geetest-beta"],
+      timeoutMs: 300,
+      maxTotalMs: 1_000,
+    });
+
+  it("refuses a slide for its own reason, not the beta entry's", async () => {
+    // The slide is captcha:geetest's, and its switch is off: sending the person to remove
+    // captcha:geetest-beta would be an instruction about an entry that does not govern it.
+    const run = await ask("slide");
+    expect(run.refusal).toContain("the native addon");
+    expect(run.refusal ?? "").not.toContain("captcha:geetest-beta");
+  });
+
+  it("keeps naming the beta entry for a beta type", async () => {
+    const run = await ask("nine");
+    expect(run.refusal).toContain("captcha:geetest-beta");
+  });
+
+  it("keeps the switch's own reason when no type was read", async () => {
+    const run = await solveGeetest({
+      page: { on: () => undefined, off: () => undefined, evaluate: async () => 0 } as never,
+      requests: async () => [],
+      context: {} as never,
+      input: { remember: () => undefined } as never,
+      identity: { id: "slide", env: {} },
+      settings: { consent: "full", captchaLocal: { geetest: "off" } },
+      policy: ["captcha:geetest-beta"],
+      timeoutMs: 300,
+      maxTotalMs: 1_000,
+    });
+    expect(run.refusal).toContain("captcha:geetest-beta");
+  });
+});
+
 describe("a GeeTest the core cannot read", () => {
   it("refuses the slide before it drags, and says what to build", async () => {
     const run = await solveGeetest({

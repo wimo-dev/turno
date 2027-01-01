@@ -169,8 +169,6 @@ export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun>
   // The policy first, and with it a kind that is off: a beta challenge the policy names is
   // refused before anything is played or asked, whether or not a solver is there.
   const betaRefusal = "the identity's policy names captcha:geetest-beta, and this challenge is one of the beta types";
-  if (!allowed && !(await solverFor(identity, settings.captcha)))
-    return { refusal: betaRefused ? betaRefusal : "captchaLocal.geetest is off and no solver is configured" };
   if (options.budgetExhausted) return { refusal: options.budgetExhausted };
   // The slide's answer is the core's outline scan: without the addon there is no answer to play,
   // and a drag with no distance is refused before it starts rather than tried and dropped.
@@ -181,6 +179,19 @@ export async function solveGeetest(options: GeetestOptions): Promise<GeetestRun>
 
   // What the page asked for while it loaded, from the tab's own requests, before new listeners.
   const early = options.requests ? await earlyChallenge(options.requests) : undefined;
+  // With a kind that is off and no solver, the page is still read first: a challenge whose type
+  // the answers name is refused for what it is, and only a type never read leaves the policy's
+  // beta entry as the reason. Saying the beta entry for a slide sends the person to remove an
+  // entry that does not govern it.
+  if (!allowed && !(await solverFor(identity, settings.captcha))) {
+    const known = early?.type;
+    if (betaRefused && known !== undefined && known !== "slide") return { refusal: betaRefusal };
+    if (known === "slide")
+      return {
+        refusal: `the slide needs the native addon for its outline scan (${plannerReason() ?? "not loaded"}); build it with pnpm native:build, or hand the slide to the person`,
+      };
+    return { refusal: betaRefused ? betaRefusal : "captchaLocal.geetest is off and no solver is configured" };
+  }
   // The last challenge and the last verdict the page saw, filled as its answers arrive, in order.
   const seen: { challenge?: GeetestChallenge; verdict?: GeetestVerdict } = {};
   // The newest lot the page asked for, which a refused drag replaces: read again before a retry.
