@@ -178,7 +178,7 @@ export class PaceRoute {
   /** A navigation the policy's guard stops after this route (in Chrome): it takes no slot and is never held. */
   stopped: (url: string) => boolean = () => false;
   /** Each session can prepay one navigation in its current step. */
-  private readonly paid = new Map<string, { url: string; slot?: Reservation }>();
+  private readonly paid = new Map<string, { url: string; newTab: boolean; slot?: Reservation }>();
 
   constructor(
     private readonly context: BrowserContext,
@@ -280,7 +280,7 @@ export class PaceRoute {
    * slot here, so the navigation's own timeout does not count the hold, and the route lets it go
    * uncounted. The call's error when it may not go.
    */
-  async before(url: string, session: string): Promise<string | undefined> {
+  async before(url: string, session: string, newTab = false): Promise<string | undefined> {
     const u = URL.parse(url) ?? URL.parse(`${url.startsWith("localhost") ? "http" : "https"}://${url}`);
     if (!u) return undefined;
     u.hash = "";
@@ -290,7 +290,7 @@ export class PaceRoute {
     this.endStep(session);
     if (refused) return refused;
     const slot = this.gate.reserve(u.href, true);
-    const go = () => void this.paid.set(session, { url: u.href, slot });
+    const go = () => void this.paid.set(session, { url: u.href, slot, newTab });
     return this.pass(u.href, slot, session, undefined, go);
   }
 
@@ -317,6 +317,18 @@ export class PaceRoute {
     return same ? undefined : history?.entries[history.currentIndex - 1]?.url;
   }
 
+  // A new tab can request its first URL before it has a frame or a session lock.
+  // Only an unambiguous tabs new payment can identify the session in that gap.
+  private openingSession(url: string): string | undefined {
+    let owner: string | undefined;
+    for (const [session, payment] of this.paid) {
+      if (!payment.newTab || payment.url !== url) continue;
+      if (owner !== undefined) return undefined;
+      owner = session;
+    }
+    return owner;
+  }
+
   private async route(route: Route): Promise<void> {
     const request = route.request();
     const url = request.url();
@@ -325,7 +337,7 @@ export class PaceRoute {
     const navigation = isMainFrameNavigation(request);
     if (navigation && this.stopped(url)) return void (await route.fallback().catch(() => {}));
     const page = pageOf(request);
-    const session = page && this.caller(page);
+    const session = (page && this.caller(page)) ?? (navigation ? this.openingSession(url) : undefined);
     const fetched = !navigation && ["fetch", "xhr"].includes(request.resourceType());
     try {
       // Only a budget or a gap tells the agent's request from the page's: with none, none waits for Chrome.

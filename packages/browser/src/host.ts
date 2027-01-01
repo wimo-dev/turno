@@ -4298,7 +4298,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const to = (options.step && name === "browser_navigate") || opens ? args.url : back;
     if (running.pace?.on && typeof to === "string") {
       const pace = running.pace;
-      const stopped = await timed("paceHold", () => pace.before(to, session ?? DIRECT_SESSION));
+      const stopped = await timed("paceHold", () => pace.before(to, session ?? DIRECT_SESSION, opens));
       if (stopped) return errorResult(stopped, json);
     }
     // A step of a batch, a flow or a replay too: the agent's source runs under the pace's tag (`pace-route.ts`).

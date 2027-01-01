@@ -189,7 +189,8 @@ function traffic(home: string, window = "10s", shared = "3s") {
     },
     `${home}/pace.json`,
   );
-  const route = new PaceRoute({ once() {}, on() {}, off() {} } as never, gate, () => "s");
+  const caller = vi.fn<() => string | undefined>(() => "s");
+  const route = new PaceRoute({ once() {}, on() {}, off() {} } as never, gate, caller);
   const go = vi.fn();
   const navigate = (path: string, rewrite = false) => {
     const request = {
@@ -208,7 +209,7 @@ function traffic(home: string, window = "10s", shared = "3s") {
       abort: async () => {},
     } as never);
   };
-  return { gate, route, go, navigate };
+  return { gate, route, go, navigate, caller };
 }
 
 it("lets a timer wake two milliseconds past its deadline", async ({ onTestFinished }) => {
@@ -223,6 +224,33 @@ it("lets a timer wake two milliseconds past its deadline", async ({ onTestFinish
   vi.advanceTimersByTime(3002);
   expect(await result).toBeUndefined();
   expect(go).toHaveBeenCalledOnce();
+});
+
+it("uses a new tab's prepaid slot before the tab has an owner", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { route, navigate, go, caller } = traffic(sb.home);
+  caller.mockReturnValue(undefined);
+  await route.before(URL, "s", true);
+  const navigation = navigate("");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(go).toHaveBeenCalledOnce();
+  await navigation;
+});
+
+it("leaves another session's prepaid slot for its own request", async ({ onTestFinished }) => {
+  const sb = sandbox();
+  onTestFinished(() => sb.cleanup());
+  const { route, navigate, go, caller } = traffic(sb.home);
+  await route.before(URL, "t", true);
+  const navigation = navigate("");
+  await vi.advanceTimersByTimeAsync(2999);
+  expect(go).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  await navigation;
+  caller.mockReturnValue("t");
+  await navigate("");
+  expect(go).toHaveBeenCalledTimes(2);
 });
 
 it("gives a later click its own wait after a step made no request", async ({ onTestFinished }) => {
