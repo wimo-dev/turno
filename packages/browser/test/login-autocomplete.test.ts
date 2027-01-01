@@ -291,7 +291,7 @@ async function login(
       identity: { id: "acct", env: sb.env },
       redactor: new Redactor(),
       // The guard's own marking of the fields; holding the page needs a real one.
-      guard: { mark: () => {}, markFields: (fields: never) => guard.markFields(fields) },
+      guard: { mark: () => {}, markFields: (held: never, fields: never) => guard.markFields(held, fields) },
       store,
       // With a script of the agent, the first check, once the page is held, sees none; the one
       // after the fill does.

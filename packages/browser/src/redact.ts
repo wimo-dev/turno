@@ -1097,6 +1097,8 @@ export class VaultGuard {
    * withholds what such a tab sends), so a page leaves it only when it closes, never when it is released.
    */
   private readonly watched = new Map<Page, { tag(): void; check(): void }>();
+  /** The fields `markFields` was given for each page, until its hold ends (`keptFields`). */
+  private readonly kept = new WeakMap<Page, Locator[]>();
   /** Held pages whose document's mark could not be read: read again at the next `settled`. */
   private readonly unsure = new Set<Page>();
   /** The check of each watched page's last navigation, until it is done. */
@@ -1130,11 +1132,14 @@ export class VaultGuard {
    * The fields about to be filled on a held page: each is emptied when its document goes into
    * the back/forward cache, whatever its type is by then (a show-password toggle makes it text)
    * and wherever it is (a frame, an open shadow root, outside any form). A field that cannot be
-   * marked is not filled anyway: filling it fails on the same element.
+   * marked is not filled anyway: filling it fails on the same element. The fields are kept for
+   * `page` until its hold ends, so its screenshots cover them where they are drawn (`keptFields`).
    */
-  async markFields(fields: Iterable<Pick<Locator, "evaluate">>): Promise<void> {
+  async markFields(page: Page, fields: Iterable<Locator>): Promise<void> {
+    const list = [...fields];
+    this.kept.set(page, [...(this.kept.get(page) ?? []), ...list]);
     await Promise.all(
-      [...fields].map((field) =>
+      list.map((field) =>
         Promise.resolve()
           .then(() => field.evaluate(armClearOnCache, SAVED_AUTOCOMPLETE, { timeout: 2_000, isolatedContext: true }))
           .catch(() => undefined),
@@ -1186,8 +1191,10 @@ export class VaultGuard {
     };
     const check = () => {
       const done = shown().then((state) => {
-        if (state === "free") this.pages.delete(page);
-        else this.pages.add(page);
+        if (state === "free") {
+          this.pages.delete(page);
+          this.kept.delete(page);
+        } else this.pages.add(page);
         if (state === "unsure") this.unsure.add(page);
         else this.unsure.delete(page);
       });
@@ -1202,6 +1209,7 @@ export class VaultGuard {
     page.once("close", () => {
       page.off("framenavigated", onNavigated);
       this.pages.delete(page);
+      this.kept.delete(page);
       this.watched.delete(page);
       this.checks.delete(page);
       this.unsure.delete(page);
@@ -1211,6 +1219,11 @@ export class VaultGuard {
 
   holds(page: Page | undefined): boolean {
     return !!page && this.pages.has(page);
+  }
+
+  /** The fields `browser_login` filled on `page` in its current hold (`markFields`); none once it ends. */
+  keptFields(page: Page): readonly Locator[] {
+    return this.kept.get(page) ?? [];
   }
 
   /** Whether `page` was held since it opened, released by another document or not. */

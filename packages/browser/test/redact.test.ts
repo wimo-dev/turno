@@ -3,7 +3,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
 import { recordingReason } from "../src/login-tool.js";
-import type { Page } from "patchright-core";
+import type { Locator, Page } from "patchright-core";
 import { Redactor, VaultGuard, redactStream, variantsOf, wellFormed } from "../src/redact.js";
 import { cookieMaskReason, secretStrings } from "../src/storage-mask.js";
 
@@ -443,5 +443,75 @@ describe("VaultGuard reach between tabs", () => {
     expect(await near(true, "https://news.example.com/")).toEqual({ nearby: undefined, now: false });
     expect(await near(true, "https://login.example.com/other")).toEqual({ nearby: "same", now: true });
     expect(await near(undefined, "https://news.example.org/")).toEqual({ nearby: undefined, now: false });
+  });
+});
+
+describe("VaultGuard keeps the fields browser_login filled", () => {
+  /** A page of one frame whose document keeps what the guard's isolated world sets, until it navigates. */
+  const fakePage = () => {
+    let held: unknown;
+    const listeners = new Map<string, ((frame: unknown) => void)[]>();
+    const frame = {
+      url: () => "https://login.example.com/login",
+      isDetached: () => false,
+      evaluate: async (fn: unknown, arg?: unknown) => {
+        const source = String(fn);
+        if (source.includes("__turnoVaultHeld =")) held = arg;
+        else if (source.includes("__turnoVaultHeld")) return held;
+        return undefined;
+      },
+    };
+    const on = (name: string, fn: (frame: unknown) => void) => {
+      listeners.set(name, [...(listeners.get(name) ?? []), fn]);
+    };
+    const page = {
+      frames: () => [frame],
+      mainFrame: () => frame,
+      context: () => ({}),
+      isClosed: () => false,
+      on,
+      once: on,
+      off: () => undefined,
+    } as unknown as Page;
+    /** Another document in the main frame: the guard's mark is gone. */
+    const navigate = () => {
+      held = undefined;
+      for (const fn of listeners.get("framenavigated") ?? []) fn(frame);
+    };
+    const close = () => {
+      for (const fn of listeners.get("close") ?? []) fn(frame);
+    };
+    return { page, navigate, close };
+  };
+  const field = () => ({ evaluate: async () => undefined }) as unknown as Locator;
+
+  it("for the held page until its hold ends, and none from an earlier hold after the page is held again", async () => {
+    const guard = new VaultGuard();
+    const { page, navigate } = fakePage();
+    const [user, pw, code] = [field(), field(), field()];
+    guard.mark(page);
+    await guard.markFields(page, [user, pw]);
+    await guard.markFields(page, [code]);
+    expect(guard.keptFields(page)).toEqual([user, pw, code]);
+    // Another document ends the hold.
+    navigate();
+    await guard.settled();
+    expect(guard.holds(page)).toBe(false);
+    expect(guard.keptFields(page)).toEqual([]);
+    const again = field();
+    guard.mark(page);
+    await guard.markFields(page, [again]);
+    expect(guard.keptFields(page)).toEqual([again]);
+  });
+
+  it("forgets them as the page closes", async () => {
+    const guard = new VaultGuard();
+    const { page, close } = fakePage();
+    guard.mark(page);
+    const kept = field();
+    await guard.markFields(page, [kept]);
+    expect(guard.keptFields(page)).toEqual([kept]);
+    close();
+    expect(guard.keptFields(page)).toEqual([]);
   });
 });

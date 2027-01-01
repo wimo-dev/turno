@@ -1795,6 +1795,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           },
           hides: (value) => this.host.redactor.covers(value),
           paints: this.host.captureCover,
+          kept: (p) => this.host.guard.keptFields(p),
         });
         // The origins of its blank and srcdoc frames, for deciding a dialog's message at once.
         this.host.guard.observe(page);

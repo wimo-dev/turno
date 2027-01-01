@@ -5,12 +5,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { type Browser, type Page, chromium } from "patchright-core";
+import { type Browser, type Locator, type Page, chromium } from "patchright-core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import {
   COVER_COLOR,
   COVER_OFF_LINE,
   CaptureHolds,
+  KEPT_REFUSAL,
   STRICT_REFUSAL,
   captureCoverSetting,
   captureRefusal,
@@ -79,6 +80,23 @@ const cornersIn = (png: Pixels, box: { x: number; y: number; width: number; heig
     [box.x + box.width - 2, box.y + box.height - 2],
   ].every(([x, y]) => rgb(png, x!, y!).every((v, i) => Math.abs(v - COVER[i]!) <= 2));
 
+/** Where `/closed` draws its username, password and one-time code fields, in CSS pixels. */
+const CLOSED_X = 10;
+const CLOSED_Y = [10, 60, 110] as const;
+const CLOSED_W = 300;
+const CLOSED_H = 30;
+/** How many pixels 3 px inside `box` have the cover's color, of how many. */
+const paintedIn = (png: Pixels, box: { x: number; y: number; width: number; height: number }) => {
+  let hit = 0;
+  let all = 0;
+  for (let y = box.y + 3; y < box.y + box.height - 3; y++)
+    for (let x = box.x + 3; x < box.x + box.width - 3; x++) {
+      all++;
+      if (rgb(png, x, y).every((v, i) => Math.abs(v - COVER[i]!) <= 2)) hit++;
+    }
+  return { hit, all };
+};
+
 /** A page server on 127.0.0.1; `localhost` on the same port is another origin. */
 async function site(): Promise<{ url: string; other: string; close(): Promise<void> }> {
   const server: Server = createServer((req, res) => {
@@ -88,6 +106,15 @@ async function site(): Promise<{ url: string; other: string; close(): Promise<vo
         <label>Email <input name="email" type="email" autocomplete="username" style="width:300px;height:30px"></label>
         <label>Password <input name="password" type="password" autocomplete="current-password" style="width:300px;height:30px"></label>
         <button>Sign in</button></form>`);
+    else if (req.url?.startsWith("/closed"))
+      res.end(`<title>Sign in</title><style>body { margin: 0; background: #fff }</style><div id="host"></div><script>
+        const root = document.getElementById("host").attachShadow({ mode: "closed" });
+        root.innerHTML = '<style>input { position: absolute; left: ${CLOSED_X}px; width: ${CLOSED_W}px; height: ${CLOSED_H}px; margin: 0; padding: 0 4px; box-sizing: border-box; border: 0; background: #fff; color: #000; font: 20px sans-serif }</style>'
+          + '<form><input name="email" type="email" autocomplete="username" style="top: ${CLOSED_Y[0]}px">'
+          + '<input name="password" type="password" autocomplete="current-password" style="top: ${CLOSED_Y[1]}px">'
+          + '<input name="otp" autocomplete="one-time-code" inputmode="numeric" style="top: ${CLOSED_Y[2]}px">'
+          + '<button style="position: absolute; left: 10px; top: 160px">Sign in</button></form>';
+        root.querySelector("form").addEventListener("submit", (e) => e.preventDefault());</script>`);
     else if (req.url?.startsWith("/typed"))
       res.end(`<title>Typed</title>${FORM}<script>
         document.getElementById("pw").value = ${JSON.stringify(PASSWORD)};
@@ -828,6 +855,41 @@ describe.skipIf(reason !== undefined)(
         /The image covers 2 fields that hold a password or a value turno hides from results, so their values do not show\./,
       );
     });
+
+    it("strict off: browser_login's fields in a closed shadow root are covered in its tab's screenshot", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("closed", sb.env);
+      await vaultAdd(
+        "closed",
+        "local",
+        { urls: [`${web.url}/closed`], username: USERNAME, password: VAULT_PASSWORD, totp: "JBSWY3DPEHPK3PXP" },
+        { env: sb.env },
+      );
+      vaultSetSubmit("closed", "confirm", { env: sb.env });
+      const client = await start("closed");
+      await client.callTool({ name: "browser_navigate", arguments: { url: `${web.url}/closed` } });
+      // The page's own fields, read from the PNG at the places the page draws them (no script
+      // runs before browser_login, which would refuse to fill).
+      const boxes = CLOSED_Y.map((y) => ({ x: CLOSED_X, y, width: CLOSED_W, height: CLOSED_H }));
+      const before = await shot(client);
+      expect(before.error, before.text).toBe(false);
+      for (const box of boxes) expect(paintedIn(before.png!, box).hit).toBe(0);
+      const login = await client.callTool({ name: "browser_login", arguments: { site: "local" } });
+      const said = ((login.content ?? []) as Content[]).map((c) => c.text ?? "").join("\n");
+      expect(login.isError, said.slice(0, 300)).toBeFalsy();
+      expect(said).toMatch(/Filled the username, password and one-time code/);
+      const got = await shot(client);
+      expect(got.error, got.text).toBe(false);
+      clean(got.text);
+      expect(got.text).toMatch(
+        /The image covers 3 fields that hold a value turno hides from results, so their values do not show\./,
+      );
+      for (const [i, box] of boxes.entries()) {
+        const { hit, all } = paintedIn(got.png!, box);
+        expect(hit, ["username", "password", "one-time code"][i]).toBe(all);
+      }
+    });
   },
 );
 
@@ -996,4 +1058,89 @@ it("reads a card number by its digits: 13 to 19, spaces or dashes between, passi
     expect(cardDigits(v), v).toBe(true);
   for (const v of ["4111 1111 1111 1112", "411111111111", "12345", "4111.1111.1111.1111", "card 4111111111111111", ""])
     expect(cardDigits(v), v).toBe(false);
+});
+
+/**
+ * A page of one frame (600 by 400) whose read finds `fields`, with `kept` as the fields
+ * browser_login filled: its screenshot is a white PNG, painted as a registered page's is.
+ */
+function keptPage(kept: () => Locator[], fields: { b: number[]; v: string; t: string }[] = []) {
+  const read = {
+    fields: fields.map((f) => ({ ...f, a: "", n: "", i: "" })),
+    frames: [],
+    unchecked: false,
+    overflow: false,
+    bent: false,
+    zoom: 1,
+    root: [0, 0, 600, 400],
+    view: [600, 400],
+    scroll: [0, 0],
+    doc: [600, 400],
+    dpr: 1,
+  };
+  class StandInFrame {
+    parentFrame() {
+      return null;
+    }
+    isDetached() {
+      return false;
+    }
+    async evaluate() {
+      return read;
+    }
+  }
+  const main = new StandInFrame();
+  class StandInPage {
+    mainFrame() {
+      return main;
+    }
+    frames() {
+      return [main];
+    }
+    async screenshot() {
+      return PNG.sync.write({ width: 600, height: 400, data: Buffer.alloc(600 * 400 * 4, 255) });
+    }
+  }
+  const page = new StandInPage() as unknown as Page;
+  coverCaptures(page, { check: () => {}, hides: () => false, kept: () => kept() });
+  return { page, main };
+}
+/** A kept field whose locator finds one element, in `frame`, drawn at `rect` (null: not rendered). */
+const keptField = (frame: unknown, rect: { x: number; y: number; width: number; height: number } | null) =>
+  ({
+    elementHandles: async () => [
+      { ownerFrame: async () => frame, boundingBox: async () => rect, dispose: async () => {} },
+    ],
+  }) as unknown as Locator;
+
+it("covers a field browser_login filled where the browser draws it, when the read of the page's fields does not find it", async () => {
+  const fields: Locator[] = [];
+  const { page, main } = keptPage(() => fields);
+  fields.push(keptField(main, { x: 40, y: 50, width: 200, height: 30 }));
+  const png = PNG.sync.read(await page.screenshot());
+  expect(cornersIn(png, { x: 40, y: 50, width: 200, height: 30 })).toBe(true);
+  expect(coveredIn(png, { x: 40, y: 50, width: 200, height: 30 })).toBe(true);
+  expect(coveredIn(png, { x: 300, y: 200, width: 100, height: 30 })).toBe(false);
+  expect(takeCovered(page)).toEqual(["hidden value"]);
+  expect(await capturesPlainly(page)).toBe(false);
+});
+
+it("counts a filled field once when the read of the page's fields covers it already, and covers none that is not rendered", async () => {
+  const fields: Locator[] = [];
+  const { page, main } = keptPage(() => fields, [{ b: [40, 50, 200, 30], v: "x", t: "password" }]);
+  fields.push(keptField(main, { x: 40.4, y: 50.4, width: 199, height: 29 }), keptField(main, null));
+  await page.screenshot();
+  expect(takeCovered(page)).toEqual(["password"]);
+});
+
+it("refuses a screenshot when a field browser_login filled cannot be found in time", async () => {
+  const fields: Locator[] = [];
+  const { page } = keptPage(() => fields);
+  fields.push({ elementHandles: () => Promise.reject(new Error("not answering")) } as unknown as Locator);
+  await expect(page.screenshot()).rejects.toThrow(KEPT_REFUSAL);
+  fields.splice(0, 1, { elementHandles: () => new Promise(() => {}) } as unknown as Locator);
+  await expect(page.screenshot()).rejects.toThrow(KEPT_REFUSAL);
+  expect(await capturesPlainly(page)).toBe(false);
+  fields.length = 0;
+  await expect(page.screenshot()).resolves.toBeInstanceOf(Buffer);
 });

@@ -520,7 +520,10 @@ export function loginTool(): TurnoTool {
           ...[...fields].map(([name, locator]) => ({ name, locator })),
           ...extras.found.filter((e) => !e.select && !site.choices.includes(e.name)),
         ];
-        await vault.guard.markFields(secretFields.map((f) => f.locator));
+        await vault.guard.markFields(
+          page,
+          secretFields.map((f) => f.locator),
+        );
         // The page is held now: what ran on it since the first check refuses the fill here.
         // A devtools recording that started since the first check, as this page came to be held.
         const late =
