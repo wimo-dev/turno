@@ -1139,6 +1139,14 @@ export function devtoolsNow(running: Pick<Running, "devtools" | "devtoolsStartin
   return [...running.devtools.keys()][0] ?? [...running.devtoolsStarting.keys()][0];
 }
 
+function releaseRecording(running: Running, kind: string, owner: string): void {
+  const owners = running.devtools.get(kind);
+  if (owners?.delete(owner) && !owners.size) {
+    running.devtools.delete(kind);
+    running.recording?.devtoolsDone(kind);
+  }
+}
+
 /** A person step asked for while the agent records with the devtools capability (`devtoolsNow`): refused. */
 export function refuseStepWhileRecording(devtools: string | undefined): string | undefined {
   if (!devtools) return undefined;
@@ -4824,13 +4832,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       running.devtools.set(starts, owners);
     }
     if (starts && result.isError && !running.devtools.has(starts)) running.recording?.devtoolsDone(starts);
-    if (stops && !result.isError) {
-      const owners = running.devtools.get(stops);
-      if (owners?.delete(owner) && !owners.size) {
-        running.devtools.delete(stops);
-        running.recording?.devtoolsDone(stops);
-      }
-    }
+    if (stops && !result.isError) releaseRecording(running, stops, owner);
     const type = this.host.stockTypes.get(name);
     if (running.recording && type !== "readOnly" && type !== "assertion") {
       const shot = !changesNothing(name, args);
@@ -5541,8 +5543,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     };
     // A call of the session that stopped waiting for this end works in its tabs now: they stay its own.
     if (overtaken()) return;
-    if (running.sharing) await running.sharing.endSession(session, reset, () => shotsTaken(running));
-    else if (everyTab) await reset(running.launched.context.pages());
+    if (running.sharing) {
+      await running.sharing.endSession(session, reset, () => shotsTaken(running));
+      for (const kind of running.devtools.keys()) releaseRecording(running, kind, session);
+    } else if (everyTab) await reset(running.launched.context.pages());
   }
 
   async dispose(): Promise<void> {

@@ -7,7 +7,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { describe, expect, it, onTestFinished } from "vitest";
 import { addIdentity } from "../src/identities.js";
 import { liveLink, liveStatus } from "../src/live-client.js";
-import { SESSION_META_KEY } from "../src/session.js";
+import { SESSION_ENDED_METHOD, SESSION_META_KEY } from "../src/session.js";
 import { vaultAdd, vaultSetSubmit } from "../src/vault.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
 import { fakeSecretStore } from "./helpers/fake-secret-store.js";
@@ -87,7 +87,8 @@ async function start(o: { sharing?: "session" | "tabs"; holds?: string[]; timeou
       ),
     ).toBe(true);
   const go = (point: string) => writeFileSync(join(sb.home, `${point}.go`), "");
-  return { sb, base, call, reached, go };
+  const end = (session: string) => client.notification({ method: SESSION_ENDED_METHOD, params: { session } } as never);
+  return { sb, base, call, reached, go, end };
 }
 
 /** Opens the live view as the person does (a headless Chrome opens a person step only while it is open). */
@@ -134,6 +135,22 @@ async function openView(sb: Sandbox): Promise<{ resume(): Promise<void> }> {
 }
 
 describe.skipIf(reason !== undefined)(reason ? `devtools held (skipped: ${reason})` : "devtools held", () => {
+  const a = "aaaaaaaa-1111-4111-8111-111111111111";
+  const b = "bbbbbbbb-2222-4222-8222-222222222222";
+
+  it.each(["video", "tracing", "recording"])(
+    "allows login in another tab when the session recording %s ends",
+    async (kind) => {
+      const { base, call, end } = await start({ sharing: "tabs" });
+      expect(await call("browser_navigate", { url: `${base}/login` }, a)).not.toMatch(/^error/);
+      expect(await call(`browser_start_${kind}`, {}, a)).not.toMatch(/^error/);
+      await end(a);
+      expect(await call("browser_navigate", { url: `${base}/login` }, b)).not.toMatch(/^error/);
+      expect(await call("browser_login", { site: "local" }, b)).toContain("Filled the username");
+    },
+    180_000,
+  );
+
   it.each([
     ["video", "No videos were recorded."],
     ["tracing", "Tracing is not started"],
@@ -142,8 +159,6 @@ describe.skipIf(reason !== undefined)(reason ? `devtools held (skipped: ${reason
     "keeps login and person steps off when another tabs session stops %s",
     async (kind, inactive) => {
       const { base, call } = await start({ sharing: "tabs" });
-      const a = "aaaaaaaa-1111-4111-8111-111111111111";
-      const b = "bbbbbbbb-2222-4222-8222-222222222222";
       for (const session of [a, b])
         expect(await call("browser_navigate", { url: `${base}/login` }, session)).not.toMatch(/^error/);
       expect(await call(`browser_start_${kind}`, {}, a)).not.toMatch(/^error/);
