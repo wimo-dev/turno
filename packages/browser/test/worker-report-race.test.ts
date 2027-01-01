@@ -13,9 +13,10 @@ import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
 import { type Sandbox, sandbox, stubHomeEnv } from "./helpers/sandbox.js";
 
 /**
- * Patchright's failed report of a service worker on a closing browser is raised with none of our
- * calls on the stack, as CI saw it. The server drops that one rejection and no other: it neither
- * turns a session's next result into an error nor ends a process whose last session is gone.
+ * Patchright's failed report of a service worker (as when a browser closes while one of Chrome's
+ * own extension workers starts) is raised with none of our calls on the stack, as CI saw it. The
+ * server drops that one rejection and no other: it neither turns a session's next result into an
+ * error nor ends a process whose last session is gone, and any other rejection goes to Node.
  */
 
 /** The rejection as patchright raises it: its message and the frames of its path. */
@@ -33,7 +34,7 @@ function raceError(): Error {
   return Object.assign(new Error("Assertion error"), { stack: RACE_STACK });
 }
 
-describe("patchright's failed report of a closing browser's service worker", () => {
+describe("patchright's failed report of a service worker", () => {
   it("is told apart from any other assert or error", () => {
     expect(isWorkerReportRace(raceError())).toBe(true);
     // As Vitest hands it over: a plain object with the message and the stack.
@@ -42,13 +43,22 @@ describe("patchright's failed report of a closing browser's service worker", () 
       false,
     );
     expect(isWorkerReportRace(Object.assign(new Error("Duplicate target"), { stack: RACE_STACK }))).toBe(false);
+    // Each of the two frames is needed: the real stack with one of them taken out is not the race.
+    const without = (frame: string) =>
+      Object.assign(new Error("Assertion error"), {
+        stack: RACE_STACK.split("\n")
+          .filter((line) => !line.includes(frame))
+          .join("\n"),
+      });
+    expect(isWorkerReportRace(without("reportServiceWorker"))).toBe(false);
+    expect(isWorkerReportRace(without("registerDispatcher"))).toBe(false);
     expect(isWorkerReportRace("Assertion error")).toBe(false);
     expect(isWorkerReportRace(undefined)).toBe(false);
   });
 
   // A process of its own each: Node's default for a rejection nobody handles is what is measured.
   const relay = pathToFileURL(fileURLToPath(new URL("../dist/rejection-relay.js", import.meta.url))).href;
-  const run = (how: string) => {
+  const run = (how: string, flags: string[] = []) => {
     const code = `import { relayRejections } from ${JSON.stringify(relay)};
       const seen = [];
       // As upstream's Context does: its own listener on the process, taken off in dispose.
@@ -58,19 +68,32 @@ describe("patchright's failed report of a closing browser's service worker", () 
       const race = Object.assign(new Error("Assertion error"), { stack: ${JSON.stringify(RACE_STACK)} });
       const how = process.argv[1];
       if (how !== "live") await context.dispose();
-      Promise.reject(how === "other" ? new Error("boom") : race);
+      // An embedding app's own listener, put on after the last session is gone.
+      if (how === "guarded") process.on("unhandledRejection", () => {});
+      Promise.reject(how === "other" || how === "guarded" ? new Error("boom") : race);
       if (how === "live") Promise.reject(new Error("boom"));
       setImmediate(() => console.log(JSON.stringify(seen)));`;
-    return spawnSync(process.execPath, ["--input-type=module", "-e", code, how], { encoding: "utf8" });
+    return spawnSync(process.execPath, [...flags, "--input-type=module", "-e", code, how], { encoding: "utf8" });
   };
 
   it("does not end a process whose last session is gone, and any other rejection still does", () => {
     const race = run("race");
     expect(race.status, race.stderr).toBe(0);
-    expect(race.stderr).toContain("dropped patchright's failed report of a service worker on a closing browser");
+    expect(race.stderr).toContain("dropped patchright's Assertion error in reportServiceWorker");
     const other = run("other");
     expect(other.status).toBe(1);
     expect(other.stderr).toContain("boom");
+  });
+
+  it("leaves any other rejection to Node's own mode, or to another listener, once no session is left", () => {
+    // With --unhandled-rejections=warn, Node alone prints a warning and keeps running.
+    const warn = run("other", ["--unhandled-rejections=warn"]);
+    expect(warn.status, warn.stderr).toBe(0);
+    expect(warn.stderr).toContain("boom");
+    // A listener of the app's own handles it: nothing is printed and the process runs on.
+    const guarded = run("guarded");
+    expect(guarded.status, guarded.stderr).toBe(0);
+    expect(guarded.stderr).not.toContain("boom");
   });
 
   it("reaches no session, where every other rejection still does", () => {

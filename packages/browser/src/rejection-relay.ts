@@ -11,13 +11,14 @@ import { isWorkerReportRace } from "./worker-report-race.js";
  * `relayRejections` moves a context's listener onto one process listener that hands each rejection
  * to every context it holds, as the process did.
  *
- * The one rejection it drops, with a line on stderr, is patchright's report of a closing browser's
- * service worker (`worker-report-race.ts`): handed on, it would turn a session's next result into
- * an error. The process listener stays once it is on, because upstream takes a context off before
- * it closes that context's browser, and that close is where the race is raised: with no listener
- * Node would end the process. With no context left, any other rejection is thrown again while this
- * is the only listener, which is what Node does with one nobody handles; a process with a listener
- * of its own (the daemon's) decides for itself.
+ * The one rejection it drops, with a line on stderr, is patchright's failed report of a service
+ * worker that already had a dispatcher (`worker-report-race.ts`): handed on, it would turn a
+ * session's next result into an error. The process listener stays once it is on, because upstream
+ * takes a context off before it closes that context's browser, and that close is where the
+ * rejection is raised: with no listener Node would end the process. With no context left and no
+ * other listener (an embedding app's own, for one), any other rejection goes back to Node: the
+ * relay comes off and rejects it again, so Node treats it by its own `--unhandled-rejections`
+ * mode, as it would have with no relay. With another listener, that listener decides.
  */
 const handlers = new Set<(reason: unknown) => void>();
 let installed = false;
@@ -25,7 +26,7 @@ let installed = false;
 const relay = (reason: unknown): void => {
   if (isWorkerReportRace(reason)) {
     process.stderr.write(
-      "turno-browser-mcp: dropped patchright's failed report of a service worker on a closing browser (Assertion error in reportServiceWorker)\n",
+      "turno-browser-mcp: dropped patchright's Assertion error in reportServiceWorker (the worker already had a dispatcher; its serviceworker event is lost)\n",
     );
     return;
   }
@@ -33,7 +34,12 @@ const relay = (reason: unknown): void => {
     for (const handler of handlers) handler(reason);
     return;
   }
-  if (process.listenerCount("unhandledRejection") === 1) throw reason;
+  if (process.listenerCount("unhandledRejection") > 1) return;
+  // Alone with no context: give the rejection back to Node, which treats it by its own
+  // --unhandled-rejections mode (by default: the same message, exit code 1).
+  process.off("unhandledRejection", relay);
+  installed = false;
+  void Promise.reject(reason);
 };
 
 export function relayRejections(context: UpstreamContext): void {

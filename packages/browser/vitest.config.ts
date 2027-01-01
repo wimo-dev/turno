@@ -27,7 +27,7 @@ export default defineConfig({
     // every file, which is slower and misses nothing.
     ...(process.env.TURNO_BROWSER_SHARD && { shard: process.env.TURNO_BROWSER_SHARD, passWithNoTests: true }),
     sequence: { sequencer: DurationSequencer },
-    // Patchright's failed report of a service worker on a closing browser (`worker-report-race.ts`):
+    // Patchright's failed report of a service worker (`worker-report-race.ts`), as when a browser closes:
     // any file whose Chrome closes while one of Chrome's own extension workers starts can raise it.
     // The server drops it too; every other unhandled error still fails the run.
     onUnhandledError: (error) => !isWorkerReportRace(error),

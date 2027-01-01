@@ -2,4 +2,4 @@
 "turno-browser": patch
 ---
 
-A browser that closes while one of Chrome's own extension workers is starting no longer ends the server or turns the session's next tool result into an "Assertion error": the server drops that one rejection from patchright with a line on stderr, and handles every other rejection as before.
+When patchright fails to report a service worker (an "Assertion error" raised with no call of turno's on the stack, as when a browser closes while one of Chrome's own extension workers is starting), the server no longer ends or turns the session's next tool result into that error: it drops that one rejection with a line on stderr, and gives every other rejection to Node's own handling as before.
