@@ -44,7 +44,8 @@ function Card({
  * language passes its own: `title` says the idea, `description` says in two or three sentences
  * what the drawing says, in its order, and `note` is a visible line under the drawing, for what
  * holds only under a condition. `identity` puts the figure in that identity's colors. Inside go
- * the pieces of the kit: Handoff, Boundary, Choice, States, TimeScale, Sessions, Matrix or Anatomy.
+ * the pieces of the kit: Handoff, Boundary, Choice, States, TimeScale, Sessions, Matrix, Anatomy or
+ * Presence.
  * Its styles are all in kit.module.css: it shares no class with DiagramFrame, so the order the two
  * stylesheets load in does not matter.
  */

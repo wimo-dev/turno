@@ -240,6 +240,38 @@ it no generated values: it presents what its build reports for this computer, wi
 languages and time zone, and its `proxy` when set. `userAgent` and `"keychain": "system"` are
 refused with it, and so is attach mode.
 
+<Figure
+  title="The Chrome profile and its sign-ins do not carry over to read mode or Camoufox"
+  description="For an identity, on one side, the Chrome profile: Chrome, the default engine, uses the identity's own profile, and turno-browser login opens it. The profile and its sign-ins do not carry over to the other side, read mode and Camoufox. In read mode, Lightpanda keeps its own cookies in lightpanda-cookies.json. Camoufox keeps its own Firefox profile, camoufox-profile."
+  note={[
+    "This is for an identity; without one, read mode keeps nothing. In read mode",
+    { code: "browser_login" },
+    "is refused. With Camoufox, sign in from an agent session, with",
+    { code: "browser_login" },
+    "and the vault. The text also has attach mode and WebKit.",
+  ]}
+>
+  <Boundary
+    sides={[
+      {
+        name: "The Chrome profile",
+        items: [
+          { what: "Chrome, the default", detail: "The identity's own profile" },
+          { what: [{ code: "turno-browser" }, { code: "login" }], detail: "Opens the Chrome profile" },
+        ],
+      },
+      {
+        name: "Read mode and Camoufox",
+        items: [
+          { what: "Lightpanda keeps its own cookies", detail: { code: ["lightpanda-", "cookies.json"] } },
+          { what: "Camoufox keeps its own Firefox profile", detail: { code: "camoufox-profile" } },
+        ],
+      },
+    ]}
+    edge="Sign-ins do not carry over"
+  />
+</Figure>
+
 Every tool runs except five, each refused with the reason before it runs:
 `browser_run_code_unsafe`, which runs code written for Patchright's API; `browser_route_rewrite`,
 which rewrites requests inside Chrome; `browser_passkey_register`, which needs Chrome's virtual

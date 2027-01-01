@@ -18,6 +18,7 @@ import { IdentityProfiles } from "@/components/diagrams/identity-profiles";
 import { MachineBoundary } from "@/components/diagrams/machine-boundary";
 import { Matrix } from "@/components/diagrams/matrix";
 import { PolicyEffect } from "@/components/diagrams/policy-effect";
+import { Presence } from "@/components/diagrams/presence";
 import { Sessions } from "@/components/diagrams/sessions";
 import { SharedTabs } from "@/components/diagrams/shared-tabs";
 import { SnapshotTokens } from "@/components/diagrams/snapshot-tokens";
@@ -69,6 +70,7 @@ export function getMDXComponents(components?: MDXComponents) {
     Sessions,
     Matrix,
     Anatomy,
+    Presence,
     // Figures of the browser pages that carry their own words (content/docs/browser).
     IdentityProfiles,
     TabLifecycle,
