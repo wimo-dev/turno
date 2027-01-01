@@ -144,11 +144,13 @@ export function captchaSourceLabel(source: Exclude<CaptchaSource, { kind: "none"
 }
 
 /** A widget found on a page. The site key is public: it is in the page's markup. */
-interface CaptchaWidget {
+export interface CaptchaWidget {
   kind: WidgetKind;
   siteKey: string;
   /** reCAPTCHA's invisible mode. */
   invisible?: boolean;
+  /** Where the widget sits on the page, top to bottom; a number past every place without one. */
+  order?: number;
   /** The global function the widget calls with the token (`data-callback`), when it names one. */
   callback?: string;
 }
@@ -332,10 +334,28 @@ export function taskApiSolver(options: {
 }
 
 /** The captcha widgets of a page's main frame, first the ones its markup declares. */
-async function findWidgets(page: Page): Promise<CaptchaWidget[]> {
+/** The widgets a page declares or draws, main document only: read here for the count and the tool. */
+export async function findWidgets(page: Page): Promise<CaptchaWidget[]> {
   return await page
     .evaluate(() => {
-      const found: { kind: string; siteKey: string; invisible?: boolean; callback?: string }[] = [];
+      // A widget's place on the page: the top of its declaring element, or of its frame when only
+      // the frame declares it, so widgets sort the way the page shows them. A hidden element has
+      // no box to read, and goes after every one that has.
+      const place = (el: Element | undefined): number => {
+        if (el === undefined) return Number.MAX_SAFE_INTEGER;
+        const rect = el.getBoundingClientRect();
+        const shown = getComputedStyle(el).display !== "none";
+        return shown ? rect.top + window.scrollY : Number.MAX_SAFE_INTEGER;
+      };
+      const found: {
+        kind: string;
+        siteKey: string;
+        invisible?: boolean;
+        callback?: string;
+        order?: number;
+        /** The declaring element, kept to pair its frame with it and to read its place. */
+        el?: Element;
+      }[] = [];
       const declared: [string, string][] = [
         ["recaptcha", ".g-recaptcha[data-sitekey]"],
         ["hcaptcha", ".h-captcha[data-sitekey]"],
@@ -351,10 +371,22 @@ async function findWidgets(page: Page): Promise<CaptchaWidget[]> {
             siteKey,
             ...(el.getAttribute("data-size") === "invisible" ? { invisible: true } : {}),
             ...(callback ? { callback } : {}),
+            order: place(el),
+            el,
           });
         }
       }
       // A widget rendered from script has no declaring element: its frame's URL carries the key.
+      // A frame inside a declaring element of its kind and key is that widget's own, and a frame
+      // that only carries a challenge for it, an hCaptcha's, is no widget at all.
+      const isCheckbox = (iframe: Element, kind: string, siteKey: string): boolean =>
+        found.some((f) => f.kind === kind && f.siteKey === siteKey && f.el?.contains(iframe) === true);
+      // A challenge frame and its helpers sit outside any declaring element: on a page that
+      // declares a widget of that kind, they are not widgets of their own. A widget only drawn
+      // from script has no declaring element to pair with, and its frame is the widget.
+      const declaresKind = (kind: string): boolean => found.some((f) => f.kind === kind && f.el !== undefined);
+      const isOwnChallenge = (frame: Element, kind: string): boolean =>
+        declaresKind(kind) && !found.some((f) => f.el?.contains(frame) === true);
       for (const frame of Array.from(document.querySelectorAll("iframe[src]"))) {
         let url: URL;
         try {
@@ -363,8 +395,11 @@ async function findWidgets(page: Page): Promise<CaptchaWidget[]> {
           continue;
         }
         const add = (kind: string, siteKey: string | null | undefined, invisible?: boolean) => {
-          if (siteKey && !found.some((f) => f.kind === kind && f.siteKey === siteKey))
-            found.push({ kind, siteKey, ...(invisible ? { invisible } : {}) });
+          // A frame inside the declaring element of the same kind and key is that widget's own;
+          // and a challenge frame of a kind the page already declares is that widget's too, not a
+          // second one. A widget the page only draws from script is found here, by its frame.
+          if (siteKey && !isCheckbox(frame, kind, siteKey) && !isOwnChallenge(frame, kind))
+            found.push({ kind, siteKey, ...(invisible ? { invisible } : {}), order: place(frame) });
         };
         if (/\/recaptcha\/(api2|enterprise)\/anchor/.test(url.pathname))
           add("recaptcha", url.searchParams.get("k"), url.searchParams.get("size") === "invisible");
@@ -378,18 +413,21 @@ async function findWidgets(page: Page): Promise<CaptchaWidget[]> {
         }
       }
       // A GeeTest widget names itself by its class alone.
-      if (!found.some((f) => f.kind === "geetest") && document.querySelector(".geetest_btn_click, .geetest_holder")) {
-        found.push({ kind: "geetest", siteKey: "geetest" });
+      const geetest = document.querySelector(".geetest_btn_click, .geetest_holder");
+      if (!found.some((f) => f.kind === "geetest") && geetest) {
+        found.push({ kind: "geetest", siteKey: "geetest", order: place(geetest) });
       }
       // The DataDome slide and the PerimeterX hold carry no key either: the challenge's own frame
       // and the widget's element name them.
-      if (document.querySelector("iframe[src*='captcha-delivery.com/captcha/']")) {
-        found.push({ kind: "datadome", siteKey: "datadome" });
+      const datadome = document.querySelector("iframe[src*='captcha-delivery.com/captcha/']");
+      if (datadome) {
+        found.push({ kind: "datadome", siteKey: "datadome", order: place(datadome) });
       }
-      if (document.getElementById("px-captcha")) {
-        found.push({ kind: "perimeterx", siteKey: "perimeterx" });
+      const perimeterx = document.getElementById("px-captcha");
+      if (perimeterx) {
+        found.push({ kind: "perimeterx", siteKey: "perimeterx", order: place(perimeterx) });
       }
-      return found.filter((f) => f.siteKey);
+      return found.filter((f) => f.siteKey).map(({ el: _, ...rest }) => rest);
     })
     .then((list) => list as CaptchaWidget[])
     .catch(() => []);
@@ -886,11 +924,21 @@ export function solveCaptchaTool(): TurnoTool {
       // check will not play. Every other path below checks the policy for itself.
       const checkboxAllowed = (w: CaptchaWidget): boolean =>
         !(policyNames as readonly string[]).includes(`captcha:${w.kind}`);
-      // The checkboxes this call may answer, which is what "the first of N" counts: one the
-      // policy names is not one of them.
-      const checkboxCount = widgets.filter(
-        (w) => !(LOCAL_KINDS as readonly string[]).includes(w.kind) && checkboxAllowed(w),
-      ).length;
+      // The visible checkboxes of the page, which is what "widget N of M" counts: every one, the
+      // ones the policy names and the ones already answered included, in the order the page shows
+      // them, so the answer says where the widget is and not what this call could do. Invisible
+      // widgets are not checkboxes. The selection below still reads `widgets`, unchanged.
+      const checkboxes = widgets
+        .filter((w) => !(LOCAL_KINDS as readonly string[]).includes(w.kind))
+        .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER));
+      // The invisible ones are not checkboxes, so they take no place in the count; a widget that
+      // is invisible, the one the solver answers on an invisible reCAPTCHA, has no position to give.
+      const visibleCount = checkboxes.filter((w) => w.invisible !== true).length;
+      const checkboxLabel = (w: CaptchaWidget): string => {
+        if (w.invisible === true) return "";
+        const at = checkboxes.filter((c) => c.invisible !== true).indexOf(w) + 1;
+        return ` (widget ${at} of ${visibleCount} on the page)`;
+      };
       const widget =
         playable ??
         widgets.find((w) => !(LOCAL_KINDS as readonly string[]).includes(w.kind) && checkboxAllowed(w)) ??
@@ -1140,7 +1188,7 @@ export function solveCaptchaTool(): TurnoTool {
               type: "text",
               text: [
                 "### Captcha",
-                `Widget: ${WIDGETS[widget.kind].label}${checkboxCount > 1 ? ` (the first of ${checkboxCount} on the page)` : ""}`,
+                `Widget: ${WIDGETS[widget.kind].label}${visibleCount > 1 ? checkboxLabel(widget) : ""}`,
                 `Solver: ${solver.label}, ${seconds} s (${source.kind === "env" ? `key from ${CAPTCHA_ENV.key} in the environment` : "key from identity.json"})`,
                 placed,
                 `Logged in the reputation log of "${identity.id}".`,

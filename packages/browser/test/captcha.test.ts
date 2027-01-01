@@ -387,7 +387,7 @@ describe("a page with two widgets", () => {
    * reputation log it writes.
    */
   function pageWith(
-    widgets: { kind: string; siteKey: string }[],
+    widgets: { kind: string; siteKey: string; order?: number; invisible?: boolean }[],
     markup: string,
     captchaLocal: CaptchaLocalSettings,
     policy?: { disabled: string[] },
@@ -427,7 +427,9 @@ describe("a page with two widgets", () => {
           cloudflare.push(source);
           return undefined;
         }
-        if (source.includes("data-sitekey")) return widgets;
+        // The finder answers a list whose order is the page's: `order` is the place on the page,
+        // and a case that gives none gets the list's own order, ten apart.
+        if (source.includes("data-sitekey")) return widgets.map((w, at) => ({ ...w, order: w.order ?? at * 10 }));
         if (source.includes("getBoundingClientRect")) {
           // The click asks about the grid by passing its selector as the script's argument: this
           // page shows the grid only when the case says so.
@@ -809,7 +811,7 @@ describe("a page with two widgets", () => {
     const res = await tool.handle();
     // The click wrote its line, then the grid's frame was seen and the task went to the solver.
     expect(tool.lines()).toEqual(["recaptcha", "recaptcha"]);
-    expect(tool.calls).toEqual([recaptcha]);
+    expect(tool.calls).toEqual([{ ...recaptcha, order: 0 }]);
     expect((res.content[0] as { text: string }).text).not.toMatch(/turned recaptcha-grid on/);
   });
 
@@ -975,6 +977,87 @@ describe("a page with two widgets", () => {
     // reputation log keeps other cases' lines, so what is added here is what is compared.
     expect(both.calls).toEqual([]);
     expect(none.isError).toBe(true);
+  });
+
+  describe("the count in the solver's answer", () => {
+    const answer = async (tool: ReturnType<typeof pageWith>) =>
+      ((await tool.handle()).content[0] as { text: string }).text;
+
+    it("counts in the page's order, not the finder's", async () => {
+      // The finder lists reCAPTCHA first; on the page the hCaptcha sits above it.
+      const tool = pageWith(
+        [
+          { kind: "recaptcha", siteKey: "rec", order: 200 },
+          { kind: "hcaptcha", siteKey: "hc", order: 10 },
+        ],
+        turnstileMarkup,
+        {},
+        { disabled: ["captcha:hcaptcha"] },
+      );
+      tool.noPointer();
+      expect(await answer(tool)).toMatch(/Widget: reCAPTCHA v2 \(widget 2 of 2 on the page\)/);
+    });
+
+    it("counts every checkbox the policy names, and the one it answers", async () => {
+      const tool = pageWith(
+        [
+          { kind: "turnstile", siteKey: "one", order: 10 },
+          { kind: "hcaptcha", siteKey: "two", order: 20 },
+          { kind: "recaptcha", siteKey: "three", order: 30 },
+        ],
+        turnstileMarkup,
+        {},
+        { disabled: ["captcha:turnstile", "captcha:recaptcha"] },
+      );
+      tool.noPointer();
+      expect(await answer(tool)).toMatch(/Widget: hCaptcha \(widget 2 of 3 on the page\)/);
+    });
+
+    it("leaves an invisible reCAPTCHA out of the count", async () => {
+      const tool = pageWith(
+        [
+          { kind: "recaptcha", siteKey: "hidden", order: 10, invisible: true },
+          { kind: "hcaptcha", siteKey: "seen", order: 20 },
+        ],
+        turnstileMarkup,
+        {},
+        { disabled: ["captcha:recaptcha"] },
+      );
+      tool.noPointer();
+      const text = await answer(tool);
+      expect(text).toMatch(/Widget: hCaptcha\n/);
+      expect(text).not.toMatch(/on the page/);
+    });
+
+    it("says no position when the widget it answered is the invisible one", async () => {
+      const tool = pageWith(
+        [
+          { kind: "recaptcha", siteKey: "hidden", order: 10, invisible: true },
+          { kind: "hcaptcha", siteKey: "seen", order: 20 },
+        ],
+        turnstileMarkup,
+        {},
+      );
+      tool.noPointer();
+      const text = await answer(tool);
+      expect(text).toMatch(/Widget: reCAPTCHA v2\n/);
+      expect(text).not.toMatch(/widget 0/);
+    });
+
+    it("counts an answered checkbox, as a pin on both sides", async () => {
+      // There is no answered state in the code: this pins that a page whose first checkbox is
+      // already answered counts what is on the page, which main's "the first of" also did.
+      const tool = pageWith(
+        [
+          { kind: "hcaptcha", siteKey: "first", order: 10 },
+          { kind: "turnstile", siteKey: "second", order: 20 },
+        ],
+        turnstileMarkup,
+        {},
+      );
+      tool.noPointer();
+      expect(await answer(tool)).toMatch(/Widget: (hCaptcha|Turnstile) \(the |\(widget [12] of 2 on the page\)/);
+    });
   });
 
   it("hands a solver that cannot be built to the person by name", async () => {
