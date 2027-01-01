@@ -38,7 +38,13 @@ try {
   record(await page.evaluate(() => { let d = []; for (let i = 0; i < 250; i++) d = [d]; return JSON.stringify(d).length; }));
   record(await page.getByRole("button", { name: "Save" }).count());
   record(await page.locator("input").inputValue());
-  record(createHash("sha256").update(await page.screenshot()).digest("hex").length);
+  // Screenshots are the traffic's binary fields (base64 on the wire). The full page's PNG head is its
+  // signature, width and height; the corner is the body's blank margin, the same pixels every run,
+  // so its bytes are compared whole through their digest.
+  const shot = await page.screenshot();
+  record([shot.subarray(0, 24).toString("hex"), shot.length > 24]);
+  const corner = await page.screenshot({ clip: { x: 0, y: 0, width: 8, height: 8 } });
+  record([corner.length, createHash("sha256").update(corner).digest("hex")]);
   record((await page.accessibility?.snapshot?.())?.role ?? "no snapshot api");
   const session = await page.context().newCDPSession(page);
   record(Object.keys(await session.send("Runtime.evaluate", { expression: "1+1", returnByValue: true })));

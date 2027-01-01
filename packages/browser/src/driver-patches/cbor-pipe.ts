@@ -3,8 +3,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { versionFromFolders } from "../browsers.js";
-import { cdpCborSize, decodeCdpCbor, encodeCdpCbor } from "../cdp-cbor.js";
-import { plistRoot } from "../plist.js";
+import type * as CdpCbor from "../cdp-cbor.js";
 import { type DriverPatch, marker } from "./format.js";
 
 /**
@@ -18,6 +17,9 @@ import { type DriverPatch, marker } from "./format.js";
  * over a WebSocket) keeps JSON, and a launch that keeps JSON with the setting on writes one line
  * saying why. A browser that does not answer in CBOR ends the launch with one line naming the
  * setting; there is no second try over JSON.
+ *
+ * The codec and the Info.plist reader load only when a launch needs them, so a server with the
+ * setting off loads neither (test/cbor-pipe-entry.test.ts).
  */
 
 const ID = "cbor-pipe";
@@ -129,6 +131,7 @@ export async function browserBuild(
     version = versionFromFolders(readdirSync(dirname(path)));
   } else if (platform === "darwin" && isPlist(join(dirname(dirname(path)), "Info.plist"))) {
     // Only the root dictionary's own keys count, as macOS reads them.
+    const { plistRoot } = await import("../plist.js");
     const root = plistRoot(readFileSync(join(dirname(dirname(path)), "Info.plist")));
     const field = (key: string) => xmlTrim(root?.get(key)) || undefined;
     const id = field("CFBundleIdentifier");
@@ -209,6 +212,21 @@ interface CborPipeRuntime {
   rejected(what: string): void;
 }
 
+let codec: typeof CdpCbor | undefined;
+
+/**
+ * Loads the codec, once per process. The runtime's argument() does it before it gives the CBOR
+ * argument, so before any CBOR pipe exists.
+ */
+export async function loadCborPipeCodec(): Promise<void> {
+  codec ??= await import("../cdp-cbor.js");
+}
+
+function loaded(): typeof CdpCbor {
+  if (!codec) throw new Error("turno-browser: the CBOR pipe's codec is used before a launch loaded it");
+  return codec;
+}
+
 function runtime(write: (line: string) => void): CborPipeRuntime {
   const builds = new Map<string, Promise<BrowserBuild | undefined>>();
   const cached = (path: string) => {
@@ -222,15 +240,16 @@ function runtime(write: (line: string) => void): CborPipeRuntime {
         write(
           `turno-browser: the CBOR pipe is on (${SETTING} on), but ${choice.why}, so this browser runs over JSON\n`,
         );
+      else await loadCborPipeCodec();
       return choice.argument;
     },
-    encode: encodeCdpCbor,
-    size: cdpCborSize,
+    encode: (message) => loaded().encodeCdpCbor(message),
+    size: (buffer) => loaded().cdpCborSize(buffer),
     maxSize: MAX_FRAME,
-    decode: decodeCdpCbor,
+    decode: (buffer) => loaded().decodeCdpCbor(buffer),
     rejected(what) {
       write(
-        `turno-browser: the browser ${what} over the CBOR pipe, so the launch stops; turn it off with ${SETTING} off\n`,
+        `turno-browser: the browser ${what} over the CBOR pipe, so the connection to the browser ends; turn it off with ${SETTING} off\n`,
       );
     },
   };

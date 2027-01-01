@@ -105,7 +105,7 @@ describe.skipIf(reason !== undefined)(reason ? `cbor pipe (skipped: ${reason})` 
       expect(out.error).toBeDefined();
       expect(out.failMs).toBeLessThan(60_000);
       expect(stderr.match(/turno-browser: .*\n/g)).toEqual([
-        "turno-browser: the browser answered in something else than CBOR over the CBOR pipe, so the launch stops; turn it off with --cbor-pipe off\n",
+        "turno-browser: the browser answered in something else than CBOR over the CBOR pipe, so the connection to the browser ends; turn it off with --cbor-pipe off\n",
       ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });

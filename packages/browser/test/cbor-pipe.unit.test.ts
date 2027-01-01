@@ -11,6 +11,7 @@ import {
   CBOR_PIPE_MIN_MAJOR,
   cborPipeChoice,
   installCborPipeRuntime,
+  loadCborPipeCodec,
   versionOutput,
 } from "../src/driver-patches/cbor-pipe.js";
 import { applyDriverPatches } from "../src/driver-patches/format.js";
@@ -300,8 +301,9 @@ describe("the CBOR pipe patch", () => {
       runtime.rejected("answered in something else than CBOR");
       expect(lines).toEqual([
         "turno-browser: the CBOR pipe is on (--cbor-pipe on), but the browser's executable is not known before launch, so this browser runs over JSON\n",
-        "turno-browser: the browser answered in something else than CBOR over the CBOR pipe, so the launch stops; turn it off with --cbor-pipe off\n",
+        "turno-browser: the browser answered in something else than CBOR over the CBOR pipe, so the connection to the browser ends; turn it off with --cbor-pipe off\n",
       ]);
+      await loadCborPipeCodec();
       const message = { id: 1, method: "Browser.getVersion", params: {} };
       const bytes = runtime.encode(message);
       expect(runtime.size(bytes)).toBe(bytes.length);
@@ -333,6 +335,7 @@ describe("the CBOR pipe patch", () => {
     const withRuntime = async (body: (lines: string[]) => Promise<void>) => {
       const lines: string[] = [];
       installCborPipeRuntime((line) => lines.push(line));
+      await loadCborPipeCodec();
       try {
         await body(lines);
       } finally {
@@ -362,7 +365,7 @@ describe("the CBOR pipe patch", () => {
         read.write(Buffer.from([0xd8, 0x18, 0x5a, 0xff, 0xff, 0xff, 0xff]));
         await tick();
         expect(lines).toEqual([
-          "turno-browser: the browser sent a message larger than turno-browser reads over the CBOR pipe, so the launch stops; turn it off with --cbor-pipe off\n",
+          "turno-browser: the browser sent a message larger than turno-browser reads over the CBOR pipe, so the connection to the browser ends; turn it off with --cbor-pipe off\n",
         ]);
         expect(pipe._pendingBuffers).toEqual([]);
         expect(read.destroyed && write.destroyed).toBe(true);

@@ -235,9 +235,9 @@ Driver patches (each off by default; doctor and show list the ones on):
                            instead of JSON, which Chrome converts every message to and from;
                            also TURNO_BROWSER_CBOR_PIPE=on. Google Chrome, Chrome for Testing
                            and Chromium only, from the first major it was checked with; any
-                           other browser, an older one, or attach mode keeps JSON, with one
-                           line saying why. A browser that does not answer in CBOR stops the
-                           launch, with a line naming this setting
+                           other browser or an older one keeps JSON, with one line saying
+                           why, and attach mode keeps JSON. A browser that does not answer in
+                           CBOR stops the launch, with a line naming this setting
 
 Background server (for shell use without turno; turno-browser do starts it):
   --background             serve the identity over MCP streamable HTTP on a Unix socket in a
