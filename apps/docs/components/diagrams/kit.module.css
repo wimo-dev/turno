@@ -746,6 +746,10 @@
   border-radius: 0 0 0 9px;
   background: color-mix(in srgb, var(--ink) 20%, var(--soft));
 }
+/* What is on a side with no file reaches its foot, as tall as the side across the edge. */
+.open {
+  grid-template-rows: auto 1fr;
+}
 .items {
   display: grid;
   gap: 10px;
@@ -768,7 +772,33 @@
   color: var(--sun-ink);
   font: 500 13px/1.35 var(--sans);
 }
+.vault {
+  width: 57px;
+  height: 54px;
+  margin-bottom: 7px;
+}
+.vault rect {
+  fill: color-mix(in srgb, var(--ink) 84%, var(--card));
+}
+.vault circle {
+  fill: color-mix(in srgb, var(--ink) 84%, var(--card));
+}
+.vault path,
+.vault circle {
+  stroke: var(--card);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
 @container (min-width: 500px) {
+  /* The drawing takes the room over the words. */
+  .drawn {
+    grid-template-rows: 1fr;
+  }
+  .drawn .vault {
+    place-self: center;
+    width: 84px;
+    height: 80px;
+  }
   .sides {
     grid-template-columns: minmax(0, 1fr) 92px minmax(0, 1fr);
     gap: 12px;

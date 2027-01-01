@@ -29,6 +29,8 @@ export interface SideItem {
   detail?: Words;
   /** What the person asks for to have it on the other side, in amber. */
   asked?: Words;
+  /** A drawing over its words, hidden from assistive technology: they say the same. */
+  mark?: "vault";
 }
 
 /** One side of an edge: what it is, and what is on it. With `file` it is drawn as a file, with its name. */
@@ -79,7 +81,7 @@ function Sides({ sides: [first, second], edge }: { sides: [Side, Side]; edge: Wo
 
 function OneSide({ side }: { side: Side }) {
   return (
-    <div className={side.file ? `${k.side} ${k.file}` : k.side}>
+    <div className={`${k.side} ${side.file ? k.file : k.open}`}>
       <div className={k.words}>
         <span className={k.big}>{say(side.name, true)}</span>
         {side.file ? (
@@ -93,7 +95,8 @@ function OneSide({ side }: { side: Side }) {
       <ul role="list" className={k.items}>
         {side.items.map((item, i) => (
           // The items of a figure never change order, so the index is a stable key.
-          <li key={i} className={k.item}>
+          <li key={i} className={item.mark ? `${k.item} ${k.drawn}` : k.item}>
+            {item.mark === "vault" ? <VaultDoor /> : null}
             <span className={k.does}>{say(item.what)}</span>
             {item.detail ? <span className={k.detail}>{say(item.detail)}</span> : null}
             {item.asked ? <span className={k.asked}>{say(item.asked)}</span> : null}
@@ -102,6 +105,19 @@ function OneSide({ side }: { side: Side }) {
       </ul>
       {side.foot ? <span className={k.detail}>{say(side.foot)}</span> : null}
     </div>
+  );
+}
+
+/** The door of a vault: two hinges and the wheel that opens it. */
+function VaultDoor() {
+  return (
+    <svg className={k.vault} viewBox="0 0 76 72" fill="none" aria-hidden="true" focusable="false">
+      <rect y="15" width="10" height="13" rx="4" />
+      <rect y="44" width="10" height="13" rx="4" />
+      <rect x="4" width="72" height="72" rx="19" />
+      <path d="M40 13v46M20.1 24.5l39.8 23M20.1 47.5l39.8-23" />
+      <circle cx="40" cy="36" r="14" />
+    </svg>
   );
 }
 
