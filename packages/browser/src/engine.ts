@@ -919,9 +919,6 @@ export function createEngine(
         if (settings?.pace) throw new Error("The WebKit engine does not support identity pacing.");
         if (settings?.proxy || request.config.browser.launchOptions.proxy)
           throw new Error("The WebKit engine does not support a configured proxy.");
-        // Kept as the person set it, and said at each start: WebKit has nothing to keep it in.
-        const noEffect = keepSessionCookiesNoEffect(engine.id, settings);
-        if (noEffect) process.stderr.write(`turno-browser-mcp: ${noEffect}\n`);
       }
       const record = settings?.record;
       // A flag can pick an engine that identity.json's other keys do not go with: refused here,
@@ -945,7 +942,12 @@ export function createEngine(
         launched.browser = launchedBrowser(config.browser.launchOptions);
         return launched;
       }
-      return await engine.launch(request);
+      const launched = await engine.launch(request);
+      // Kept as the person set it, and said at each start that went through (after every refusal
+      // of the engine and of this host): WebKit has nothing to keep it in.
+      const noEffect = keepSessionCookiesNoEffect(engine.id, settings);
+      if (noEffect) process.stderr.write(`turno-browser-mcp: ${noEffect}\n`);
+      return launched;
     },
     refuse(tool, identity) {
       let engine: Engine;

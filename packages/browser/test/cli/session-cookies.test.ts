@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BrowserFunctions } from "../../src/api.js";
+import { standaloneHost } from "../../src/cli/context.js";
+import type { ServedIdentity } from "../../src/doctor.js";
 import { writeSessionCookieNote } from "../../src/session-cookies.js";
 import { type Sandbox, sandbox } from "../helpers/sandbox.js";
 import { cli, fakeIo, real } from "./helpers.js";
@@ -14,11 +16,28 @@ beforeEach(async () => {
 });
 afterEach(() => sb.cleanup());
 
-async function run(cmd: string, args: string[]) {
-  const io = fakeIo(sb.env);
-  expect(await cli(api).run(cmd, args, io)).toBe(0);
+async function run(cmd: string, args: string[], env: NodeJS.ProcessEnv = sb.env, servers?: ServedIdentity[]) {
+  const io = fakeIo(env);
+  const host = servers ? { ...standaloneHost(), servers: () => servers } : standaloneHost();
+  expect(await cli(api, {}, host).run(cmd, args, io)).toBe(0);
   return io.lines.join("\n");
 }
+
+const NO_EFFECT =
+  'keepSessionCookies has no effect with engine "webkit": WebKit does not keep session cookies across restarts, so the setting changes nothing there';
+const KEPT = "kept when Chrome closes";
+/** The warning lines `set` prints, apart from the "session cookies" row of the show it prints too. */
+const setWarnings = (out: string) =>
+  out.split("\n").filter((l) => l.includes(NO_EFFECT) && !/^\s*session cookies +/.test(l));
+/** An mcp.toml server of `identity`, as turno reads it. */
+const served = (identity: string, args: string[] = [], env: Record<string, string> = {}): ServedIdentity => ({
+  name: `browser-${identity}`,
+  identity,
+  exclusive: false,
+  scope: "user",
+  args,
+  env,
+});
 
 describe("session cookies on the command line", () => {
   it("says when a sign-in ends with Chrome, and that it is kept once the setting is on", async () => {
@@ -62,7 +81,72 @@ describe("session cookies on the command line", () => {
     });
     // The other order says it too: the engine changes under a setting already on.
     expect(await run("set", ["chrome", "--engine", "webkit"])).toContain(noEffect);
-    // A change of another key does not repeat it.
-    expect(await run("set", ["web", "--timezone", "UTC"])).not.toContain(noEffect);
+    // A change of another key does not repeat the warning (the show it prints still says it).
+    expect(setWarnings(await run("set", ["web", "--timezone", "UTC"]))).toEqual([]);
+  });
+
+  it("show and status say that keepSessionCookies has no effect on a WebKit identity, not that it is kept", async () => {
+    api.addIdentity("web", sb.env);
+    await run("set", ["web", "--engine", "webkit"]);
+    await run("set", ["web", "--keep-session-cookies", "true"]);
+    for (const cmd of ["show", "status"]) {
+      const out = await run(cmd, ["web"]);
+      expect(out).not.toContain(KEPT);
+      expect(out).toMatch(/session cookies +keepSessionCookies has no effect with engine "webkit"/);
+      expect(out).toContain(NO_EFFECT);
+    }
+    expect(JSON.parse(await run("show", ["web", "--json"])).sessionCookies).toEqual({ kept: false, endWithChrome: [] });
+    expect(JSON.parse(await run("status", ["web", "--json"])).identities[0].sessionCookies).toEqual({
+      kept: false,
+      endWithChrome: [],
+      text: NO_EFFECT,
+    });
+  });
+
+  it("show, status and set follow the engine a launch picks: TURNO_BROWSER_WEBKIT and a server's --engine", async () => {
+    api.addIdentity("shop", sb.env);
+    await run("set", ["shop", "--keep-session-cookies", "true"]);
+    expect(await run("show", ["shop"])).toContain(KEPT);
+
+    // TURNO_BROWSER_WEBKIT=on picks WebKit for an identity without an engine.
+    const webkitEnv = { ...sb.env, TURNO_BROWSER_WEBKIT: "on" };
+    for (const cmd of ["show", "status"]) {
+      const out = await run(cmd, ["shop"], webkitEnv);
+      expect(out).not.toContain(KEPT);
+      expect(out).toContain(NO_EFFECT);
+    }
+    expect(setWarnings(await run("set", ["shop", "--keep-session-cookies", "true"], webkitEnv))).toHaveLength(1);
+
+    // An mcp.toml server with --engine webkit, or TURNO_BROWSER_WEBKIT in its own environment. A
+    // start from this environment is still Chrome, which keeps them: both are said.
+    for (const server of [served("shop", ["--engine", "webkit"]), served("shop", [], { TURNO_BROWSER_WEBKIT: "on" })]) {
+      for (const cmd of ["show", "status"]) {
+        const out = await run(cmd, ["shop"], sb.env, [server]);
+        expect(out).toContain(`${KEPT} (Chrome's session restore, without the last session's tabs); ${NO_EFFECT}`);
+      }
+      // Only WebKit, from the server and this environment: nothing is kept.
+      const only = await run("show", ["shop"], webkitEnv, [server]);
+      expect(only).not.toContain(KEPT);
+      expect(only).toContain(NO_EFFECT);
+      expect(setWarnings(await run("set", ["shop", "--keep-session-cookies", "true"], sb.env, [server]))).toHaveLength(
+        1,
+      );
+    }
+    // A server of another identity changes nothing here.
+    expect(await run("show", ["shop"], sb.env, [served("other", ["--engine", "webkit"])])).toContain(KEPT);
+    expect(setWarnings(await run("set", ["shop", "--keep-session-cookies", "true"]))).toEqual([]);
+  });
+
+  it("set carries the warning in --json and prints it with --dry-run", async () => {
+    api.addIdentity("web", sb.env);
+    await run("set", ["web", "--engine", "webkit"]);
+    const json = JSON.parse(await run("set", ["web", "--keep-session-cookies", "true", "--json"]));
+    expect(json.warnings).toEqual([NO_EFFECT]);
+    const dry = await run("set", ["web", "--keep-session-cookies", "true", "--dry-run"]);
+    expect(dry).toContain("(dry run) would update identity.json");
+    expect(setWarnings(dry)).toHaveLength(1);
+    api.addIdentity("chrome", sb.env);
+    expect(JSON.parse(await run("set", ["chrome", "--keep-session-cookies", "true", "--json"])).warnings).toEqual([]);
+    expect(setWarnings(await run("set", ["chrome", "--keep-session-cookies", "true", "--dry-run"]))).toEqual([]);
   });
 });

@@ -17,18 +17,21 @@ export function identitySignInHosts(
 /**
  * What `show` and `status` say about an identity's session cookies (`session-cookies.ts`): kept,
  * or the sign-ins (by hand, in the vault, the health check) that ended up on cookies that end
- * when Chrome closes, by the note of the last close. Undefined when there is nothing to say.
+ * when Chrome closes, by the note of the last close, on the `engines` it starts on. Undefined when
+ * there is nothing to say.
  */
 export function sessionCookieSummary(
   id: string,
   env: NodeJS.ProcessEnv,
   settings: IdentitySettings | undefined,
   browserCommand: string,
+  engines: readonly string[],
 ): ReturnType<typeof sessionCookieLine> {
   const hosts = identitySignInHosts(id, env, settings);
   return sessionCookieLine(
     settings?.keepSessionCookies === true,
     signInOnSessionCookies(readSessionCookieNote(id, env), hosts),
     `${browserCommand} set ${id} --keep-session-cookies true`,
+    engines,
   );
 }

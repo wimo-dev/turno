@@ -3,6 +3,8 @@ import { resolveActFallback } from "./act-chain.js";
 import { captchaKeyOf } from "./captcha.js";
 import { type EffectiveSettings, resolveDefaults, systemLocale } from "./defaults.js";
 import { type Presented, exitReport } from "./exit-geo.js";
+import { extractEngine } from "./argv.js";
+import type { ServedIdentity } from "./doctor.js";
 import { engineChoice } from "./engine.js";
 import { readDetectedHealth } from "./health-detect.js";
 import { type IdentitySettings, readIdentitySettings, systemTimezone } from "./settings.js";
@@ -64,6 +66,31 @@ export function effectiveSettings(id: string, options: EffectiveOptions = {}): E
     ...(vault?.chosen ? { vaultSubmit: vault.submit } : {}),
     ...(system !== undefined ? { systemProxy: system } : {}),
   });
+}
+
+/**
+ * The engines an identity starts on, as a launch picks them: from identity.json and
+ * TURNO_BROWSER_WEBKIT in `env`, and for each mcp.toml server of it, from that server's own
+ * `--engine` or `--attach` and its environment. A choice that does not resolve is left out:
+ * `show` and `doctor` report it.
+ */
+export function launchEngines(
+  settings: IdentitySettings | undefined,
+  env: NodeJS.ProcessEnv,
+  served: readonly Pick<ServedIdentity, "args" | "env">[] = [],
+): string[] {
+  const engines = new Set<string>();
+  const pick = (args: readonly string[], serverEnv: NodeJS.ProcessEnv) => {
+    try {
+      const kind = engineChoice(extractEngine([...args]).engineFlags ?? {}, settings, serverEnv).kind;
+      engines.add(kind === "default" ? "chrome" : kind);
+    } catch {
+      /* reported by show and doctor */
+    }
+  };
+  pick([], env);
+  for (const v of served) pick(v.args ?? [], { ...env, ...v.env });
+  return [...engines];
 }
 
 /** The proxy an identity's traffic goes through, as `show` and `status` report it; undefined: none. */

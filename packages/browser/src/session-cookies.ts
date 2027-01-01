@@ -42,7 +42,8 @@ const SESSION_RESTORE_SWITCH = "--restore-last-session";
 /**
  * The warning when `keepSessionCookies` is on and the engine is WebKit: it has no effect there,
  * since WebKit starts each time in a fresh context, with no profile to keep session cookies in.
- * `set` and the launch print it; the setting stays, as the person chose it. Undefined otherwise.
+ * `set`, `show`, `status` and a start that goes through print it; the setting stays, as the
+ * person chose it. Undefined otherwise.
  */
 export function keepSessionCookiesNoEffect(
   engine: string | undefined,
@@ -269,19 +270,26 @@ export function signInHosts(
 
 /**
  * What `show` and `status` say about session cookies, or undefined when there is nothing to say:
- * that they are kept, or which sign-ins end when Chrome closes and how to keep them.
+ * that they are kept, or which sign-ins end when Chrome closes and how to keep them. `engines` are
+ * the ones the identity starts on (`launchEngines`): on WebKit the setting is on and keeps nothing,
+ * which is said with the same line as `set` and the launch.
  */
 export function sessionCookieLine(
   keep: boolean,
   signIns: readonly string[],
   setFlag: string,
+  engines: readonly string[],
 ): { kept: boolean; endWithChrome: string[]; text: string } | undefined {
-  if (keep)
-    return {
-      kept: true,
-      endWithChrome: [],
-      text: "kept when Chrome closes (Chrome's session restore, without the last session's tabs)",
-    };
+  if (keep) {
+    const kept = "kept when Chrome closes (Chrome's session restore, without the last session's tabs)";
+    const noEffect = engines.includes("webkit")
+      ? keepSessionCookiesNoEffect("webkit", { keepSessionCookies: true })
+      : undefined;
+    if (!noEffect) return { kept: true, endWithChrome: [], text: kept };
+    // Only WebKit: nothing is kept. WebKit next to Chrome: Chrome keeps them, WebKit does not.
+    const onChrome = engines.some((e) => e !== "webkit");
+    return { kept: onChrome, endWithChrome: [], text: onChrome ? `${kept}; ${noEffect}` : noEffect };
+  }
   if (!signIns.length) return undefined;
   const list =
     signIns.length > 4 ? `${signIns.slice(0, 4).join(", ")} and ${signIns.length - 4} more` : signIns.join(", ");
