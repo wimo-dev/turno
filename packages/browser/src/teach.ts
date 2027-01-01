@@ -144,7 +144,21 @@ function teachPage(
   // (their name, label, landmark and visible text), and typing it into another field keeps no
   // value either. A later document is not checked: the value never leaves.
   const typed: string[] = [];
+  // A show-password toggle can change the type even before the first input event.
+  const passwords = new WeakSet<Element>();
+  const remember = (records: MutationRecord[]) => {
+    for (const { target, oldValue } of records) {
+      if (oldValue?.toLowerCase() === "password" && target instanceof HTMLInputElement) passwords.add(target);
+    }
+  };
+  const types = new MutationObserver(remember);
+  types.observe(document, { subtree: true, attributeFilter: ["type"], attributeOldValue: true });
+  const password = (el: Element) => {
+    remember(types.takeRecords());
+    return el instanceof HTMLInputElement && (el.type === "password" || passwords.has(el));
+  };
   g.__turnoTeachStop = () => {
+    types.disconnect();
     on = false;
     typed.length = 0;
   };
@@ -172,7 +186,7 @@ function teachPage(
     return false;
   };
   const secret = (el: Element) =>
-    (el.localName === "input" && ((el as HTMLInputElement).type || "").toLowerCase() === "password") ||
+    password(el) ||
     /password|one-time-code|cc-/i.test(el.getAttribute("autocomplete") || "") ||
     secretName(el.getAttribute("name") || "") ||
     secretName(el.id || "") ||
@@ -196,7 +210,7 @@ function teachPage(
     return false;
   };
   const strong = (el: Element) =>
-    (el.localName === "input" && ((el as HTMLInputElement).type || "").toLowerCase() === "password") ||
+    password(el) ||
     /password|one-time-code|cc-/i.test(el.getAttribute("autocomplete") || "") ||
     strongName(el.getAttribute("name") || "") ||
     strongName(el.id || "");
@@ -255,6 +269,7 @@ function teachPage(
     const form = (el as HTMLInputElement).form ?? el.closest("form");
     const seen = seenOf(el);
     const info = infoOf(el);
+    if (own && password(el)) info.type = "password";
     const shown =
       own || !typed.length
         ? { seen, info }
