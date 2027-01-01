@@ -169,7 +169,7 @@ notification for it.
   title="A program of your own can fetch the code, and browser_login fills it in"
   description="The agent calls browser_login on the code page, and the call waits for the helper. turno runs your helper with the word code and the site. The helper waits for the code itself, up to 2 minutes, and prints it on the first line of stdout: 4 to 32 letters, digits or dashes. turno fills the code like a TOTP code."
   note={[
-    "For a page with a one-time code field, when the vault holds no TOTP secret for the site. Nothing on stdout means no code came. Any exit status but 0 is a failure. An identity whose policy turns",
+    "For a page with a one-time code field, when the vault holds no TOTP secret for the site. Any exit status but 0 is a failure. An identity whose policy turns",
     { code: "totp" },
     "off fills no one-time code.",
   ]}
