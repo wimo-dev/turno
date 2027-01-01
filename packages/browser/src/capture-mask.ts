@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
-import type { Browser, BrowserContext, Frame, Locator, Page } from "patchright-core";
+import type { Browser, BrowserContext, ElementHandle, Frame, Locator, Page } from "patchright-core";
 import { type FieldKind, fieldKind } from "./sensitive.js";
 
 /**
@@ -26,14 +26,15 @@ import { type FieldKind, fieldKind } from "./sensitive.js";
  * recording's step shot asks the same (`captureRefusal`).
  *
  * The fields `browser_login` filled (`CaptureCover.kept`) are covered where the browser draws
- * them, wherever they sit, closed shadow roots included.
+ * them, wherever they sit, closed shadow roots included: the nodes their fills went into, and
+ * what their selectors find now.
  *
  * Not covered: a value the page shows outside an input, a text area or a select (a paragraph, an
- * editable element, a canvas), another field in a closed shadow root, a field that appears or
- * moves between the read and the shot, a PDF, a video, a trace, the screencast of the live view,
- * and captures that do not go through these two methods (`ElementHandle.screenshot` or a
- * DevTools session in arbitrary code). A recording's step shot, taken through the Chrome DevTools
- * Protocol, goes through `page.screenshot` when anything is to be covered (`capturesPlainly`).
+ * editable element, a canvas), a field that appears or moves between the read and the shot, a
+ * PDF, a video, a trace, the screencast of the live view, and captures that do not go through
+ * these two methods (`ElementHandle.screenshot` or a DevTools session in arbitrary code). A
+ * recording's step shot, taken through the Chrome DevTools Protocol, goes through
+ * `page.screenshot` when anything is to be covered (`capturesPlainly`).
  */
 
 /** The color of a covered field: the same dark gray in every shot. */
@@ -62,7 +63,13 @@ export interface CaptureCover {
    * The fields `browser_login` filled on `page` in its current hold: each is covered where the
    * browser draws it, wherever it sits (a closed shadow root included).
    */
-  kept?(page: Page): readonly Locator[];
+  kept?(page: Page): readonly KeptField[];
+}
+
+/** A field `browser_login` filled: its selector, and the nodes its fill went into. */
+export interface KeptField {
+  locator: Locator;
+  nodes: readonly ElementHandle[];
 }
 
 /**
@@ -90,7 +97,10 @@ type PageKind = "page-overflow" | "page-effect" | "page-zoomed";
 export const UNREAD_REFUSAL =
   "turno-browser takes no screenshot of this tab now: it could not read the page's fields within 2 s, so it cannot cover them. Try again once the page answers.";
 
-/** Why a screenshot is refused when a field `browser_login` filled could not be found in time. */
+/**
+ * Why a screenshot is refused when a field `browser_login` filled could not be found in time, or
+ * its nodes left the page and its selector finds none.
+ */
 export const KEPT_REFUSAL =
   "turno-browser takes no screenshot of this tab now: it could not find within 2 s where the fields browser_login filled are drawn, so it cannot cover them. Try again once the page answers, or navigate the tab to another page.";
 
@@ -406,7 +416,8 @@ interface Lost {
 /**
  * Reads every frame of `page` and works out what to cover. Throws `UNREAD_REFUSAL` when the main
  * frame cannot be read, or a child frame to cover whole has no known box, and `KEPT_REFUSAL` when
- * a field `browser_login` filled (`CaptureCover.kept`) cannot be found in time.
+ * a field `browser_login` filled (`CaptureCover.kept`) cannot be read in time, or none of its
+ * nodes is in the page and its selector finds nothing.
  */
 async function planOf(page: Page, cover: CaptureCover): Promise<Plan> {
   const deadline = Date.now() + READ_MS;
@@ -544,16 +555,42 @@ async function planOf(page: Page, cover: CaptureCover): Promise<Plan> {
     return intersect({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, map?.clip);
   };
   // The fields browser_login filled, as the browser draws them (the read above does not reach a
-  // closed shadow root): each element the field's locator finds now, its frame and its box.
-  const keptOf = async (field: Locator) => {
-    const handles = await field.elementHandles();
+  // closed shadow root). A node a fill went into is judged by itself: gone with its frame,
+  // removed from the page, or in it (drawn or not). What the field's selector finds now is
+  // covered too. A field whose nodes are all gone with their frame shows nothing; one with no
+  // node in the page and nothing its selector finds is refused, as turno does not know where its
+  // value is drawn.
+  type Drawn = { frame: Frame; rect: Rect | null };
+  const nodeOf = async (node: ElementHandle): Promise<"gone" | "removed" | Drawn> => {
+    const frame = await node.ownerFrame().catch(() => null);
+    if (!frame || frame.isDetached()) return "gone";
     try {
-      return await Promise.all(
+      if (!(await node.evaluate((n) => n.isConnected))) return "removed";
+      return { frame, rect: await node.boundingBox() };
+    } catch (error) {
+      if (frame.isDetached()) return "gone";
+      throw error;
+    }
+  };
+  const foundBy = async (locator: Locator): Promise<Drawn[]> => {
+    // Disposed of once read, a late answer included (`by` no longer waits for it then).
+    const handles = await locator.elementHandles();
+    try {
+      const drawn = await Promise.all(
         handles.map(async (handle) => ({ frame: await handle.ownerFrame(), rect: await handle.boundingBox() })),
       );
+      return drawn.flatMap(({ frame, rect }) => (frame ? [{ frame, rect }] : []));
     } finally {
       await Promise.all(handles.map((handle) => handle.dispose().catch(() => {})));
     }
+  };
+  const keptOf = async (field: KeptField): Promise<Drawn[]> => {
+    const states = await Promise.all(field.nodes.map(nodeOf));
+    if (states.length && states.every((state) => state === "gone")) return [];
+    const inPage = states.filter((state): state is Drawn => typeof state === "object");
+    const now = await foundBy(field.locator);
+    if (!inPage.length && !now.length) throw new Error(KEPT_REFUSAL);
+    return [...inPage, ...now];
   };
   const keptDeadline = Date.now() + READ_MS;
   const keptReads = await Promise.all((cover.kept?.(page) ?? []).map((field) => by(keptOf(field), keptDeadline)));
@@ -586,8 +623,8 @@ async function planOf(page: Page, cover: CaptureCover): Promise<Plan> {
     }
   }
   for (const { b, kind } of mainFields) covers.push({ box: b, kind });
-  // Each field browser_login filled that is drawn: placed as its frame is, or its frame covered
-  // whole when it has no place. A field not found now, or not rendered, shows nothing.
+  // Each node of a field browser_login filled that is drawn: placed as its frame is, or its frame
+  // covered whole when it has no place. A node with no box is not rendered and shows nothing.
   const keptBoxes: { frame: Frame; box: Box }[] = [];
   for (const got of keptReads) {
     if (!got.ok) continue;

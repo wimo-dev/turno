@@ -723,7 +723,7 @@ describe("a taught sign-in at replay", () => {
       vault: {
         identity: { id: "teach", env: sb.env },
         redactor: new Redactor(),
-        guard: { mark: () => {}, markFields: async () => {} },
+        guard: { mark: () => {}, markFields: async () => {}, keepNodes: () => {} },
         store,
       },
     };

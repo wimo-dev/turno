@@ -3,7 +3,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
 import { recordingReason } from "../src/login-tool.js";
-import type { Locator, Page } from "patchright-core";
+import type { ElementHandle, Locator, Page } from "patchright-core";
 import { Redactor, VaultGuard, redactStream, variantsOf, wellFormed } from "../src/redact.js";
 import { cookieMaskReason, secretStrings } from "../src/storage-mask.js";
 
@@ -485,6 +485,12 @@ describe("VaultGuard keeps the fields browser_login filled", () => {
   };
   const field = () => ({ evaluate: async () => undefined }) as unknown as Locator;
 
+  /** A node a fill went into, which counts its disposals. */
+  const node = () => {
+    const n = { disposed: 0, dispose: async () => void n.disposed++ };
+    return n as typeof n & ElementHandle;
+  };
+
   it("for the held page until its hold ends, and none from an earlier hold after the page is held again", async () => {
     const guard = new VaultGuard();
     const { page, navigate } = fakePage();
@@ -492,7 +498,14 @@ describe("VaultGuard keeps the fields browser_login filled", () => {
     guard.mark(page);
     await guard.markFields(page, [user, pw]);
     await guard.markFields(page, [code]);
-    expect(guard.keptFields(page)).toEqual([user, pw, code]);
+    const [into, moved] = [node(), node()];
+    guard.keepNodes(page, pw, [into]);
+    guard.keepNodes(page, pw, [moved]);
+    expect(guard.keptFields(page)).toEqual([
+      { locator: user, nodes: [] },
+      { locator: pw, nodes: [into, moved] },
+      { locator: code, nodes: [] },
+    ]);
     // Another document ends the hold.
     navigate();
     await guard.settled();
@@ -501,17 +514,37 @@ describe("VaultGuard keeps the fields browser_login filled", () => {
     const again = field();
     guard.mark(page);
     await guard.markFields(page, [again]);
-    expect(guard.keptFields(page)).toEqual([again]);
+    expect(guard.keptFields(page)).toEqual([{ locator: again, nodes: [] }]);
   });
 
-  it("forgets them as the page closes", async () => {
+  it("disposes of the nodes the fills went into when the hold ends, and not before", async () => {
+    const guard = new VaultGuard();
+    const { page, navigate } = fakePage();
+    const pw = field();
+    guard.mark(page);
+    await guard.markFields(page, [pw]);
+    const into = node();
+    guard.keepNodes(page, pw, [into]);
+    await guard.settled();
+    expect(into.disposed).toBe(0);
+    navigate();
+    await guard.settled();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(into.disposed).toBe(1);
+  });
+
+  it("forgets them as the page closes, and disposes of their nodes", async () => {
     const guard = new VaultGuard();
     const { page, close } = fakePage();
     guard.mark(page);
     const kept = field();
     await guard.markFields(page, [kept]);
-    expect(guard.keptFields(page)).toEqual([kept]);
+    const into = node();
+    guard.keepNodes(page, kept, [into]);
+    expect(guard.keptFields(page)).toEqual([{ locator: kept, nodes: [into] }]);
     close();
     expect(guard.keptFields(page)).toEqual([]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(into.disposed).toBe(1);
   });
 });

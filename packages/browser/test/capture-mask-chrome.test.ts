@@ -5,13 +5,14 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { type Browser, type Locator, type Page, chromium } from "patchright-core";
+import { type Browser, type ElementHandle, type Locator, type Page, chromium } from "patchright-core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import {
   COVER_COLOR,
   COVER_OFF_LINE,
   CaptureHolds,
   KEPT_REFUSAL,
+  type KeptField,
   STRICT_REFUSAL,
   captureCoverSetting,
   captureRefusal,
@@ -114,7 +115,10 @@ async function site(): Promise<{ url: string; other: string; close(): Promise<vo
           + '<input name="password" type="password" autocomplete="current-password" style="top: ${CLOSED_Y[1]}px">'
           + '<input name="otp" autocomplete="one-time-code" inputmode="numeric" style="top: ${CLOSED_Y[2]}px">'
           + '<button style="position: absolute; left: 10px; top: 160px">Sign in</button></form>';
-        root.querySelector("form").addEventListener("submit", (e) => e.preventDefault());</script>`);
+        root.querySelector("form").addEventListener("submit", (e) => e.preventDefault());
+        // A show-password toggle: the password input turns to text as it is filled.
+        if (location.search === "?toggle")
+          root.querySelector("[name=password]").addEventListener("input", (e) => { e.target.type = "text"; });</script>`);
     else if (req.url?.startsWith("/typed"))
       res.end(`<title>Typed</title>${FORM}<script>
         document.getElementById("pw").value = ${JSON.stringify(PASSWORD)};
@@ -856,19 +860,19 @@ describe.skipIf(reason !== undefined)(
       );
     });
 
-    it("strict off: browser_login's fields in a closed shadow root are covered in its tab's screenshot", async () => {
+    const closedCase = async (query: string) => {
       const web = await site();
       onTestFinished(() => web.close());
       addIdentity("closed", sb.env);
       await vaultAdd(
         "closed",
         "local",
-        { urls: [`${web.url}/closed`], username: USERNAME, password: VAULT_PASSWORD, totp: "JBSWY3DPEHPK3PXP" },
+        { urls: [`${web.url}/closed${query}`], username: USERNAME, password: VAULT_PASSWORD, totp: "JBSWY3DPEHPK3PXP" },
         { env: sb.env },
       );
       vaultSetSubmit("closed", "confirm", { env: sb.env });
       const client = await start("closed");
-      await client.callTool({ name: "browser_navigate", arguments: { url: `${web.url}/closed` } });
+      await client.callTool({ name: "browser_navigate", arguments: { url: `${web.url}/closed${query}` } });
       // The page's own fields, read from the PNG at the places the page draws them (no script
       // runs before browser_login, which would refuse to fill).
       const boxes = CLOSED_Y.map((y) => ({ x: CLOSED_X, y, width: CLOSED_W, height: CLOSED_H }));
@@ -889,6 +893,14 @@ describe.skipIf(reason !== undefined)(
         const { hit, all } = paintedIn(got.png!, box);
         expect(hit, ["username", "password", "one-time code"][i]).toBe(all);
       }
+    };
+
+    it("strict off: browser_login's fields in a closed shadow root are covered in its tab's screenshot", async () => {
+      await closedCase("");
+    });
+
+    it("strict off: a password field in a closed shadow root that turns to text as it is filled stays covered", async () => {
+      await closedCase("?toggle");
     });
   },
 );
@@ -1064,7 +1076,7 @@ it("reads a card number by its digits: 13 to 19, spaces or dashes between, passi
  * A page of one frame (600 by 400) whose read finds `fields`, with `kept` as the fields
  * browser_login filled: its screenshot is a white PNG, painted as a registered page's is.
  */
-function keptPage(kept: () => Locator[], fields: { b: number[]; v: string; t: string }[] = []) {
+function keptPage(kept: () => KeptField[], fields: { b: number[]; v: string; t: string }[] = []) {
   const read = {
     fields: fields.map((f) => ({ ...f, a: "", n: "", i: "" })),
     frames: [],
@@ -1105,42 +1117,92 @@ function keptPage(kept: () => Locator[], fields: { b: number[]; v: string; t: st
   coverCaptures(page, { check: () => {}, hides: () => false, kept: () => kept() });
   return { page, main };
 }
-/** A kept field whose locator finds one element, in `frame`, drawn at `rect` (null: not rendered). */
-const keptField = (frame: unknown, rect: { x: number; y: number; width: number; height: number } | null) =>
+type StandInRect = { x: number; y: number; width: number; height: number } | null;
+/** An element in `frame` drawn at `rect` (null: not rendered), in the page or removed from it. */
+const element = (frame: unknown, rect: StandInRect, connected = true, disposed?: () => void) =>
   ({
-    elementHandles: async () => [
-      { ownerFrame: async () => frame, boundingBox: async () => rect, dispose: async () => {} },
-    ],
-  }) as unknown as Locator;
+    ownerFrame: async () => frame,
+    evaluate: async () => connected,
+    boundingBox: async () => rect,
+    dispose: async () => disposed?.(),
+  }) as unknown as ElementHandle;
+/** A selector that finds `found` now. */
+const finding = (...found: ElementHandle[]) => ({ elementHandles: async () => found }) as unknown as Locator;
+/** A field browser_login filled: the nodes its fill went into, and what its selector finds now. */
+const keptField = (nodes: ElementHandle[], locator: Locator = finding()): KeptField => ({ locator, nodes });
+const detached = { isDetached: () => true };
 
-it("covers a field browser_login filled where the browser draws it, when the read of the page's fields does not find it", async () => {
-  const fields: Locator[] = [];
+it("covers the node a field browser_login filled went into, and what its selector finds now, where the browser draws them", async () => {
+  const fields: KeptField[] = [];
   const { page, main } = keptPage(() => fields);
-  fields.push(keptField(main, { x: 40, y: 50, width: 200, height: 30 }));
+  // The selector finds nothing (a show-password toggle made the input text): the node is covered.
+  fields.push(keptField([element(main, { x: 40, y: 50, width: 200, height: 30 })]));
+  // No node is known: what the selector finds is covered.
+  fields.push(keptField([], finding(element(main, { x: 40, y: 150, width: 200, height: 30 }))));
   const png = PNG.sync.read(await page.screenshot());
-  expect(cornersIn(png, { x: 40, y: 50, width: 200, height: 30 })).toBe(true);
-  expect(coveredIn(png, { x: 40, y: 50, width: 200, height: 30 })).toBe(true);
-  expect(coveredIn(png, { x: 300, y: 200, width: 100, height: 30 })).toBe(false);
-  expect(takeCovered(page)).toEqual(["hidden value"]);
+  for (const y of [50, 150]) {
+    expect(cornersIn(png, { x: 40, y, width: 200, height: 30 }), `y ${y}`).toBe(true);
+    expect(coveredIn(png, { x: 40, y, width: 200, height: 30 }), `y ${y}`).toBe(true);
+  }
+  expect(coveredIn(png, { x: 300, y: 250, width: 100, height: 30 })).toBe(false);
+  expect(takeCovered(page)).toEqual(["hidden value", "hidden value"]);
   expect(await capturesPlainly(page)).toBe(false);
 });
 
-it("counts a filled field once when the read of the page's fields covers it already, and covers none that is not rendered", async () => {
-  const fields: Locator[] = [];
+it("counts a filled field once when the read of the page's fields covers it already, and covers no node that is not rendered", async () => {
+  const fields: KeptField[] = [];
   const { page, main } = keptPage(() => fields, [{ b: [40, 50, 200, 30], v: "x", t: "password" }]);
-  fields.push(keptField(main, { x: 40.4, y: 50.4, width: 199, height: 29 }), keptField(main, null));
+  const box = { x: 40.4, y: 50.4, width: 199, height: 29 };
+  fields.push(keptField([element(main, box)], finding(element(main, box))), keptField([element(main, null)]));
   await page.screenshot();
   expect(takeCovered(page)).toEqual(["password"]);
 });
 
-it("refuses a screenshot when a field browser_login filled cannot be found in time", async () => {
-  const fields: Locator[] = [];
+it("covers nothing of a field whose nodes went with their frame, and refuses nothing for it", async () => {
+  const fields: KeptField[] = [];
   const { page } = keptPage(() => fields);
-  fields.push({ elementHandles: () => Promise.reject(new Error("not answering")) } as unknown as Locator);
+  // A sign-in frame the page removed: its nodes are gone, and its selector rejects at once.
+  fields.push(
+    keptField([element(detached, { x: 40, y: 50, width: 200, height: 30 })], {
+      elementHandles: () => Promise.reject(new Error("Frame was detached")),
+    } as unknown as Locator),
+  );
+  const png = PNG.sync.read(await page.screenshot());
+  expect(coveredIn(png, { x: 40, y: 50, width: 200, height: 30 })).toBe(false);
+  expect(takeCovered(page)).toBeUndefined();
+  expect(await capturesPlainly(page)).toBe(true);
+});
+
+it("refuses a screenshot when a field browser_login filled cannot be found in time, or has no node in the page and nothing its selector finds", async () => {
+  const fields: KeptField[] = [];
+  const { page, main } = keptPage(() => fields);
+  fields.push(
+    keptField([], { elementHandles: () => Promise.reject(new Error("not answering")) } as unknown as Locator),
+  );
   await expect(page.screenshot()).rejects.toThrow(KEPT_REFUSAL);
-  fields.splice(0, 1, { elementHandles: () => new Promise(() => {}) } as unknown as Locator);
+  fields.splice(0, 1, keptField([], { elementHandles: () => new Promise(() => {}) } as unknown as Locator));
   await expect(page.screenshot()).rejects.toThrow(KEPT_REFUSAL);
   expect(await capturesPlainly(page)).toBe(false);
+  // Its node left the page, and its selector finds no other.
+  fields.splice(0, 1, keptField([element(main, { x: 40, y: 50, width: 200, height: 30 }, false)]));
+  await expect(page.screenshot()).rejects.toThrow(KEPT_REFUSAL);
   fields.length = 0;
   await expect(page.screenshot()).resolves.toBeInstanceOf(Buffer);
+});
+
+it("disposes of the elements a selector finds after the screenshot stopped waiting for them", async () => {
+  const fields: KeptField[] = [];
+  const { page, main } = keptPage(() => fields);
+  let disposed = false;
+  const late = element(main, { x: 40, y: 50, width: 200, height: 30 }, true, () => {
+    disposed = true;
+  });
+  fields.push(
+    keptField([], {
+      elementHandles: () => new Promise((resolve) => setTimeout(resolve, 2_300, [late])),
+    } as unknown as Locator),
+  );
+  await expect(page.screenshot()).rejects.toThrow(KEPT_REFUSAL);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(disposed).toBe(true);
 });
