@@ -404,7 +404,7 @@ has every field it writes to looked for first, a box to check or an option to pi
 form is refused whole when a field is not on the page yet: a field that shows only after another is
 filled takes a second call. A slider is checked as the text it types. `turno-browser set <id> --last-click false` lets the agent
 make these clicks for that identity, and so does [consent](/docs/browser/policy#consent) unless
-`--last-click true` is set; read mode does not check.
+`--last-click true` is set; read mode checks only when `--last-click true` is set.
 
 ## Notifications
 

@@ -123,8 +123,10 @@ hCaptcha, Turnstile and Friendly Captcha; the hCaptcha inside Imperva's frame co
 its kind, its public site key and the page address to a solver service you configure, and puts
 the token it returns into the page's response field (and calls the widget's callback when it
 names one). It also recognizes a GeeTest v4 slide, the DataDome slider and the PerimeterX press
-and hold, but sends none of them to a solver: the browser plays them itself only when you turn
-them on ([below](#checks-the-browser-plays-itself)), and otherwise they go to you. A Friendly Captcha widget's own field name (`data-solution-field-name`,
+and hold, which the browser plays itself only when you turn them on
+([below](#checks-the-browser-plays-itself)). DataDome and PerimeterX go to no solver; GeeTest goes
+to one only with the `geetest` switch on, for a challenge the drag does not answer. Otherwise they
+go to you. A Friendly Captcha widget's own field name (`data-solution-field-name`,
 `data-form-field-name`) is honoured, and the widget stops drawing over its field once the token is
 in. The agent then submits the form itself, before the token expires.
 

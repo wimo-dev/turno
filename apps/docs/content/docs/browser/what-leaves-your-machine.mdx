@@ -3,7 +3,7 @@ title: "What leaves your machine"
 description: "Every way data goes from turno-browser to somewhere else: what is off by default, what you turn on, and what stays Chrome's own."
 ---
 
-turno-browser runs on your machine, as your user. It has no account, no server of its own and no telemetry: no part of it reports usage, errors or anything else to the turno project or to anyone. Besides the sites you open in the browser, data leaves your machine only through the features on this page: some turn on by themselves when something is there to answer them, and the rest stay off until you turn them on or run them.
+turno-browser runs on your machine, as your user. It has no account, no server of its own and no telemetry: no part of it reports usage, errors or anything else to the turno project or to anyone. Besides the sites you open in the browser, data leaves your machine only through what this page lists: some features turn on by themselves when something is there to answer them, the rest stay off until you turn them on or run them, and code the agent runs in the server, or a browser you point the server at, sends what it is told to.
 
 <MachineBoundary />
 
@@ -34,7 +34,7 @@ An instruction that contains a value the server hides (a vault value or a sensit
 
 ## The proxy exit check
 
-When an identity's traffic goes through a proxy (its own, the server's or the system's), turno-browser makes one HTTPS request through that proxy to `https://get.geojs.io/v1/ip/geo.json` when the browser starts, at most once a day per proxy, to learn the exit's country and time zone and [check them against the identity's](/docs/browser/network#where-the-proxy-exits). The request carries no cookie, no identity name and no header but `Host`, a generic `User-Agent` and `Accept`; GeoJS sees the proxy's exit address, as any site does. Only the country, the time zone and the exit's point to two decimals (about 1 km, for `"geolocation": "exit"`) are kept, in the identity's state folder, for a day per proxy. Without a proxy nothing is sent. Set `TURNO_BROWSER_EXIT_CHECK=0` in the server's environment to turn it off.
+When an identity's traffic goes through a proxy (its own, the server's or the system's), turno-browser makes one HTTPS request through that proxy to `https://get.geojs.io/v1/ip/geo.json` when the browser starts, at most once a day per proxy unless one of the cases below asks again, to learn the exit's country and time zone and [check them against the identity's](/docs/browser/network#where-the-proxy-exits). The request carries no cookie, no identity name and no header but `Host`, a generic `User-Agent` and `Accept`; GeoJS sees the proxy's exit address, as any site does. The answer is kept in the identity's state folder for a day per proxy, and nothing of it leaves: the proxy's address, the country, the time zone, the exit's point to two decimals (about 1 km, for `"geolocation": "exit"`), and HMACs of the proxy's user name and of the last distance note, keyed by a salt kept next to them. A new lookup runs before the day is over when the proxy's user name changes, when `"geolocation": "exit"` finds no kept point, and at every start when the proxy has a user name and the salt cannot be written, since nothing is kept then. Without a proxy nothing is sent. Set `TURNO_BROWSER_EXIT_CHECK=0` in the server's environment to turn it off.
 
 ## Code the agent runs
 
@@ -46,7 +46,7 @@ When an identity's traffic goes through a proxy (its own, the server's or the sy
 |---|---|
 | `turno-browser bench` | the public test pages `bot-detector.rebrowser.net` and `bot.sannysoft.com`, plus any `--url` you give, on a throwaway profile. It asks first, and without a terminal it needs `--yes` |
 | `turno-browser doctor` | nothing: its smoke launch opens Chrome on a temporary profile and loads `about:blank` |
-| `turno-browser install-browser` | Playwright's download servers (or the host `PLAYWRIGHT_DOWNLOAD_HOST` names), for the Chrome for Testing build that matches the driver turno-browser pins, about 190 MB, into your user cache. `--dry-run` says where it would come from and downloads nothing |
+| `turno-browser install-browser` | Playwright's download servers, for the Chrome for Testing build that matches the driver turno-browser pins and the FFmpeg build that goes with it, about 190 MB, into your user cache. `PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST` or `PLAYWRIGHT_DOWNLOAD_HOST` picks another host for the browser, and `PLAYWRIGHT_DOWNLOAD_HOST` for FFmpeg. `--dry-run` says where it would come from and downloads nothing |
 | `turno-browser relay test` | your configured ntfy relay: one test notice, then it waits up to 2 minutes for your reply |
 | Install hints for Lightpanda, Camoufox and stock Playwright | nothing until you run the command shown yourself (it downloads from GitHub, PyPI or npm) |
 
