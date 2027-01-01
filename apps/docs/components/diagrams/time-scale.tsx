@@ -33,8 +33,15 @@ export interface Stretch {
   says: Words;
 }
 
+/** A bar too short for words of its own: its length goes after it. */
+export interface Measure {
+  measures: number;
+  reads: string;
+  tone?: Tone;
+}
+
 /** One bar on the scale, or that many pages when it is pages that are counted. `name` tells it from the others of its lane. */
-export type Bar = { name?: Words } & ({ stretches: Stretch[] } | { pages: number; tone?: Tone });
+export type Bar = { name?: Words } & ({ stretches: Stretch[] } | { pages: number; tone?: Tone } | Measure);
 
 /** What lasts, with a bar for each case. */
 export interface Lane {
@@ -104,6 +111,11 @@ function Lanes({ lanes, scale }: { lanes: Lane[]; scale: Scale }) {
                           <i key={n} />
                         ))}
                       </span>
+                    </span>
+                  ) : "measures" in bar ? (
+                    <span className={k.measure} data-tone={bar.tone} style={{ "--part": bar.measures / scale.lasts } as CSSProperties}>
+                      <i aria-hidden="true" />
+                      <b>{bar.reads}</b>
                     </span>
                   ) : (
                     <ol role="list" className={k.extent}>

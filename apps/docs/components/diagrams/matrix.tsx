@@ -5,8 +5,8 @@ import { say, type Tone, Who, type Words } from "./parts";
 export interface MatrixRow {
   name: Words;
   detail?: Words;
-  /** The mark of where it leads: the agent, the person, either of them, a stop or a wait. */
-  mark: Tone | "either" | "stops" | "waits";
+  /** The mark of where it leads: the agent, the person, either of them, a stop, a wait, a yes, or nothing new. */
+  mark: Tone | "either" | "stops" | "waits" | "allows" | "leaves";
   who: Words;
   does: Words;
   /** What it goes through, under what they do. */
@@ -53,6 +53,13 @@ export function Matrix({ label, columns, rows }: { label: string; columns: [Word
   );
 }
 
+const SIGNS = {
+  stops: { tone: k.halt, path: "M11 11l10 10M21 11L11 21" },
+  waits: { tone: undefined, path: "M16 9v7.5l4.5 3" },
+  allows: { tone: k.allow, path: "M10 16.5l4 4 8-9" },
+  leaves: { tone: undefined, path: "M10.5 16h11" },
+};
+
 function Mark({ mark }: { mark: MatrixRow["mark"] }) {
   if (mark === "agent" || mark === "you") return <Who tone={mark} size={32} />;
   if (mark === "either")
@@ -62,10 +69,11 @@ function Mark({ mark }: { mark: MatrixRow["mark"] }) {
         <Who tone="you" size={32} />
       </span>
     );
+  const { tone, path } = SIGNS[mark];
   return (
-    <svg className={mark === "stops" ? `${k.sign} ${k.halt}` : k.sign} viewBox="0 0 32 32" fill="none" aria-hidden="true" focusable="false">
+    <svg className={tone ? `${k.sign} ${tone}` : k.sign} viewBox="0 0 32 32" fill="none" aria-hidden="true" focusable="false">
       <circle cx="16" cy="16" r="16" />
-      {mark === "stops" ? <path d="M11 11l10 10M21 11L11 21" /> : <path d="M16 9v7.5l4.5 3" />}
+      <path d={path} />
     </svg>
   );
 }

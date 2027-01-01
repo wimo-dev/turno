@@ -222,6 +222,39 @@ One click on a page whose text changes in every frame, with `bench/browser/wait-
 | One quick request, a calm page | 252 ms (251 to 268) | 236 ms (234 to 236) |
 | A link to a calm page | 266 ms (249 to 267) | 256 ms (236 to 275) |
 
+<Figure
+  title="With pages that change in every frame, a click came back sooner in 0.20.0 than in 0.19.0"
+  description="How long one click took, as the median of nine clicks per case, on one scale. A link to a page that changes every frame: 11,166 ms in 0.19.0, 705 ms in 0.20.0. One quick request, the page changes every frame: 6,135 ms in 0.19.0, 236 ms in 0.20.0. No request, the page changes every frame: 635 ms in 0.19.0, 220 ms in 0.20.0."
+  note="The median of nine clicks per case, the two builds on the same devbox, 2026-12-19, with Chrome 159 headless. On a calm page: 252 ms in 0.19.0 and 236 ms in 0.20.0 with one quick request, 266 ms and 256 ms for a link."
+>
+  <TimeScale
+    scale={{ lasts: 11166 }}
+    lanes={[
+      {
+        name: "A link to a page that changes every frame",
+        bars: [
+          { name: "0.19.0", measures: 11166, reads: "11,166 ms" },
+          { name: "0.20.0", measures: 705, reads: "705 ms", tone: "agent" },
+        ],
+      },
+      {
+        name: "One quick request, the page changes every frame",
+        bars: [
+          { name: "0.19.0", measures: 6135, reads: "6,135 ms" },
+          { name: "0.20.0", measures: 236, reads: "236 ms", tone: "agent" },
+        ],
+      },
+      {
+        name: "No request, the page changes every frame",
+        bars: [
+          { name: "0.19.0", measures: 635, reads: "635 ms" },
+          { name: "0.20.0", measures: 220, reads: "220 ms", tone: "agent" },
+        ],
+      },
+    ]}
+  />
+</Figure>
+
 ## Per-call storage work
 
 After every browser call the server reads the context's cookies and the page's web storage so that cookie and storage values never reach the model, and a call that ends on a page that just loaded waits, up to 2 s, for that page's challenge check. `pnpm bench:storage` measures both on a throwaway identity seeded with 0, 1,000 and 5,000 cookies (`--cookies` for other counts): the wall time of `browser_tabs list`, a call with no browser work of its own; `context.cookies()` alone; the masking step on the same cookies, first and then warm; and the challenge check on the blank page and the 400-row catalog.
