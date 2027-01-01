@@ -68,10 +68,8 @@ function Fork({ asks, paths }: { asks: Words; paths: (Path | PathToPage)[] }) {
             <li key={i} className={`${k.path} ${k.toPage}`}>
               <span className={k.big}>{say(path.when, true)}</span>
               <Along steps={path.steps} />
-              <div className={k.lands}>
-                <Page shows={path.shows} />
-                <Outcome how={path.ends.how}>{say(path.ends.says)}</Outcome>
-              </div>
+              <Page shows={path.shows} />
+              <Outcome how={path.ends.how}>{say(path.ends.says)}</Outcome>
             </li>
           ) : (
             <li key={i} className={k.path} data-tone={path.tone}>

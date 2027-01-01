@@ -18,9 +18,9 @@ that did not run and a fresh snapshot: the agent does that step itself and calls
 again with `from` set to the next step.
 
 <Figure
-  title="No locator fits: the agent does the step and replays from the next one"
+  title="When no locator fits, the replay stops at that step and the agent does it"
   description="Four steps. turno stops the replay at a step when no locator finds exactly one visible element; the steps after it did not run. turno reports the step, each locator and why it did not fit, the steps that did not run and a fresh snapshot. The agent does that step itself. The agent calls browser_replay again, with from set to the next step."
-  note="Replay needs the sensitive values again. The text below also has a replay that stops because the element is not the same one."
+  note="Text typed into a field becomes a parameter, with what was typed as its default. Replay needs the sensitive values again. The text below also has a replay that stops because the element is not the same one."
 >
   <Handoff
     parties={[

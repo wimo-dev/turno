@@ -296,8 +296,8 @@ or a text message, a second factor, accepting terms or giving consent. For those
 
 <Figure
   title="Your step can outlast a call: the agent waits for it in pieces"
-  description="Two bars on one scale of 5 minutes, which starts when the step begins. Your step: up to 5 minutes, or until you press Done; the banner stays up. The agent's calls: six pieces of 50 seconds, one after the other. Each waits at most 50 seconds. If the step has not ended by then, the call says it is still open, and the agent calls again with continue: true."
-  note="Drawn with the default times, for a step that goes on to its timeout. The text above also has the other ways a step ends, and the longest times you can set."
+  description="Two bars on one scale of 5 minutes, which starts when the step begins. Your step: up to 5 minutes, or until you press Done; the banner stays up. The agent's calls, one after the other: each waits at most 50 seconds. If the step has not ended by then, the call says it is still open, and the agent then calls browser_request_human with continue: true."
+  note="Drawn with the default times and no time between the calls, for a step that goes on to its timeout. The text above also has other ways a step ends, and the longest times you can set."
 >
   <TimeScale
     scale={{ lasts: 300, marks: [{ at: 0, says: "The step begins" }, { at: 300, says: "5 minutes" }] }}
@@ -309,7 +309,7 @@ or a text message, a second factor, accepting terms or giving consent. For those
       },
       {
         name: "The agent's calls",
-        detail: ["Each waits at most 50 seconds. If the step has not ended by then, the call says it is still open, and the agent calls again with", { code: "{ \"continue\": true }" }],
+        detail: ["Each waits at most 50 seconds. If the step has not ended by then, the call says it is still open, and the agent then calls", { code: ["browser_", "request_human"] }, "with", { code: "{ \"continue\": true }" }],
         bars: [{ stretches: Array.from({ length: 6 }, () => ({ lasts: 50, tone: "agent", says: "50 s" })) }],
       },
     ]}

@@ -2111,89 +2111,6 @@
   }
 }
 
-/* Anatomy, what lies over a button, and the parts of the error --------------------------------- */
-
-.covered {
-  display: grid;
-  gap: 18px;
-}
-.scene {
-  position: relative;
-  display: grid;
-  align-content: start;
-  gap: 12px;
-  padding: 16px 18px 22px;
-  border-radius: 20px;
-  background: var(--soft);
-  overflow: hidden;
-}
-.scene .miniBar {
-  margin: 0;
-}
-.scene .miniPage i:nth-child(2) {
-  width: 72%;
-}
-.scene .miniPage i:nth-child(3) {
-  width: 48%;
-}
-.target {
-  justify-self: start;
-  margin-top: 6px;
-  padding: 10px 22px 30px;
-  border-radius: 20px;
-  background: linear-gradient(90deg, var(--a), color-mix(in srgb, var(--a) 72%, var(--a2)));
-  color: #fff;
-  font: 600 15px/1.2 var(--display);
-}
-/* Over the lower part of the button, so both are seen. */
-.cover {
-  position: relative;
-  display: flex;
-  align-items: center;
-  min-height: 62px;
-  margin-top: -36px;
-  padding: 14px 52px 14px 18px;
-  border-radius: 18px;
-  background: var(--ink);
-  box-shadow: 0 10px 28px rgba(10, 6, 32, 0.24);
-  color: var(--card);
-  font: 600 15px/1.3 var(--display);
-}
-.pointer {
-  position: absolute;
-  right: 20px;
-  top: 20px;
-  width: 20px;
-  height: 22px;
-}
-.pointer path {
-  fill: var(--card);
-}
-.told {
-  display: grid;
-  align-content: start;
-  gap: 12px;
-}
-.told .item {
-  background: var(--soft);
-}
-.told .who {
-  display: block;
-  margin-bottom: 4px;
-}
-.refused {
-  gap: 6px;
-}
-@container (min-width: 500px) {
-  .covered {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 22px 24px;
-  }
-  .refused {
-    grid-column: 1 / -1;
-  }
-}
-
 /* TimeScale, bars on one scale ---------------------------------------------------------------- */
 
 .scaled,
@@ -2307,33 +2224,30 @@
 
 /* Choice, a path that ends at a page ------------------------------------------------------------ */
 
-.lands {
-  display: grid;
-  gap: 12px;
-}
 /* The form alone: no one is at it yet. */
-.lands .miniYou {
+.toPage .miniYou {
   display: none;
 }
 .toPage .big {
   text-wrap: pretty;
 }
+.toPage .done,
+.toPage .stops {
+  text-wrap: balance;
+}
 @container (min-width: 500px) {
+  /* The words on one side, from when to how it ends, and the page beside them. */
   .toPage {
-    grid-template-columns: minmax(0, 1fr) 176px;
-    grid-template-rows: auto 1fr;
-    column-gap: 22px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 24px;
   }
-  .toPage > .big {
-    grid-column: 1;
-    align-self: start;
-  }
-  .toPage .along {
+  .toPage > .big,
+  .toPage > .along {
     grid-column: 1;
     padding-top: 0;
   }
-  .toPage > .lands {
-    grid-area: 1 / 2 / span 2;
+  .toPage > .page {
+    grid-area: 1 / 2 / span 3;
     align-self: center;
   }
 }
