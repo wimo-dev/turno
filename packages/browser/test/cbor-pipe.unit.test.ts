@@ -1,5 +1,5 @@
 import { constants } from "node:buffer";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -128,6 +128,97 @@ describe("reading the browser's name and version", () => {
       name: "Chromium",
       major: 159,
     });
+  });
+
+  const macApp = async (contents: string | URL) => {
+    const d = temp();
+    const exe = join(d, "App.app", "Contents", "MacOS", "App");
+    mkdirSync(join(exe, ".."), { recursive: true });
+    const plist = join(d, "App.app", "Contents", "Info.plist");
+    if (contents instanceof URL) copyFileSync(contents, plist);
+    else
+      writeFileSync(
+        plist,
+        `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>${contents}<key>CFBundleShortVersionString</key><string>159.0.8154.112</string></dict></plist>`,
+      );
+    return browserBuild(exe, "darwin");
+  };
+  const sample = (name: string) => new URL(`fixtures/info-plist/${name}`, import.meta.url);
+
+  it.each([
+    ["chrome.plist", "Google Chrome", 159],
+    ["chrome-for-testing.plist", "Google Chrome for Testing", 159],
+    ["chromium.plist", "Chromium", 162],
+  ])("reads an excerpt of a real Info.plist: %s", async (file, name, major) => {
+    expect(await macApp(sample(file))).toEqual({ name, major });
+  });
+
+  it("reads a binary Info.plist", async () => {
+    expect(await macApp(sample("chrome-binary.plist"))).toEqual({ name: "Google Chrome", major: 159 });
+  });
+
+  const chrome = "<key>CFBundleIdentifier</key><string>com.google.Chrome</string>";
+  const other =
+    "<key>CFBundleIdentifier</key><string>com.example.other</string><key>CFBundleName</key><string>Other</string>";
+  const asChromium = (id: string) =>
+    `<key>CFBundleIdentifier</key>${id}<key>CFBundleName</key><string>Chromium</string>` as const;
+  it.each([
+    [
+      "the key inside a CDATA section of another string",
+      `<key>Note</key><string><![CDATA[${chrome}]]></string>${other}`,
+      "Other (com.example.other)",
+    ],
+    [
+      "the key in a nested dictionary before the root one",
+      `<key>Nested</key><dict>${chrome}</dict>${other}`,
+      "Other (com.example.other)",
+    ],
+    [
+      "the key only in a nested dictionary",
+      `<key>Nested</key><dict>${chrome}</dict><key>CFBundleName</key><string>Other</string>`,
+      "Other",
+    ],
+    [
+      "a CDATA identifier",
+      asChromium("<string><![CDATA[com.example.other]]></string>"),
+      "Chromium (com.example.other)",
+    ],
+    [
+      "a split CDATA identifier",
+      asChromium("<string><![CDATA[com.example.]]><![CDATA[other]]></string>"),
+      "Chromium (com.example.other)",
+    ],
+    ["whitespace inside the tag", asChromium("<string >com.example.other</string>"), "Chromium (com.example.other)"],
+    [
+      "whitespace inside the end tag",
+      asChromium("<string>com.example.other</string >"),
+      "Chromium (com.example.other)",
+    ],
+    ["a line break inside the tag", asChromium("<string\n>com.example.other</string>"), "Chromium (com.example.other)"],
+    [
+      "Chrome's identifier as CDATA, with whitespace in the key's tags",
+      "<key >CFBundleIdentifier</key ><string><![CDATA[com.google.Chrome]]></string>",
+      "Google Chrome",
+    ],
+    ["an identifier that is not a string", asChromium("<array/>"), undefined],
+    ["an empty identifier", asChromium("<string></string>"), undefined],
+    [
+      "an identifier with XML whitespace around it",
+      "<key>CFBundleIdentifier</key><string>\n\tcom.google.Chrome </string>",
+      "Google Chrome",
+    ],
+    [
+      "an identifier that ends in a no-break space",
+      "<key>CFBundleIdentifier</key><string>com.google.Chrome\u00a0</string><key>CFBundleName</key><string>Chrome</string>",
+      "Chrome (com.google.Chrome\u00a0)",
+    ],
+    [
+      "a plist that is not well-formed",
+      "<key>CFBundleName</key><string>Chromium</string><key>Broken</key><string>a & b</string>",
+      undefined,
+    ],
+  ])("names a macOS app by its root dictionary's keys: %s", async (_form, plist, name) => {
+    expect(await macApp(plist)).toEqual(name === undefined ? undefined : { name, major: 159 });
   });
 
   it("does not read an Info.plist that is not a regular file of a plist's size", async () => {
