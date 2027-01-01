@@ -248,7 +248,11 @@ const FORMAT_15_KEYS = ["keepSessionCookies", "permissions", "componentUpdates"]
 const FORMAT_16_KEYS = ["pace"] as const;
 /** The keys format 17 added: one-time code typing and consent (`consent.ts`). */
 const FORMAT_17_KEYS = ["typeCodes", "consent"] as const;
-/** The keys format 18 added: the person's own extensions and the geolocation. */
+/**
+ * The keys format 18 added: the person's own extensions and the geolocation. Older builds read
+ * `extensions` from a newer identity's file to keep its folders out of file arguments
+ * (`namedExtensionFolders`), so it keeps its name and shape, a list of absolute folder paths.
+ */
 const FORMAT_18_KEYS = ["extensions", "geolocation"] as const;
 /** The keys format 19 added: how the agent shows itself and in which colors (`presence.ts`). */
 const FORMAT_19_KEYS = ["presence", "color"] as const;
@@ -975,20 +979,35 @@ export function readIdentitySettings(id: string, env: NodeJS.ProcessEnv = proces
 }
 
 /**
- * The extension folders another identity's identity.json names, read without the file's other
- * checks: the file guard keeps them for every identity (`privateFileRefusal`), and a file this
- * build cannot read (one from a newer turno-browser) must neither stop the calls of the identity
- * in use nor lose its folders. None when the file is missing, cannot be read or is not JSON.
+ * The extension folders another identity's identity.json names, for the file guard that keeps them
+ * for every identity (`privateFileRefusal`). A file in a newer format than this build reads is read
+ * for its `extensions` key alone, so it neither stops the calls of the identity in use nor loses its
+ * folders. None when the file is missing or names no extensions. Throws an IdentityError, as
+ * `readIdentitySettings` does, when the file cannot be read, is not a JSON object, or its
+ * `extensions` is not a list of strings: its folders cannot be known then.
  */
 export function namedExtensionFolders(id: string, env: NodeJS.ProcessEnv = process.env): string[] {
+  const path = identitySettingsPath(id, env);
+  const refused = (why: string) => new IdentityError(`identity.json of "${id}" (${path}) ${why}`);
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw refused(`is invalid: cannot be read: ${(err as Error).message}`);
+  }
   let raw: unknown;
   try {
-    raw = JSON.parse(readFileSync(identitySettingsPath(id, env), "utf8"));
+    raw = JSON.parse(text);
   } catch {
-    return [];
+    throw refused("is not valid JSON");
   }
-  const list = typeof raw === "object" && raw !== null ? (raw as { extensions?: unknown }).extensions : undefined;
-  return Array.isArray(list) ? list.filter((d): d is string => typeof d === "string" && isAbsolute(d)) : [];
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw refused("is invalid: must be a JSON object");
+  const list = (raw as { extensions?: unknown }).extensions;
+  if (list === undefined) return [];
+  if (!Array.isArray(list) || list.some((d) => typeof d !== "string"))
+    throw refused("is invalid: extensions must be a list of absolute folder paths");
+  return (list as string[]).filter((d) => isAbsolute(d));
 }
 
 /**
