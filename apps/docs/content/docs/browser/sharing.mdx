@@ -45,7 +45,7 @@ mcpd marks each call with the session it comes from, and turno-browser gives eve
 
 <Figure
   title="Several agents use one Chrome at once, each in its own tabs"
-  description="Three agent sessions reach the same server: the identity's background server or, with turno, the server mcpd runs for the identity. Behind it is one Chrome, of the identity work. Each session holds the tabs it works on, opens or selects, and the popups they open. A call on another session's tab waits up to 10 seconds, then fails."
+  description="Three agent sessions reach the same server: the identity's background server or, with turno, the server mcpd runs for the identity. Behind it is one Chrome, of the identity work. Each session holds the tabs it works on, opens or selects, and the popups they open. A call that selects or closes another session's tab waits up to 10 seconds, then fails."
   note="On by default, except in attach mode, which serves one session at a time. A session lets go of its tabs after 5 minutes without a call. Both times are defaults you can change."
 >
   <Sessions
@@ -56,7 +56,7 @@ mcpd marks each call with the session it comes from, and turno-browser gives eve
       tabs: "Each session holds the tabs it works on, opens or selects, and the popups they open.",
     }}
     through={{ name: "They reach the same server", detail: "The identity's background server or, with turno, the one mcpd runs" }}
-    refuses={{ does: "A call on another session's tab", says: "Waits up to 10 seconds, then fails" }}
+    refuses={{ does: "A call that selects or closes another session's tab", says: "Waits up to 10 seconds, then fails" }}
   />
 </Figure>
 
