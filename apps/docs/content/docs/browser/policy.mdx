@@ -61,7 +61,7 @@ Navigation to accounts.other.example is blocked by the policy of browser identit
 
 <Figure
   title="With allowed domains, the page a tab opens is checked; what that page loads is not"
-  description="Two browser windows. The first opens example.com, a host on the allowed list, and the page opens. What that page loads is not checked: its scripts, styles, images and fonts, the requests it makes, which load from any host, and the frames inside it. The second opens accounts.other.example, which is not on the list. That request is stopped before it leaves the browser, and the tab is taken back to its last allowed page."
+  description="Two browser windows. The first opens example.com, a host on the allowed list, and the page opens. What that page loads is not checked: its scripts, styles, images and fonts, the requests it makes, which load from any host, and the frames inside it. The second opens accounts.other.example, which is not on the list. That request is stopped before it leaves the browser."
   note="A redirect from an allowed site to another host is caught when the page commits, so that request reaches the other host. A redirect that passes through another host and ends on an allowed page is not stopped."
 >
   <Anatomy
@@ -81,7 +81,7 @@ Navigation to accounts.other.example is blocked by the policy of browser identit
       {
         address: "accounts.other.example",
         result: { how: "stops", says: "Checked: blocked by the policy" },
-        detail: "The request is stopped before it leaves the browser, and the tab is taken back to its last allowed page.",
+        detail: "The request is stopped before it leaves the browser.",
       },
     ]}
   />
