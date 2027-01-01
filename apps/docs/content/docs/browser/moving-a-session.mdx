@@ -10,8 +10,8 @@ turno-browser import work.session --as work-laptop
 
 <Figure
   title="The file carries the session and its settings; the vault stays unless you ask"
-  description="What goes in the file work.session, and what stays behind. The file holds the identity's cookies, localStorage and IndexedDB, and its settings. It is encrypted with a passphrase, and refused after its expiry, 7 days by default. The vault goes in only with --with-vault. typeCodes and consent are never exported."
-  note={["Import also leaves out what belongs to the machine, such as", { code: "attach" }, ", and a setting that uses secret store items. With the vault in it, the file and its passphrase together sign in to every site in the vault."]}
+  description="What goes in the file work.session, and what stays behind. The file holds the identity's cookies, localStorage and IndexedDB, and its settings. It is encrypted with a passphrase, and refused after its expiry, 7 days by default. The vault goes in only with --with-vault."
+  note={["Import leaves out what belongs to the machine, such as", { code: "attach" }, ", and a setting that uses secret store items. The identity keeps its own", { code: "policy" }, "unless you pass", { code: "--take-policy" }, ". With the vault in it, the file and its passphrase together sign in to every site in the vault."]}
 >
   <Boundary
     edge={{ code: "export" }}
@@ -31,12 +31,7 @@ turno-browser import work.session --as work-laptop
           {
             what: "The vault",
             detail: "Each site's username, password, TOTP secret and passkeys",
-            how: { is: "asked", says: ["Goes in only with", { code: "--with-vault" }] },
-          },
-          {
-            what: [{ code: "typeCodes" }, "and", { code: "consent" }],
-            detail: "You turn them on in your own terminal, on each machine",
-            how: { is: "stops", says: "Never exported" },
+            asked: ["Goes in only with", { code: "--with-vault" }],
           },
         ],
       },

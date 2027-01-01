@@ -759,13 +759,9 @@
   border-radius: var(--r-field);
   background: var(--card);
 }
-.item .done,
-.item .stops,
-.asked {
-  margin-top: 4px;
-}
 /* It waits for the person: amber behind dark ink. */
 .asked {
+  margin-top: 4px;
   padding: 5px 11px;
   border-radius: 12px;
   background: var(--sun);
@@ -847,6 +843,7 @@
 }
 .names li {
   display: grid;
+  grid-template-rows: auto 1fr auto;
   align-content: start;
   justify-items: center;
   gap: 8px;
@@ -859,9 +856,6 @@
   width: 3px;
   height: 20px;
   background: var(--s);
-}
-.names li {
-  grid-template-rows: auto 1fr auto;
 }
 .server {
   display: grid;
@@ -1035,7 +1029,7 @@
 }
 /* The mark that takes a value's place. */
 .written mark {
-  padding: 2px 6px;
+  padding: 2px 3px;
   border-radius: 7px;
   background: color-mix(in srgb, var(--a) 13%, var(--card));
   color: var(--at);
@@ -1120,89 +1114,5 @@
   }
   .sifted .words {
     padding-left: 0;
-  }
-}
-
-/* Anatomy, a picture ------------------------------------------------------------------------- */
-
-.shot {
-  display: grid;
-  gap: 22px;
-}
-/* The picture of a page, which keeps its own colors on the night page too. */
-.picture {
-  overflow: hidden;
-  border-radius: 20px;
-  background: #ededf0;
-  color: #0d0d10;
-}
-.form {
-  display: grid;
-  gap: 10px;
-  padding: 14px 16px 16px;
-}
-.page {
-  margin-bottom: 4px;
-  font: 600 15px/1.3 var(--display);
-  letter-spacing: -0.02em;
-}
-.field {
-  display: grid;
-  gap: 5px;
-  font: 500 12.5px/1.3 var(--sans);
-}
-.shows {
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: #fff;
-  font-weight: 400;
-}
-/* The dark box painted over a field: the same gray as in a real screenshot. */
-.cover {
-  height: 33px;
-  border-radius: 3px;
-  background: #2b2b2b;
-}
-.prose {
-  align-self: center;
-  margin: 0;
-  padding: 2px 16px 18px;
-  font: 400 13px/1.75 var(--sans);
-}
-.prose mark {
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: #fbe3cb;
-  color: #7a3a04;
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
-}
-.parts {
-  display: grid;
-  gap: 18px;
-}
-.parts .words {
-  gap: 7px;
-  justify-items: start;
-}
-.parts .done,
-.parts .stops {
-  font: 600 15px/1.35 var(--sans);
-}
-@container (min-width: 500px) {
-  /* Each half of the picture shares its row with what is said of it. */
-  .shot {
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-    grid-template-rows: auto auto;
-    gap: 0 26px;
-  }
-  .picture,
-  .parts {
-    display: grid;
-    grid-row: 1 / span 2;
-    grid-template-rows: subgrid;
-  }
-  .parts .words {
-    align-content: center;
   }
 }

@@ -23,12 +23,12 @@ export interface Outside {
   reads: { mark: string; where: Words }[];
 }
 
-/** One thing on a side of the edge, and how it came to be there. */
+/** One thing on a side of the edge. */
 export interface SideItem {
   what: Words;
   detail?: Words;
-  /** `done` has a tick, `stops` a cross, and `asked` is in amber: it waits for the person to ask for it. */
-  how?: { is: "done" | "stops" | "asked"; says: Words };
+  /** What the person asks for to have it on the other side, in amber. */
+  asked?: Words;
 }
 
 /** One side of an edge: what it is, and what is on it. With `file` it is drawn as a file, with its name. */
@@ -96,13 +96,7 @@ function OneSide({ side }: { side: Side }) {
           <li key={i} className={k.item}>
             <span className={k.does}>{say(item.what)}</span>
             {item.detail ? <span className={k.detail}>{say(item.detail)}</span> : null}
-            {item.how ? (
-              item.how.is === "asked" ? (
-                <span className={k.asked}>{say(item.how.says)}</span>
-              ) : (
-                <Outcome how={item.how.is}>{say(item.how.says)}</Outcome>
-              )
-            ) : null}
+            {item.asked ? <span className={k.asked}>{say(item.asked)}</span> : null}
           </li>
         ))}
       </ul>

@@ -350,7 +350,9 @@ dialog. You check it and click; the result tells the agent whether your own clic
     { code: "--consent full" },
     "unless",
     { code: "--last-click true" },
-    "is set. Read mode does not check. The check does not see a key press that submits a form, or a click through the script tools.",
+    "is set. Read mode checks only when",
+    { code: "--last-click true" },
+    "is set. The check does not see a key press that submits a form, or a click through the script tools.",
   ]}
 >
   <Handoff

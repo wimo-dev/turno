@@ -3,17 +3,25 @@ import k from "./kit.module.css";
 import { type Identity, Outcome, paletteOf, say, type Words } from "./parts";
 import { Orb } from "@/components/brand/orb";
 
-/** An identity, and the agent sessions that share it. */
+/** An identity that agent sessions share. */
 export interface SharedIdentity {
   /** The identity's name, beside its orb. */
   label: string;
   /** Its colors. */
   identity?: Identity;
   name: Words;
-  /** The sessions, each with its own color and mark: three at most in a figure. */
-  sessions: string[];
   /** What the drawing of the tabs says. */
   tabs: Words;
+}
+
+/** One identity with its sessions by name, each with its own color and mark: three at most. */
+export interface NamedSessions extends SharedIdentity {
+  sessions: string[];
+}
+
+/** One of two identities. Its sessions are only drawn, so it takes how many: three at most in a figure. */
+export interface CountedSessions extends SharedIdentity {
+  sessions: number;
   /** What every session of the identity has in common: who shares, and what. */
   shares?: { who: Words; what: Words };
 }
@@ -36,19 +44,19 @@ export interface Refusal {
  * whose tab it is. With one identity the sessions stand over the browser and reach it `through` a
  * server; with two, the identities stand side by side with an edge between them.
  */
-export function Sessions(props: { on: SharedIdentity; through: Through; refuses: Refusal } | { apart: [SharedIdentity, SharedIdentity]; edge: Words }) {
+export function Sessions(props: { on: NamedSessions; through: Through; refuses: Refusal } | { apart: [CountedSessions, CountedSessions]; edge: Words }) {
   if ("on" in props) return <OneBrowser on={props.on} through={props.through} refuses={props.refuses} />;
   const [first, second] = props.apart;
   return (
     <div className={k.sides}>
       <Apart of={first} since={0} />
       <Upright>{props.edge}</Upright>
-      <Apart of={second} since={first.sessions.length} />
+      <Apart of={second} since={first.sessions} />
     </div>
   );
 }
 
-function OneBrowser({ on, through, refuses }: { on: SharedIdentity; through: Through; refuses: Refusal }) {
+function OneBrowser({ on, through, refuses }: { on: NamedSessions; through: Through; refuses: Refusal }) {
   return (
     <div className={on.identity ? `${k.shared} ${paletteOf(on.identity)}` : k.shared}>
       <Names sessions={on.sessions} />
@@ -58,7 +66,7 @@ function OneBrowser({ on, through, refuses }: { on: SharedIdentity; through: Thr
       </div>
       <div className={k.browser}>
         <Head of={on} />
-        <Tabs sessions={on.sessions} since={0} />
+        <Tabs count={on.sessions.length} since={0} />
         <span className={k.detail}>{say(on.tabs)}</span>
       </div>
       <div className={k.refuses}>
@@ -70,12 +78,12 @@ function OneBrowser({ on, through, refuses }: { on: SharedIdentity; through: Thr
 }
 
 /** `since` counts the sessions drawn before these, so that no two share a color and a mark. */
-function Apart({ of, since }: { of: SharedIdentity; since: number }) {
+function Apart({ of, since }: { of: CountedSessions; since: number }) {
   return (
     <div className={of.identity ? `${k.side} ${k.apart} ${paletteOf(of.identity)}` : `${k.side} ${k.apart}`}>
       <Head of={of} />
       <div className={k.own}>
-        <Tabs sessions={of.sessions} since={since} />
+        <Tabs count={of.sessions} since={since} />
         <span className={k.detail}>{say(of.tabs)}</span>
       </div>
       {of.shares ? (
@@ -118,11 +126,11 @@ function Names({ sessions }: { sessions: string[] }) {
 }
 
 /** One stack per session: its tabs, the front one with its mark, and its cursor at work on the page. */
-function Tabs({ sessions, since }: { sessions: string[]; since: number }) {
+function Tabs({ count, since }: { count: number; since: number }) {
   return (
     <div className={k.tabs} aria-hidden="true">
-      {sessions.map((name, i) => (
-        <span key={name} className={`${k.session} ${k.tab}`} data-session={since + i}>
+      {Array.from({ length: count }, (_, i) => (
+        <span key={i} className={`${k.session} ${k.tab}`} data-session={since + i}>
           <span className={k.tabTop}>
             <Badge />
             <i />

@@ -178,16 +178,16 @@ Values are matched as typed and in the usual encodings; one shorter than four ch
 
 <Figure
   title="Where a value was hidden, the agent reads a mark"
-  description="Each mark in a line of an example result. [sensitive field] is the value of a password or code field. [vault: mail username] is a value from the vault, here the username of the site mail. [masked:k3Xq9ZpL2w] is a token, a session or a code in a URL. [masked] is a cookie or a stored value that keeps the identity signed in. [redacted] is the value of a credential in a network request."
-  note="Masking by value skips values shorter than four characters. A value the page hashes or encodes some other way is not covered. A screenshot covers the fields that hold a vault value or a secret, not a value the page shows elsewhere."
+  description="Each mark in a line of an example result. [sensitive field] is the value of a password or code field. [vault: mail username] is a value from the vault, here the username of the site mail. [masked:k3Xq9ZpL2w] is a token, a session or a code in a URL; the mark is random. [masked] is a cookie or a stored value that keeps the identity signed in. [redacted] is the value of a credential in a network request."
+  note="Values are matched as typed and in the usual encodings, and masking by value skips values shorter than four characters. A value the page hashes or encodes some other way is not covered. A screenshot covers the fields that hold a vault value or a secret, not a value the page shows elsewhere."
 >
   <Anatomy
     lines={[
       { line: ['textbox "Code" [ref=e6]: ', { mark: "[sensitive field]" }], name: "A password or code field", detail: "Its value, in a snapshot" },
       { line: ["Signed in as ", { mark: "[vault: mail username]" }], name: "A value from the vault", detail: ["Here, the username of the site", { code: "mail" }] },
-      { line: ["/app?session=", { mark: "[masked:k3Xq9ZpL2w]" }], name: "A credential in a URL", detail: "A token, a session or a code" },
+      { line: ["/app?session=", { mark: "[masked:k3Xq9ZpL2w]" }], name: "A credential in a URL", detail: "A token, a session or a code. The mark is random." },
       { line: ['{"access_token":"', { mark: "[masked]" }, '"}'], name: "A cookie or a stored value", detail: "One that keeps the identity signed in" },
-      { line: ["Authorization: Bearer ", { mark: "[redacted]" }], name: "A credential in a request", detail: "In the network tools" },
+      { line: ["authorization: Bearer ", { mark: "[redacted]" }], name: "A credential in a request", detail: "In the network tools" },
     ]}
   />
 </Figure>
