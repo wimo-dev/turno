@@ -63,9 +63,9 @@
     "prepack": "pnpm run build && node ../../scripts/shrinkwrap.mjs . && node ../../scripts/native-dist.mjs manifest . && node ../../scripts/readme-for-npm.mjs README.md && cp ../../LICENSE ../../NOTICE ."
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "patchright-core": "1.66.1",
-    "tldts": "7.6.7",
+    "tldts": "7.6.10",
     "turno-core": "workspace:*"
   },
   "optionalDependencies": {
@@ -74,11 +74,11 @@
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",
-    "@simplewebauthn/server": "14.1.0",
-    "@types/node": "^26.6.6",
+    "@simplewebauthn/server": "14.2.1",
+    "@types/node": "^26.6.12",
     "fast-xml-parser": "5.12.2",
-    "typescript": "^7.0.2",
-    "vitest": "^5.1.0"
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   },
   "publishConfig": {
     "access": "public",
