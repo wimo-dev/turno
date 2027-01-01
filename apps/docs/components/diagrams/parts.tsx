@@ -78,3 +78,30 @@ export function Outcome({ how, children }: { how: "done" | "stops"; children: Re
     </span>
   );
 }
+
+/** A stretch of a line a machine reads or writes: as it stands, a mark, or what the mark stands for, in words. */
+export type WrittenPiece = string | { mark: string } | { stands: string };
+
+/** A line a machine reads or writes. What a mark stands for is named, never written out. */
+export function Written({ pieces }: { pieces: WrittenPiece[] }) {
+  return (
+    <span className={k.written}>
+      {pieces.map((piece, i) =>
+        // The stretches of a line never change order, so the index is a stable key.
+        typeof piece === "object" && "stands" in piece ? (
+          <span key={i} className={k.stands}>
+            {piece.stands}
+          </span>
+        ) : typeof piece === "object" ? (
+          <mark key={i} translate="no">
+            {piece.mark}
+          </mark>
+        ) : (
+          <span key={i} translate="no">
+            {piece}
+          </span>
+        ),
+      )}
+    </span>
+  );
+}

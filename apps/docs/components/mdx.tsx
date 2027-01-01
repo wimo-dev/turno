@@ -9,6 +9,7 @@ import { FindingFilter } from "@/components/docs/finding-filter";
 import { Anatomy } from "@/components/diagrams/anatomy";
 import { Boundary } from "@/components/diagrams/boundary";
 import { BrowserLayers } from "@/components/diagrams/browser-layers";
+import { Choice } from "@/components/diagrams/choice";
 import { EngineCards } from "@/components/diagrams/engine-cards";
 import { FlowReplay } from "@/components/diagrams/flow-replay";
 import { Figure } from "@/components/diagrams/frame";
@@ -19,6 +20,7 @@ import { PolicyEffect } from "@/components/diagrams/policy-effect";
 import { Sessions } from "@/components/diagrams/sessions";
 import { SharedTabs } from "@/components/diagrams/shared-tabs";
 import { SnapshotTokens } from "@/components/diagrams/snapshot-tokens";
+import { States } from "@/components/diagrams/states";
 import { TabLifecycle } from "@/components/diagrams/tab-lifecycle";
 import { TabMemory } from "@/components/diagrams/tab-memory";
 import { TimeScale } from "@/components/diagrams/time-scale";
@@ -60,6 +62,8 @@ export function getMDXComponents(components?: MDXComponents) {
     Figure,
     Handoff,
     Boundary,
+    Choice,
+    States,
     TimeScale,
     Sessions,
     Anatomy,
@@ -75,6 +79,7 @@ export function getMDXComponents(components?: MDXComponents) {
     SharedTabs,
     PolicyEffect,
     EngineCards,
+    // No page shows it now: what-leaves-your-machine.mdx draws its ways out with Boundary.
     MachineBoundary,
     BrowserLayers,
     // Release pages (content/releases; docs/RELEASING.md).

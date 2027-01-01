@@ -1,12 +1,16 @@
 import k from "./kit.module.css";
-import { Outcome, say, type Tone, Who, type Words, You } from "./parts";
+import { Outcome, say, type Tone, Who, type Words, Written, type WrittenPiece, You } from "./parts";
 import { Orb } from "@/components/brand/orb";
 
-/** One of the parties of a handoff: `id` is what its steps name, `name` is what the reader reads. */
+/**
+ * One of the parties of a handoff: `id` is what its steps name, `name` is what the reader reads.
+ * Besides the agent and the person, a step can be turno's own (the orb without the agent's cursor)
+ * or a site's (a browser window).
+ */
 export interface Party {
   id: string;
   name: Words;
-  tone: Tone;
+  tone: Tone | "turno" | "site";
 }
 
 export interface HandoffStep {
@@ -15,6 +19,8 @@ export interface HandoffStep {
   /** What that party does, in a few words. */
   does: Words;
   detail?: Words;
+  /** What a machine reads or writes in the step: an address, a command. */
+  line?: WrittenPiece[];
   /** The button the step is about. On the person's step it is drawn large. */
   button?: string;
   /** How the step ends, when that is the point. */
@@ -59,13 +65,14 @@ function Steps({ parties, steps }: { parties: Party[]; steps: HandoffStep[] }) {
           // The steps of a figure never change order, so the index is a stable key.
           <li key={i} className={yours ? `${k.step} ${k.yours}` : k.step} data-line={line}>
             <span className={k.rail}>
-              <Who tone={party.tone} size={36} />
+              <Mark tone={party.tone} />
             </span>
             <div className={k.act}>
               <div className={k.words}>
                 <span className={k.who}>{say(party.name)}</span>
                 <span className={k.does}>{say(step.does)}</span>
                 {step.detail ? <span className={k.detail}>{say(step.detail)}</span> : null}
+                {step.line ? <Written pieces={step.line} /> : null}
               </div>
               {step.button || step.result ? (
                 <div className={k.what}>
@@ -78,6 +85,17 @@ function Steps({ parties, steps }: { parties: Party[]; steps: HandoffStep[] }) {
         );
       })}
     </ol>
+  );
+}
+
+function Mark({ tone }: { tone: Party["tone"] }) {
+  if (tone === "turno") return <Orb size={36} cursor={false} dial={false} />;
+  if (tone !== "site") return <Who tone={tone} size={36} />;
+  return (
+    <svg className={k.window} viewBox="0 0 36 36" fill="none" aria-hidden="true" focusable="false">
+      <rect width="36" height="36" rx="12" />
+      <path d="M8 13h20M8 13v-1a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3z" />
+    </svg>
   );
 }
 
