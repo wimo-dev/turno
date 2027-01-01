@@ -172,6 +172,39 @@ For a value you can keep, the three choices sit side by side below the field's n
 The values you typed are never shown in the panel, only their length, and not even that for a
 value that is never kept.
 
+<Figure
+  title="A value you can keep has three choices; a password field never keeps its value"
+  description="Two kinds of value you type in teach mode. A value you can keep is a parameter, with what you typed as its default; the review can make it a fixed value instead, or a parameter with no value kept. On the other side is a value that is never kept: that of a password field, which is one by its type, its autocomplete, or a password word in its name. The flow never keeps its value, and the review cannot make it fixed."
+  note={[
+    "The text also has a one-time code, a card number or expiry, and a value of the vault. A sign-in on a site of the vault is one",
+    { code: "browser_login" },
+    "step with the site's name.",
+  ]}
+>
+  <Boundary
+    sides={[
+      {
+        name: "A value you can keep",
+        items: [
+          { what: "A parameter, with what you typed as its default" },
+          { what: "A fixed value" },
+          { what: "A parameter with no value kept" },
+        ],
+        foot: "You choose in the review.",
+      },
+      {
+        name: "A password field",
+        items: [
+          { what: "The flow never keeps its value" },
+          { what: "The review cannot make it fixed" },
+        ],
+        foot: ["It is one by its type, its", { code: "autocomplete" }, ", or a password word in its name."],
+      },
+    ]}
+    edge="A value that is never kept"
+  />
+</Figure>
+
 ![The side panel's review of a taught sign-in, with three choices for keeping the Username value side by side and Save flow and Discard below the steps.](/browser-teach-review.png)
 
 **Save flow** writes it to `~/.local/share/turno/browser/flows/<id>/<name>.json`; **Discard**

@@ -75,6 +75,42 @@ it runs; a pid the system gave to another process since does not (Linux and macO
 process's start; on Windows a live pid holds it). Attach mode does not count: the browser there is
 yours. Neither do the windows that `login` and a session export open for a person.
 
+<Figure
+  title="A launch past the cap waits its turn, first come first served"
+  description="An example with a cap of 2 browsers and four launches, in the order they came: work, personal, client and app. The browsers of work and personal run at once. The launch of client waits its turn until the browser of work closes, and then runs. The launch of app waits its turn until the browser of personal closes, and then runs."
+  note={["An example: the cap is 2, set with", { code: "--max-browsers 2" }, ", and the launches of these identities came in this order. A launch past the cap waits until a browser closes or the process that held it is gone. The text also has a cap that changes while a launch waits, and the browsers the cap does not count."]}
+>
+  <TimeScale
+    scale={{ lasts: 3 }}
+    lanes={[
+      { name: { code: "work" }, bars: [{ stretches: [{ lasts: 1, tone: "agent", says: "Runs, and closes" }] }] },
+      { name: { code: "personal" }, bars: [{ stretches: [{ lasts: 2, tone: "agent", says: "Runs, and closes" }] }] },
+      {
+        name: { code: "client" },
+        bars: [
+          {
+            stretches: [
+              { lasts: 1, says: "Waits its turn" },
+              { lasts: 2, tone: "agent", says: "Runs" },
+            ],
+          },
+        ],
+      },
+      {
+        name: { code: "app" },
+        bars: [
+          {
+            stretches: [
+              { lasts: 2, says: "Waits its turn" },
+              { lasts: 1, tone: "agent", says: "Runs" },
+            ],
+          },
+        ],
+      },
+    ]}
+  />
+</Figure>
+
 `turno-browser host set --max-load <x>` keeps a second limit in the same file: while the machine's
 1-minute load average is over `x`, a launch does not wait but fails at once with an error that
 starts with `BROWSER_LOAD` and gives the load measured, the limit, and `turno-browser host set

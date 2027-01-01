@@ -132,6 +132,43 @@ page and click the wrong thing. On the CLI path a call uses your subscription's 
 other prompt. Use it on accounts you are authorized to use, for steps you would check. To keep these tools off for
 an identity, list them in its [policy](/docs/browser/policy) (`"disabled": ["act"]`).
 
+<Figure
+  title="With browser_act, a model chooses one browser action at a time"
+  description="A call of browser_act. The agent calls browser_act with a short instruction, such as: accept the cookie banner, then open the second result. The call carries it out on the current tab. The call sends the instruction and the page's content, what the snapshot shows, including the text of your signed-in pages, to the model's provider. The model chooses one browser action at a time. The call is bounded: at most act.maxSteps actions, 10 by default and at most 30."
+  note={[
+    "A call can ask for fewer actions. A model can misread a page and click the wrong thing. In read mode,",
+    { code: "browser_act" },
+    "can only use the tools read mode runs (no drag). The text also has the limits on tokens and time, and a tab that shows a dialog.",
+  ]}
+>
+  <Handoff
+    parties={[
+      { id: "agent", name: "The agent", tone: "agent" },
+      { id: "call", name: "The call", tone: "turno" },
+      { id: "model", name: "The model", tone: "program" },
+    ]}
+    steps={[
+      {
+        who: "agent",
+        does: ["Calls", { code: "browser_act" }, "with a short instruction"],
+        detail: "The call carries it out on the current tab",
+        line: ["accept the cookie banner, then open the second result"],
+      },
+      {
+        who: "call",
+        does: "Sends the instruction and the page's content to the model's provider",
+        detail: "What the snapshot shows, including the text of your signed-in pages",
+      },
+      { who: "model", does: "Chooses one browser action at a time" },
+      {
+        who: "call",
+        does: "Is bounded",
+        detail: ["At most", { code: "act.maxSteps" }, "actions (10 by default, at most 30)"],
+      },
+    ]}
+  />
+</Figure>
+
 With the other settings:
 
 - `"sharing": "tabs"`: it runs in the calling session's own tabs, under its tab locks.

@@ -68,6 +68,48 @@ Between calls the agent is thinking: from a moment after a call until the next o
 | `visual` | the named cursor and notch in the page. The notch shows the agent's activity and whose turn it is. |
 | `fast` | never drawn, not even by Chrome |
 
+<Figure
+  title="How the agent shows itself, for each value of presence"
+  description="The values of presence. With off, the default, Chrome draws its highlight, a box on the element the agent acts on, when the browser can be seen: Chrome has a window, or someone has the live view or the side panel open. The value auto is the same as off for now. With balanced there is Chrome's highlight as with auto, with an edge light and a notch in the page; the notch shows a bare orb while the agent works or thinks and expands for a pause, a person step or a stuck session. With visual there is the named cursor and notch in the page; the notch shows the agent's activity and whose turn it is. With visual or balanced, light runs around the window's edge. With fast nothing is drawn, not even by Chrome."
+  note={[
+    "With",
+    { code: "visual" },
+    "or",
+    { code: "balanced" },
+    ", light runs around the window's edge. When Chrome refuses the protocol calls (an engine without them), the cursor in the page is drawn instead of the highlight. In read mode none of these is drawn.",
+  ]}
+>
+  <Presence
+    levels={[
+      {
+        name: [{ code: "off" }, "(default) and", { code: "auto" }],
+        draws: "box",
+        does: "Chrome draws its highlight when the browser can be seen",
+        detail: [
+          "Chrome has a window, or someone has the live view or the side panel open.",
+          { code: "auto" },
+          "is the same as",
+          { code: "off" },
+          "for now",
+        ],
+      },
+      {
+        name: { code: "balanced" },
+        draws: "box-and-notch",
+        does: ["Chrome's highlight as with", { code: "auto" }, ", with an edge light and a notch in the page"],
+        detail: "The notch shows a bare orb while the agent works or thinks and expands for a pause, a person step or a stuck session",
+      },
+      {
+        name: { code: "visual" },
+        draws: "cursor",
+        does: "The named cursor and notch in the page",
+        detail: "The notch shows the agent's activity and whose turn it is",
+      },
+      { name: { code: "fast" }, draws: "nothing", does: "Nothing is drawn, not even by Chrome" },
+    ]}
+  />
+</Figure>
+
 ```sh
 turno-browser set work --presence visual
 turno-browser show work
