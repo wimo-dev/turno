@@ -134,6 +134,19 @@ turno-browser init
 
 `init` asks at each step and does three things: it creates an identity, opens Chrome so you sign in by hand, and gives the identity to your agent. Ctrl-C stops at any step, and each step that is done stays done.
 
+<Figure
+  title="Name an identity, sign in once, give it to your agent"
+  description="First you name an identity: one Chrome profile your agent uses, here work. Then Chrome opens and you sign in to your sites by hand, once. Then you give the identity to your agent, which starts signed in."
+>
+  <Handoff
+    stages={[
+      { shows: "identity", label: "work", does: "Name an identity", detail: "One Chrome profile your agent uses" },
+      { shows: "sign-in", does: "Sign in by hand once", detail: "Chrome opens, and you sign in to your sites" },
+      { shows: "agent", label: "work", does: "Give it to your agent", result: "It starts signed in" },
+    ]}
+  />
+</Figure>
+
 ```text
 Set up turno-browser: a browser identity, signed in once, given to your agent.
 Ctrl-C stops at any step; each step that is done stays done.

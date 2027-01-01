@@ -184,6 +184,21 @@ works, or in the agent's Chrome window itself, the agent's next call waits for y
 
 While you can see the browser, [the agent cursor](/docs/browser/agent-cursor) shows where the agent is on the page. During a pause, at the `visual` and `balanced` levels, its light turns a faint sun and stands still, and the notch says `You have the controls`.
 
+<Figure
+  title="Touch the page and the browser is yours"
+  description="The agent works until you click, type or scroll. Then you have the controls and the agent's next call waits. 5 seconds after your last input the browser goes back to the agent, which is told what changed."
+  note="Hand back returns it at once. Pause keeps the controls until you hand back."
+>
+  <TimeScale
+    spans={[
+      { tone: "agent", lasts: 5, name: "The agent works" },
+      { tone: "you", lasts: 6.5, starts: "You click, type or scroll", name: "You have the controls", detail: "The agent's next call waits" },
+      { tone: "you", lasts: 5, starts: "Your last input", length: "5 s", name: "Still yours", detail: "5 seconds after your last input it goes back" },
+      { tone: "agent", lasts: 5, name: "The agent goes on", detail: "It is told what changed" },
+    ]}
+  />
+</Figure>
+
 What a pause does:
 
 - A call that is running finishes. The next call of the agent (every session of the identity)
@@ -324,6 +339,33 @@ everything else, then ask you with `browser_request_human`, `target` set to that
 `requireHumanClick: true`. The banner then says what the click does, from the page itself: the
 order's total, the amount of a transfer, who a message goes to, the first line of a deletion's
 dialog. You check it and click; the result tells the agent whether your own click landed on it.
+
+<Figure
+  title="The agent fills in everything; the last click is yours"
+  description="By default, when the agent clicks a button that buys, such as Pay $95.50, turno does not click. The agent is told to fill in everything else and ask you with browser_request_human. The banner shows the order's total; you check it and click. The agent is told whether your own click landed on it."
+  note={[
+    "This is the default. ",
+    { code: "--last-click false" },
+    " lets the agent make these clicks, and so does ",
+    { code: "--consent full" },
+    " unless ",
+    { code: "--last-click true" },
+    " is set. Read mode does not check.",
+  ]}
+>
+  <Handoff
+    parties={[
+      { id: "agent", name: "The agent", tone: "agent" },
+      { id: "you", name: "You", tone: "you" },
+    ]}
+    steps={[
+      { who: "agent", does: "Clicks the button that pays", button: "Pay $95.50", result: { how: "stops", says: "turno does not click" } },
+      { who: "agent", does: "Is told to fill in everything else and ask you", detail: { code: "browser_request_human" } },
+      { who: "you", does: "Check it and click", detail: "The banner shows the order's total", button: "Pay $95.50" },
+      { who: "agent", does: "Is told whether your own click landed on it" },
+    ]}
+  />
+</Figure>
 
 The check is conservative, because a wrong stop is a harmless click that waits for you. A button
 counts only when its accessible name says the act and the page agrees:
