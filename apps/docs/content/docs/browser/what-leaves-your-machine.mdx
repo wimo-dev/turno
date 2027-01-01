@@ -8,7 +8,7 @@ turno-browser runs on your machine, as your user. It has no account, no server o
 <Figure
   title="Where data goes when it leaves your machine"
   description="Your machine, with an edge around it. Inside is turno-browser, with no account, no server of its own and no telemetry, and three things that never leave: recordings, the reputation log and the live view, served on 127.0.0.1 only. Lines leave the machine and branch to each place. The sites you browse: each site you open. When something is there to answer: the model that answers, and the solver service you name. Off until you turn it on: the proxy you name, the ntfy server you configured, and the address you name for a browser turno does not launch. The proxy exit check: get.geojs.io. Code the agent runs: up to that code. Commands you run: the public test pages, Playwright's download servers and your configured ntfy relay. Chrome's own traffic: Chrome's own services. The turno CLI: the npm registry. An export of a session or of passkeys is a file on your disk."
-  note="A session export is an encrypted file on your disk; it goes wherever you copy it. A passkey export is a file you name; whoever holds the file (and its password) can sign in with its passkeys. An extension you install may make requests of its own, and a few turno commands go online when you run them."
+  note="A session export is an encrypted file on your disk; it goes wherever you copy it. A passkey export is a file you name; whoever holds the file (and its password) can sign in with its passkeys. An extension you install may make requests of its own, and a few commands of the turno CLI go online when you run them."
 >
   <Boundary
     within={{
@@ -17,7 +17,7 @@ turno-browser runs on your machine, as your user. It has no account, no server o
       keeps: {
         name: "What never leaves",
         items: [
-          { what: "Recordings", detail: "Flows, screenshots" },
+          { what: "Recordings", detail: "Flows, traces and screenshots" },
           { what: "The reputation log", detail: "Never a token or a key" },
           { what: "The live view", detail: ["On", { code: "127.0.0.1" }, "only"] },
         ],
@@ -30,7 +30,7 @@ turno-browser runs on your machine, as your user. It has no account, no server o
         {
           of: "When something is there to answer",
           out: [
-            { to: "The model that answers", what: "Your instruction, the steps so far, a snapshot of the tab" },
+            { to: "The model that answers", what: "Natural language actions: your instruction, the steps so far, a snapshot of the tab" },
             { to: "The solver service you name", what: "The page URL, the widget, your solver account key" },
           ],
         },
@@ -38,7 +38,7 @@ turno-browser runs on your machine, as your user. It has no account, no server o
           of: "Off until you turn it on",
           out: [
             { to: "The proxy you name", what: "All of that identity's browser traffic" },
-            { to: "The ntfy server you configured", what: "Notices with your relay label and one-time reply codes" },
+            { to: "The ntfy server you configured", what: "A notice for each person step, with your relay label and one-time reply codes, and the relay account's token. Every device subscribed to the announcement topic gets the notices." },
             { to: "The address you name", what: "Commands to a browser turno does not launch" },
           ],
         },

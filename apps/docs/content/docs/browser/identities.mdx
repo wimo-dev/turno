@@ -300,7 +300,7 @@ If the proof is missing, the identity is `NEEDS_AUTH`: tool calls fail with a me
 Every other tool except `browser_close` keeps failing until the check passes: after a sign-in that sent the form, or on a call made once the `NEEDS_AUTH` is a minute old. `browser_close` ends that browser, so `turno-browser login <id>` can run. A new server checks again instead of trusting a `NEEDS_AUTH` an earlier one left.
 
 <Figure
-  title="When the health check fails, tool calls fail until it passes again"
+  title="When the check's proof is missing, tool calls fail until it passes again"
   description="When Chrome starts, at most every 30 minutes while it passes, turno checks a page, here mail.example.com, for what it shows only when signed in, here the text Inbox. When the check passes, tool calls go on. If the proof is missing, the identity is NEEDS_AUTH and tool calls fail, except browser_login, since signing in is the fix, and browser_close, which ends that browser so turno-browser login work can run. Once you are signed in and the check passes, tool calls go on."
   note={["For a check of your own. A check", { code: "turno-browser login" }, "found is a guess: when it fails, it is reported but does not stop tool calls."]}
 >
