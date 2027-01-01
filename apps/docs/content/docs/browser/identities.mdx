@@ -350,8 +350,8 @@ Each captcha, "verify it's you", block or locked-account page the identity meets
 
 <Figure
   title="When a call ends on one of these pages, its result says which way to go"
-  description="A table of pages a tool call can end on, and where its result points. A captcha, with a solver key configured: the agent calls browser_solve_captcha. A page that asks for a one-time code: the result says who types it, browser_login or you. A page that says verify it's you, or a block: it goes to you, with browser_request_human. A locked account: the agent stops signing in. A site that cannot serve the page right now: the agent tries again later."
-  note={["The result says it in its", { code: "Challenge" }, "section. Nothing is paused. The text above also has a captcha without a solver key and a page that says the session ended."]}
+  description="A table of pages a tool call can end on, and where its result points. A captcha, with a solver key configured: the agent calls browser_solve_captcha. A page that asks for a one-time code: the result says who types it, browser_login or you. A page that says verify it's you, or a block: it goes to you, with browser_request_human. A site that cannot serve the page right now: the agent tries again later."
+  note={["The result says it in its", { code: "Challenge" }, "section. Nothing is paused. The text above also has a captcha without a solver key, a locked account and a page that says the session ended."]}
 >
   <Matrix
     label="Pages a call can end on, and where its result points"
@@ -360,7 +360,6 @@ Each captcha, "verify it's you", block or locked-account page the identity meets
       { name: "A captcha", detail: "With a solver key configured", mark: "agent", who: "The agent", does: { code: "browser_solve_captcha" } },
       { name: "It asks for a one-time code", mark: "either", who: "The result says who types it", does: [{ code: "browser_login" }, "or you"] },
       { name: "“Verify it's you”, or a block", mark: "you", who: "You", does: "It goes to you", through: { code: "browser_request_human" } },
-      { name: "A locked account", mark: "stops", who: "The agent", does: "Stop signing in" },
       { name: "The site cannot serve it right now", detail: "Its server is down, a gateway timed out, maintenance", mark: "waits", who: "The agent", does: "Try again later" },
     ]}
   />
