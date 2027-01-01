@@ -2,4 +2,4 @@
 "turno-browser": patch
 ---
 
-A taught flow treats a password field shown as plain text by a show-password toggle as a password and keeps no default value for it.
+A taught flow keeps no default value for a password field switched to plain text by a password toggle while teach mode runs.

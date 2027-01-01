@@ -300,20 +300,91 @@ describe.skipIf(reason)(`teach mode with a real Chrome${reason ? ` (skipped: ${r
     expect(readFileSync(file, "utf8")).not.toMatch(/Sso-c0de|Fr4g/);
   }, 60_000);
 
-  it("keeps no default for a password field shown as plain text", async () => {
-    const { flow, reports, views } = await teach("shown", async (page) => {
-      const field = page.getByLabel("Password");
-      await field.evaluate((el) => {
-        el.setAttribute("name", "entry");
-        el.setAttribute("type", "text");
-      });
-      await field.fill("apricot");
+  async function shownField(name: string, act: Parameters<typeof teach>[1]) {
+    const { flow, file, reports, views } = await teach(name, async (page) => {
+      await page.getByLabel("Password").evaluate((el) => el.setAttribute("name", "entry"));
+      await act(page);
       await page.keyboard.press("Tab");
     });
     expect(flow.params).toHaveLength(1);
     expect("default" in flow.params[0]!).toBe(false);
     expect(flow.params[0]!.sensitive).toBe(true);
-    expect([...reports, views].some((text) => text.includes("apricot"))).toBe(false);
+    expect([...reports, views, readFileSync(file, "utf8")].some((text) => text.includes("apricot"))).toBe(false);
+  }
+
+  it("keeps no default for a password field shown as plain text", async () => {
+    await shownField("shown", async (page) => {
+      const field = page.getByLabel("Password");
+      await field.evaluate((el) => el.setAttribute("type", "text"));
+      await field.fill("apricot");
+    });
+  }, 60_000);
+
+  it("keeps no default when typing spans a password toggle", async () => {
+    await shownField("continued", async (page) => {
+      const field = page.getByLabel("Password");
+      await field.focus();
+      await page.keyboard.type("apr");
+      await field.evaluate((el) => el.setAttribute("type", "text"));
+      await page.keyboard.type("icot");
+    });
+  }, 60_000);
+
+  it("keeps no default when the page hides the password again", async () => {
+    await shownField("hidden", async (page) => {
+      const field = page.getByLabel("Password");
+      await field.evaluate((el) => el.setAttribute("type", "text"));
+      await field.fill("apricot");
+      await field.evaluate((el) => el.setAttribute("type", "password"));
+    });
+  }, 60_000);
+
+  it("keeps no default when a mouse press reveals the password", async () => {
+    await shownField("pressed", async (page) => {
+      const field = page.getByLabel("Password");
+      await field.evaluate((el) => {
+        const eye = document.createElement("button");
+        eye.textContent = "Show password";
+        eye.onmousedown = () => {
+          el.setAttribute("type", "text");
+          eye.focus();
+        };
+        document.body.append(eye);
+      });
+      await field.fill("apricot");
+      await page.getByText("Show password").click();
+      expect(await field.getAttribute("type")).toBe("text");
+    });
+  }, 60_000);
+
+  it("keeps no default for a password shown inside an open shadow root", async () => {
+    await shownField("component", async (page) => {
+      await page.evaluate(() => {
+        const root = document.body.appendChild(document.createElement("div")).attachShadow({ mode: "open" });
+        const field = document.createElement("input");
+        field.type = "password";
+        const eye = document.createElement("button");
+        eye.textContent = "Reveal";
+        eye.onclick = () => {
+          field.type = "text";
+        };
+        root.append(field, eye);
+      });
+      await page.getByText("Reveal").click();
+      await page.locator("div input[type=text]").fill("apricot");
+    });
+  }, 60_000);
+
+  it("keeps no default for a text input replacing a password under the same parent", async () => {
+    await shownField("replaced", async (page) => {
+      const field = page.getByLabel("Password");
+      await field.evaluate((el) => {
+        const parent = el.parentElement!;
+        el.remove();
+        parent.append(document.createElement("input"));
+      });
+      await field.fill("apricot");
+    });
   }, 60_000);
 
   it("never writes a password the person typed: not in the flow, not in what the panel shows", async () => {
