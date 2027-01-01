@@ -185,7 +185,8 @@ included. A list select is read by every option it lists, a drop-down by its cho
 by its label and its text. The fields
 are read just before the shot and the boxes are painted on the image, not in the page.
 `browser_take_screenshot` and `browser_save_page` say how many fields the image covers. Fields in
-child frames and open shadow roots are covered too. Some frames are covered whole, and the result
+child frames and open shadow roots are covered too, and the fields `browser_login` fills are covered
+wherever they sit on the page. Some frames are covered whole, and the result
 says which and why: a child frame that does not answer within 2 s, one with over 20,000 filled
 fields, every child frame of a page that rotates, scales or skews a frame (a frame moved by a
 translation alone has its fields covered one by one), and a frame that draws a field to cover with

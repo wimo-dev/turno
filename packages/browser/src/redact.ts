@@ -1,7 +1,8 @@
 import { writeFileSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 import { inspect } from "node:util";
-import type { Locator, Page } from "patchright-core";
+import type { ElementHandle, Locator, Page } from "patchright-core";
+import type { KeptField } from "./capture-mask.js";
 import type { ToolResult } from "./upstream.js";
 import { tokenLike } from "./storage-mask.js";
 import { MultiMatch } from "./multi-match.js";
@@ -1097,6 +1098,11 @@ export class VaultGuard {
    * withholds what such a tab sends), so a page leaves it only when it closes, never when it is released.
    */
   private readonly watched = new Map<Page, { tag(): void; check(): void }>();
+  /**
+   * The fields `markFields` was given for each page, with the nodes their fills went into
+   * (`keepNodes`), until its hold ends (`keptFields`).
+   */
+  private readonly kept = new WeakMap<Page, { locator: Locator; nodes: ElementHandle[] }[]>();
   /** Held pages whose document's mark could not be read: read again at the next `settled`. */
   private readonly unsure = new Set<Page>();
   /** The check of each watched page's last navigation, until it is done. */
@@ -1130,11 +1136,14 @@ export class VaultGuard {
    * The fields about to be filled on a held page: each is emptied when its document goes into
    * the back/forward cache, whatever its type is by then (a show-password toggle makes it text)
    * and wherever it is (a frame, an open shadow root, outside any form). A field that cannot be
-   * marked is not filled anyway: filling it fails on the same element.
+   * marked is not filled anyway: filling it fails on the same element. The fields are kept for
+   * `page` until its hold ends, so its screenshots cover them where they are drawn (`keptFields`).
    */
-  async markFields(fields: Iterable<Pick<Locator, "evaluate">>): Promise<void> {
+  async markFields(page: Page, fields: Iterable<Locator>): Promise<void> {
+    const list = [...fields];
+    this.kept.set(page, [...(this.kept.get(page) ?? []), ...list.map((locator) => ({ locator, nodes: [] }))]);
     await Promise.all(
-      [...fields].map((field) =>
+      list.map((field) =>
         Promise.resolve()
           .then(() => field.evaluate(armClearOnCache, SAVED_AUTOCOMPLETE, { timeout: 2_000, isolatedContext: true }))
           .catch(() => undefined),
@@ -1186,8 +1195,10 @@ export class VaultGuard {
     };
     const check = () => {
       const done = shown().then((state) => {
-        if (state === "free") this.pages.delete(page);
-        else this.pages.add(page);
+        if (state === "free") {
+          this.pages.delete(page);
+          this.release(page);
+        } else this.pages.add(page);
         if (state === "unsure") this.unsure.add(page);
         else this.unsure.delete(page);
       });
@@ -1202,6 +1213,7 @@ export class VaultGuard {
     page.once("close", () => {
       page.off("framenavigated", onNavigated);
       this.pages.delete(page);
+      this.release(page);
       this.watched.delete(page);
       this.checks.delete(page);
       this.unsure.delete(page);
@@ -1211,6 +1223,31 @@ export class VaultGuard {
 
   holds(page: Page | undefined): boolean {
     return !!page && this.pages.has(page);
+  }
+
+  /**
+   * The nodes the fill of `field` (a locator `markFields` was given) went into on `page`, kept
+   * with it until the hold ends, then disposed of: the page may change what the field's selector
+   * finds (a show-password toggle makes the input text), not which node holds the value.
+   */
+  keepNodes(page: Page, field: Locator, nodes: readonly ElementHandle[]): void {
+    const fields = this.kept.get(page) ?? [];
+    const known = [...fields].reverse().find((f) => f.locator === field);
+    if (known) known.nodes.push(...nodes);
+    else this.kept.set(page, [...fields, { locator: field, nodes: [...nodes] }]);
+  }
+
+  /** The fields `browser_login` filled on `page` in its current hold, with their nodes; none once it ends. */
+  keptFields(page: Page): readonly KeptField[] {
+    return this.kept.get(page) ?? [];
+  }
+
+  /** Ends what `page` keeps of its fills: the fields are forgotten and their nodes disposed of. */
+  private release(page: Page): void {
+    const fields = this.kept.get(page);
+    this.kept.delete(page);
+    // Not awaited: a disposal that hangs on a page that stopped answering holds up nothing.
+    if (fields) void Promise.allSettled(fields.flatMap((f) => f.nodes.map((node) => node.dispose())));
   }
 
   /** Whether `page` was held since it opened, released by another document or not. */

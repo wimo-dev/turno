@@ -229,6 +229,8 @@ let waited = 0;
 /** The element handles the call took and has not disposed, and how many it took. */
 const live = new Set<object>();
 let taken = 0;
+/** The handles the guard keeps for the page's hold (`VaultGuard.keepNodes`). */
+const guarded = new Set<object>();
 /** Every element handle's disposal hangs. */
 let hangDispose = false;
 /** The call ended its fill (`fillStarts().end`). */
@@ -267,6 +269,7 @@ async function login(
   waited = 0;
   live.clear();
   taken = 0;
+  guarded.clear();
   ended = false;
   const extras = Object.entries(o.extras ?? {});
   const store = memorySecretStore();
@@ -291,7 +294,14 @@ async function login(
       identity: { id: "acct", env: sb.env },
       redactor: new Redactor(),
       // The guard's own marking of the fields; holding the page needs a real one.
-      guard: { mark: () => {}, markFields: (fields: never) => guard.markFields(fields) },
+      guard: {
+        mark: () => {},
+        markFields: (held: never, fields: never) => guard.markFields(held, fields),
+        keepNodes: (held: never, field: never, nodes: readonly object[]) => {
+          for (const node of nodes) guarded.add(node);
+          guard.keepNodes(held, field, nodes as never);
+        },
+      },
       store,
       // With a script of the agent, the first check, once the page is held, sees none; the one
       // after the fill does.
@@ -761,14 +771,18 @@ describe("browser_login stops on a page that moved or replaced an input it fille
   it.each([
     ["signs in", false],
     ["stops", true],
-  ])("disposes of every element handle it took when it %s", async (_, stops) => {
-    const { user, pass, pin, extras } = telPinPage();
-    const { text, error } = await login([user, pass, pin], { extras, submit: true, scriptDuringFill: stops });
-    expect(error, text).toBe(stops);
-    // One for each secret input it filled, at least.
-    expect(taken).toBeGreaterThanOrEqual(3);
-    expect(live.size).toBe(0);
-  });
+  ])(
+    "disposes of every element handle it took when it %s, but the nodes it filled, which the guard keeps",
+    async (_, stops) => {
+      const { user, pass, pin, extras } = telPinPage();
+      const { text, error } = await login([user, pass, pin], { extras, submit: true, scriptDuringFill: stops });
+      expect(error, text).toBe(stops);
+      // One for each secret input it filled, at least, and one more for each the guard keeps.
+      expect(guarded.size).toBe(3);
+      expect(taken).toBeGreaterThan(3);
+      expect([...live].filter((h) => !guarded.has(h))).toEqual([]);
+    },
+  );
 });
 
 describe("browser_login on a second step that keeps the username input, locked", () => {

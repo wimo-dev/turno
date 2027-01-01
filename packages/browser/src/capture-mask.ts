@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
-import type { Browser, BrowserContext, Frame, Locator, Page } from "patchright-core";
+import type { Browser, BrowserContext, ElementHandle, Frame, Locator, Page } from "patchright-core";
 import { type FieldKind, fieldKind } from "./sensitive.js";
 
 /**
@@ -25,12 +25,16 @@ import { type FieldKind, fieldKind } from "./sensitive.js";
  * (`CaptureHolds`) takes no screenshot and makes no PDF until it shows another origin; a
  * recording's step shot asks the same (`captureRefusal`).
  *
+ * The fields `browser_login` filled (`CaptureCover.kept`) are covered where the browser draws
+ * them, wherever they sit, closed shadow roots included: the nodes their fills went into, and
+ * what their selectors find now.
+ *
  * Not covered: a value the page shows outside an input, a text area or a select (a paragraph, an
- * editable element, a canvas, a closed shadow root), a field that appears or moves between the
- * read and the shot, a PDF, a video, a trace, the screencast of the live view, and captures that
- * do not go through these two methods (`ElementHandle.screenshot` or a DevTools session in
- * arbitrary code). A recording's step shot, taken through the Chrome DevTools Protocol, goes
- * through `page.screenshot` when anything is to be covered (`capturesPlainly`).
+ * editable element, a canvas), a field that appears or moves between the read and the shot, a
+ * PDF, a video, a trace, the screencast of the live view, and captures that do not go through
+ * these two methods (`ElementHandle.screenshot` or a DevTools session in arbitrary code). A
+ * recording's step shot, taken through the Chrome DevTools Protocol, goes through
+ * `page.screenshot` when anything is to be covered (`capturesPlainly`).
  */
 
 /** The color of a covered field: the same dark gray in every shot. */
@@ -55,6 +59,17 @@ export interface CaptureCover {
    * and only `check` runs.
    */
   paints?: boolean;
+  /**
+   * The fields `browser_login` filled on `page` in its current hold: each is covered where the
+   * browser draws it, wherever it sits (a closed shadow root included).
+   */
+  kept?(page: Page): readonly KeptField[];
+}
+
+/** A field `browser_login` filled: its selector, and the nodes its fill went into. */
+export interface KeptField {
+  locator: Locator;
+  nodes: readonly ElementHandle[];
 }
 
 /**
@@ -81,6 +96,10 @@ type PageKind = "page-overflow" | "page-effect" | "page-zoomed";
 /** Why a screenshot of a page whose main frame could not be read is refused. */
 export const UNREAD_REFUSAL =
   "turno-browser takes no screenshot of this tab now: it could not read the page's fields within 2 s, so it cannot cover them. Try again once the page answers.";
+
+/** Why a screenshot is refused when a field `browser_login` filled could not be read in time. */
+export const KEPT_REFUSAL =
+  "turno-browser takes no screenshot of this tab now: it could not find within 2 s where the fields browser_login filled are drawn, so it cannot cover them. Try again once the page answers, or navigate the tab to another page.";
 
 /** Why a screenshot whose covers could not be placed is refused. */
 const PLACE_REFUSAL =
@@ -393,7 +412,8 @@ interface Lost {
 
 /**
  * Reads every frame of `page` and works out what to cover. Throws `UNREAD_REFUSAL` when the main
- * frame cannot be read, or a child frame to cover whole has no known box.
+ * frame cannot be read, or a child frame to cover whole has no known box, and `KEPT_REFUSAL` when
+ * a field `browser_login` filled (`CaptureCover.kept`) cannot be read in time.
  */
 async function planOf(page: Page, cover: CaptureCover): Promise<Plan> {
   const deadline = Date.now() + READ_MS;
@@ -520,6 +540,55 @@ async function planOf(page: Page, cover: CaptureCover): Promise<Plan> {
     maps.set(frame, got);
     return got;
   };
+  // A box the browser gives for an element of a frame placed at `map`, from each place it may be
+  // (`FrameMap.errs`), cut to the part of the frame that shows.
+  const spread = (r: Rect, map: FrameMap | undefined): Box | undefined => {
+    const errs = map?.errs ?? [[0, 0]];
+    const x0 = Math.min(...errs.map(([ex]) => r.x + ex));
+    const y0 = Math.min(...errs.map(([, ey]) => r.y + ey));
+    const x1 = Math.max(...errs.map(([ex]) => r.x + ex + r.width));
+    const y1 = Math.max(...errs.map(([, ey]) => r.y + ey + r.height));
+    return intersect({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, map?.clip);
+  };
+  // The fields browser_login filled, as the browser draws them (the read above does not reach a
+  // closed shadow root). A node a fill went into is judged by itself: gone with its frame,
+  // removed from the page, or in it (drawn or not); only one in the page can show its value.
+  // What the field's selector finds now is covered too. A field whose nodes are all gone with
+  // their frame shows nothing, and its selector is not asked.
+  type Drawn = { frame: Frame; rect: Rect | null };
+  const nodeOf = async (node: ElementHandle): Promise<"gone" | "removed" | Drawn> => {
+    const frame = await node.ownerFrame().catch(() => null);
+    if (!frame || frame.isDetached()) return "gone";
+    try {
+      if (!(await node.evaluate((n) => n.isConnected))) return "removed";
+      return { frame, rect: await node.boundingBox() };
+    } catch (error) {
+      if (frame.isDetached()) return "gone";
+      throw error;
+    }
+  };
+  const foundBy = async (locator: Locator): Promise<Drawn[]> => {
+    // Disposed of once read, a late answer included (`by` no longer waits for it then).
+    const handles = await locator.elementHandles();
+    try {
+      const drawn = await Promise.all(
+        handles.map(async (handle) => ({ frame: await handle.ownerFrame(), rect: await handle.boundingBox() })),
+      );
+      return drawn.flatMap(({ frame, rect }) => (frame ? [{ frame, rect }] : []));
+    } finally {
+      await Promise.all(handles.map((handle) => handle.dispose().catch(() => {})));
+    }
+  };
+  const keptOf = async (field: KeptField): Promise<Drawn[]> => {
+    const states = await Promise.all(field.nodes.map(nodeOf));
+    if (states.length && states.every((state) => state === "gone")) return [];
+    const inPage = states.filter((state): state is Drawn => typeof state === "object");
+    const now = await foundBy(field.locator);
+    return [...inPage, ...now];
+  };
+  const keptDeadline = Date.now() + READ_MS;
+  const keptReads = await Promise.all((cover.kept?.(page) ?? []).map((field) => by(keptOf(field), keptDeadline)));
+  if (keptReads.some((got) => !got.ok)) throw new Error(KEPT_REFUSAL);
   const covers: Plan["covers"] = [];
   // The frames to cover whole, each the outermost one for its reason.
   const wholeFrames = new Map<Frame, FrameKind>();
@@ -548,6 +617,23 @@ async function planOf(page: Page, cover: CaptureCover): Promise<Plan> {
     }
   }
   for (const { b, kind } of mainFields) covers.push({ box: b, kind });
+  // Each node of a field browser_login filled that is drawn: placed as its frame is, or its frame
+  // covered whole when it has no place. A node with no box is not rendered and shows nothing.
+  const keptBoxes: { frame: Frame; box: Box }[] = [];
+  for (const got of keptReads) {
+    if (!got.ok) continue;
+    for (const { frame, rect } of got.value) {
+      if (!frame || !rect || frame.isDetached()) continue;
+      const map = await mapOf(frame);
+      if (map === "none") continue;
+      if ("lost" in map) {
+        if (!wholeFrames.has(map.lost)) wholeFrames.set(map.lost, map.kind);
+        continue;
+      }
+      const box = spread(rect, map);
+      if (box) keptBoxes.push({ frame, box });
+    }
+  }
   // A frame inside one covered whole needs no cover of its own; known answers are kept.
   const inside = new Map<Frame, boolean>();
   const insideWhole = (frame: Frame): boolean => {
@@ -558,6 +644,13 @@ async function planOf(page: Page, cover: CaptureCover): Promise<Plan> {
     inside.set(frame, got);
     return got;
   };
+  // A filled field already covered (its box inside a cover, or its frame covered whole) counts once.
+  const holds = (a: Box, b: Box) =>
+    a.x <= b.x + 1.5 && a.y <= b.y + 1.5 && a.x + a.w >= b.x + b.w - 1.5 && a.y + a.h >= b.y + b.h - 1.5;
+  for (const { frame, box } of keptBoxes) {
+    if (wholeFrames.has(frame) || insideWhole(frame) || covers.some((c) => holds(c.box, box))) continue;
+    covers.push({ box, kind: "hidden value" });
+  }
   // A frame covered whole: its element's box, as the browser gives it, from each place it may be.
   for (const [frame, kind] of wholeFrames) {
     if (insideWhole(frame)) continue;
@@ -571,12 +664,7 @@ async function planOf(page: Page, cover: CaptureCover): Promise<Plan> {
     const parent = frame.parentFrame();
     const parentMap = parent ? maps.get(parent) : undefined;
     const placed = parentMap && parentMap !== "none" && !("lost" in parentMap) ? parentMap : undefined;
-    const errs = placed?.errs ?? [[0, 0]];
-    const x0 = Math.min(...errs.map(([ex]) => el.value!.x + ex));
-    const y0 = Math.min(...errs.map(([, ey]) => el.value!.y + ey));
-    const x1 = Math.max(...errs.map(([ex]) => el.value!.x + ex + el.value!.width));
-    const y1 = Math.max(...errs.map(([, ey]) => el.value!.y + ey + el.value!.height));
-    const box = intersect({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, placed?.clip);
+    const box = spread(el.value, placed);
     if (box) covers.push({ box, kind });
   }
   // Zoomed in (pinch zoom): the boxes read are not where the image shows them.

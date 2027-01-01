@@ -305,8 +305,10 @@ export function loginTool(): TurnoTool {
       // for this tool and a flow's browser_login step alike.
       const fill = ctx.vault?.fillStarts?.();
       const scriptRan = () => fill?.scriptRan() === true;
-      /** Every element handle this call takes, disposed of as it ends. */
+      /** Every element handle this call takes, disposed of as it ends unless the guard keeps it. */
       const handles: ElementHandle[] = [];
+      /** The handles of the nodes a fill went into: the guard keeps them for the page's hold. */
+      const kept = new Set<ElementHandle>();
       /** The node `locator` finds now, or undefined when it finds none or cannot be read. */
       const nodeOf = async (locator: Locator) => {
         try {
@@ -520,7 +522,10 @@ export function loginTool(): TurnoTool {
           ...[...fields].map(([name, locator]) => ({ name, locator })),
           ...extras.found.filter((e) => !e.select && !site.choices.includes(e.name)),
         ];
-        await vault.guard.markFields(secretFields.map((f) => f.locator));
+        await vault.guard.markFields(
+          page,
+          secretFields.map((f) => f.locator),
+        );
         // The page is held now: what ran on it since the first check refuses the fill here.
         // A devtools recording that started since the first check, as this page came to be held.
         const late =
@@ -549,9 +554,19 @@ export function loginTool(): TurnoTool {
         const nodes = new Map<string, ElementHandle>();
         const unsure = new Map<string, ElementHandle[]>();
         const keep = async (name: string, locator: Locator, before: ElementHandle | undefined) => {
-          const after = before && (await nodeOf(locator));
-          if (after && (await sameNode(before, after))) nodes.set(name, after);
-          else if (before) unsure.set(name, after ? [before, after] : [before]);
+          if (!before) return;
+          const after = await nodeOf(locator);
+          let into: ElementHandle[];
+          if (after && (await sameNode(before, after))) {
+            into = [after];
+            nodes.set(name, after);
+          } else {
+            into = after ? [before, after] : [before];
+            unsure.set(name, into);
+          }
+          // Screenshots of the held page cover these nodes, whatever the selector finds later.
+          for (const node of into) kept.add(node);
+          vault.guard.keepNodes(page, locator, into);
         };
         /**
          * Empties the secret fields on a stop, and says which of those this call filled it emptied
@@ -676,7 +691,7 @@ export function loginTool(): TurnoTool {
       } finally {
         fill?.end();
         // Not awaited: a disposal that hangs on a page that stopped answering holds up nothing.
-        void Promise.allSettled(handles.map((node) => node.dispose()));
+        void Promise.allSettled(handles.filter((node) => !kept.has(node)).map((node) => node.dispose()));
       }
     },
   };
