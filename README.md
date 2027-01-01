@@ -97,7 +97,7 @@ A compact snapshot keeps every element the agent can act on, with its ref. The H
 
 **Faster steps**
 
-The wait after an action ends when the page is done with it: on our local test pages, a click went from 842 ms to 419 ms at the median. One call can run up to 20 actions. [Actions](https://turno.wimo.dev/docs/browser/actions#actions)
+The wait after an action ends when the page is done with it. On our local test pages, the commit that brought this wait, with three other changes, took a click from 842 ms to 419 ms at the median. One call can run up to 20 actions. [Actions](https://turno.wimo.dev/docs/browser/actions#actions)
 
 </td>
 </tr></tbody>
@@ -107,7 +107,7 @@ The wait after an action ends when the page is done with it: on our local test p
 
 **You stay in charge**
 
-Unless you turn on `--consent full`, the agent asks you before a click that orders, pays, sends, publishes or confirms a deletion. Watch its steps in the side panel, take the controls when you want, and get the notice on your phone through your own ntfy relay. [Live view and take-over](https://turno.wimo.dev/docs/browser/live-view)
+The agent asks you before a click that orders, pays, sends, publishes or confirms a deletion, unless you hand that click over with `--last-click false`, or with `--consent full` and no `--last-click true`. Watch its steps in the side panel, take the controls when you want, and get the notice on your phone through your own ntfy relay. [Live view and take-over](https://turno.wimo.dev/docs/browser/live-view)
 
 </td>
 <td width="50%" valign="top">
@@ -156,7 +156,7 @@ One snapshot of the Hacker News front page, whole and compact; tokens counted as
 <td width="50%" valign="top">
 <a href="https://turno.wimo.dev/docs/browser/actions#actions"><img src="docs/assets/readme/stat-click.webp" alt="842 ms down to 419 ms for a click at the median" width="400"></a>
 
-One click at the median, on our local test pages, headless
+One click at the median on our local test pages, headless, before and after the commit that brought the new wait and three other changes
 
 </td>
 </tr></tbody>
@@ -183,12 +183,12 @@ with the result file where there is one.
 |---|---|---|---|---|
 | Chrome's memory in a five-tab session: with the defaults, then in low-resource mode, which keeps 2 pages open while the agent works | about 875 MB | about 385 MB | 2026-11-30 | [Memory](https://turno.wimo.dev/docs/browser/tabs#what-it-saves) |
 | One snapshot of the Hacker News front page, whole and compact; every element the agent can act on kept its ref | 12,238 tokens | 3,786 tokens | 2026-11-25 | [Snapshots](https://turno.wimo.dev/docs/browser/actions#snapshots) |
-| A click at the median on the local evaluation suite, before and after the wait that ends when the page is done | 842 ms | 419 ms | 2026-11-30 | [Wait](https://turno.wimo.dev/docs/browser/actions#actions) |
-| A flow replayed on five changed versions of a form: clicks on the wrong element in 45 steps, before and after each step checked its element; a step whose element changed is refused | 3 | none | 2026-11-30 | [Replays](https://turno.wimo.dev/docs/browser/flows#the-element-must-be-the-same-one) |
+| A click at the median on nine tasks of the local evaluation suite, before and after the commit that brought the wait that ends when the page is done; it also changed three other things | 842 ms | 419 ms | 2026-11-30 | [Wait](https://turno.wimo.dev/docs/browser/actions#actions) |
+| A flow replayed on five changed versions of a form: steps run on the wrong element, before and after each step checked its element. With the check, a replay stops at a step whose element changed, so fewer steps are reached; 6 of the 39 were refused | 3 of 45 | 0 of 39 | 2026-11-30 | [Replays](https://turno.wimo.dev/docs/browser/flows#the-element-must-be-the-same-one) |
 
-The detector pages were measured once, with Chrome 157 and a window on screen:
-0 of 31 Sannysoft tests failed, CreepJS read 0% headless, rebrowser passed 16 of 16, and the JA4
-and HTTP/2 fingerprints were identical to plain Chrome's. Passing a detector page says little
+The detector pages were measured once, with a window on screen: 0 of 31 Sannysoft tests
+failed, CreepJS read 0% headless, rebrowser passed 16 of 16 (Chrome 157), and the JA4 and HTTP/2
+fingerprints were identical to plain Chrome's. Passing a detector page says little
 about how a real site scores a visit.
 [How the detector pages were measured](https://turno.wimo.dev/docs/browser/benchmarks#fingerprint-and-event-bench).
 
@@ -275,7 +275,7 @@ and flags. `turno-browser show <id>` lists every setting of an identity and wher
 - [Slides and holds](https://turno.wimo.dev/releases/browser/0-31-1#changes): `--captcha-local <kind>=on`, under the same consent, lets the browser's own pointer try the GeeTest v4 slide (on Linux, with the native addon), the DataDome slider or the PerimeterX press and hold, and click the reCAPTCHA v2 checkbox. `interstitial=on` waits out Cloudflare's full page check and never clicks it.
 - [Captcha solver](https://turno.wimo.dev/docs/browser/natural-language-and-captchas#captcha-solving): with the address and key of a service you choose, `browser_solve_captcha` answers reCAPTCHA v2, hCaptcha, Turnstile and Friendly Captcha widgets. Without one, what the browser does not answer by itself comes to you.
 - [One captcha kind off](https://turno.wimo.dev/docs/browser/policy#disabled-features): `set <id> --disable captcha:<kind>` refuses that kind only. Name every feature you want off: the command writes the whole list.
-- [Native addon on Linux](https://turno.wimo.dev/releases/browser/0-32-0#changes): on x64 and arm64 with glibc 2.34 or newer, npm also installs the addon that plans those drags and holds; the GeeTest slide needs it. `turno-browser doctor` says whether it is in use.
+- [Native addon on Linux](https://turno.wimo.dev/releases/browser/0-32-0#changes): on Linux x64 and arm64, npm installs the native package, with the addon that plans those drags and holds. The addon loads on glibc 2.35 or newer; elsewhere the TypeScript planners do that work, except for the GeeTest slide, which needs the addon. `turno-browser doctor` says which is in use.
 - [Proxy and user agent](https://turno.wimo.dev/docs/browser/network#network-and-user-agent): an HTTP or SOCKS proxy per identity, with an HTTP proxy's password in the secret store; a headless Chrome gets a user agent built from the Chrome you have installed.
 - [Named exits and rotation](https://turno.wimo.dev/docs/browser/exits-and-shapes#named-exits): `exits add <name>` declares a proxy once; `set <id> --egress rotation=round-robin --egress row=<name>` rotates an identity over the ones you list: a hand login or a new background server takes the next, and an agent's own server keeps its exit. `rotation=sticky` keeps one exit for `sticky-ttl` (30 minutes unless you change it), then moves on; `rotation=on-demand` keeps the exit it had. When no exit is usable the launch fails and never goes out directly.
 - [Browser shape from a file](https://turno.wimo.dev/docs/browser/exits-and-shapes#shape-profiles): `set <id> --shape <file>.json` reads the user agent, window, locale and input level at every launch; `browser_probe` and `browser_shape` report what a page answered and what is in use.
@@ -309,7 +309,7 @@ and flags. `turno-browser show <id>` lists every setting of an identity and wher
 - [The agent cursor](https://turno.wimo.dev/docs/browser/agent-cursor): while someone can see the browser, Chrome highlights the element the agent acts on and shows a ripple for each of its clicks.
 - [The notch](https://turno.wimo.dev/docs/browser/agent-cursor#what-you-see): `set <id> --presence visual` hangs a dark notch from the top of the page that says what each call does and whose turn it is, with a named cursor; `balanced` keeps it to a bare orb until you are needed.
 - [Steps only you may do](https://turno.wimo.dev/docs/browser/live-view#when-the-agent-asks-for-you): a password, a captcha, a code or consent comes to you, and the agent never gets what you typed.
-- [The last click is yours](https://turno.wimo.dev/docs/browser/live-view#the-last-click-is-yours): the agent asks you before a click that orders, pays, sends, publishes or confirms a deletion, unless `--consent full` is on without `--last-click true`.
+- [The last click is yours](https://turno.wimo.dev/docs/browser/live-view#the-last-click-is-yours): the agent asks you before a click that orders, pays, sends, publishes or confirms a deletion, unless you hand that click over with `--last-click false`, or with `--consent full` and no `--last-click true`. Read mode does not check.
 - [Notifications](https://turno.wimo.dev/docs/browser/live-view#notifications): a system notification when the agent waits for you and when a long run ends.
 - [Your phone, through ntfy](https://turno.wimo.dev/docs/browser/live-view#use-your-own-ntfy-relay): `turno-browser relay ntfy <url>` and `--relay on` send the step to your own ntfy server, with buttons to say you are at the machine, skip it or stop.
 - [Change waits](https://turno.wimo.dev/docs/browser/live-view#when-the-agent-asks-for-you): `--change-waits on` ends a step of yours on the change the page reports, instead of reading the page every 150 ms; a page with open shadow roots is still read.
@@ -341,7 +341,7 @@ and flags. `turno-browser show <id>` lists every setting of an identity and wher
 - [Strict captures](https://turno.wimo.dev/docs/browser/actions#screenshots-and-secret-fields): `--strict-captures on` takes no screenshot or PDF of a tab a vault value or a typed secret went into while it shows that origin.
 - [Redaction, base64 included](https://turno.wimo.dev/docs/browser/vault#cookies-and-stored-tokens): a vault value, a masked cookie or a sensitive field's value is also hidden from results when it appears in base64.
 - [Identity policy](https://turno.wimo.dev/docs/browser/policy): the domains and features an identity allows, written only from the command line.
-- [Private addresses](https://turno.wimo.dev/docs/browser/reference/cli#turno-browser-mcp): `--block-private on` refuses web requests to private, loopback and link-local addresses; `--allow-local <host:port>` lets one local destination through.
+- [Private addresses](https://turno.wimo.dev/docs/browser/reference/cli#turno-browser-mcp): `--block-private on` refuses web requests to private, loopback and link-local addresses; `--allow-local <host:port>` lets one loopback destination through.
 - [Profile permissions](https://turno.wimo.dev/docs/browser/troubleshooting/profile-permissions): `--profile-permissions on` warns about identity folders and vault files that are shared or owned by someone else.
 - [What leaves your machine](https://turno.wimo.dev/docs/browser/what-leaves-your-machine): every way data can go out besides the sites you open, and what never leaves.
 
@@ -352,7 +352,7 @@ and flags. `turno-browser show <id>` lists every setting of an identity and wher
 <details>
 <summary>Chrome, Brave or Edge · Attach to your own Chrome · Read mode · Camoufox · WebKit · Tabs and lifecycle · Low-resource mode · Orphan guard</summary>
 
-- [Chrome, Brave or Edge](https://turno.wimo.dev/docs/browser/identities#choosing-the-browser): Google Chrome unless you name Brave or Edge for an identity.
+- [Chrome, Brave or Edge](https://turno.wimo.dev/docs/browser/identities#choosing-the-browser): Google Chrome unless you name another one for an identity: Brave, Edge, Chrome for Testing or Chromium.
 - [Attach to your own Chrome](https://turno.wimo.dev/docs/browser/engines#attach-to-your-chrome): `--attach auto` connects to the Chrome you have open, once you turn on its remote debugging; Chrome asks you to allow each connection.
 - [Read mode](https://turno.wimo.dev/docs/browser/engines#read-mode-lightpanda): Lightpanda, which you install, reads pages fast with little memory; tools that need a layout are refused.
 - [Camoufox](https://turno.wimo.dev/docs/browser/engines#camoufox): a Firefox build with its own profile, which you install and keep up to date.

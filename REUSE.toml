@@ -116,7 +116,7 @@ SPDX-License-Identifier = "LicenseRef-Trademarks"
 [[annotations]]
 path = "docs/assets/readme/works-with.webp"
 precedence = "override"
-SPDX-FileCopyrightText = "The owner of each mark it shows, named in THIRD_PARTY_NOTICES.md"
+SPDX-FileCopyrightText = "The owner of each mark it shows"
 SPDX-License-Identifier = "LicenseRef-Trademarks"
 
 [[annotations]]

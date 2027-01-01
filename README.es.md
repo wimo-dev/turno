@@ -97,7 +97,7 @@ Un snapshot compacto conserva cada elemento sobre el que el agente puede actuar,
 
 **Pasos más rápidos**
 
-La espera después de una acción termina en cuanto la página responde y queda quieta: en nuestras páginas de prueba locales, un clic pasó de 842 ms a 419 ms en la mediana. Una sola llamada puede correr hasta 20 acciones. [Acciones](https://turno.wimo.dev/es/docs/browser/actions#actions)
+La espera después de una acción termina en cuanto la página responde y queda quieta. En nuestras páginas de prueba locales, el commit que trajo esta espera, junto con otros tres cambios, bajó un clic de 842 ms a 419 ms en la mediana. Una sola llamada puede correr hasta 20 acciones. [Acciones](https://turno.wimo.dev/es/docs/browser/actions#actions)
 
 </td>
 </tr></tbody>
@@ -107,7 +107,7 @@ La espera después de una acción termina en cuanto la página responde y queda 
 
 **Tú sigues al mando**
 
-Salvo que actives `--consent full`, el agente te pregunta antes de un clic que hace un pedido, paga, envía, publica o confirma un borrado. Mira sus pasos en el panel lateral, toma el control cuando quieras y recibe el aviso en tu teléfono con tu propio relay de ntfy. [Vista en vivo y tomar el control](https://turno.wimo.dev/es/docs/browser/live-view)
+El agente te pregunta antes de un clic que hace un pedido, paga, envía, publica o confirma un borrado, salvo que le cedas ese clic con `--last-click false`, o con `--consent full` sin `--last-click true`. Mira sus pasos en el panel lateral, toma el control cuando quieras y recibe el aviso en tu teléfono con tu propio relay de ntfy. [Vista en vivo y tomar el control](https://turno.wimo.dev/es/docs/browser/live-view)
 
 </td>
 <td width="50%" valign="top">
@@ -156,7 +156,7 @@ Un snapshot de la portada de Hacker News, completo y compacto; tokens contados a
 <td width="50%" valign="top">
 <a href="https://turno.wimo.dev/es/docs/browser/actions#actions"><img src="docs/assets/readme/stat-click.webp" alt="De 842 ms a 419 ms en un clic, en la mediana" width="400"></a>
 
-Un clic en la mediana, en nuestras páginas de prueba locales, headless
+Un clic en la mediana en nuestras páginas de prueba locales, headless, antes y después del commit que trajo la nueva espera y otros tres cambios
 
 </td>
 </tr></tbody>
@@ -183,13 +183,13 @@ se midió cada una, con el archivo de resultados cuando lo hay.
 |---|---|---|---|---|
 | Memoria de Chrome en una sesión de cinco pestañas: con los valores por defecto y luego en modo de pocos recursos, que mantiene 2 páginas abiertas mientras el agente trabaja | unos 875 MB | unos 385 MB | 2026-11-30 | [Memoria](https://turno.wimo.dev/es/docs/browser/tabs#what-it-saves) |
 | Un snapshot de la portada de Hacker News, completo y compacto; cada elemento sobre el que el agente puede actuar conservó su ref | 12,238 tokens | 3,786 tokens | 2026-11-25 | [Snapshots](https://turno.wimo.dev/es/docs/browser/actions#snapshots) |
-| Un clic en la mediana del conjunto de evaluación local, antes y después de la espera que termina cuando la página acabó | 842 ms | 419 ms | 2026-11-30 | [Espera](https://turno.wimo.dev/es/docs/browser/actions#actions) |
-| Un flujo repetido sobre cinco versiones cambiadas de un formulario: clics en el elemento equivocado en 45 pasos, antes y después de que cada paso revisara su elemento; un paso cuyo elemento cambió se rechaza | 3 | ninguno | 2026-11-30 | [Repeticiones](https://turno.wimo.dev/es/docs/browser/flows#the-element-must-be-the-same-one) |
+| Un clic en la mediana en nueve tareas del conjunto de evaluación local, antes y después del commit que trajo la espera que termina cuando la página acabó; también cambió otras tres cosas | 842 ms | 419 ms | 2026-11-30 | [Espera](https://turno.wimo.dev/es/docs/browser/actions#actions) |
+| Un flujo repetido sobre cinco versiones cambiadas de un formulario: pasos hechos en el elemento equivocado, antes y después de que cada paso revisara su elemento. Con la revisión, la repetición se detiene en un paso cuyo elemento cambió, así que llega a menos pasos; 6 de los 39 se rechazaron | 3 de 45 | 0 de 39 | 2026-11-30 | [Repeticiones](https://turno.wimo.dev/es/docs/browser/flows#the-element-must-be-the-same-one) |
 
-Las páginas de detección se midieron una vez, con Chrome 157 y una ventana en
-pantalla: fallaron 0 de 31 pruebas de Sannysoft, CreepJS marcó 0% headless, rebrowser pasó 16 de 16
-y las huellas JA4 y HTTP/2 fueron idénticas a las de un Chrome normal. Pasar una página de
-detección dice poco sobre cómo califica una visita un sitio real.
+Las páginas de detección se midieron una vez, con una ventana en pantalla: fallaron 0 de 31
+pruebas de Sannysoft, CreepJS marcó 0% headless, rebrowser pasó 16 de 16 (Chrome 157) y las
+huellas JA4 y HTTP/2 fueron idénticas a las de un Chrome normal. Pasar una página de detección
+dice poco sobre cómo califica una visita un sitio real.
 [Cómo se midieron las páginas de detección](https://turno.wimo.dev/es/docs/browser/benchmarks#fingerprint-and-event-bench).
 
 ## Míralo funcionar
@@ -277,7 +277,7 @@ comandos y flags. `turno-browser show <id>` lista cada ajuste de una identidad y
 - [Deslizadores y botones de mantener presionado](https://turno.wimo.dev/es/releases/browser/0-31-1#changes): `--captcha-local <tipo>=on`, con el mismo consentimiento, deja que el puntero del navegador intente el deslizador de GeeTest v4 (en Linux, con el complemento nativo), el de DataDome o el botón de PerimeterX, y haga clic en la casilla de reCAPTCHA v2. `interstitial=on` espera a que pase la verificación de página completa de Cloudflare y nunca le hace clic.
 - [Servicio de captchas](https://turno.wimo.dev/es/docs/browser/natural-language-and-captchas#captcha-solving): con la dirección y la clave del servicio que elijas, `browser_solve_captcha` responde widgets de reCAPTCHA v2, hCaptcha, Turnstile y Friendly Captcha. Sin uno, lo que el navegador no responde solo te llega a ti.
 - [Un tipo de captcha apagado](https://turno.wimo.dev/es/docs/browser/policy#disabled-features): `set <id> --disable captcha:<tipo>` rechaza solo ese tipo. Nombra cada función que quieras apagada: el comando escribe la lista completa.
-- [Complemento nativo en Linux](https://turno.wimo.dev/es/releases/browser/0-32-0#changes): en x64 y arm64 con glibc 2.34 o más nueva, npm también instala el complemento que planea esos arrastres y pulsaciones; el deslizador de GeeTest lo necesita. `turno-browser doctor` dice si está en uso.
+- [Complemento nativo en Linux](https://turno.wimo.dev/es/releases/browser/0-32-0#changes): en Linux x64 y arm64, npm instala el paquete nativo, con el complemento que planea esos arrastres y pulsaciones. El complemento carga con glibc 2.35 o más nueva; en los demás casos ese trabajo lo hacen los planificadores en TypeScript, salvo en el deslizador de GeeTest, que necesita el complemento. `turno-browser doctor` dice cuál está en uso.
 - [Proxy y user agent](https://turno.wimo.dev/es/docs/browser/network#network-and-user-agent): un proxy HTTP o SOCKS por identidad, con la contraseña del proxy HTTP en el almacén de secretos; un Chrome headless recibe un user agent armado con el Chrome que tienes instalado.
 - [Salidas con nombre y rotación](https://turno.wimo.dev/es/docs/browser/exits-and-shapes#named-exits): `exits add <nombre>` declara un proxy una vez; `set <id> --egress rotation=round-robin --egress row=<nombre>` rota una identidad entre los que listes: un inicio de sesión a mano o un servidor en segundo plano nuevo toma el siguiente, y el servidor propio de un agente conserva su salida. `rotation=sticky` conserva una salida durante `sticky-ttl` (30 minutos si no lo cambias) y luego pasa a otra; `rotation=on-demand` conserva la que tenía. Cuando ninguna salida sirve, el arranque falla y nunca sale directo.
 - [Forma del navegador desde un archivo](https://turno.wimo.dev/es/docs/browser/exits-and-shapes#shape-profiles): `set <id> --shape <archivo>.json` lee el user agent, la ventana, la configuración regional y el nivel de entrada en cada arranque; `browser_probe` y `browser_shape` reportan qué respondió una página y qué está en uso.
@@ -311,7 +311,7 @@ comandos y flags. `turno-browser show <id>` lista cada ajuste de una identidad y
 - [El cursor del agente](https://turno.wimo.dev/es/docs/browser/agent-cursor): mientras alguien pueda ver el navegador, Chrome resalta el elemento sobre el que actúa el agente y muestra una onda en cada uno de sus clics.
 - [El notch](https://turno.wimo.dev/es/docs/browser/agent-cursor#what-you-see): `set <id> --presence visual` cuelga un notch oscuro del borde superior de la página que dice qué hace cada llamada y de quién es el turno, con un cursor con nombre; `balanced` lo deja en un orbe hasta que haces falta.
 - [Pasos que solo tú puedes hacer](https://turno.wimo.dev/es/docs/browser/live-view#when-the-agent-asks-for-you): una contraseña, un captcha, un código o un consentimiento te llegan a ti, y el agente nunca recibe lo que escribiste.
-- [El último clic es tuyo](https://turno.wimo.dev/es/docs/browser/live-view#the-last-click-is-yours): el agente te pregunta antes de un clic que hace un pedido, paga, envía, publica o confirma un borrado, salvo que `--consent full` esté activo sin `--last-click true`.
+- [El último clic es tuyo](https://turno.wimo.dev/es/docs/browser/live-view#the-last-click-is-yours): el agente te pregunta antes de un clic que hace un pedido, paga, envía, publica o confirma un borrado, salvo que le cedas ese clic con `--last-click false`, o con `--consent full` sin `--last-click true`. El modo de lectura no hace esta revisión.
 - [Notificaciones](https://turno.wimo.dev/es/docs/browser/live-view#notifications): una notificación del sistema cuando el agente te espera y cuando termina una corrida larga.
 - [Tu teléfono, con ntfy](https://turno.wimo.dev/es/docs/browser/live-view#use-your-own-ntfy-relay): `turno-browser relay ntfy <url>` y `--relay on` mandan el paso a tu propio servidor de ntfy, con botones para decir que estás en la máquina, saltarlo o detener.
 - [Esperas por cambio](https://turno.wimo.dev/es/docs/browser/live-view#when-the-agent-asks-for-you): `--change-waits on` termina un paso tuyo con el cambio que reporta la página, en vez de leerla cada 150 ms; una página con shadow roots abiertos se sigue leyendo.
@@ -343,7 +343,7 @@ comandos y flags. `turno-browser show <id>` lista cada ajuste de una identidad y
 - [Capturas estrictas](https://turno.wimo.dev/es/docs/browser/actions#screenshots-and-secret-fields): `--strict-captures on` no toma capturas ni PDF de una pestaña en la que entró un valor de la bóveda o un secreto escrito mientras muestre ese origen.
 - [Redacción, también en base64](https://turno.wimo.dev/es/docs/browser/vault#cookies-and-stored-tokens): un valor de la bóveda, una cookie enmascarada o el valor de un campo sensible también se oculta de los resultados cuando aparece en base64.
 - [Política de la identidad](https://turno.wimo.dev/es/docs/browser/policy): los dominios y funciones que permite una identidad, y solo la línea de comandos la escribe.
-- [Direcciones privadas](https://turno.wimo.dev/es/docs/browser/reference/cli#turno-browser-mcp): `--block-private on` rechaza solicitudes web a direcciones privadas, de loopback y de enlace local; `--allow-local <host:puerto>` deja pasar un destino local.
+- [Direcciones privadas](https://turno.wimo.dev/es/docs/browser/reference/cli#turno-browser-mcp): `--block-private on` rechaza solicitudes web a direcciones privadas, de loopback y de enlace local; `--allow-local <host:puerto>` deja pasar un destino de loopback.
 - [Permisos del perfil](https://turno.wimo.dev/es/docs/browser/troubleshooting/profile-permissions): `--profile-permissions on` avisa de carpetas de identidad y archivos de la bóveda compartidos o de otro dueño.
 - [Qué sale de tu máquina](https://turno.wimo.dev/es/docs/browser/what-leaves-your-machine): cada vía por la que pueden salir datos además de los sitios que abres, y lo que nunca sale.
 
@@ -354,7 +354,7 @@ comandos y flags. `turno-browser show <id>` lista cada ajuste de una identidad y
 <details>
 <summary>Chrome, Brave o Edge · Conectarse a tu propio Chrome · Modo lectura · Camoufox · WebKit · Pestañas y ciclo de vida · Modo de pocos recursos · Limpieza de huérfanos</summary>
 
-- [Chrome, Brave o Edge](https://turno.wimo.dev/es/docs/browser/identities#choosing-the-browser): Google Chrome, salvo que elijas Brave o Edge para una identidad.
+- [Chrome, Brave o Edge](https://turno.wimo.dev/es/docs/browser/identities#choosing-the-browser): Google Chrome, salvo que elijas otro para una identidad: Brave, Edge, Chrome for Testing o Chromium.
 - [Conectarse a tu propio Chrome](https://turno.wimo.dev/es/docs/browser/engines#attach-to-your-chrome): `--attach auto` se conecta al Chrome que ya tienes abierto, cuando actives su depuración remota; Chrome te pide permitir cada conexión.
 - [Modo lectura](https://turno.wimo.dev/es/docs/browser/engines#read-mode-lightpanda): Lightpanda, que instalas tú, lee páginas rápido y con poca memoria; las herramientas que necesitan un layout se rechazan.
 - [Camoufox](https://turno.wimo.dev/es/docs/browser/engines#camoufox): una compilación de Firefox con su propio perfil, que instalas y mantienes al día tú.
