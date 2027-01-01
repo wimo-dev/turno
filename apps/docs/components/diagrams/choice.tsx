@@ -1,6 +1,7 @@
 import k from "./kit.module.css";
 import { Outcome, say, Who, type Words } from "./parts";
 import { Page, type State } from "./states";
+import { Orb } from "@/components/brand/orb";
 
 /** One of a list where the first that is there is taken. */
 export interface Option {
@@ -27,13 +28,35 @@ export interface PathToPage {
   ends: { how: "done" | "stops"; says: Words };
 }
 
+/** A notice on the person's phone: what it is, where it goes, and what it shows over its buttons. */
+export interface Notice {
+  name: Words;
+  detail?: Words;
+  shows: Words[];
+}
+
+/** A button of the notice, and what it does. */
+export interface Tap {
+  button: string;
+  does: Words;
+  detail?: Words;
+}
+
 /**
  * A question with a few answers. With `first`, a list where the first that is there is taken:
  * the line falls from one to the next, `next` is said on the way, and `otherwise` is what is left
  * when none is there. With `paths`, what is on the page (`asks`) goes one of two ways, and the person's
  * is in amber. A path that ends at a page has no one's color: what the page shows is drawn at its end.
+ * With `notice` and `taps`, the answers are the buttons of a notice on the person's phone, each
+ * beside what it does.
  */
-export function Choice(props: { first: Option[]; next: Words; otherwise: Option } | { asks: Words; paths: [Path, Path] | [PathToPage, PathToPage] }) {
+export function Choice(
+  props:
+    | { first: Option[]; next: Words; otherwise: Option }
+    | { asks: Words; paths: [Path, Path] | [PathToPage, PathToPage] }
+    | { notice: Notice; taps: Tap[] },
+) {
+  if ("taps" in props) return <Taps notice={props.notice} taps={props.taps} />;
   return "paths" in props ? <Fork asks={props.asks} paths={props.paths} /> : <First {...props} />;
 }
 
@@ -82,6 +105,42 @@ function Fork({ asks, paths }: { asks: Words; paths: (Path | PathToPage)[] }) {
             </li>
           ),
         )}
+      </ul>
+    </div>
+  );
+}
+
+/** The phone runs behind the notice and its buttons; a line goes from each button to what it does. */
+function Taps({ notice, taps }: { notice: Notice; taps: Tap[] }) {
+  return (
+    <div className={k.phone}>
+      <div className={k.notice}>
+        <div className={k.words}>
+          <span className={k.big}>{say(notice.name, true)}</span>
+          {notice.detail ? <span className={k.detail}>{say(notice.detail)}</span> : null}
+        </div>
+        <div className={k.noticed}>
+          <Orb size={30} cursor={false} dial={false} />
+          <ul role="list" className={k.words}>
+            {notice.shows.map((what, i) => (
+              // What a notice shows never changes order, so the index is a stable key.
+              <li key={i} className={k.detail}>
+                {say(what)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+      <ul role="list" className={k.taps}>
+        {taps.map((tap) => (
+          <li key={tap.button} className={k.tap}>
+            <span className={k.button}>{tap.button}</span>
+            <span className={k.words}>
+              <span className={k.does}>{say(tap.does)}</span>
+              {tap.detail ? <span className={k.detail}>{say(tap.detail)}</span> : null}
+            </span>
+          </li>
+        ))}
       </ul>
     </div>
   );

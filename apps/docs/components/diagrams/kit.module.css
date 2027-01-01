@@ -2258,3 +2258,96 @@
 .toPage:last-child::after {
   background: linear-gradient(180deg, var(--a), var(--a2));
 }
+
+/* Choice, the buttons of a notice --------------------------------------------------------------- */
+
+/* Narrow: the phone is the whole drawing, and what a button does goes under it. */
+.phone {
+  position: relative;
+  display: grid;
+  gap: 20px;
+  padding: 16px;
+  border-radius: 26px;
+  background: var(--soft);
+}
+.notice,
+.taps {
+  display: grid;
+  gap: 16px;
+}
+.noticed {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 11px;
+  padding: 13px 14px;
+  border-radius: 18px;
+  background: var(--card);
+}
+.noticed li:first-child {
+  color: var(--ink);
+  font-weight: 600;
+}
+.tap {
+  position: relative;
+  display: grid;
+  gap: 9px;
+}
+.tap .button {
+  padding: 11px 16px;
+  background: var(--sun);
+  color: var(--sun-ink);
+  text-align: center;
+}
+.phone .detail {
+  color: color-mix(in srgb, var(--ink) 74%, var(--soft));
+}
+@container (min-width: 500px) {
+  .phone {
+    gap: 18px;
+    padding: 20px 0;
+    background: none;
+  }
+  .phone::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 244px;
+    border-radius: 30px;
+    background: var(--soft);
+  }
+  .notice,
+  .tap {
+    position: relative;
+    grid-template-columns: 212px minmax(0, 1fr);
+    align-items: center;
+    gap: 54px;
+    padding-left: 16px;
+  }
+  /* What the notice is stands beside it, and is still read first. */
+  .notice > .words {
+    order: 1;
+  }
+  .taps {
+    gap: 18px;
+  }
+  .tap {
+    min-height: 52px;
+  }
+  /* From the button, over the edge of the phone, to what it does. */
+  .tap::after {
+    content: "";
+    position: absolute;
+    left: 228px;
+    top: calc(50% - 1.5px);
+    width: 42px;
+    height: 3px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, var(--sun), var(--a2));
+  }
+}
+
+/* Handoff, two steps of the person in a row ------------------------------------------------------ */
+
+.step[data-line="you-you"]::before {
+  background: linear-gradient(180deg, var(--sun), var(--sun-deep));
+}
