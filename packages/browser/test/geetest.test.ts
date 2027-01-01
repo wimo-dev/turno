@@ -150,6 +150,37 @@ describe.runIf(native)("a GeeTest answered from the tab's own requests", () => {
     },
   });
 
+  it("refuses a beta type at the point where a task used to be sent, and sends none", async () => {
+    // The switch is on and the addon is loaded, so the call reaches the task's point; there it
+    // refuses, and nothing is fetched. Main sent a Turnstile task with an empty key from here.
+    const realFetch = globalThis.fetch;
+    const asked: string[] = [];
+    globalThis.fetch = (async (url: string | URL) => {
+      asked.push(String(url));
+      throw new Error("no request may be sent");
+    }) as typeof fetch;
+    const env = { TURNO_BROWSER_CAPTCHA_ENDPOINT: "https://s.example.com", TURNO_BROWSER_CAPTCHA_KEY: "k" };
+    try {
+      const run = await solveGeetest({
+        page: fakePage().page as never,
+        requests: async () => [load("nine")],
+        context: {} as never,
+        input: { remember: () => undefined } as never,
+        identity: { id: "slide", env },
+        settings: { consent: "full", captchaLocal: { geetest: "on" } },
+        timeoutMs: 300,
+        maxTotalMs: 1_500,
+      });
+      expect(run.refusal).toBe(
+        "this GeeTest challenge is not a slide this browser answers, and a solver's answer cannot be handed to the page yet. Hand it to the person",
+      );
+      expect(asked).toEqual([]);
+      expect(run.solver).toBeUndefined();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
   it("tries the loaded challenge before asking for a new one", async () => {
     // The tab's own button geometry stands in for the answer: what this proves is that the
     // challenge read from the loaded page is the one answered.
