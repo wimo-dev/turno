@@ -1111,6 +1111,25 @@ export function refuseDuringCeremony(running: Pick<Running, "authenticators">, n
   return `${name} cannot start while the vault's passkey authenticator is on a tab (a passkey sign-in or registration): start ${what} once it returns`;
 }
 
+/**
+ * A devtools recording asked for while the vault guard holds a page (filled by browser_login or
+ * a flow, or typed into by the person in a step) or a person step holds the browser: refused
+ * until the page has moved on to another document and the step has ended.
+ */
+export function refuseWhileHeld(
+  name: string,
+  guard: Pick<VaultGuard, "holdsAny">,
+  stepHolds: () => boolean,
+): string | undefined {
+  const what = DEVTOOLS_START.get(name);
+  if (!what) return undefined;
+  if (guard.holdsAny())
+    return `${name} cannot start while a page holds values browser_login filled (or the person typed in a step): start ${what} before browser_login, or once that page has moved on to another document`;
+  if (stepHolds())
+    return `${name} cannot start while a person step (${HUMAN_STEP_TOOL}) is open: start ${what} before the step, or once it has ended`;
+  return undefined;
+}
+
 const DEVTOOLS_STOP: ReadonlyMap<string, string> = new Map([
   ["browser_stop_tracing", "a trace"],
   ["browser_stop_video", "a video"],
@@ -4312,6 +4331,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const refusedField =
         over ??
         refuseDuringCeremony(running, name) ??
+        (await this.refuseStartWhileHeld(name)) ??
         (await timed("guard", () =>
           this.refuseSensitive(name, args, acting(), options, session ?? DIRECT_SESSION, reads, running.lastClick),
         ));
@@ -4472,6 +4492,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           const refusedField =
             over ??
             refuseDuringCeremony(running, name) ??
+            (await this.refuseStartWhileHeld(name)) ??
             (await timed("guard", () =>
               this.refuseSensitive(name, args, acting(), options, key, reads, running.lastClick),
             ));
@@ -5095,6 +5116,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (nearby === "same") return "nearby";
     if (nearby === "unreadable") return "unreadable";
     return undefined;
+  }
+
+  /** A devtools start while a page is held or a person step is open (`refuseWhileHeld`), once the guard's checks are current. */
+  private async refuseStartWhileHeld(name: string): Promise<string | undefined> {
+    if (!DEVTOOLS_START.has(name)) return undefined;
+    await this.host.guard.settled();
+    return refuseWhileHeld(name, this.host.guard, () => this.stepHolds());
   }
 
   /**

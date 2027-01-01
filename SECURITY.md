@@ -334,9 +334,13 @@ What it guards against:
   (`document.cookie` through `browser_evaluate`, a response body, a console message, a
   snapshot, the act model's prompt). Names, domains, paths, expiry and flags stay. A mask the
   agent writes back keeps the value it stands for, in the same cookie or item only.
-- **Being recorded.** `browser_login` refuses to run while the server saves traces, sessions
-  or video (Playwright's own `--save-*` options), or has the devtools capability. An identity's
-  own recordings stop around it (see below).
+- **Being recorded.** `browser_login` refuses to run while the server saves the session or
+  video (Playwright's own `--save-session` and `--save-video` options) or a HAR file, and while
+  a devtools trace, video or action recording runs. `browser_start_tracing`,
+  `browser_start_video` and `browser_start_recording` are refused while `browser_login` or a
+  person step holds the page: start one before `browser_login`, or once the page has moved on to
+  another document and the step has ended. An identity's own recordings stop around it (see
+  below).
 - **Being submitted without a visible step, when you want one.** By default the tool fills
   and then submits the form (Enter in the last filled field), and its result says it did.
   `turno browser vault submit <identity> confirm` makes it only fill, so the model clicks the
