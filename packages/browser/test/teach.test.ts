@@ -690,6 +690,7 @@ describe("a taught sign-in at replay", () => {
       fill: async () => {},
       evaluate: async () => inForm,
       inputValue: async () => "",
+      isEditable: async () => true,
       press: async () => void called.push("Enter (browser_login)"),
     };
     const frame = {

@@ -127,14 +127,19 @@ function pageOf(inputs: Input[], beforeFill?: (call: number) => void) {
       return input;
     };
     // As Playwright's: a missing input is waited for until the call's timeout (on the test's clock).
-    const found = (name: string, o?: { timeout?: number }) => {
-      const input = find()[0];
-      if (input) return input;
+    const timedOut = (name: string, o?: { timeout?: number }) => {
       const timeout = o?.timeout ?? 0;
       waited += timeout;
       if (vi.isFakeTimers()) vi.advanceTimersByTime(timeout);
-      throw new Error(`locator.${name}: Timeout ${timeout}ms exceeded.`);
+      return new Error(`locator.${name}: Timeout ${timeout}ms exceeded.`);
     };
+    const found = (name: string, o?: { timeout?: number }) => {
+      const input = find()[0];
+      if (input) return input;
+      throw timedOut(name, o);
+    };
+    // As Playwright's: a disabled or read-only input takes no input.
+    const editable = (input: Input) => !input.hasAttribute("disabled") && !input.hasAttribute("readonly");
     return {
       filter: () => locator(find),
       first: () => locator(() => find().slice(0, 1)),
@@ -145,6 +150,8 @@ function pageOf(inputs: Input[], beforeFill?: (call: number) => void) {
       fill: async (value: string, o?: { timeout?: number }) => {
         beforeFill?.(++fills);
         const input = found("fill", o);
+        // A fill waits for the input to take input, until its timeout.
+        if (!editable(input)) throw timedOut("fill", o);
         input.value = value;
         input.onFill?.();
       },
@@ -153,6 +160,7 @@ function pageOf(inputs: Input[], beforeFill?: (call: number) => void) {
         submitted = true;
       },
       inputValue: async (o?: { timeout?: number }) => found("inputValue", o).value,
+      isEditable: async (o?: { timeout?: number }) => editable(found("isEditable", o)),
       elementHandle: async () => (find()[0] ? handle(find()[0]!) : null),
       // The form of a field: none, as in a page whose sign-in has no form.
       evaluateHandle: async () => handle(null),
@@ -538,5 +546,71 @@ describe("browser_login when a script of the agent ran during the fill", () => {
     );
     // What the PIN's locator found at the stop is another input: the PIN input keeps it.
     expect(pin.value).toBe(PIN);
+  });
+});
+
+describe("browser_login on a second step that keeps the username input, locked", () => {
+  /** A username input the model would find by its name, and one only its autocomplete names. */
+  const usernames = {
+    "a named": () => new Input({ name: "username", type: "text" }),
+    "an autocomplete-only": account,
+  };
+  const cases = Object.entries(usernames).flatMap(([kind, make]) =>
+    ["disabled", "readonly"].map((lock) => ({ kind, make, lock })),
+  );
+
+  it.each(cases)("skips $kind username input that is $lock and holds the username", async ({ make, lock }) => {
+    const user = make();
+    user.setAttribute(lock, "");
+    user.value = USERNAME;
+    const pass = password();
+    const { text, error } = await login([user, pass], { submit: true });
+    expect(error, text).toBe(false);
+    expect(pass.value).toBe(PASSWORD);
+    expect(submitted).toBe(true);
+    expect(user.value).toBe(USERNAME);
+    // The result says the username was on the page already, not that it was filled.
+    expect(text).toContain("Filled the password of");
+    expect(text).toContain("Not filled: the username (already on the page, in a disabled or read-only field)");
+    expect(text).not.toContain(USERNAME);
+    // The value was read in Node: it went into no page function.
+    expect(JSON.stringify(pageArgs) ?? "").not.toContain(USERNAME);
+  });
+
+  it("skips a locked username input that holds the username in another case, with spaces", async () => {
+    const user = account();
+    user.setAttribute("readonly", "");
+    user.value = ` ${USERNAME.toUpperCase()} `;
+    const pass = password();
+    const { text, error } = await login([user, pass], { submit: true });
+    expect(error, text).toBe(false);
+    expect(pass.value).toBe(PASSWORD);
+    expect(submitted).toBe(true);
+  });
+
+  it("still fails on a disabled username input that holds nothing", async () => {
+    const user = account();
+    user.setAttribute("disabled", "");
+    const pass = password();
+    const { text, error } = await login([user, pass], { submit: true });
+    expect(error, text).toBe(true);
+    expect(text).toContain("could not fill the username field: locator.fill: Timeout 5000ms exceeded.");
+    expect(pass.value).toBe("");
+    expect(submitted).toBe(false);
+  });
+
+  it("stops, filling nothing, on a locked username input that holds another username", async () => {
+    const user = account();
+    user.setAttribute("disabled", "");
+    user.value = "bob@example.com";
+    const pass = password();
+    const { text, error } = await login([user, pass], { submit: true });
+    expect(error, text).toBe(true);
+    expect(text).toContain(
+      'the username field is disabled or read-only and holds another username than the one stored for "shop"; nothing was filled',
+    );
+    expect(text).not.toContain("bob@example.com");
+    expect(pass.value).toBe("");
+    expect(submitted).toBe(false);
   });
 });

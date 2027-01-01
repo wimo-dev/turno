@@ -173,6 +173,11 @@ async function site(): Promise<{ url: string; posted: string[]; seen: string[]; 
     "/acct": `<title>Sign in</title><form method="post" action="/session">
         <label>Account <input name="acct" type="text" autocomplete="username"></label>
         <label>Password <input name="password" type="password"></label><button>Sign in</button></form>`,
+    // The second step of a two-step sign-in: the username input stays, read-only, holding the
+    // username the first step took.
+    "/step2": `<title>Sign in</title><form method="post" action="/session">
+        <label>Email <input name="email" type="email" autocomplete="username" readonly value="${USERNAME}"></label>
+        <label>Password <input name="password" type="password"></label><button>Sign in</button></form>`,
     "/token": `<title>Two-step</title><form method="post" action="/session"><label>Token <input name="token" autocomplete="one-time-code" inputmode="numeric"></label><button>Verify</button></form>`,
     // A PIN in a password input after the password, and a page that removes the password input
     // as the email is typed. The paragraph says whether the PIN input holds anything.
@@ -643,6 +648,24 @@ describe.skipIf(reason !== undefined)(
       const code = new URLSearchParams(web.posted[1]).get("token") ?? "";
       expect(/^\d{6}$/.test(code), "the token field holds a code").toBe(true);
       assertClean(coded.text, [code]);
+    }, 120_000);
+
+    it("fills the password on a second step whose username input is read-only and holds the username", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      await store("step2", web.url);
+      const client = await start("step2");
+      await call(client, "browser_navigate", { url: `${web.url}/step2` });
+      const signedIn = await call(client, "browser_login", { site: "local" });
+      expect(signedIn.error, signedIn.text).toBe(false);
+      expect(signedIn.text).toMatch(/Filled the password of/);
+      expect(signedIn.text).toMatch(/Not filled: the username \(already on the page/);
+      expect(signedIn.text).toMatch(/Submitted the form/);
+      assertClean(signedIn.text);
+      expect(web.posted).toHaveLength(1);
+      const sent = new URLSearchParams(web.posted[0]);
+      expect(sent.get("email") === USERNAME, "the email field kept the username").toBe(true);
+      expect(sent.get("password") === PASSWORD).toBe(true);
     }, 120_000);
 
     it("refuses another origin, and browser_run_code_unsafe for an identity with a vault", async () => {
