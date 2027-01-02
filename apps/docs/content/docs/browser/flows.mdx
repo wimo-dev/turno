@@ -15,8 +15,9 @@ accessible name, visible text, a CSS path), tried in that order on replay; a ste
 one does not apply (a field gets no text locator, an element without an accessible name no role
 locator); the snapshot ref is kept for
 reading only, since refs change with every snapshot. When no locator finds exactly one visible
-element, the replay stops and reports the step, each locator and why it did not fit, the steps
-that did not run and a fresh snapshot: the agent does that step itself and calls `browser_replay`
+element, the replay stops and reports the step, each locator and why it did not fit (for a
+locator in Playwright's JavaScript syntax, which goes to the stock tool as written, the stock tool's
+error), the steps that did not run and a fresh snapshot: the agent does that step itself and calls `browser_replay`
 again with `from` set to the next step and the same params (a parameter left out that has a recorded
 default takes that default). When the step is a `browser_login` whose submit was taught, the agent also submits the
 form itself and goes on from the step after that submit. When no step is left after it, the error
@@ -140,11 +141,13 @@ also keeps a fingerprint of its element: its role, accessible name, label and ne
 and the URL of the page with ids in the path as `*`. Before a replayed step runs, the element
 its locator found must match it (names compare without case); otherwise the step does not run,
 and the replay stops with what differs (`its name is "Delete account", not "Sign in"`) and a fresh
-snapshot, so the agent decides from what the page shows now.
+snapshot, so the agent decides from what the page shows now. The step runs unchecked when its
+locator is in Playwright's JavaScript syntax (such a step keeps no fingerprint) or when its element
+cannot be read within 2 s.
 
 <FlowReplay />
 
-With `record.flows` (on by default) the identity also keeps an action cache: the fingerprint of
+With `record.flows` (on by default, except with WebKit and without an identity) the identity also keeps an action cache: the fingerprint of
 every element an action worked on, by page and by the selectors that name it, in
 `~/.local/share/turno/browser/action-cache/<id>.json` (mode 600, at most 2,000 entries). A later
 action that names an element by a selector instead of a ref (a step of `browser_batch`, a
@@ -228,13 +231,16 @@ turno-browser set work --record-traces false --record-max-size 500MB
 ```
 
 - `flows` saves every session's actions as a flow named `auto-<time>`; the newest 20 are kept. On
-  by default.
+  by default, except with the WebKit engine and without an identity.
 - `traces` records a Playwright trace (DOM snapshots, network, a screencast) of each browser
   session. Off by default: while Playwright traces, Chrome driven through patchright loads
   no image or frame from another site, so a trace would change the pages it records.
   `--record-traces true` turns them on and keeps every one, `false` records none.
-- `screenshots` takes a JPEG after each action. On by default, except in attach mode (your own
-  tabs) and read mode (nothing is rendered).
+- `screenshots` takes a JPEG after an action. None is taken for `browser_login`, a call that
+  changes nothing on screen (the tab list), a page a dialog holds, a tab `--strict-captures` holds,
+  a page whose fields cannot be read in time, a shot that takes over 5 s, or once the size cap is
+  reached. On by default, except in attach mode (your own tabs), read mode (nothing is rendered),
+  with the WebKit engine and without an identity.
 
 Traces and screenshots go to `~/.local/state/turno/browser/identities/<id>/recordings/`, one
 folder per browser session, together at most `record.maxSize` (200MB by default; the oldest go
@@ -249,7 +255,8 @@ A recording never holds a vault sign-in or a password. Before `browser_login` fi
 value goes into a password field, or a replay types a sensitive parameter, the trace is stopped
 and saved; it starts again only after every page that holds the value has navigated away, so
 neither the filled form nor the request that sends it is traced, and no screenshot is taken of
-that page. Each saved trace is then searched for those values and deleted if it holds one. There
+that page. Each saved trace is then searched for those values and deleted if it holds one or
+cannot be searched. There
 is no video recording, because a video cannot leave a sign-in out. A trace still holds what the
 pages showed and their cookies: treat the folder like the profile itself.
 

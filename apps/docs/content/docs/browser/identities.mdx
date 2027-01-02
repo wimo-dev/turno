@@ -79,8 +79,8 @@ Every feature has a default that turno works out when Chrome starts, from what i
 |---|---|---|
 | [Live view](/docs/browser/live-view) | on | every server with an identity; it opens only when you ask |
 | [Side panel](/docs/browser/live-view#the-side-panel-in-the-agents-window) | on | a Chrome with a window that turno starts, with the live view on; not headless, in attach mode or with another engine |
-| [Flows](/docs/browser/flows) | recorded | always |
-| [Screenshots](/docs/browser/flows#recordings-and-traces) | after each action, under a disk cap | none of a page a vault sign-in or a secret went into, until it navigates away; not in attach or read mode |
+| [Flows](/docs/browser/flows) | recorded | not with WebKit |
+| [Screenshots](/docs/browser/flows#recordings-and-traces) | after most actions, under a disk cap | none of a page a vault sign-in or a secret went into, until it navigates away; not in attach or read mode or with WebKit |
 | [Traces](/docs/browser/flows#recordings-and-traces) | off: while tracing, Chrome loads no image or frame of another site | `--record-traces true` turns them on |
 | `vision`, `pdf`, `devtools`, `network` tools | listed | `devtools` not in attach mode or with `record.traces: true`; `network` not in attach mode or when the policy turns it off |
 | [`storage` tools](/docs/browser/vault#cookies-and-stored-tokens) | listed, session values masked | not in attach mode or when the policy turns it off |
@@ -137,7 +137,7 @@ turno-browser set app --permissions geolocation=default   # back to what the pro
 turno-browser set app --permissions default               # all of them
 ```
 
-`deny` answers a request at once with no prompt, `grant@<site>` (`{ "grant": ["https://maps.example"] }` in `identity.json`, one entry per site) lets that site use it, and `ask` brings Chrome's prompt back, taking back an earlier grant or denial the profile kept. A name left out stays as the profile has it. turno sets them through Chrome's DevTools protocol each time it opens the identity's Chrome, the `login` window included, so the setting wins over what the profile remembers. `turno-browser show` lists them. A grant has no form for every site: any page the agent opens could then read the clipboard (the system's, in a Chrome with a window) or use the camera and microphone. They do not go with attach mode (your Chrome keeps the permissions you gave it), the Lightpanda and Camoufox engines, or a browser turno does not launch itself (`--isolated`, `--cdp-endpoint`, `--extension`): the server refuses to start rather than leave them unset.
+`deny` answers a request at once with no prompt, `grant@<site>` (`{ "grant": ["https://maps.example"] }` in `identity.json`, one entry per site) lets that site use it, and `ask` brings Chrome's prompt back, taking back an earlier grant or denial the profile kept. A name left out stays as the profile has it. turno sets them through Chrome's DevTools protocol each time it opens the identity's Chrome, the `login` window included, so the setting wins over what the profile remembers. `turno-browser show` lists them. A grant has no form for every site: any page the agent opens could then read the clipboard (the system's, in a Chrome with a window) or use the camera and microphone. They do not go with attach mode (your Chrome keeps the permissions you gave it), the Lightpanda, Camoufox and WebKit engines, or a browser turno does not launch itself (`--isolated`, `--cdp-endpoint`, `--extension`): the server refuses to start rather than leave them unset.
 
 <Figure
   title="For each permission: deny it, ask, or grant it to the sites you name"
@@ -171,7 +171,7 @@ turno-browser set app --geolocation exit                # where the proxy exits
 turno-browser set app --geolocation none                # the system's again
 ```
 
-`exit` takes the point from the proxy exit lookup, to two decimals (about 1 km); the answer for the last proxy and proxy user name is kept for a day; the user name is kept only as a hash keyed by a random salt in `exit-geo.salt` (0600) next to the cache, and the exit check keys its lookups the same way. A salt that is not a regular 0600 file of 32 bytes is made again, but a folder in its place is left alone; with a folder there, or when it cannot be made, no lookup is kept. With no proxy, with the lookup off (`TURNO_BROWSER_EXIT_CHECK=0`), or when it fails, every site is denied the location, and the server's log says why: it never falls back to the computer's own location, which would contradict the proxy. Only the Chrome turno launches sets it, and a session export never carries it.
+`exit` takes the point from the proxy exit lookup, to two decimals (about 1 km); the answer for the last proxy and proxy user name is kept for a day; the user name is kept only as a hash keyed by a random salt in `exit-geo.salt` (0600) next to the cache, and the exit check keys its lookups the same way. A salt that is not a regular 0600 file of 32 bytes is made again, but a folder in its place is left alone; with a folder there, or when it cannot be made, no lookup is kept. With no proxy of the identity's or the server's (the system's proxy does not count), with the lookup off (`TURNO_BROWSER_EXIT_CHECK=0`), or when it fails or answers no coordinates, every site is denied the location, and the server's log says why: it never falls back to the computer's own location, which would contradict the proxy. Only the Chrome turno launches sets it, and a session export never carries it.
 
 ## Window color
 
