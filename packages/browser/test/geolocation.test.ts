@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createEngine } from "../src/engine.js";
@@ -62,6 +62,52 @@ it("exit denies the location to every site, over any grant, without a proxy or a
     JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), latitude: 1, checkedAt: Date.now() + 9e9 }),
   );
   expect(await exitPoint(id, other, at(52.52, 13.4))).toEqual({ latitude: 52.52, longitude: 13.4 });
+});
+
+it.skipIf(process.getuid?.() === 0 || process.platform === "win32")(
+  "exit uses the new point without keeping it when the state folder is read-only",
+  async () => {
+    write("exit")();
+    const dir = identityStateDir("work", sb.env);
+    mkdirSync(dir, { recursive: true });
+    chmodSync(dir, 0o500);
+    try {
+      const id = { id: "work", env: sb.env };
+      const proxy = { server: gateway.server };
+      expect(await exitPoint(id, proxy, counted("MX", presented.timezone))).toEqual({ latitude: 1.5, longitude: 2.5 });
+      expect(existsSync(join(dir, "exit-geo.json"))).toBe(false);
+    } finally {
+      chmodSync(dir, 0o700);
+    }
+  },
+);
+
+it.skipIf(process.getuid?.() === 0 || process.platform === "win32")(
+  "the exit check reports mismatches and distance when the state folder is read-only",
+  async () => {
+    const dir = identityStateDir("work", sb.env);
+    mkdirSync(dir, { recursive: true });
+    chmodSync(dir, 0o500);
+    try {
+      const id = { id: "work", env: sb.env };
+      const mexico = { ...presented, locale: "es-MX", geolocation: { latitude: 19.43, longitude: -99.13 } };
+      const berlin = async () => ({ country: "DE", timezone: "Europe/Berlin", latitude: 52.52, longitude: 13.4 });
+      const problems = await checkExit(id, { server: gateway.server }, mexico, berlin);
+      expect(problems).toContainEqual(expect.stringContaining("exits in DE, but the identity's locale is es-MX"));
+      expect(problems).toContainEqual(expect.stringContaining("km from"));
+      expect(existsSync(join(dir, "exit-geo.json"))).toBe(false);
+    } finally {
+      chmodSync(dir, 0o700);
+    }
+  },
+);
+
+it("removes the temporary point when the destination cannot be replaced", async () => {
+  const file = join(identityStateDir("work", sb.env), "exit-geo.json");
+  mkdirSync(file, { recursive: true });
+  const id = { id: "work", env: sb.env };
+  await exitPoint(id, { server: gateway.server }, counted("MX", presented.timezone));
+  expect(existsSync(`${file}.${process.pid}.tmp`)).toBe(false);
 });
 
 it("refuses browser_run_code_unsafe while the identity has a geolocation", async () => {
