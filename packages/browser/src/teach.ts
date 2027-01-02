@@ -144,7 +144,47 @@ function teachPage(
   // (their name, label, landmark and visible text), and typing it into another field keeps no
   // value either. A later document is not checked: the value never leaves.
   const typed: string[] = [];
+  // A show-password toggle can change the type even before the first input event.
+  const passwords = new WeakSet<Element>();
+  const isPassword = (el: HTMLInputElement) => el.type === "password" || passwords.has(el);
+  function* fields(nodes: NodeList) {
+    for (const node of Array.from(nodes)) {
+      if (node instanceof HTMLInputElement) yield node;
+      else if (node instanceof Element) yield* Array.from(node.querySelectorAll("input"));
+    }
+  }
+  const remember = (records: MutationRecord[]) => {
+    if (!records.length) return;
+    for (const { target, oldValue } of records) {
+      if (oldValue?.toLowerCase() === "password" && target instanceof HTMLInputElement) passwords.add(target);
+    }
+    // A toggle can replace a field. Only match siblings in this batch of changes.
+    const parents = new Set<Node>();
+    for (const { target, removedNodes } of records) {
+      for (const field of fields(removedNodes)) {
+        if (isPassword(field)) parents.add(target);
+      }
+    }
+    for (const { target, addedNodes } of records) {
+      if (!parents.has(target)) continue;
+      for (const field of fields(addedNodes)) passwords.add(field);
+    }
+  };
+  const types = new MutationObserver(remember);
+  const observed = new WeakSet<Document | ShadowRoot>();
+  const observe = (root: Document | ShadowRoot) => {
+    if (observed.has(root)) return;
+    types.observe(root, { subtree: true, childList: true, attributeFilter: ["type"], attributeOldValue: true });
+    observed.add(root);
+  };
+  const password = (el: Element) => {
+    remember(types.takeRecords());
+    return el instanceof HTMLInputElement && isPassword(el);
+  };
   g.__turnoTeachStop = () => {
+    window.removeEventListener("pointerdown", watchRoots, true);
+    window.removeEventListener("keydown", watchRoots, true);
+    types.disconnect();
     on = false;
     typed.length = 0;
   };
@@ -172,7 +212,7 @@ function teachPage(
     return false;
   };
   const secret = (el: Element) =>
-    (el.localName === "input" && ((el as HTMLInputElement).type || "").toLowerCase() === "password") ||
+    password(el) ||
     /password|one-time-code|cc-/i.test(el.getAttribute("autocomplete") || "") ||
     secretName(el.getAttribute("name") || "") ||
     secretName(el.id || "") ||
@@ -196,7 +236,7 @@ function teachPage(
     return false;
   };
   const strong = (el: Element) =>
-    (el.localName === "input" && ((el as HTMLInputElement).type || "").toLowerCase() === "password") ||
+    password(el) ||
     /password|one-time-code|cc-/i.test(el.getAttribute("autocomplete") || "") ||
     strongName(el.getAttribute("name") || "") ||
     strongName(el.id || "");
@@ -209,12 +249,18 @@ function teachPage(
   };
   /** The inputs of `root` in document order, those in open shadow roots at their host's place. */
   const inputs = (root: Document | ShadowRoot, out: Element[] = []): Element[] => {
+    observe(root);
     for (const el of Array.from(root.querySelectorAll("*"))) {
       if (el.localName === "input") out.push(el);
       if (el.shadowRoot) inputs(el.shadowRoot, out);
     }
     return out;
   };
+  // Components can attach open roots while teach mode runs.
+  const watchRoots = () => inputs(document);
+  watchRoots();
+  window.addEventListener("pointerdown", watchRoots, true);
+  window.addEventListener("keydown", watchRoots, true);
   /**
    * The fields `browser_login` would fill now (the first visible match of each, open shadow roots
    * included, as its locators see them), by CSS path.
@@ -255,6 +301,7 @@ function teachPage(
     const form = (el as HTMLInputElement).form ?? el.closest("form");
     const seen = seenOf(el);
     const info = infoOf(el);
+    if (own && password(el)) info.type = "password";
     const shown =
       own || !typed.length
         ? { seen, info }
