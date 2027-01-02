@@ -66,7 +66,7 @@ turno-browser runs on your machine, as your user. It has no account, no server o
 The browser goes where you or your agent sends it, as your own Chrome would. Each site sees what a site always sees: your IP address (or your [proxy's](/docs/browser/network#a-proxy)), the cookies of that identity, and what you type or submit there.
 
 - **Vault credentials** go only to the site they belong to. `browser_login` fills a username, password or one-time code only into frames on the origins the site was stored with, and the values never reach the model: they live in the OS secret store (the macOS Keychain, the Linux Secret Service, or DPAPI-encrypted files on Windows), and every tool result and error is redacted before it goes back to the agent. See [Vault, sign-in and secrets](/docs/browser/vault).
-- **Password and one-time code fields** are masked in every snapshot, whoever typed them.
+- **Every snapshot** masks values in password, one-time code and card fields and in fields with names or IDs like `pin`, `cvc` or `apiToken`, whoever typed them.
 - **Cookies and stored tokens** the agent reads through the storage tools never leave: their session values are masked before any result goes back to the agent (see [Cookies and stored tokens](/docs/browser/vault#cookies-and-stored-tokens)).
 
 ## When something is there to answer
