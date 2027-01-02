@@ -50,3 +50,19 @@ if (points.has("start-returned") || points.has("stop-before-driver")) {
     /^browser_start_(tracing|video|recording)$/.test(args[2]) && !args[5].isError ? "start-returned" : undefined,
   );
 }
+
+if (points.has("failed-trace-stop") || points.has("failed-dispose")) {
+  const proto = upstream().tools.BrowserBackend.prototype;
+  const { callTool, dispose } = proto;
+  proto.callTool = async function (name, ...args) {
+    if (name === "browser_stop_tracing" && points.delete("failed-trace-stop")) {
+      this._context._tracing = undefined;
+      return { isError: true, content: [] };
+    }
+    return callTool.call(this, name, ...args);
+  };
+  proto.dispose = async function () {
+    await dispose.call(this);
+    if (points.delete("failed-dispose")) throw new Error("Session disposal failed");
+  };
+}

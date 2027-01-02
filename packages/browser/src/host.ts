@@ -156,7 +156,7 @@ import { fastActionsSetting } from "./fast-actions.js";
 import { type VerificationStep, type VerifyExtraction, verifyFlowsEnabled, verifySavedFlow } from "./verify-flow.js";
 import { DEFAULT_ACTION_TIMEOUT_MS, type Deadline, TargetReads, within } from "./target-read.js";
 import { writesSettled } from "./write-queue.js";
-import { DIALOG_NOTE, Recording, changesNothing, engineMoves, tracesTmpDir } from "./recordings.js";
+import { DIALOG_NOTE, Recording, changesNothing, checkLiveTrace, engineMoves, tracesTmpDir } from "./recordings.js";
 import { capOutputFolders } from "./output-cap.js";
 import { onePassByEnv, Redactor, redactStream, SCRIPT_TOOLS, VaultGuard } from "./redact.js";
 import { relayRejections } from "./rejection-relay.js";
@@ -1064,12 +1064,13 @@ interface Running {
   passkeyProbe?: PasskeyProbe;
   /** Chrome's virtual authenticator for the vault's passkeys (`virtual-authenticator.ts`), on Chrome only. */
   authenticators?: VaultAuthenticators;
-  /** The devtools recordings the agent runs in this browser now ("a trace", "a video"). */
-  devtools: Set<string>;
+  /** Each active recording kind and the sessions recording it. Outside shared tabs all calls use one backend. */
+  devtools: Map<string, Set<string>>;
+  traceDir: string;
   /** The devtools recordings a start call checked and has not finished, with how many such calls (`refuseStartWhileHeld`). */
   devtoolsStarting: Map<string, number>;
   /** Opposite recording calls must not overtake each other, even during the guard checks. */
-  pendingDevtools: Set<{ name: string; call: CallState | undefined }>;
+  pendingDevtools: Set<{ name: string; session: string; call: CallState | undefined }>;
   /** The person's own input in this Chrome's window, when it has one (`page-activity.ts`). */
   activity?: PageActivity;
   /** A click that buys, sends, publishes or deletes is the person's (`last-click.ts`). */
@@ -1136,7 +1137,15 @@ export function refuseWhileHeld(
 
 /** The devtools recording the agent runs in this browser now, or one a start call checked and has not finished. */
 export function devtoolsNow(running: Pick<Running, "devtools" | "devtoolsStarting">): string | undefined {
-  return [...running.devtools][0] ?? [...running.devtoolsStarting.keys()][0];
+  return [...running.devtools.keys()][0] ?? [...running.devtoolsStarting.keys()][0];
+}
+
+function releaseRecording(running: Running, kind: string, owner: string): void {
+  const owners = running.devtools.get(kind);
+  if (owners?.delete(owner) && !owners.size) {
+    running.devtools.delete(kind);
+    running.recording?.devtoolsDone(kind);
+  }
 }
 
 /** A person step asked for while the agent records with the devtools capability (`devtoolsNow`): refused. */
@@ -1959,6 +1968,24 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           policy: { ...DEFAULT_TAB_LOCKS, ...tuning.tabLocks, ...this.host.tabLocks },
           log: (line) => process.stderr.write(`turno-browser-mcp: ${line}\n`),
           keepLastTab,
+          dropView: async (session, view) => {
+            const running = await promise;
+            try {
+              if (running.devtools.get("a trace")?.has(session))
+                await this.stopSharedTrace(running, view.backend, {}, session);
+            } finally {
+              try {
+                await view.backend.dispose();
+              } catch {
+                process.stderr.write("turno-browser-mcp: could not dispose the shared tab session\n");
+                // Disposal stops video and action recording. The trace has its own stop above.
+                if ([...running.devtools].some(([kind, owners]) => kind !== "a trace" && owners.has(session)))
+                  await launched.close();
+              } finally {
+                for (const kind of running.devtools.keys()) releaseRecording(running, kind, session);
+              }
+            }
+          },
           createView: async () => {
             const config = viewConfig(forViews);
             const view = new BrowserBackend(config, launched.context, tools, {});
@@ -2123,7 +2150,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         ...(pace ? { pace } : {}),
         ...(watched ? { passkeys: watched.watch, passkeyProbe: watched.probe } : {}),
         ...(authenticators ? { authenticators } : {}),
-        devtools: new Set<string>(),
+        devtools: new Map<string, Set<string>>(),
+        traceDir:
+          launched.tracesDir ??
+          (traces
+            ? tracesTmpDir(identity.id, identity.env)
+            : resolve(upstream().tools.outputDir({ config, cwd: clientInfo.cwd }), "traces")),
         devtoolsStarting: new Map<string, number>(),
         pendingDevtools: new Set(),
         // A person can only type over the agent in a Chrome window: headless, they use the live
@@ -4437,6 +4469,33 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     return withGovernor(result, governor, json, undefined, undefined, running.memory?.take());
   }
 
+  private async stopSharedTrace(
+    running: Running,
+    backend: BrowserBackendInstance,
+    args: Record<string, unknown>,
+    session: string,
+    signal?: AbortSignal,
+  ): Promise<ToolResult> {
+    if (!running.devtools.get("a trace")?.has(session)) return backend.callTool("browser_stop_tracing", args, signal);
+    const name = backendContext(backend)?._tracing?.name;
+    try {
+      await Promise.allSettled(running.launched.context.pages().map((page) => this.readFields(page)));
+      const result = await backend.callTool("browser_stop_tracing", args, signal).catch(() => undefined);
+      if (result && !result.isError) return result;
+      // The backend forgets its trace before the browser confirms the stop.
+      process.stderr.write("turno-browser-mcp: retrying the trace stop on the browser context\n");
+      try {
+        await running.launched.context.tracing.stop();
+        return { content: [{ type: "text", text: "Trace recording stopped." }] };
+      } catch {
+        await running.launched.close();
+        throw new Error("Closed the browser because the trace stop could not be confirmed");
+      }
+    } finally {
+      if (name) checkLiveTrace(running.traceDir, name, this.host.redactor);
+    }
+  }
+
   /**
    * A stock call with `"sharing": "tabs"`: the same steps as `callStock`, on the session's own
    * backend, after its tab is locked (`sharing.ts`). `browser_close` closes only its tabs.
@@ -4521,7 +4580,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           const refusedField =
             over ??
             refuseDuringCeremony(running, name) ??
-            (await this.refuseStartWhileHeld(running, name, (end) => (endDevtools = end))) ??
+            (await this.refuseStartWhileHeld(running, name, (end) => (endDevtools = end), key)) ??
             (await timed("guard", () =>
               this.refuseSensitive(name, args, acting(), options, key, reads, running.lastClick),
             ));
@@ -4555,7 +4614,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
                         const current = tabs.current();
                         return current && !sharing.othersPage(key, current) ? current : undefined;
                       },
-                      () => this.marked(name, args, () => backend.callTool(name, args, signal)),
+                      () =>
+                        this.marked(name, args, () =>
+                          name === "browser_stop_tracing"
+                            ? this.stopSharedTrace(running, backend, args, key, signal)
+                            : backend.callTool(name, args, signal),
+                        ),
                     ),
                   ),
                 ),
@@ -4817,12 +4881,14 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       this.host.agentCode.routeRemoved(session ?? DIRECT_SESSION, args.pattern);
     const starts = DEVTOOLS_START.get(name);
     const stops = DEVTOOLS_STOP.get(name);
-    if (starts && !result.isError) running.devtools.add(starts);
-    if (starts && result.isError) running.recording?.devtoolsDone(starts);
-    if (stops && !result.isError) {
-      running.devtools.delete(stops);
-      running.recording?.devtoolsDone(stops);
+    const owner = running.sharing ? (session ?? DIRECT_SESSION) : DIRECT_SESSION;
+    if (starts && !result.isError) {
+      const owners = running.devtools.get(starts) ?? new Set<string>();
+      owners.add(owner);
+      running.devtools.set(starts, owners);
     }
+    if (starts && result.isError && !running.devtools.has(starts)) running.recording?.devtoolsDone(starts);
+    if (stops && !result.isError) releaseRecording(running, stops, owner);
     const type = this.host.stockTypes.get(name);
     if (running.recording && type !== "readOnly" && type !== "assertion") {
       const shot = !changesNothing(name, args);
@@ -5160,9 +5226,18 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     running: Running,
     name: string,
     onEnd: (cleanup: () => void) => void,
+    session = DIRECT_SESSION,
   ): Promise<string | undefined> {
     const what = DEVTOOLS_START.get(name);
     if (!what && !DEVTOOLS_STOP.has(name)) return undefined;
+    if (what && running.sharing) {
+      const owners = running.devtools.get(what);
+      if (
+        (owners && !owners.has(session)) ||
+        [...running.pendingDevtools].some((p) => p.name === name && p.session !== session)
+      )
+        return `${name} cannot start while another session is recording ${what}`;
+    }
     const action = what ? "start" : "stop";
     const opposite = name.replace(`_${action}_`, what ? "_stop_" : "_start_");
     for (const pending of running.pendingDevtools) {
@@ -5173,7 +5248,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     }
 
     // Track each call separately so a second start cannot clear the first one's reservation.
-    const pending = { name, call: calls.getStore() };
+    const pending = { name, session, call: calls.getStore() };
     running.pendingDevtools.add(pending);
     let counted = false;
     onEnd(() => {

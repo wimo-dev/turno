@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +7,8 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { describe, expect, it, onTestFinished } from "vitest";
 import { addIdentity } from "../src/identities.js";
 import { liveLink, liveStatus } from "../src/live-client.js";
+import { SESSION_ENDED_METHOD, SESSION_META_KEY } from "../src/session.js";
+import { writeIdentitySettings } from "../src/settings.js";
 import { vaultAdd, vaultSetSubmit } from "../src/vault.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
 import { fakeSecretStore } from "./helpers/fake-secret-store.js";
@@ -41,7 +43,16 @@ async function until<T>(get: () => Promise<T> | T, ok: (v: T) => boolean, ms = 1
   }
 }
 
-async function start(o: { sharing?: "session"; holds?: string[]; timeout?: string; live?: boolean } = {}) {
+async function start(
+  o: {
+    sharing?: "session" | "tabs";
+    holds?: string[];
+    timeout?: string;
+    idle?: boolean;
+    customDir?: boolean;
+    live?: boolean;
+  } = {},
+) {
   const sb = sandbox();
   fakeSecretStore(sb);
   const server = createServer((req, res) => {
@@ -51,10 +62,15 @@ async function start(o: { sharing?: "session"; holds?: string[]; timeout?: strin
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   addIdentity("dh", sb.env);
+  if (o.idle) writeIdentitySettings("dh", { tabLocks: { release: "0" } }, sb.env);
   const entry = { urls: [`${base}/login`], username: "fixture-user@example.com", password: "fixture-pass-1234" };
   await vaultAdd("dh", "local", entry, { env: sb.env });
   vaultSetSubmit("dh", "confirm", { env: sb.env });
   const flags = [...(o.sharing ? ["--sharing", o.sharing] : []), ...(o.live ? ["--live"] : [])];
+  if (o.customDir) {
+    const browser = { launchOptions: { tracesDir: join(sb.home, "custom-traces") } };
+    flags.push("--config", sb.write("config.json", JSON.stringify({ browser })));
+  }
   const args = [...(o.holds ? ["--import", holdPoints] : []), bin, "--identity", "dh", "--headless", ...flags];
   const env = {
     ...(sb.env as Record<string, string>),
@@ -70,8 +86,9 @@ async function start(o: { sharing?: "session"; holds?: string[]; timeout?: strin
     sb.cleanup();
   });
   await client.connect(new StdioClientTransport({ command: process.execPath, args, env, cwd: sb.home }));
-  const call = async (name: string, a: Record<string, unknown> = {}) => {
-    const res = await client.callTool({ name, arguments: a }, undefined, { timeout: 120_000 });
+  const call = async (name: string, a: Record<string, unknown> = {}, session?: string) => {
+    const _meta = session ? { [SESSION_META_KEY]: session } : undefined;
+    const res = await client.callTool({ name, arguments: a, _meta }, undefined, { timeout: 120_000 });
     const text = `${res.isError ? "error: " : ""}${(res.content as { text?: string }[]).map((c) => c.text ?? "").join("\n")}`;
     expect(text, "a vault value in a tool result").not.toMatch(/fixture-pass-1234/);
     return text;
@@ -85,7 +102,8 @@ async function start(o: { sharing?: "session"; holds?: string[]; timeout?: strin
       ),
     ).toBe(true);
   const go = (point: string) => writeFileSync(join(sb.home, `${point}.go`), "");
-  return { sb, base, call, reached, go };
+  const end = (session: string) => client.notification({ method: SESSION_ENDED_METHOD, params: { session } } as never);
+  return { sb, base, call, reached, go, end };
 }
 
 /** Opens the live view as the person does (a headless Chrome opens a person step only while it is open). */
@@ -132,6 +150,101 @@ async function openView(sb: Sandbox): Promise<{ resume(): Promise<void> }> {
 }
 
 describe.skipIf(reason !== undefined)(reason ? `devtools held (skipped: ${reason})` : "devtools held", () => {
+  const a = "aaaaaaaa-1111-4111-8111-111111111111";
+  const b = "bbbbbbbb-2222-4222-8222-222222222222";
+
+  it.each(["failed-trace-stop", "failed-dispose", "unreadable trace", "custom trace directory"])(
+    "allows the next trace and login with %s",
+    async (scenario) => {
+      const customDir = scenario === "custom trace directory";
+      const { base, call, end, sb } = await start({ sharing: "tabs", holds: [scenario], customDir });
+      expect(await call("browser_navigate", { url: `${base}/login` }, a)).not.toMatch(/^error/);
+      expect(await call("browser_start_tracing", {}, a)).not.toMatch(/^error/);
+      expect(await call("browser_navigate", { url: `${base}/next` }, a)).not.toMatch(/^error/);
+      const dir = join(sb.home, customDir ? "custom-traces" : ".playwright-mcp/traces");
+      const trace = join(dir, readdirSync(dir).find((file) => file.endsWith(".trace"))!);
+      if (customDir) appendFileSync(trace, JSON.stringify({ value: "fixture-pass-1234" }));
+      if (scenario === "unreadable trace") {
+        rmSync(trace);
+        mkdirSync(trace);
+      }
+      await end(a);
+      await call("browser_tabs", { action: "list" }, a);
+      if (customDir) expect(existsSync(trace)).toBe(false);
+      expect(await call("browser_navigate", { url: `${base}/login` }, b)).not.toMatch(/^error/);
+      expect(await call("browser_start_tracing", {}, b)).not.toMatch(/^error/);
+      expect(await call("browser_stop_tracing", {}, b)).not.toMatch(/^error/);
+      expect(await call("browser_login", { site: "local" }, b)).toContain("Filled the username");
+    },
+    180_000,
+  );
+
+  for (const idle of [false, true]) {
+    it.each(["video", "tracing", "recording"])(
+      `allows login when the session running %s ${idle ? "goes idle" : "ends"}`,
+      async (kind) => {
+        const { base, call, end, sb } = await start({ sharing: "tabs", idle });
+        expect(await call("browser_navigate", { url: `${base}/login` }, a)).not.toMatch(/^error/);
+        expect(await call(`browser_start_${kind}`, {}, a)).not.toMatch(/^error/);
+        if (!idle) {
+          await end(a);
+          // A call from the same session waits for its end to finish.
+          expect(await call("browser_tabs", { action: "list" }, a)).not.toMatch(/^error/);
+        }
+        expect(await call("browser_navigate", { url: `${base}/login` }, b)).not.toMatch(/^error/);
+        const sizes = () =>
+          readdirSync(sb.home, { recursive: true, encoding: "utf8" })
+            .filter((file) => /\.(trace|network)$/.test(file))
+            .map((file) => [file, statSync(join(sb.home, file)).size]);
+        if (kind === "tracing") {
+          expect(await call("browser_start_tracing", {}, b)).not.toMatch(/^error/);
+          expect(await call("browser_stop_tracing", {}, b)).not.toMatch(/^error/);
+        }
+        const stopped = kind === "tracing" ? sizes() : [];
+        if (kind === "tracing") expect(stopped.length).toBeGreaterThan(0);
+        expect(await call("browser_login", { site: "local" }, b)).toContain("Filled the username");
+        if (kind === "tracing") expect(sizes()).toEqual(stopped);
+      },
+      180_000,
+    );
+  }
+
+  it.each(["video", "tracing", "recording"])(
+    "refuses a second session starting %s while the first records",
+    async (kind) => {
+      const { base, call } = await start({ sharing: "tabs" });
+      for (const session of [a, b])
+        expect(await call("browser_navigate", { url: `${base}/login` }, session)).not.toMatch(/^error/);
+      expect(await call(`browser_start_${kind}`, {}, a)).not.toMatch(/^error/);
+      expect(await call(`browser_start_${kind}`, {}, b)).toMatch(/^error: .*another session is recording/s);
+      expect(await call(`browser_stop_${kind}`, {}, a)).not.toMatch(/^error/);
+    },
+    180_000,
+  );
+
+  // Only an empty video stop succeeds. Empty trace and action stops report errors.
+  it.each([
+    ["video", "No videos were recorded."],
+    ["tracing", "Tracing is not started"],
+    ["recording", "No recording in progress"],
+  ])(
+    "keeps login and person steps off when another tabs session stops %s",
+    async (kind, inactive) => {
+      const { base, call } = await start({ sharing: "tabs" });
+      for (const session of [a, b])
+        expect(await call("browser_navigate", { url: `${base}/login` }, session)).not.toMatch(/^error/);
+      expect(await call(`browser_start_${kind}`, {}, a)).not.toMatch(/^error/);
+      expect(await call(`browser_stop_${kind}`, {}, b)).toContain(inactive);
+      expect(await call("browser_login", { site: "local" }, a)).toMatch(/browser_login is off while you record/);
+      expect(await call("browser_request_human", { instruction: "Check the page", waitMs: 1000 }, a)).toMatch(
+        /browser_request_human starts no step while you record/,
+      );
+      expect(await call(`browser_stop_${kind}`, {}, a)).not.toMatch(/^error/);
+      expect(await call("browser_login", { site: "local" }, a)).not.toMatch(/^error/);
+    },
+    180_000,
+  );
+
   it.each(["tracing", "recording"])(
     "refuses a stop during the start checks for %s",
     async (kind) => {

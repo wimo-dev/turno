@@ -130,6 +130,8 @@ export interface UpstreamTab {
 
 /** Upstream's per-session `Context` (`context.ts`), which `BrowserBackend` keeps in `_context`. */
 export interface UpstreamContext {
+  /** The live trace file prefix, set until browser_stop_tracing runs. */
+  _tracing?: { name: string };
   /** Every tab, in the order `browser_tabs` numbers them. */
   tabs(): UpstreamTab[];
   routes(): readonly {
