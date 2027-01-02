@@ -13,7 +13,8 @@ import { type Deadline, TargetReads, cutByNavigation, firstLine, notAnswered, wi
  *   host masks their values in every snapshot, hides them in every result, and refuses an agent
  *   that types into them by default.
  * - `card` and `secret` (a card number, a PIN, a field named like a token or a secret) are
- *   never kept in a flow and never sent to a natural language model, but the agent may fill them.
+ *   kept out of flows. Snapshots mask card fields, cc-* autocomplete fields and whole
+ *   words matched by snapshotName. Flows use the broader SECRET_NAME rule.
  *   A card field is one with a `cc-` `autocomplete`, or one named like it (`cardnumber`,
  *   `card_number`, `ccNum`, `card-expiry`): either way it counts the same.
  *
@@ -167,11 +168,18 @@ const REF = /^(f\d+)?e\d+$/;
  */
 export function maskSnapshot(text: string, refs: ReadonlySet<string>): string {
   if (!refs.size || !text) return text;
-  return text.replace(
-    /^(\s*- [^\n]*?\[ref=((?:f\d+)?e\d+)\](?: \[[^\]\n]*\])*):( .*)?$/gm,
-    (line, head: string, ref: string, value: string | undefined) =>
-      refs.has(ref) && value !== undefined ? `${head}: ${SENSITIVE_MARK}` : line,
-  );
+  let childIndent = -1;
+  return text.replace(/^( *)- .*$/gm, (line, indent: string) => {
+    if (indent.length < childIndent) childIndent = -1;
+    if (indent.length === childIndent && line.startsWith("- text: ", childIndent))
+      return `${indent}- text: ${SENSITIVE_MARK}`;
+    const match = /^( *- '?[^\n]*?\[ref=((?:f\d+)?e\d+)\](?: \[[^\]\n]*\])*'?):( .*)?$/.exec(line);
+    if (!match || !refs.has(match[2]!)) return line;
+    if (match[3] !== undefined) return `${match[1]}: ${SENSITIVE_MARK}`;
+    // A textbox with a separate placeholder renders its value as a text child.
+    childIndent = indent.length + 2;
+    return line;
+  });
 }
 
 /** The same masking on the JSON form of an aria snapshot (`ariaSnapshotJSON`). */
@@ -194,17 +202,41 @@ export function maskSnapshotJSON<T>(json: T, refs: ReadonlySet<string>): T {
   return walk(json) as T;
 }
 
-/** The refs of the sensitive fields among `fields`. */
+const SNAPSHOT_NAME = new Set(["cvc", "cvv", "csc", "secret", "ssn"]);
+const CONTACT_AUTOCOMPLETE = /(?:^|\s)(?:postal-code|email|tel|name|address-\S+|country)(?:\s|$)/i;
+
+function snapshotName(name: string, autocomplete: string): boolean {
+  // Split acronym runs such as APIToken before wordsOf handles camelCase and separators.
+  const words = wordsOf(name.replace(/([A-Z])([A-Z][a-z])/g, "$1 $2"));
+  return (
+    words.some((word) => SNAPSHOT_NAME.has(word)) ||
+    words.at(-1) === "token" ||
+    (words.includes("pin") && !CONTACT_AUTOCOMPLETE.test(autocomplete))
+  );
+}
+
 function sensitiveRefs(fields: readonly PageField[]): Set<string> {
-  return new Set(fields.filter((f) => sensitiveKind(f.kind) && f.ref && REF.test(f.ref)).map((f) => f.ref!));
+  const refs = new Set<string>();
+  for (const f of fields) {
+    if (!f.ref || !REF.test(f.ref)) continue;
+    if (
+      sensitiveKind(f.kind) ||
+      f.kind === "card" ||
+      /(?:^|\s)cc-\S+/i.test(f.autocomplete) ||
+      snapshotName(f.name, f.autocomplete) ||
+      snapshotName(f.id, f.autocomplete)
+    )
+      refs.add(f.ref);
+  }
+  return refs;
 }
 
 /**
  * Makes every aria snapshot of `page` mask its sensitive fields: Playwright MCP takes the page
  * snapshot of a tool result with `page.ariaSnapshot` (or `ariaSnapshotJSON` in JSON mode), and
  * writes it to a file or puts it in the result right after. The fields are read after the
- * snapshot, so the refs are the ones it just gave; `onFields` hears them first (the host's
- * redactor learns the values, for the rest of the result). Undone with the returned function.
+ * snapshot so its refs match. `onFields` receives only password and one-time code fields
+ * for the host's redactor. The returned function restores the original methods.
  */
 export function maskSnapshots(page: Page, onFields: (fields: PageField[]) => void): () => void {
   type Snap = (options?: Record<string, unknown>) => Promise<unknown>;
@@ -212,8 +244,9 @@ export function maskSnapshots(page: Page, onFields: (fields: PageField[]) => voi
   const text = target.ariaSnapshot;
   const json = target.ariaSnapshotJSON;
   const read = async (): Promise<Set<string>> => {
-    const fields = await sensitiveFields(page).catch(() => [] as PageField[]);
-    if (fields.length) onFields(fields);
+    const fields = await pageFields(page).catch(() => [] as PageField[]);
+    const sensitive = fields.filter((f) => sensitiveKind(f.kind));
+    if (sensitive.length) onFields(sensitive);
     return sensitiveRefs(fields);
   };
   target.ariaSnapshot = async (options) => {
@@ -274,6 +307,20 @@ function keyTokens(key: string): string[] {
   return tokens;
 }
 
+/** Clipboard shortcuts that copy or cut the focused selection. */
+export function copiesText(key: unknown): boolean {
+  if (typeof key !== "string") return false;
+  const held = new Set<string>();
+  for (const token of keyTokens(key)) {
+    const modifier = MODIFIERS.get(token);
+    if (modifier) held.add(modifier);
+    else if ((held.has("Control") || held.has("Meta")) && /^(c|C|x|X|KeyC|KeyX)$/.test(token)) return true;
+    else if (held.has("Control") && token === "Insert") return true;
+    else if (held.has("Shift") && token === "Delete") return true;
+  }
+  return false;
+}
+
 /**
  * Whether a key string may write text into the focused field (`browser_press_key`,
  * `browser_keydown`). The engine holds each key of the string down in turn, resolving a side's
@@ -281,7 +328,8 @@ function keyTokens(key: string): string[] {
  * is held (`Keyboard._keyDescriptionForString`): `a`, `Space` and `ShiftLeft+a` write,
  * `ControlLeft+a`, `Shift+Control+a` and `Alt+a` do not, in any order. A Numpad digit or `.` is
  * taken to write whatever is held (`NUMPAD_TEXT`). Paste writes too: Control or Meta with `v`, and
- * Shift with `Insert`. A key name that is not known to write nothing is taken to write.
+ * Shift with `Insert`. ArrowUp and ArrowDown can change a number input without typing text.
+ * A key name that is not known to write nothing is taken to write.
  */
 export function writesText(key: unknown): boolean {
   if (typeof key !== "string" || !key) return false;
@@ -683,6 +731,33 @@ export function sensitiveRefusal(tool: string, kind: "password" | "one-time code
   return `${tool} was refused: that field takes a ${kind}, and the agent never types one. Ask the person to type it (with browser_request_human, if this server offers it), or sign in with browser_login and a vault entry for this site; a flow replay can type one passed as keychain:<item>.`;
 }
 
+function* textInputs(tool: string, args: Record<string, unknown>): Generator<[string, string]> {
+  const pairs: [unknown, unknown][] =
+    tool === "browser_type"
+      ? [[args.target, args.text]]
+      : tool === "browser_fill_form" && Array.isArray(args.fields)
+        ? (args.fields as { target?: unknown; value?: unknown; type?: unknown }[])
+            .filter((f) => TEXT_FIELD_TYPES.has(f.type as string))
+            .map((f) => [f.target, f.value])
+        : [];
+  for (const [target, value] of pairs)
+    if (typeof target === "string" && typeof value === "string" && value) yield [target, value];
+}
+
+/** The first classified field that a type or fill step would write to. */
+export async function secretInputKind(
+  page: Page,
+  tool: string,
+  args: Record<string, unknown>,
+): Promise<FieldKind | undefined> {
+  for (const [target] of textInputs(tool, args)) {
+    const info = await targetInfo(page, target);
+    const kind = info && fieldKind(info);
+    if (kind) return kind;
+  }
+  return undefined;
+}
+
 /**
  * The values `browser_type` or `browser_fill_form` would put into secret fields (`secretField`),
  * or that `also` tells as secret wherever they go (a vault value), so a recording can stop its
@@ -695,17 +770,8 @@ export async function secretValues(
   also?: (value: string) => boolean,
   reads?: TargetReads,
 ): Promise<string[]> {
-  const pairs: [unknown, unknown][] =
-    tool === "browser_type"
-      ? [[args.target, args.text]]
-      : tool === "browser_fill_form" && Array.isArray(args.fields)
-        ? (args.fields as { target?: unknown; value?: unknown; type?: unknown }[])
-            .filter((f) => TEXT_FIELD_TYPES.has(f.type as string))
-            .map((f) => [f.target, f.value])
-        : [];
   const out: string[] = [];
-  for (const [target, value] of pairs) {
-    if (typeof target !== "string" || typeof value !== "string" || !value) continue;
+  for (const [target, value] of textInputs(tool, args)) {
     if (also?.(value)) {
       out.push(value);
       continue;

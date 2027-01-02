@@ -8,6 +8,7 @@ import {
   focusedField,
   maskSnapshot,
   maskSnapshotJSON,
+  maskSnapshots,
   namesTarget,
   secretField,
   secretValues,
@@ -243,6 +244,69 @@ describe("the sensitive field classifier", () => {
 });
 
 describe("snapshot masking", () => {
+  it.each([
+    ["CVC", "cc-csc", "123", true],
+    ["PIN", "", "42", true],
+    ["cardNumber", "", "123", true],
+    ["api_token", "", "xy", true],
+    ["pin_code", "", "7", true],
+    ["holder", "section-pay cc-name", "A", true],
+    ["passengerName", "", "Alice", false],
+    ["passport", "", "123", false],
+    ["secretary", "", "Alice", false],
+    ["compass", "", "N", false],
+    ["classname", "", "A", false],
+    ["tokenizer", "", "100", false],
+    ["tokenAmount", "", "100", false],
+    ["cc", "", "A", false],
+    ["cc_email", "", "A", false],
+    ["ccRecipient", "", "A", false],
+    ["card_message", "", "A", false],
+    ["cardTitle", "", "A", false],
+    ["pin_code", "postal-code", "123", false],
+    ["ccNumber", "", "123", true],
+    ["cc_exp", "", "12", true],
+    ["cardnumber", "", "123", true],
+    ["cvcCode", "", "123", true],
+    ["pinCode", "", "12", true],
+    ["cardCvc", "", "123", true],
+    ["CVCCode", "", "123", true],
+    ["APIToken", "", "xy", true],
+  ] as const)("checks snapshot masking for %s (%s)", async (name, autocomplete, value, masked) => {
+    const frame = { evaluate: async () => [{ ...field({ name, autocomplete }), ref: "e1", value }] };
+    const page = {
+      mainFrame: () => frame,
+      frames: () => [frame],
+      ariaSnapshot: async () => `- textbox [ref=e1]: ${value}\n- textbox [ref=e2]: ${value}`,
+    };
+    const onFields = vi.fn();
+    maskSnapshots(page as unknown as Page, onFields);
+    expect(await page.ariaSnapshot()).toBe(
+      `- textbox [ref=e1]: ${masked ? SENSITIVE_MARK : value}\n- textbox [ref=e2]: ${value}`,
+    );
+    expect(onFields).not.toHaveBeenCalled();
+  });
+
+  it("masks text children of a field with a placeholder and keeps sibling values", () => {
+    const lines = [
+      '- textbox "CVC" [ref=e5]:',
+      '  - /placeholder: "123"',
+      '  - text: "456"',
+      "  - /url: /form",
+      '  - text: "789"',
+      '- textbox "City" [ref=e6]:',
+      "  - text: Paris",
+    ];
+    const out = maskSnapshot(lines.join("\n"), new Set(["e5"]));
+    lines[2] = lines[4] = `  - text: ${SENSITIVE_MARK}`;
+    expect(out).toBe(lines.join("\n"));
+  });
+
+  it.each(["Card #", "PIN: 4 digits", "Owner''s {PIN}"])("masks a quoted key for %s", (label) => {
+    const head = `- 'textbox "${label}" [ref=e5]':`;
+    expect(maskSnapshot(`${head} "7"`, new Set(["e5"]))).toBe(`${head} ${SENSITIVE_MARK}`);
+  });
+
   const snapshot = [
     "- generic [ref=e2]:",
     '  - textbox "Password" [ref=e6]: hunter22',

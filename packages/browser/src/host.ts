@@ -1782,7 +1782,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         launched.engine === "attach" ||
         (launched.engine === "upstream" && launched.context.browser()?.browserType().name() === "chromium");
       openers = chromium ? await this.discoverOpeners(launched.context) : undefined;
-      // Every snapshot of every page masks its password and one-time code fields.
+      // Snapshots mask passwords, one-time codes, card fields and fields with a listed secret word.
       const masked = new WeakSet<Page>();
       const mask = (page: Page) => {
         if (masked.has(page)) return;

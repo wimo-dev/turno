@@ -1,11 +1,21 @@
+import type { Page } from "patchright-core";
 import { type ActKey, chainModel, resolveAct } from "./act-chain.js";
 import { type ActModel, ModelError, estimateTokens, resolveModel } from "./act-model.js";
 import { clip, runAction, sections, textOf } from "./batch.js";
 import type { OpenDialog } from "./call-watchdog.js";
 import { type ActBudget, actBudget } from "./opt-in-settings.js";
 import type { Redactor } from "./redact.js";
-import { pageFields, secretValues } from "./sensitive.js";
+import {
+  type FieldKind,
+  copiesText,
+  fieldKind,
+  focusedField,
+  pageFields,
+  secretInputKind,
+  writesText,
+} from "./sensitive.js";
 import { readIdentitySettings } from "./settings.js";
+import { DEFAULT_ACTION_TIMEOUT_MS, deadlineIn } from "./target-read.js";
 import type { StockAccess, TurnoTool } from "./tools.js";
 import { type ToolResult, type ToolSchema, type ZodObject, upstream } from "./upstream.js";
 import { names } from "./names.js";
@@ -21,12 +31,13 @@ import { names } from "./names.js";
  *
  * - The instruction and the current tab's accessibility snapshot, after the host's redactor:
  *   vault values never reach it, and before each snapshot the values of password, one-time
- *   code and card fields on the page join the redactor, so a sensitive field reads
- *   `[vault: sensitive value]`. An instruction that holds a redacted value is refused.
+ *   code, card and secret fields join the redactor. Snapshot masking also covers short
+ *   values by field ref. An instruction that holds a redacted value is refused.
  * - It answers with one stock call at a time, from `ACT_TOOLS` only: input on the current tab.
  *   It cannot navigate to a URL, open or close tabs, run script, upload files or call turno
  *   tools, so text on a page that tries to steer it can at worst click and type on that page.
- *   A call that would type into a password or one-time code field is refused.
+ *   Typing into password, one-time code, card or secret fields is refused, including text keys.
+ *   Copy and cut shortcuts are also refused in those fields.
  * - Every call goes through the same path as the agent's own (`StockAccess.call`): the tab
  *   governor, human-like input, tab locks with `"sharing": "tabs"`, recordings. A recorded flow
  *   therefore holds the stock steps the model chose, never the instruction or the prompt.
@@ -160,6 +171,15 @@ export function parseJsonReply(text: string): Record<string, unknown> | undefine
   } catch {
     return undefined;
   }
+}
+
+async function stepFieldKind(page: Page, tool: string, args: Record<string, unknown>): Promise<FieldKind | undefined> {
+  if (tool === "browser_press_key") {
+    if (!writesText(args.key) && !copiesText(args.key)) return undefined;
+    const field = await focusedField(page, deadlineIn(DEFAULT_ACTION_TIMEOUT_MS));
+    return typeof field === "object" ? fieldKind(field) : undefined;
+  }
+  return secretInputKind(page, tool, args).catch(() => undefined);
 }
 
 /** A proposed call, checked against the allowed tools and the tool's own schema. */
@@ -503,11 +523,13 @@ export function actTool(): TurnoTool {
             run.lines.push(`${steps}. ${String(reply.tool ?? "?")}: refused, ${call.error}`);
           } else {
             const current = run.stock.currentPage();
-            const secret = current ? await secretValues(current, call.tool, call.arguments).catch(() => []) : [];
-            if (secret.length) {
+            const kind = current && (await stepFieldKind(current, call.tool, call.arguments));
+            if (kind) {
               failures++;
               const why2 =
-                "that field takes a password, one-time code or card number; the person signs in with browser_login";
+                kind === "card" || kind === "secret"
+                  ? `that field takes a ${kind} value. Ask the person to handle it with browser_request_human`
+                  : `that field takes a ${kind}. Use browser_login for sign-in`;
               history.push(`${steps}. ${describeCall(call.tool, call.arguments)}: refused, ${why2}`);
               run.lines.push(`${steps}. ${call.tool}: refused, ${why2}`);
             } else {
