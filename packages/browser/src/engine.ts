@@ -49,6 +49,7 @@ import { names } from "./names.js";
 import { SIDE_PANEL_SWITCH } from "./side-panel.js";
 import { extensionReport, extensionsEngineClash, extensionsToLoad, loadExtensions } from "./extensions.js";
 import { geolocationEngineClash, geolocationToolRefusal, launchGeolocation } from "./geolocation.js";
+import { flagValues } from "./argv.js";
 import type { ExitProxy } from "./exit-geo.js";
 import type { ExitPlan, LaunchKind } from "./exits.js";
 import { applyShape, describeShape, readShapeProfile, writeLaunchRecord } from "./shapes.js";
@@ -414,7 +415,11 @@ const chromeEngine: Engine = {
         identity ? (shapeLocale ?? tuning?.locale) : undefined,
       );
       const look = systemLook(config, cliOptions, userArgs);
-      const proxy = network?.proxy ?? (config.browser.launchOptions.proxy as ExitProxy | undefined);
+      const server = flagValues(userArgs, "--proxy-server").at(-1);
+      const proxy =
+        network?.proxy ??
+        (config.browser.launchOptions.proxy as ExitProxy | undefined) ??
+        (server ? { server } : undefined);
       const geo = identity
         ? await launchGeolocation(identity, settings?.geolocation, proxy, settings?.permissions)
         : { permissions: settings?.permissions };

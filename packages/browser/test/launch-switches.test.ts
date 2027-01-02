@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import * as features from "../src/chrome-features.js";
 import { createEngine } from "../src/engine.js";
+import * as exitGeo from "../src/exit-geo.js";
 import { addIdentity } from "../src/identities.js";
 import { loginIdentity } from "../src/login.js";
 import { withProfile } from "../src/session-export.js";
@@ -94,6 +95,42 @@ it.each([false, true])("merges Chrome switches for isolated=%s", async (isolated
         expect(options?.args).toEqual(expect.arrayContaining(BACKGROUND_SWITCHES.slice(1)));
       }
     }
+  } finally {
+    sb.cleanup();
+  }
+});
+
+it("uses the proxy from Chrome launch arguments for exit geolocation", async () => {
+  const sb = sandbox();
+  try {
+    addIdentity("work", sb.env);
+    writeIdentitySettings("work", { geolocation: "exit", userAgent: false }, sb.env);
+    const server = "http://127.0.0.1:8080";
+    const point = { latitude: 48.86, longitude: 2.35 };
+    const lookup = vi.spyOn(exitGeo, "exitPoint").mockResolvedValue(point);
+    const persistent = vi
+      .spyOn(api.playwright().chromium, "launchPersistentContext")
+      .mockRejectedValue(new Error("launch captured"));
+    const config: api.McpConfig = {
+      server: {},
+      browser: {
+        browserName: "chromium",
+        isolated: false,
+        userDataDir: join(sb.home, "profile"),
+        launchOptions: { args: [`--proxy-server=${server}`] },
+      },
+    };
+    await expect(
+      createEngine(config).launch({
+        config,
+        clientInfo: { cwd: sb.home, clientName: "test" },
+        cliOptions: {},
+        title: "test",
+        identity: { id: "work", env: sb.env },
+      }),
+    ).rejects.toThrow("launch captured");
+    expect(lookup).toHaveBeenCalledWith(expect.anything(), { server });
+    expect(persistent.mock.lastCall?.[1]?.geolocation).toMatchObject(point);
   } finally {
     sb.cleanup();
   }
