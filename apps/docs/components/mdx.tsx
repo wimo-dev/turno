@@ -15,7 +15,6 @@ import { FlowReplay } from "@/components/diagrams/flow-replay";
 import { Figure } from "@/components/diagrams/frame";
 import { Handoff } from "@/components/diagrams/handoff";
 import { IdentityProfiles } from "@/components/diagrams/identity-profiles";
-import { MachineBoundary } from "@/components/diagrams/machine-boundary";
 import { Matrix } from "@/components/diagrams/matrix";
 import { PolicyEffect } from "@/components/diagrams/policy-effect";
 import { Presence } from "@/components/diagrams/presence";
@@ -83,8 +82,6 @@ export function getMDXComponents(components?: MDXComponents) {
     SharedTabs,
     PolicyEffect,
     EngineCards,
-    // No page shows it now: what-leaves-your-machine.mdx draws its ways out with Boundary.
-    MachineBoundary,
     BrowserLayers,
     // Release pages (content/releases; docs/RELEASING.md).
     ReleaseList,

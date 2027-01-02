@@ -44,7 +44,7 @@ turno-browser runs on your machine, as your user. It has no account, no server o
         },
       ],
       [
-        { of: "The proxy exit check", out: [{ to: { code: "get.geojs.io" }, what: "One request through the proxy when the browser starts; its answer is kept for a day for the same proxy and user name, and not at all for a user name when its salt cannot be written" }] },
+        { of: "The proxy exit check", out: [{ to: { code: "get.geojs.io" }, what: "A request through the proxy when the browser starts and no answer is kept for it" }] },
         { of: "Code the agent runs", out: [{ to: "Up to that code", what: [{ code: "browser_run_code_unsafe" }, "; any identity policy turns it off"] }] },
         {
           of: "Commands you run",
