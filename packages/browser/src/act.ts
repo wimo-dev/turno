@@ -5,7 +5,15 @@ import { clip, runAction, sections, textOf } from "./batch.js";
 import type { OpenDialog } from "./call-watchdog.js";
 import { type ActBudget, actBudget } from "./opt-in-settings.js";
 import type { Redactor } from "./redact.js";
-import { focusedField, pageFields, secretField, secretValues, writesText } from "./sensitive.js";
+import {
+  type FieldKind,
+  copiesText,
+  fieldKind,
+  focusedField,
+  pageFields,
+  secretInputKind,
+  writesText,
+} from "./sensitive.js";
 import { readIdentitySettings } from "./settings.js";
 import { DEFAULT_ACTION_TIMEOUT_MS, deadlineIn } from "./target-read.js";
 import type { StockAccess, TurnoTool } from "./tools.js";
@@ -29,6 +37,7 @@ import { names } from "./names.js";
  *   It cannot navigate to a URL, open or close tabs, run script, upload files or call turno
  *   tools, so text on a page that tries to steer it can at worst click and type on that page.
  *   Typing into password, one-time code, card or secret fields is refused, including text keys.
+ *   Copy and cut shortcuts are also refused in those fields.
  * - Every call goes through the same path as the agent's own (`StockAccess.call`): the tab
  *   governor, human-like input, tab locks with `"sharing": "tabs"`, recordings. A recorded flow
  *   therefore holds the stock steps the model chose, never the instruction or the prompt.
@@ -164,13 +173,13 @@ export function parseJsonReply(text: string): Record<string, unknown> | undefine
   }
 }
 
-async function writesSecret(page: Page, tool: string, args: Record<string, unknown>): Promise<boolean> {
+async function stepFieldKind(page: Page, tool: string, args: Record<string, unknown>): Promise<FieldKind | undefined> {
   if (tool === "browser_press_key") {
-    if (!writesText(args.key)) return false;
+    if (!writesText(args.key) && !copiesText(args.key)) return undefined;
     const field = await focusedField(page, deadlineIn(DEFAULT_ACTION_TIMEOUT_MS));
-    return typeof field === "object" && secretField(field);
+    return typeof field === "object" ? fieldKind(field) : undefined;
   }
-  return (await secretValues(page, tool, args).catch(() => [])).length > 0;
+  return secretInputKind(page, tool, args).catch(() => undefined);
 }
 
 /** A proposed call, checked against the allowed tools and the tool's own schema. */
@@ -514,10 +523,13 @@ export function actTool(): TurnoTool {
             run.lines.push(`${steps}. ${String(reply.tool ?? "?")}: refused, ${call.error}`);
           } else {
             const current = run.stock.currentPage();
-            if (current && (await writesSecret(current, call.tool, call.arguments))) {
+            const kind = current && (await stepFieldKind(current, call.tool, call.arguments));
+            if (kind) {
               failures++;
               const why2 =
-                "that field takes a password, one-time code or card number; the person signs in with browser_login";
+                kind === "card" || kind === "secret"
+                  ? `that field takes a ${kind} value. Ask the person to handle it with browser_request_human`
+                  : `that field takes a ${kind}. Use browser_login for sign-in`;
               history.push(`${steps}. ${describeCall(call.tool, call.arguments)}: refused, ${why2}`);
               run.lines.push(`${steps}. ${call.tool}: refused, ${why2}`);
             } else {

@@ -100,6 +100,13 @@ describe("browser_act", () => {
   it.each([
     ["refuses a text key in a card field", "4", "cc-number", "", true],
     ["refuses a text key in a PIN-named field", "7", "", "PIN", true],
+    ["refuses Meta+v in a card field", "Meta+v", "cc-number", "", true],
+    ["refuses Control+c in a card field", "Control+c", "cc-number", "", true],
+    ["refuses Meta+x in a card field", "Meta+x", "cc-number", "", true],
+    ["refuses Meta+KeyC in a card field", "Meta+KeyC", "cc-number", "", true],
+    ["refuses Control+KeyX in a card field", "Control+KeyX", "cc-number", "", true],
+    ["refuses Control+Insert in a card field", "Control+Insert", "cc-number", "", true],
+    ["refuses Shift+Delete in a card field", "Shift+Delete", "cc-number", "", true],
     ["allows Tab in a card field", "Tab", "cc-number", "", false],
   ] as const)("%s", async (_, key, autocomplete, name, refused) => {
     const { stock, calls } = fakeStock();
@@ -111,9 +118,9 @@ describe("browser_act", () => {
     const r = await run(actTool(), ctx(stock, model), { instruction: "press a key" });
     expect(calls.filter((c) => c.name === "browser_press_key")).toHaveLength(refused ? 0 : 1);
     if (refused) {
-      expect(r.text).toContain(
-        "1. browser_press_key: refused, that field takes a password, one-time code or card number",
-      );
+      expect(r.text).toContain(`1. browser_press_key: refused, that field takes a ${name ? "secret" : "card"} value`);
+      expect(r.text).toContain("browser_request_human");
+      expect(r.text).not.toContain("browser_login");
       expect(r.text).toContain("Stopped: 3 steps in a row failed or were refused.");
     }
     expect(r.isError).toBe(refused);
