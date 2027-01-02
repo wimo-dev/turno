@@ -80,6 +80,8 @@ import { applyShape, describeShape, readShapeProfile, writeLaunchRecord } from "
 export type EngineId = "chrome" | "upstream" | "lightpanda" | "attach" | "camoufox" | "webkit";
 
 export interface LaunchedBrowser {
+  /** The directory passed to the browser for live trace files. */
+  tracesDir?: string;
   engine: EngineId;
   /** The context the tools drive. */
   context: BrowserContext;
@@ -333,7 +335,7 @@ const chromeEngine: Engine = {
     const userDataDir = config.browser.userDataDir;
     if (userDataDir === undefined) throw new Error("the chrome engine needs a profile directory");
     const { tools } = upstream();
-    const tracesDir = resolve(tools.outputDir({ config, cwd: clientInfo.cwd }), "traces");
+    let tracesDir = resolve(tools.outputDir({ config, cwd: clientInfo.cwd }), "traces");
     const settings = identity ? readIdentitySettings(identity.id, identity.env) : undefined;
     // The user agent the defaults resolved (`defaults.ts`): identity.json's choice, or coherent
     // in a headless Chrome. A default one that cannot be applied (this Chrome's client hints
@@ -505,6 +507,7 @@ const chromeEngine: Engine = {
           throw launchError(err as Error, config, userDataDir, options.channel as string | undefined);
         }
       };
+      tracesDir = resolve(launchOptions.tracesDir);
       context = await open(launchOptions);
       browser = context.browser() as Browser;
       // What this launch used, for browser_shape: the settled shape and the exit the rotation chose.
@@ -635,6 +638,7 @@ const chromeEngine: Engine = {
     }
     return {
       engine: "chrome",
+      tracesDir,
       context,
       ...(pid !== undefined ? { pid } : {}),
       ...(network?.proxy ? { proxy: network.proxy } : {}),

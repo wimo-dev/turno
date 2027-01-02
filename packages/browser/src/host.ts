@@ -1971,14 +1971,20 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           dropView: async (session, view) => {
             const running = await promise;
             try {
-              if (running.devtools.get("a trace")?.has(session)) {
-                const result = await this.stopSharedTrace(running, view.backend, {});
-                if (result.isError) throw new Error("Could not stop the shared tab trace");
-              }
+              if (running.devtools.get("a trace")?.has(session))
+                await this.stopSharedTrace(running, view.backend, {}, session);
             } finally {
-              await view.backend.dispose();
+              try {
+                await view.backend.dispose();
+              } catch {
+                process.stderr.write("turno-browser-mcp: could not dispose the shared tab session\n");
+                // Disposal stops video and action recording. The trace has its own stop above.
+                if ([...running.devtools].some(([kind, owners]) => kind !== "a trace" && owners.has(session)))
+                  await launched.close();
+              } finally {
+                for (const kind of running.devtools.keys()) releaseRecording(running, kind, session);
+              }
             }
-            for (const kind of running.devtools.keys()) releaseRecording(running, kind, session);
           },
           createView: async () => {
             const config = viewConfig(forViews);
@@ -2145,9 +2151,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         ...(watched ? { passkeys: watched.watch, passkeyProbe: watched.probe } : {}),
         ...(authenticators ? { authenticators } : {}),
         devtools: new Map<string, Set<string>>(),
-        traceDir: traces
-          ? tracesTmpDir(identity.id, identity.env)
-          : resolve(upstream().tools.outputDir({ config, cwd: clientInfo.cwd }), "traces"),
+        traceDir: launched.tracesDir ?? resolve(upstream().tools.outputDir({ config, cwd: clientInfo.cwd }), "traces"),
         devtoolsStarting: new Map<string, number>(),
         pendingDevtools: new Set(),
         // A person can only type over the agent in a Chrome window: headless, they use the live
@@ -4465,13 +4469,27 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     running: Running,
     backend: BrowserBackendInstance,
     args: Record<string, unknown>,
+    session: string,
     signal?: AbortSignal,
   ): Promise<ToolResult> {
+    if (!running.devtools.get("a trace")?.has(session)) return backend.callTool("browser_stop_tracing", args, signal);
     const name = backendContext(backend)?._tracing?.name;
-    if (name) await Promise.all(running.launched.context.pages().map((page) => this.readFields(page)));
-    const result = await backend.callTool("browser_stop_tracing", args, signal);
-    if (name && !result.isError) checkLiveTrace(running.traceDir, name, this.host.redactor);
-    return result;
+    try {
+      await Promise.allSettled(running.launched.context.pages().map((page) => this.readFields(page)));
+      const result = await backend.callTool("browser_stop_tracing", args, signal).catch(() => undefined);
+      if (result && !result.isError) return result;
+      // The backend forgets its trace before the browser confirms the stop.
+      process.stderr.write("turno-browser-mcp: retrying the trace stop on the browser context\n");
+      try {
+        await running.launched.context.tracing.stop();
+        return { content: [{ type: "text", text: "Trace recording stopped." }] };
+      } catch {
+        await running.launched.close();
+        throw new Error("Closed the browser because the trace stop could not be confirmed");
+      }
+    } finally {
+      if (name) checkLiveTrace(running.traceDir, name, this.host.redactor);
+    }
   }
 
   /**
@@ -4595,7 +4613,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
                       () =>
                         this.marked(name, args, () =>
                           name === "browser_stop_tracing"
-                            ? this.stopSharedTrace(running, backend, args, signal)
+                            ? this.stopSharedTrace(running, backend, args, key, signal)
                             : backend.callTool(name, args, signal),
                         ),
                     ),

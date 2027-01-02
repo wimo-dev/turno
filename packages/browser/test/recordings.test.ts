@@ -201,27 +201,50 @@ describe("zip reading", () => {
     expect(() => zipTexts(Buffer.from("not a zip at all, sorry"))).toThrow(/not a zip/);
   });
 
-  it("removes a live trace with a vault value and keeps unrelated files", () => {
+  it.each(["response", "request", "snapshot"])("discards a live trace with a vault value in a %s body", (kind) => {
     const redactor = new Redactor();
     redactor.add("fixture-value", "mail password");
+    const file = `resources/${"b".repeat(40)}.txt`;
     const trace = join(sb.home, "trace-123.trace");
     const network = join(sb.home, "trace-123.network");
     const other = join(sb.home, "trace-456.trace");
-    writeFileSync(trace, "{}");
-    writeFileSync(network, "{}");
-    writeFileSync(other, "{}");
-    checkLiveTrace(sb.home, "trace-123", redactor);
-    expect(existsSync(trace)).toBe(true);
-    const hash = "b".repeat(40);
     mkdirSync(join(sb.home, "resources"));
-    const body = join(sb.home, "resources", hash);
-    writeFileSync(body, "fixture-value");
-    writeFileSync(network, JSON.stringify({ _sha1: hash }));
+    writeFileSync(join(sb.home, file), "fixture-value");
+    writeFileSync(other, "{}");
+    const snapshot = { resourceOverrides: [{ url: "https://example.com", file }] };
+    const resource =
+      kind === "request" ? { request: { postData: { _file: file } } } : { response: { content: { _file: file } } };
+    writeFileSync(trace, kind === "snapshot" ? JSON.stringify({ snapshot }) : "{}");
+    writeFileSync(network, kind === "snapshot" ? "{}" : JSON.stringify({ snapshot: resource }));
     checkLiveTrace(sb.home, "trace-123", redactor);
+    expect(existsSync(join(sb.home, file))).toBe(false);
     expect(existsSync(trace)).toBe(false);
     expect(existsSync(network)).toBe(false);
-    expect(existsSync(body)).toBe(false);
     expect(existsSync(other)).toBe(true);
+  });
+
+  it("keeps paths outside the live trace resources untouched", () => {
+    const redactor = new Redactor();
+    redactor.add("fixture-value", "mail password");
+    const file = `${"a".repeat(40)}.txt`;
+    mkdirSync(join(sb.home, "resources"));
+    const outside = join(sb.home, file);
+    writeFileSync(outside, "fixture-value");
+    writeFileSync(
+      join(sb.home, "trace-123.trace"),
+      JSON.stringify([{ file: outside }, { _file: `resources/../${file}` }]),
+    );
+    writeFileSync(join(sb.home, "trace-123.network"), "{}");
+    checkLiveTrace(sb.home, "trace-123", redactor);
+    expect(existsSync(outside)).toBe(true);
+  });
+
+  it("discards the network log when the live trace cannot be read", () => {
+    const network = join(sb.home, "trace-123.network");
+    mkdirSync(join(sb.home, "trace-123.trace"));
+    writeFileSync(network, "{}");
+    checkLiveTrace(sb.home, "trace-123", new Redactor());
+    expect(existsSync(network)).toBe(false);
   });
 
   it("finds a password or a one-time code in a trace, in its encodings, but not a username", () => {

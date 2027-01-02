@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -308,21 +308,47 @@ export function checkLiveTrace(dir: string, name: string, redactor: Redactor): v
   const files = ["trace", "network", "stacks"].map((ext) => join(dir, `${name}.${ext}`));
   const bodies = new Set<string>();
   const sensitive = (text: string) => redactor.labelsIn(text, (label) => SECRET_LABEL.test(label)).length > 0;
+  const remove = (file: string) => {
+    try {
+      rmSync(file, { force: true });
+    } catch {
+      process.stderr.write("turno-browser-mcp: could not remove a discarded trace file\n");
+    }
+  };
+  const read = (file: string) => {
+    if (!lstatSync(file).isFile()) throw new Error("Expected a regular trace file");
+    return readFileSync(file, "utf8");
+  };
   let discard = false;
   for (const file of files) {
-    if (!existsSync(file)) continue;
-    const text = readFileSync(file, "utf8");
-    if (sensitive(text)) discard = true;
-    for (const match of text.matchAll(/"_?sha1":"([a-f0-9]{40}(?:\.[a-z0-9]+)?)"/gi))
-      bodies.add(join(dir, "resources", match[1]!));
-  }
-  for (const body of bodies) {
-    if (existsSync(body) && sensitive(readFileSync(body, "utf8"))) {
-      rmSync(body);
+    if (file.endsWith(".stacks") && !existsSync(file)) continue;
+    try {
+      const text = read(file);
+      if (sensitive(text)) discard = true;
+      // Request and response bodies use _file. Snapshot overrides use file.
+      for (const match of text.matchAll(/"_?file"\s*:\s*"resources\/([a-f0-9]{40}\.[a-z0-9]+)"/gi))
+        bodies.add(match[1]!);
+    } catch {
       discard = true;
     }
   }
-  if (discard) for (const file of files) rmSync(file, { force: true });
+  const resources = join(dir, "resources");
+  try {
+    if (bodies.size && !lstatSync(resources).isDirectory()) throw new Error("Expected a trace resources directory");
+    for (const body of bodies) {
+      const path = join(resources, body);
+      try {
+        if (!sensitive(read(path))) continue;
+      } catch {
+        // An unreadable body cannot be kept with the trace.
+      }
+      remove(path);
+      discard = true;
+    }
+  } catch {
+    discard = true;
+  }
+  if (discard) for (const file of files) remove(file);
 }
 
 /** The secret labels a trace file holds; `["unreadable"]` when it cannot be searched. */

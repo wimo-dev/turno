@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,7 +44,14 @@ async function until<T>(get: () => Promise<T> | T, ok: (v: T) => boolean, ms = 1
 }
 
 async function start(
-  o: { sharing?: "session" | "tabs"; holds?: string[]; timeout?: string; idle?: boolean; live?: boolean } = {},
+  o: {
+    sharing?: "session" | "tabs";
+    holds?: string[];
+    timeout?: string;
+    idle?: boolean;
+    customDir?: boolean;
+    live?: boolean;
+  } = {},
 ) {
   const sb = sandbox();
   fakeSecretStore(sb);
@@ -60,6 +67,10 @@ async function start(
   await vaultAdd("dh", "local", entry, { env: sb.env });
   vaultSetSubmit("dh", "confirm", { env: sb.env });
   const flags = [...(o.sharing ? ["--sharing", o.sharing] : []), ...(o.live ? ["--live"] : [])];
+  if (o.customDir) {
+    const browser = { launchOptions: { tracesDir: join(sb.home, "custom-traces") } };
+    flags.push("--config", sb.write("config.json", JSON.stringify({ browser })));
+  }
   const args = [...(o.holds ? ["--import", holdPoints] : []), bin, "--identity", "dh", "--headless", ...flags];
   const env = {
     ...(sb.env as Record<string, string>),
@@ -141,6 +152,32 @@ async function openView(sb: Sandbox): Promise<{ resume(): Promise<void> }> {
 describe.skipIf(reason !== undefined)(reason ? `devtools held (skipped: ${reason})` : "devtools held", () => {
   const a = "aaaaaaaa-1111-4111-8111-111111111111";
   const b = "bbbbbbbb-2222-4222-8222-222222222222";
+
+  it.each(["failed-trace-stop", "failed-dispose", "unreadable trace", "custom trace directory"])(
+    "allows the next trace and login with %s",
+    async (scenario) => {
+      const customDir = scenario === "custom trace directory";
+      const { base, call, end, sb } = await start({ sharing: "tabs", holds: [scenario], customDir });
+      expect(await call("browser_navigate", { url: `${base}/login` }, a)).not.toMatch(/^error/);
+      expect(await call("browser_start_tracing", {}, a)).not.toMatch(/^error/);
+      expect(await call("browser_navigate", { url: `${base}/next` }, a)).not.toMatch(/^error/);
+      const dir = join(sb.home, customDir ? "custom-traces" : ".playwright-mcp/traces");
+      const trace = join(dir, readdirSync(dir).find((file) => file.endsWith(".trace"))!);
+      if (customDir) appendFileSync(trace, JSON.stringify({ value: "fixture-pass-1234" }));
+      if (scenario === "unreadable trace") {
+        rmSync(trace);
+        mkdirSync(trace);
+      }
+      await end(a);
+      await call("browser_tabs", { action: "list" }, a);
+      if (customDir) expect(existsSync(trace)).toBe(false);
+      expect(await call("browser_navigate", { url: `${base}/login` }, b)).not.toMatch(/^error/);
+      expect(await call("browser_start_tracing", {}, b)).not.toMatch(/^error/);
+      expect(await call("browser_stop_tracing", {}, b)).not.toMatch(/^error/);
+      expect(await call("browser_login", { site: "local" }, b)).toContain("Filled the username");
+    },
+    180_000,
+  );
 
   for (const idle of [false, true]) {
     it.each(["video", "tracing", "recording"])(
