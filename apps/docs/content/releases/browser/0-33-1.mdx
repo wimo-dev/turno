@@ -1,0 +1,31 @@
+---
+title: turno-browser 0.33.1
+description: "browser_act refuses a key that types text into a card or secret-named field, as it already does for typing."
+product: browser
+version: 0.33.1
+date: 2027-01-02
+---
+
+browser_act refuses a key that types text into a card or secret-named field, as it already does for typing.
+
+## Fixes
+
+- browser_act refuses a key that types text into a card or secret-named field, as it already does for typing.
+  The snapshot masks card fields and fields named like a card code, PIN, secret, token or SSN at any length.
+- With `--geolocation exit`, a proxy given as `--proxy-server` in the launch arguments is used for the exit point, like any other server proxy.
+- With `"geolocation": "exit"`, a start continues with the point just looked up when the identity's state folder cannot be written. No point is kept for the next start, and the exit check still reports mismatches.
+- A GeeTest slide whose outline cannot be read now says why in that machine's terms, from the data the loader itself reports: a platform with no addon package says "this platform has none to load" instead of asking to build one that cannot exist there; an npm install whose optional package is missing names the package to install; a package that is installed and cannot be loaded gives its own reason; a source tree that can build says so; and an addon held off by the switch or by a failed planner call says that. The captcha tool says the same through its GeeTest sentence.
+- A GeeTest challenge the slide did not answer, and a GeeTest v3 page, are now left to the person with a single sentence each: no captcha solver task is sent for any GeeTest type, since its answer cannot be handed to the page yet. A v3 page is named for what it is wherever the call runs, before anything asks for the addon that only v4's slide needs.
+- `keepSessionCookies` on WebKit is said the same way everywhere. `show` and `status` say on the session cookies line that the setting has no effect with WebKit. `turno-browser set`, `show` and `status` read the engine the way the identity starts. Each mcp.toml server starts it on identity.json `engine`, or on that server's own `--engine webkit` or `TURNO_BROWSER_WEBKIT=on`, and a WebKit server counts only with `--isolated` and no `--user-data-dir`. `do`, `background start` and `login` start it from the shell, with identity.json `engine` or `TURNO_BROWSER_WEBKIT=on` there; next to mcp.toml servers a WebKit start from the shell does not count, since those commands do not pass `--isolated`. When the identity starts on Chrome somewhere and on WebKit elsewhere, `show` and `status` say both. With attach mode, read mode or Camoufox picked by a server flag, `show` and `status` say the setting applies only to the Chrome turno starts. `set --json` carries the line in a new `warnings` list, and `set --dry-run` prints it. A WebKit start writes the line only once it goes through, so a refused start shows only its refusal.
+- `keepSessionCookies` on a WebKit identity is still written as asked, and now comes with a warning: `turno-browser set` says, when it turns the setting on or moves the identity to WebKit, that WebKit does not keep session cookies across restarts, so the setting has no effect there, and each WebKit start writes the same line to stderr.
+- A navigation or a page's request shares its 60 s wait limit with its rewritten URL. If the new slot needs more time than remains, the request stops with `PACE_LIMIT`.
+- The recording help says when a step gets no screenshot and why.
+- browser_login and browser_request_human are no longer left refused after a trace, a video or an action recording is stopped while it was starting.
+  
+  When a start and a stop for the same kind of recording arrive together, the second call asks you to retry once the first finishes. If the start already received a reply but has not returned yet, the stop message explains when to retry or restart the browser.
+- With shared tabs, a session cannot start a video, trace or action recording while another session records the same kind. Stopping a recording affects only the session that started it. Recordings stop when that session ends or goes idle. browser_login and browser_request_human stay off while any recording runs.
+- A taught flow keeps no default value for a password field switched to plain text by a password toggle while teach mode runs.
+
+## Links
+
+- Full changelog: [turno-browser](https://github.com/wimo-dev/turno-browser/blob/turno-browser%400.33.1/packages/browser/CHANGELOG.md).
