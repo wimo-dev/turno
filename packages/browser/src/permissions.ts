@@ -164,7 +164,8 @@ export async function applyPermissions(context: BrowserContext, permissions: Per
 
 /**
  * Why `engine` cannot run with the identity's permissions, or undefined: only turno's own Chrome
- * sets them (attach mode leaves your Chrome's permissions alone; Lightpanda and Camoufox have none).
+ * sets them (attach mode leaves your Chrome's permissions alone; Lightpanda, Camoufox
+ * and WebKit have none).
  */
 export function permissionsEngineClash(engine: string, permissions: Permissions | undefined): string | undefined {
   if (!permissions || !Object.keys(permissions).length || engine === "chrome") return undefined;

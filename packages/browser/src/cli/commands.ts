@@ -825,7 +825,12 @@ since while tracing Chrome loads no image or frame of another site.
 
   flows        every session's actions saved as a flow (auto-<time>, newest 20 kept)
   traces       a Playwright trace of each browser session (${b} traces)
-  screenshots  a screenshot after each action
+  screenshots  try to save a screenshot after actions with an identity.
+               Skip attach mode, Lightpanda, WebKit, browser_login and calls
+               that change nothing. A page that received a vault sign-in or a
+               sensitive value gets no screenshot until it navigates. Dialogs,
+               unreadable fields, --strict-captures, the 5 s timeout or the size
+               cap can also prevent a screenshot.
 
 Vault sign-ins never reach a flow, a trace or a screenshot: the trace stops before a fill and
 starts again after the page navigates, and a password or one-time code is never saved.`,
