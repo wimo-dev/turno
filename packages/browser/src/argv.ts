@@ -116,7 +116,7 @@ const ALLOW_HTTP_IDENTITY = "--allow-http-identity";
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
 /** Value of `--flag v` or `--flag=v` (the last one wins, as in commander). */
-function flagValues(args: string[], flag: string): string[] {
+export function flagValues(args: string[], flag: string): string[] {
   const out: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
