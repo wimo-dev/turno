@@ -14,7 +14,26 @@ Each step keeps the element it acted on up to four ways (Playwright's own locato
 accessible name, visible text, a CSS path), tried in that order on replay; a step keeps fewer when
 one does not apply (a field gets no text locator, an element without an accessible name no role
 locator); the snapshot ref is kept for
-reading only, since refs change with every snapshot. When no locator finds exactly one visible
+reading only, since refs change with every snapshot.
+
+<Figure
+  title="A step keeps the element it acted on up to four ways, tried in that order on replay"
+  description="Up to four ways a step keeps the element it acted on, in the order they are tried on replay: Playwright's own locator, its role and accessible name, its visible text, a CSS path. Unless one finds exactly one visible element, the next is tried. When no locator finds one, the replay stops."
+  note="The text above also has when a step keeps fewer. A locator in Playwright's JavaScript syntax goes to the stock tool as written. The text below also has a step that does not run because its element is not the same one."
+>
+  <Choice
+    first={[
+      { name: "Playwright's own locator" },
+      { name: "Role and accessible name" },
+      { name: "Visible text" },
+      { name: "A CSS path" },
+    ]}
+    next="Unless it finds exactly one visible element"
+    otherwise={{ name: "The replay stops" }}
+  />
+</Figure>
+
+When no locator finds exactly one visible
 element, the replay stops and reports the step, each locator and why it did not fit (for a
 locator in Playwright's JavaScript syntax, which goes to the stock tool as written, the stock tool's
 error), the steps that did not run and a fresh snapshot: the agent does that step itself and calls `browser_replay`
@@ -259,6 +278,42 @@ that page. Each saved trace is then searched for those values and deleted if it 
 cannot be searched. There
 is no video recording, because a video cannot leave a sign-in out. A trace still holds what the
 pages showed and their cookies: treat the folder like the profile itself.
+
+<Figure
+  title="With traces on, the trace stops before browser_login fills a form, and starts again only after every page that holds the value has navigated away"
+  description="Two rows over the same time. The page browser_login fills: before the form is filled, while it holds the value, and once it has navigated away. The trace: it records, it is stopped before the form is filled, and it starts again only after every page that holds the value has navigated away."
+  note="Traces are off by default. Neither the filled form nor the request that sends it is traced. A trace still holds what the pages showed and their cookies. The text above also has other values the trace is stopped for."
+>
+  <TimeScale
+    scale={{ lasts: 30 }}
+    lanes={[
+      {
+        name: ["The page", { code: "browser_login" }, "fills"],
+        bars: [
+          {
+            stretches: [
+              { lasts: 10, says: "Before the form is filled" },
+              { lasts: 10, says: "Holds the value" },
+              { lasts: 10, says: "Has navigated away" },
+            ],
+          },
+        ],
+      },
+      {
+        name: "The trace",
+        bars: [
+          {
+            stretches: [
+              { lasts: 9, tone: "agent", says: "Records" },
+              { lasts: 12, says: "Stopped" },
+              { lasts: 9, tone: "agent", says: "Starts again" },
+            ],
+          },
+        ],
+      },
+    ]}
+  />
+</Figure>
 
 The agent's own devtools tools (`browser_start_tracing`, `browser_start_video`) are listed by
 default too, except in [attach mode](/docs/browser/engines#attach-to-your-chrome). While the agent records with them, turno's trace steps aside (both use the same
