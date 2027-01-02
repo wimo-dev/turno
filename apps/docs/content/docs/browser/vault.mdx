@@ -244,12 +244,12 @@ Values are matched as typed and in the usual encodings. A value shorter than fou
 
 <Figure
   title="Where a value was hidden, the agent reads a mark"
-  description="Each mark in a line of an example result. [sensitive field] is the value of a password or code field. [vault: mail username] is a value from the vault, here the username of the site mail. [masked:k3Xq9ZpL2w] is a token, a session or a code in a URL; the mark is random. [masked] is a cookie or a stored value that keeps the identity signed in. [redacted] is the value of a credential in a network request."
+  description="Each mark in a line of an example result. [sensitive field] is the value of an input, in a snapshot: a password, one-time code or card field, a field with cc-* autocomplete, or one with a name or ID like cvc or apiToken. [vault: mail username] is a value from the vault, here the username of the site mail. [masked:k3Xq9ZpL2w] is a token, a session or a code in a URL; the mark is random. [masked] is a cookie or a stored value that keeps the identity signed in. [redacted] is the value of a credential in a network request."
   note="Values are matched as typed and in the usual encodings. A value shorter than four characters is not matched by value anywhere: a sensitive field still hides it by its kind, and so does a request field named like a credential, but a short vault value anywhere else shows as it is, in a snapshot too. A value the page hashes or encodes some other way is not covered. A screenshot covers the fields that hold a vault value or a secret, not a value the page shows elsewhere."
 >
   <Anatomy
     lines={[
-      { line: ['- textbox "Code" [ref=e6]: ', { mark: "[sensitive field]" }], name: "A password or code field", detail: "Its value, in a snapshot" },
+      { line: ['- textbox "Code" [ref=e6]: ', { mark: "[sensitive field]" }], name: "The value of an input, in a snapshot", detail: ["A password, one-time code or card field, a field with", { code: "cc-*" }, "autocomplete, or one with a name or ID like", { code: "cvc" }, "or", { code: "apiToken" }] },
       { line: ["Signed in as ", { mark: "[vault: mail username]" }], name: "A value from the vault", detail: ["Here, the username of the site", { code: "mail" }] },
       { line: ["/app?session=", { mark: "[masked:k3Xq9ZpL2w]" }], name: "A credential in a URL", detail: "A token, a session or a code. The mark is random." },
       { line: ['{"access_token":"', { mark: "[masked]" }, '"}'], name: "A cookie or a stored value", detail: "One that keeps the identity signed in" },
