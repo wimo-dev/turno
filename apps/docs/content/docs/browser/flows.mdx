@@ -11,9 +11,12 @@ lists the saved flows and `browser_replay` runs one. Flows are files per identit
 `~/.local/share/turno/browser/flows/<id>/`.
 
 Each step keeps the element it acted on up to four ways (Playwright's own locator, role and
-accessible name, visible text, a CSS path), tried in that order on replay; a step keeps fewer when
-one does not apply (a field gets no text locator, an element without an accessible name no role
-locator); the snapshot ref is kept for
+accessible name, visible text, a CSS path), tried in that order on replay.
+A recorded step gets a separate role locator only if Playwright's locator ends in a role with an accessible
+name. A taught step uses the role and name read from the page and skips Playwright's locator.
+Both skip unnamed roles and the roles `generic`, `text`,
+`none`, `presentation` and `paragraph`. Form fields get no text locator;
+the snapshot ref is kept for
 reading only, since refs change with every snapshot.
 
 <Figure
@@ -254,28 +257,35 @@ turno-browser set work --record-traces false --record-max-size 500MB
 - `traces` records a Playwright trace (DOM snapshots, network, a screencast) of each browser
   session. Off by default: while Playwright traces, Chrome driven through patchright loads
   no image or frame from another site, so a trace would change the pages it records.
-  `--record-traces true` turns them on and keeps every one, `false` records none.
-- `screenshots` takes a JPEG after an action. None is taken for `browser_login`, a call that
-  changes nothing on screen (the tab list), a page a dialog holds, a tab `--strict-captures` holds,
-  a page whose fields cannot be read in time, a shot that takes over 5 s, or once the size cap is
-  reached. On by default, except in attach mode (your own tabs), read mode (nothing is rendered),
+  `--record-traces true` turns tracing on, `false` turns it off. With `record.traces` set to
+  `"failed"`, turno deletes a trace if every step in it succeeded. It also deletes any trace
+  that would put the recording over its size cap.
+- `screenshots` saves a JPEG after an action. The recording skips `browser_login`,
+  `browser_solve_captcha` and `browser_tabs` with `action: "list"`. It also skips pages held by
+  a dialog or by `--strict-captures`. No JPEG is saved if the fields cannot be read in time,
+  the shot takes over 5 s or it would exceed the size cap.
+  On by default, except in attach mode (your own tabs), read mode (nothing is rendered),
   with the WebKit engine and without an identity.
 
 Traces and screenshots go to `~/.local/state/turno/browser/identities/<id>/recordings/`, one
 folder per browser session, together at most `record.maxSize` (200MB by default; the oldest go
 first). `turno-browser traces work` lists them and `turno-browser traces work --open` shows the
 last trace in the trace viewer that patchright-core ships, served on 127.0.0.1 in your default
-browser. A trace is saved when turno closes the browser (`browser_close`, end of the session), shortly
+browser. A trace stops when turno closes the browser (`browser_close`, end of the session), shortly
 before the idle limit would close it, before a sign-in, when you take over the browser, and when
 the agent starts a devtools recording of its own; if the server is killed, the trace in progress is lost and the
 screenshots stay.
 
-A recording never holds a vault sign-in or a password. Before `browser_login` fills a form, or a
-value goes into a password field, or a replay types a sensitive parameter, the trace is stopped
-and saved; it starts again only after every page that holds the value has navigated away, so
-neither the filled form nor the request that sends it is traced, and no screenshot is taken of
-that page. Each saved trace is then searched for those values and deleted if it holds one or
-cannot be searched. There
+The trace stops before `browser_login` fills a form, a replay types a sensitive parameter,
+or `browser_type` or `browser_fill_form` writes text into a field turno recognizes as a password,
+one-time code, card or other secret field. It also stops before `browser_press_key`,
+`browser_press_sequentially` or `browser_keydown` types a one-time code into the focused
+code field. Once the trace stops,
+it starts again only after every page that holds the value has navigated away, so
+neither the filled form nor the request that sends it is traced.
+The recording skips step screenshots of that page until it navigates away.
+When sensitive values are known, turno checks the trace file and deletes it if it contains
+one of those values or cannot be searched. There
 is no video recording, because a video cannot leave a sign-in out. A trace still holds what the
 pages showed and their cookies: treat the folder like the profile itself.
 
