@@ -614,6 +614,9 @@ export function loginTool(): TurnoTool {
           } catch (error) {
             throw new VaultError(`could not fill the ${extra.name} field: ${vault.redactor.text(firstLine(error))}`);
           }
+          if (!extra.select) {
+            await disableAutocomplete(extra.locator);
+          }
           filled.push(extra.name);
           if (secret) await keep(extra.name, extra.locator, before);
           if (!extra.select) {
@@ -647,6 +650,9 @@ export function loginTool(): TurnoTool {
           } catch (error) {
             throw new VaultError(`could not fill the ${field} field: ${vault.redactor.text(firstLine(error))}`);
           }
+          // Partial hardening: set autocomplete="off" only after filling, so selectors like
+          // `input[autocomplete~="username" i]` still match during fill().
+          await disableAutocomplete(found);
           filled.push(field);
           await keep(field, found, before);
           if (values[field]) put.push(values[field]!);
@@ -758,4 +764,14 @@ function safeOrigin(url: string): string {
 
 function firstLine(error: unknown): string {
   return String((error as Error)?.message ?? error).split("\n")[0] ?? "";
+}
+
+async function disableAutocomplete(field: Locator): Promise<void> {
+  await field
+    .evaluate((el) => {
+      if (el.tagName === "INPUT" && (el as HTMLInputElement).type !== "password") {
+        el.setAttribute("autocomplete", "off");
+      }
+    })
+    .catch(() => undefined);
 }
