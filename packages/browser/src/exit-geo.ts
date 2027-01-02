@@ -329,11 +329,18 @@ function identitySalt(id: string, env: NodeJS.ProcessEnv): Buffer | undefined {
 
 function writeExitGeo(id: string, env: NodeJS.ProcessEnv, geo: ExitGeo): void {
   const dir = identityStateDir(id, env);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = join(dir, FILE);
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(geo, null, 2)}\n`, { mode: 0o600 });
-  replaceFileSync(tmp, file);
+  // A failed write must not discard the point or the warnings for this launch.
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(tmp, `${JSON.stringify(geo, null, 2)}\n`, { mode: 0o600 });
+    replaceFileSync(tmp, file);
+  } catch {
+    try {
+      unlinkSync(tmp);
+    } catch {}
+  }
 }
 
 /** Reads from a socket until `done` says the bytes so far are enough. */
@@ -501,9 +508,7 @@ export async function checkExit(
     const key = createHmac("sha256", salt).update(seen).digest("hex").slice(0, 8);
     if (geo.distanceNoted === key) return problems.filter((p) => p !== far);
     // Not kept (a read-only folder, a full disk): the note only comes again at the next start.
-    try {
-      writeExitGeo(identity.id, identity.env, { ...geo, distanceNoted: key });
-    } catch {}
+    writeExitGeo(identity.id, identity.env, { ...geo, distanceNoted: key });
     return problems;
   } catch {
     return [];
