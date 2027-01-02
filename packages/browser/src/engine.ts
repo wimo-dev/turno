@@ -507,7 +507,7 @@ const chromeEngine: Engine = {
           throw launchError(err as Error, config, userDataDir, options.channel as string | undefined);
         }
       };
-      tracesDir = resolve(launchOptions.tracesDir);
+      tracesDir = resolve(launchOptions.tracesDir ?? tracesDir);
       context = await open(launchOptions);
       browser = context.browser() as Browser;
       // What this launch used, for browser_shape: the settled shape and the exit the rotation chose.

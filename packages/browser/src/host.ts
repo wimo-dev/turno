@@ -2151,7 +2151,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         ...(watched ? { passkeys: watched.watch, passkeyProbe: watched.probe } : {}),
         ...(authenticators ? { authenticators } : {}),
         devtools: new Map<string, Set<string>>(),
-        traceDir: launched.tracesDir ?? resolve(upstream().tools.outputDir({ config, cwd: clientInfo.cwd }), "traces"),
+        traceDir:
+          launched.tracesDir ??
+          (traces
+            ? tracesTmpDir(identity.id, identity.env)
+            : resolve(upstream().tools.outputDir({ config, cwd: clientInfo.cwd }), "traces")),
         devtoolsStarting: new Map<string, number>(),
         pendingDevtools: new Set(),
         // A person can only type over the agent in a Chrome window: headless, they use the live
