@@ -316,11 +316,16 @@ What it guards against:
   that, use another identity, or restart the server before a person step on such an origin; an
   origin the identity keeps on disk (above) still counts after a restart, until
   `turno-browser clear-site` clears it.
-- **Password fields typed by anyone.** The value of a password or one-time code field (by
-  type, `autocomplete` or a name like `otp`) is masked as `[sensitive field]` in every page
-  snapshot, also in the snapshot files written to the workspace, and joins the redactor,
-  whoever typed it. The agent's `browser_type`, `browser_fill_form` and key presses into such
-  a field are refused; the person types it, or `browser_login` fills it from the vault.
+- **Field values in snapshots.** Page snapshots, including those saved to the workspace,
+  show `[sensitive field]` for values of any length in password, one-time code and card fields
+  (including any `cc-*` autocomplete) and in fields with names or IDs like `pin`, `cvc` or
+  `apiToken`. Password and one-time code values also join the redactor, whoever typed them.
+  The host refuses the agent's `browser_type`, `browser_fill_form` and text key presses in
+  password fields and, by default, in one-time code fields. The person types the value or
+  `browser_login` fills it from the vault. `browser_act` refuses `browser_type` and
+  `browser_fill_form` calls that would enter text in a password, one-time code or card field
+  or a field named like a secret. When one of those fields has focus, it also refuses
+  `browser_press_key` calls that type or paste text, copy or cut.
 - **Credentials in network output.** `browser_network_requests` and `browser_network_request`
   show `[redacted]` for `Authorization`, `Proxy-Authorization`, `Cookie` and `Set-Cookie`
   values and for query, form and JSON fields named like a token, code, session, key, secret

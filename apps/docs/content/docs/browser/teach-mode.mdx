@@ -90,7 +90,12 @@ The rules for values are those of `browser_record`:
 
 - What you type is a parameter, with what you typed as its default. The review can make it a
   fixed value instead, or a parameter with no value kept.
-- A password, a one-time code (also a field named only `code` in a sign-in form), a card number
+- The flow never keeps what you type into a password field or a field whose `autocomplete`,
+  name or ID identifies it as a password. If teach mode sees a password field switch to
+  plain text while teach mode runs, the same input still counts as a password field on that
+  page. This also applies to a replacement input when teach mode sees the removal and
+  insertion under the same parent in the same batch of changes.
+- A one-time code (also a field named only `code` in a sign-in form), a card number
   or expiry (by its `autocomplete` or by a name such as `cardnumber` or `card_number`), a field
   named like one, or a value of the [vault](/docs/browser/vault) never keeps its value: the flow
   asks for it at each run, and the review cannot make it fixed. The vault's values are read from
