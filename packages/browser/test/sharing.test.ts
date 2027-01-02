@@ -244,6 +244,31 @@ describe("tab sharing: each session's own tab", () => {
     expect(s.sharing.hasTab(B)).toBe(true);
   });
 
+  it("waits for the idle session's recordings to finish before opening its next view", async () => {
+    const s = setup();
+    const first = await s.call(A, "browser_navigate");
+    let begin = () => {};
+    let finish = () => {};
+    const started = new Promise<void>((resolve) => {
+      begin = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    first.view.backend.dispose = async () => {
+      begin();
+      await gate;
+    };
+    s.advance(61_000);
+    const pruning = s.call(B, "browser_navigate");
+    await started;
+    const next = s.sharing.view(A);
+    expect(s.views).toHaveLength(2);
+    finish();
+    await pruning;
+    expect(await next).not.toBe(first.view);
+  });
+
   it("frees a session's tabs and drops its backend when it ends; a lapsed session's backend goes too", async () => {
     const s = setup();
     const a = (await s.call(A, "browser_navigate")).current!;

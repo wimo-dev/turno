@@ -302,6 +302,29 @@ export function zipTexts(buf: Buffer): { name: string; text: string }[] {
   return out;
 }
 
+/** A live trace stores its events and network log separately, with bodies named by content hash. */
+export function checkLiveTrace(dir: string, name: string, redactor: Redactor): void {
+  if (!/^trace-\d+$/.test(name)) throw new Error("Unexpected live trace name");
+  const files = ["trace", "network", "stacks"].map((ext) => join(dir, `${name}.${ext}`));
+  const bodies = new Set<string>();
+  const sensitive = (text: string) => redactor.labelsIn(text, (label) => SECRET_LABEL.test(label)).length > 0;
+  let discard = false;
+  for (const file of files) {
+    if (!existsSync(file)) continue;
+    const text = readFileSync(file, "utf8");
+    if (sensitive(text)) discard = true;
+    for (const match of text.matchAll(/"_?sha1":"([a-f0-9]{40}(?:\.[a-z0-9]+)?)"/gi))
+      bodies.add(join(dir, "resources", match[1]!));
+  }
+  for (const body of bodies) {
+    if (existsSync(body) && sensitive(readFileSync(body, "utf8"))) {
+      rmSync(body);
+      discard = true;
+    }
+  }
+  if (discard) for (const file of files) rmSync(file, { force: true });
+}
+
 /** The secret labels a trace file holds; `["unreadable"]` when it cannot be searched. */
 export function traceLeaks(file: string, redactor: Redactor): string[] {
   let texts: { text: string }[];

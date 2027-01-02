@@ -13,6 +13,7 @@ import {
   Recording,
   type RecordingOptions,
   changesNothing,
+  checkLiveTrace,
   engineMoves,
   listRecordings,
   recordingsDir,
@@ -198,6 +199,29 @@ describe("zip reading", () => {
       { name: "c.network", text: '{"x":1}' },
     ]);
     expect(() => zipTexts(Buffer.from("not a zip at all, sorry"))).toThrow(/not a zip/);
+  });
+
+  it("removes a live trace with a vault value and keeps unrelated files", () => {
+    const redactor = new Redactor();
+    redactor.add("fixture-value", "mail password");
+    const trace = join(sb.home, "trace-123.trace");
+    const network = join(sb.home, "trace-123.network");
+    const other = join(sb.home, "trace-456.trace");
+    writeFileSync(trace, "{}");
+    writeFileSync(network, "{}");
+    writeFileSync(other, "{}");
+    checkLiveTrace(sb.home, "trace-123", redactor);
+    expect(existsSync(trace)).toBe(true);
+    const hash = "b".repeat(40);
+    mkdirSync(join(sb.home, "resources"));
+    const body = join(sb.home, "resources", hash);
+    writeFileSync(body, "fixture-value");
+    writeFileSync(network, JSON.stringify({ _sha1: hash }));
+    checkLiveTrace(sb.home, "trace-123", redactor);
+    expect(existsSync(trace)).toBe(false);
+    expect(existsSync(network)).toBe(false);
+    expect(existsSync(body)).toBe(false);
+    expect(existsSync(other)).toBe(true);
   });
 
   it("finds a password or a one-time code in a trace, in its encodings, but not a username", () => {

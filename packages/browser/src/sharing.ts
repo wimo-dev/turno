@@ -62,6 +62,7 @@ export interface TabSharingOptions {
   root: SessionView;
   /** A new backend on the same browser context (config from `viewConfig`). */
   createView(): Promise<SessionView>;
+  dropView?(session: string, view: SessionView): Promise<void>;
   policy: TabLockPolicy;
   now?: () => number;
   /** A line for the server's log (stderr). */
@@ -154,6 +155,7 @@ function shortUrl(url: string): string {
 export class TabSharing {
   readonly locks: TabLocks<Page>;
   private readonly views = new Map<string, Promise<SessionView>>();
+  private readonly dropping = new Map<string, Promise<void>>();
   private readonly ready = new Map<string, SessionView>();
   /** The tab each session last worked on. */
   private readonly working = new Map<string, Page>();
@@ -188,6 +190,8 @@ export class TabSharing {
   /** The backend of `session`, created on its first call (`DIRECT_SESSION`: the root). */
   view(session: string): Promise<SessionView> {
     if (this.disposed) return Promise.reject(new Error("the browser closed"));
+    const dropping = this.dropping.get(session);
+    if (dropping) return dropping.then(() => this.view(session));
     const existing = this.views.get(session);
     if (existing) return existing;
     const slot: { promise?: Promise<SessionView> } = {};
@@ -298,7 +302,7 @@ export class TabSharing {
     if (closes.length && !(await settledUnlessAborted(Promise.all(closes), signal)))
       return "The call was cancelled while it waited for the tabs of an ended agent session to close.";
     await ctx.ensureBrowserContext();
-    this.prune(session);
+    await this.prune(session);
     if (name === "browser_tabs") {
       const index = typeof args.index === "number" ? args.index : undefined;
       if ((args.action === "select" || args.action === "close") && index !== undefined) {
@@ -627,19 +631,27 @@ export class TabSharing {
   }
 
   /** Backends of sessions that lapsed (no call for `releaseMs`) go; a new call makes a new one. */
-  private prune(caller: string): void {
+  private async prune(caller: string): Promise<void> {
     for (const session of [...this.ready.keys()]) {
       if (session === DIRECT_SESSION || session === caller || this.locks.active(session)) continue;
-      void this.dropView(session);
+      await this.dropView(session);
     }
   }
 
   private async dropView(session: string): Promise<void> {
     if (session === DIRECT_SESSION) return;
     const view = this.views.get(session);
+    if (!view) return this.dropping.get(session);
     this.views.delete(session);
     this.ready.delete(session);
-    if (view) await view.then((v) => v.backend.dispose()).catch(() => {});
+    const done = view
+      .then(
+        (ready) => (this.options.dropView ? this.options.dropView(session, ready) : ready.backend.dispose()),
+        () => undefined,
+      )
+      .finally(() => this.dropping.delete(session));
+    this.dropping.set(session, done);
+    await done;
   }
 }
 
